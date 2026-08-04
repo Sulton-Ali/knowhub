@@ -1,0 +1,21 @@
+import { describe, expect, it } from 'vitest';
+
+const pinnedPackages = [
+  'bullmq',
+  'ioredis',
+  '@nestjs/bullmq',
+  '@nestjs/throttler',
+  'minio',
+  'react-email',
+  'resend',
+  'testcontainers',
+] as const;
+
+describe('pinned backend dependencies resolve', () => {
+  for (const name of pinnedPackages) {
+    it(`resolves ${name}`, async () => {
+      const mod = await import(name);
+      expect(mod).toBeDefined();
+    });
+  }
+});
