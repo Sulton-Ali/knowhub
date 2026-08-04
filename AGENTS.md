@@ -46,6 +46,25 @@ make delegation safe:
 words, explain jargon the first time it appears. Docs, code and comments stay in normal
 technical English.
 
+## Karpathy guidelines (compact)
+
+Behavioral defaults derived from [Andrej Karpathy's observations on LLM coding
+pitfalls](https://x.com/karpathy/status/2015883857489522876). Bias: caution over speed;
+for trivial tasks, use judgment. These reinforce the operating mode above — they do not
+override `docs/` or the hard rules below.
+
+1. **Think before coding.** State assumptions; if unsure, ask. Surface multiple
+   interpretations and tradeoffs — do not pick silently. Name confusion and stop.
+2. **Simplicity first.** Minimum code that solves the ask. No speculative features,
+   single-use abstractions, or unrequested flexibility. If it could be a third of the
+   size, rewrite it.
+3. **Surgical changes.** Touch only what the task requires. Match existing style. Do not
+   "improve" adjacent code. Clean up only orphans *your* change created; mention other
+   dead code, do not delete it.
+4. **Goal-driven execution.** Turn the ask into a checkable outcome (tests, commands,
+   Done-when behaviour). Plan multi-step work as step → verify. Loop until the check
+   passes — weak goals ("make it work") are not done.
+
 ## Docs map
 
 | Doc | Contents | Read it before... |
