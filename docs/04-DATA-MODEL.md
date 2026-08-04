@@ -336,7 +336,7 @@ CREATE TABLE content_revisions (
 );
 ```
 
-Gallery captions *are* JSONB here — deliberately inconsistent with ADR-006, because
+Gallery captions _are_ JSONB here — deliberately inconsistent with ADR-006, because
 captions are never searched, never slugged and never queried by locale. The rule is
 "translations that need indexes get rows"; captions need none.
 
@@ -608,7 +608,7 @@ CREATE INDEX point_events_user ON point_events (user_id, created_at DESC);
 
 **Points are an append-only ledger.** There is no `UPDATE users SET points = points + 10`
 anywhere in the codebase. Every award is a row; the total is derived. This gives three
-things for free: a full audit trail of *why* someone has their rating, safe
+things for free: a full audit trail of _why_ someone has their rating, safe
 recomputation after a scoring-rule change, and — via `idempotent_award` — a hard
 guarantee that a retried grading job cannot double-award. `UNIQUE NULLS NOT DISTINCT`
 (PostgreSQL 15+) is required here; plain `UNIQUE` treats NULLs as distinct and would let
@@ -921,18 +921,18 @@ an alerting signal in `07-DEVOPS.md`.
 
 Beyond primary and foreign keys:
 
-| Index | Purpose |
-|---|---|
-| `content_tr_trgm`, `library_tr_trgm` (GIN trgm) | **Degraded-mode search only** — used when Meilisearch is unreachable. Primary search is Meilisearch (ADR-002) |
-| `search_outbox_drain`, `search_outbox_stuck` | Index sync drain order; poison-message isolation |
-| `UNIQUE (locale, slug)` on every translation table | Per-locale URL uniqueness |
-| `one_active_attempt_per_test` (partial unique) | Blocks concurrent attempts |
-| `attempts_sweep` (partial on `deadline_at`) | Expiry job scans only live attempts |
-| `idempotent_award` (`UNIQUE NULLS NOT DISTINCT`) | Blocks double point awards |
-| `library_url_unique` (partial on `url_hash`) | Deduplicates links, ignores soft-deleted |
-| `notifications_unread` (partial) | Unread badge count without a full scan |
-| `content_items (status, published_at DESC)` | The public feed query |
-| `point_events (user_id, created_at DESC)` | Points history and stats rebuild |
+| Index                                              | Purpose                                                                                                       |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `content_tr_trgm`, `library_tr_trgm` (GIN trgm)    | **Degraded-mode search only** — used when Meilisearch is unreachable. Primary search is Meilisearch (ADR-002) |
+| `search_outbox_drain`, `search_outbox_stuck`       | Index sync drain order; poison-message isolation                                                              |
+| `UNIQUE (locale, slug)` on every translation table | Per-locale URL uniqueness                                                                                     |
+| `one_active_attempt_per_test` (partial unique)     | Blocks concurrent attempts                                                                                    |
+| `attempts_sweep` (partial on `deadline_at`)        | Expiry job scans only live attempts                                                                           |
+| `idempotent_award` (`UNIQUE NULLS NOT DISTINCT`)   | Blocks double point awards                                                                                    |
+| `library_url_unique` (partial on `url_hash`)       | Deduplicates links, ignores soft-deleted                                                                      |
+| `notifications_unread` (partial)                   | Unread badge count without a full scan                                                                        |
+| `content_items (status, published_at DESC)`        | The public feed query                                                                                         |
+| `point_events (user_id, created_at DESC)`          | Points history and stats rebuild                                                                              |
 
 ## Rules for agents touching this schema
 

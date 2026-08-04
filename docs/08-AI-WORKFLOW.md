@@ -7,19 +7,19 @@ directed agents.
 This is not a productivity note. It is the thesis of the project, and this document is a
 deliverable — the other three portfolio projects (PayFlow, GridPulse, Askly) were built
 the opposite way, with AI as mentor and the owner as author. KnowHub inverts that to
-answer a different question: *can this person direct an agent fleet to ship a real
-multi-application product?*
+answer a different question: _can this person direct an agent fleet to ship a real
+multi-application product?_
 
 ## The fleet
 
-| Role | Model | Does | Never does |
-|---|---|---|---|
-| **Owner** (human) | — | Sets scope, approves architecture, resolves ambiguity, approves dependencies, accepts or rejects a closed phase | Write production code; run the loop by hand. Merging is delegated to agents |
-| **Orchestrator** | Opus 5 / Grok 4.5 | Reads the roadmap, decomposes a phase into tasks, assembles the *minimum* context per task, dispatches, sequences, integrates | Implement. An orchestrator that starts coding has stopped orchestrating |
-| **Implementer** | Sonnet 5 / Composer 2.5 | Writes code and tests for exactly one scoped task | Touch files outside its brief; tick roadmap boxes; merge |
-| **Reviewer** | Sonnet 5 (different session) | Reviews a diff against the docs and the phase bar; reports findings | Fix what it finds — a reviewer that edits has reviewed its own work |
-| **Scribe** | Haiku 4.5 / Composer 2.5 | Bulk reads, searches, file moves, formatting, changelogs, commit messages | Make a design decision |
-| **DB agent** | Sonnet 5 | Drizzle schema edits, generated migrations, seed data | Hand-write SQL migrations; run a destructive migration |
+| Role              | Model                        | Does                                                                                                                          | Never does                                                                  |
+| ----------------- | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| **Owner** (human) | —                            | Sets scope, approves architecture, resolves ambiguity, approves dependencies, accepts or rejects a closed phase               | Write production code; run the loop by hand. Merging is delegated to agents |
+| **Orchestrator**  | Opus 5 / Grok 4.5            | Reads the roadmap, decomposes a phase into tasks, assembles the _minimum_ context per task, dispatches, sequences, integrates | Implement. An orchestrator that starts coding has stopped orchestrating     |
+| **Implementer**   | Sonnet 5 / Composer 2.5      | Writes code and tests for exactly one scoped task                                                                             | Touch files outside its brief; tick roadmap boxes; merge                    |
+| **Reviewer**      | Sonnet 5 (different session) | Reviews a diff against the docs and the phase bar; reports findings                                                           | Fix what it finds — a reviewer that edits has reviewed its own work         |
+| **Scribe**        | Haiku 4.5 / Composer 2.5     | Bulk reads, searches, file moves, formatting, changelogs, commit messages                                                     | Make a design decision                                                      |
+| **DB agent**      | Sonnet 5                     | Drizzle schema edits, generated migrations, seed data                                                                         | Hand-write SQL migrations; run a destructive migration                      |
 
 Model choice is a cost decision, not a status one. Bulk reading and mechanical edits go
 to Haiku — spending Opus tokens on reading forty files is waste, and the orchestrator's
@@ -76,7 +76,7 @@ These are enforced in `AGENTS.md` and are non-negotiable.
    real is the separation of sessions, not the presence of a human at the end of it.
 2. **Reviewers report; they never fix.** A reviewer that edits has reviewed itself.
 3. **The docs are the specification.** Code disagreeing with `docs/` is a bug in the
-   code — unless the owner rules the doc wrong, in which case the doc is fixed *first*,
+   code — unless the owner rules the doc wrong, in which case the doc is fixed _first_,
    in its own commit.
 4. **Roadmap boxes are ticked only by `/phase-done`.** Never by hand, never
    speculatively.
@@ -107,13 +107,13 @@ Agents propose; the owner decides. Escalate rather than guess on:
 
 ## Tooling
 
-| File | Purpose |
-|---|---|
-| `AGENTS.md` | Source of truth for agent behaviour. `CLAUDE.md` and `.cursor/rules/` both delegate to it. |
-| `.claude/agents/` | Subagent definitions with per-role tool restrictions |
-| `.claude/skills/` | `/phase-start`, `/phase-review`, `/phase-done`, `/new-module` |
-| `.cursor/rules/` | Path-scoped `.mdc` rules so Grok 4.5 / Composer 2.5 follow the same rules |
-| `.mcp.json` | context7 for current library docs; postgres MCP from Phase 1 |
+| File              | Purpose                                                                                    |
+| ----------------- | ------------------------------------------------------------------------------------------ |
+| `AGENTS.md`       | Source of truth for agent behaviour. `CLAUDE.md` and `.cursor/rules/` both delegate to it. |
+| `.claude/agents/` | Subagent definitions with per-role tool restrictions                                       |
+| `.claude/skills/` | `/phase-start`, `/phase-review`, `/phase-done`, `/new-module`                              |
+| `.cursor/rules/`  | Path-scoped `.mdc` rules so Grok 4.5 / Composer 2.5 follow the same rules                  |
+| `.mcp.json`       | context7 for current library docs; postgres MCP from Phase 1                               |
 
 **context7 is not optional.** This stack is current as of August 2026 — Angular 22,
 NestJS 11.1, Expo 57, better-auth 1.6, Drizzle 0.45. Model training data lags. Verify
@@ -124,17 +124,17 @@ before "fixing" code that looks unfamiliar.
 
 Tracked honestly in the phase log, including the numbers that look bad:
 
-| Metric | Target | What a bad number means |
-|---|---|---|
-| Human-written production lines | 0 | The process failed; log where and why |
-| Review catch rate | > 0 | Near zero means the review gate is theatre, not that agents are flawless |
-| Rework rate (phases needing a second pass) | falling | Measures the **owner's** specs, not the agents |
-| Escalations per phase | non-zero, falling | Zero escalations means agents are guessing |
-| Correctness-critical defects reaching `main` | 0 | The only category with no acceptable rate |
+| Metric                                       | Target            | What a bad number means                                                  |
+| -------------------------------------------- | ----------------- | ------------------------------------------------------------------------ |
+| Human-written production lines               | 0                 | The process failed; log where and why                                    |
+| Review catch rate                            | > 0               | Near zero means the review gate is theatre, not that agents are flawless |
+| Rework rate (phases needing a second pass)   | falling           | Measures the **owner's** specs, not the agents                           |
+| Escalations per phase                        | non-zero, falling | Zero escalations means agents are guessing                               |
+| Correctness-critical defects reaching `main` | 0                 | The only category with no acceptable rate                                |
 
 ## Known failure modes
 
-Written down because they *will* happen, and recognising them fast is most of the skill:
+Written down because they _will_ happen, and recognising them fast is most of the skill:
 
 - **Confident wrong version.** An agent writes Angular 21 or NestJS 10 patterns from
   training data. → Pin versions, use context7, make the reviewer check imports.

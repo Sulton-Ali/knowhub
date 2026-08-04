@@ -13,10 +13,10 @@ Versioning is in the path. `/v1` is frozen once the MVP ships: additive changes 
 
 better-auth issues the session. Two transports, one session model:
 
-| Client | Transport |
-|---|---|
+| Client                     | Transport                                                                                                                                    |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
 | `web/`, `admin/` (browser) | `HttpOnly; Secure; SameSite=None` session cookie. Cross-site because the SPA is on `knowhub.app` and the API on `api.knowhub.app` (ADR-008). |
-| `mobile/` (Expo) | `Authorization: Bearer <access token>`, tokens in `expo-secure-store`. |
+| `mobile/` (Expo)           | `Authorization: Bearer <access token>`, tokens in `expo-secure-store`.                                                                       |
 
 Access tokens live 15 minutes; refresh tokens rotate on every use with reuse detection —
 a replayed refresh token revokes the whole family. All of this is better-auth's, not
@@ -25,15 +25,15 @@ hand-rolled (ADR-003).
 Endpoints under `/auth/*` are served by better-auth's own handler and are **not**
 redefined in NestJS controllers.
 
-| Route | Purpose |
-|---|---|
-| `POST /auth/sign-up/email` | Register — email, password, firstName, lastName, dateOfBirth |
-| `POST /auth/sign-in/email` | Sign in |
-| `POST /auth/sign-out` | Sign out, revoke session |
-| `POST /auth/verify-email` | Confirm the emailed token |
-| `POST /auth/forget-password` / `POST /auth/reset-password` | Password reset |
-| `GET /auth/sign-in/social/:provider` | Google, Apple |
-| `POST /auth/refresh` | Rotate the refresh token (mobile) |
+| Route                                                      | Purpose                                                      |
+| ---------------------------------------------------------- | ------------------------------------------------------------ |
+| `POST /auth/sign-up/email`                                 | Register — email, password, firstName, lastName, dateOfBirth |
+| `POST /auth/sign-in/email`                                 | Sign in                                                      |
+| `POST /auth/sign-out`                                      | Sign out, revoke session                                     |
+| `POST /auth/verify-email`                                  | Confirm the emailed token                                    |
+| `POST /auth/forget-password` / `POST /auth/reset-password` | Password reset                                               |
+| `GET /auth/sign-in/social/:provider`                       | Google, Apple                                                |
+| `POST /auth/refresh`                                       | Rotate the refresh token (mobile)                            |
 
 Registration returns `201` with an **unverified** account. Unverified users may read, but
 `POST /tests/{id}/attempts` returns `403 EMAIL_NOT_VERIFIED` — the gate sits exactly where
@@ -43,13 +43,13 @@ the product value is.
 
 Roles come from `user_roles`, additively. Guards compose:
 
-| Guard | Requires |
-|---|---|
-| `@Public()` | nothing — anonymous allowed |
-| `@Auth()` | a valid session |
-| `@Auth('teacher')` | verified teacher (`teacher_profiles.status = 'verified'`) |
-| `@Auth('moderator')` | moderator or super_admin |
-| `@Auth('super_admin')` | super_admin only |
+| Guard                  | Requires                                                  |
+| ---------------------- | --------------------------------------------------------- |
+| `@Public()`            | nothing — anonymous allowed                               |
+| `@Auth()`              | a valid session                                           |
+| `@Auth('teacher')`     | verified teacher (`teacher_profiles.status = 'verified'`) |
+| `@Auth('moderator')`   | moderator or super_admin                                  |
+| `@Auth('super_admin')` | super_admin only                                          |
 
 Ownership is checked **in addition** to role: a teacher may edit their own content, not
 another teacher's. A role check that passes but an ownership check that fails returns
@@ -58,11 +58,11 @@ buys nothing and makes support impossible.
 
 ## Request conventions
 
-| Header | Meaning |
-|---|---|
-| `Accept-Language: uz \| ru \| en` | Content locale. Falls back per `03-ARCHITECTURE.md` § i18n. Defaults to `uz`. |
-| `Idempotency-Key: <uuid>` | Required on `POST /attempts/{id}/submit` and `POST /media/upload-intent`. Replaying a key returns the original response. |
-| `X-Request-Id: <uuid>` | Optional; echoed back and attached to every log line and trace. Generated if absent. |
+| Header                            | Meaning                                                                                                                  |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `Accept-Language: uz \| ru \| en` | Content locale. Falls back per `03-ARCHITECTURE.md` § i18n. Defaults to `uz`.                                            |
+| `Idempotency-Key: <uuid>`         | Required on `POST /attempts/{id}/submit` and `POST /media/upload-intent`. Replaying a key returns the original response. |
+| `X-Request-Id: <uuid>`            | Optional; echoed back and attached to every log line and trace. Generated if absent.                                     |
 
 ## Response conventions
 
@@ -73,7 +73,7 @@ being written to skips and duplicates rows.
 
 ```json
 {
-  "data": [ /* … */ ],
+  "data": [/* … */],
   "meta": {
     "nextCursor": "eyJwdWJsaXNoZWRBdCI6IjIwMjYtMDgtMDRUMTA6MDA6MDBaIiwiaWQiOiIwMTkyLi4uIn0",
     "hasMore": true
@@ -134,69 +134,69 @@ Validation failures list every offending field at once, not just the first:
 
 ### Error code catalogue
 
-| HTTP | Code | Meaning |
-|---|---|---|
-| 400 | `VALIDATION_FAILED` | Body/query failed the Zod schema |
-| 400 | `INVALID_RICH_TEXT` | ProseMirror JSON contains a disallowed node/mark (ADR-005) |
-| 400 | `INVALID_VIDEO_URL` | Not a recognised YouTube/Vimeo URL |
-| 401 | `UNAUTHENTICATED` | Missing or expired session |
-| 403 | `EMAIL_NOT_VERIFIED` | Verified email required for this action |
-| 403 | `NOT_OWNER` | Authenticated, right role, wrong owner |
-| 403 | `TEACHER_NOT_VERIFIED` | Teacher application not approved yet |
-| 403 | `ACCESS_DENIED` | `access_level` not satisfied (no entitlement) |
-| 404 | `NOT_FOUND` | Absent, or soft-deleted, or not visible to this caller |
-| 409 | `ATTEMPT_ALREADY_ACTIVE` | An in-progress attempt exists for this test |
-| 409 | `ATTEMPT_ALREADY_SUBMITTED` | Idempotent replay returns the original result |
-| 409 | `DUPLICATE_LIBRARY_URL` | Normalised URL already in the library |
-| 409 | `SLUG_TAKEN` | Slug already used in this locale |
-| 410 | `ATTEMPT_DEADLINE_PASSED` | Submitted after `deadline_at` + grace |
-| 422 | `MAX_ATTEMPTS_REACHED` | `attempt_no` would exceed `max_attempts` |
-| 422 | `TEST_NOT_AVAILABLE` | Outside `available_from`/`available_to`, or unpublished |
-| 422 | `POOL_TOO_SMALL` | `question_count` exceeds the test's question pool |
-| 422 | `MISSING_TRANSLATION` | Publishing requires at least the `original_locale` |
-| 429 | `RATE_LIMITED` | See `Retry-After` |
-| 500 | `INTERNAL_ERROR` | Never leaks a stack trace or SQL text |
+| HTTP | Code                        | Meaning                                                    |
+| ---- | --------------------------- | ---------------------------------------------------------- |
+| 400  | `VALIDATION_FAILED`         | Body/query failed the Zod schema                           |
+| 400  | `INVALID_RICH_TEXT`         | ProseMirror JSON contains a disallowed node/mark (ADR-005) |
+| 400  | `INVALID_VIDEO_URL`         | Not a recognised YouTube/Vimeo URL                         |
+| 401  | `UNAUTHENTICATED`           | Missing or expired session                                 |
+| 403  | `EMAIL_NOT_VERIFIED`        | Verified email required for this action                    |
+| 403  | `NOT_OWNER`                 | Authenticated, right role, wrong owner                     |
+| 403  | `TEACHER_NOT_VERIFIED`      | Teacher application not approved yet                       |
+| 403  | `ACCESS_DENIED`             | `access_level` not satisfied (no entitlement)              |
+| 404  | `NOT_FOUND`                 | Absent, or soft-deleted, or not visible to this caller     |
+| 409  | `ATTEMPT_ALREADY_ACTIVE`    | An in-progress attempt exists for this test                |
+| 409  | `ATTEMPT_ALREADY_SUBMITTED` | Idempotent replay returns the original result              |
+| 409  | `DUPLICATE_LIBRARY_URL`     | Normalised URL already in the library                      |
+| 409  | `SLUG_TAKEN`                | Slug already used in this locale                           |
+| 410  | `ATTEMPT_DEADLINE_PASSED`   | Submitted after `deadline_at` + grace                      |
+| 422  | `MAX_ATTEMPTS_REACHED`      | `attempt_no` would exceed `max_attempts`                   |
+| 422  | `TEST_NOT_AVAILABLE`        | Outside `available_from`/`available_to`, or unpublished    |
+| 422  | `POOL_TOO_SMALL`            | `question_count` exceeds the test's question pool          |
+| 422  | `MISSING_TRANSLATION`       | Publishing requires at least the `original_locale`         |
+| 429  | `RATE_LIMITED`              | See `Retry-After`                                          |
+| 500  | `INTERNAL_ERROR`            | Never leaks a stack trace or SQL text                      |
 
 ## Rate limits
 
 Redis-backed, per user when authenticated and per IP otherwise.
 
-| Scope | Limit |
-|---|---|
-| `POST /auth/sign-in/email`, `/auth/forget-password` | 5 / 15 min per IP **and** per email |
-| `POST /auth/sign-up/email` | 3 / hour per IP |
-| `POST /attempts/*/submit` | 10 / min per user |
-| `GET /search` | 30 / min |
-| `GET /certificates/verify/*` | 60 / min per IP |
-| Everything else | 120 / min authenticated, 60 / min anonymous |
+| Scope                                               | Limit                                       |
+| --------------------------------------------------- | ------------------------------------------- |
+| `POST /auth/sign-in/email`, `/auth/forget-password` | 5 / 15 min per IP **and** per email         |
+| `POST /auth/sign-up/email`                          | 3 / hour per IP                             |
+| `POST /attempts/*/submit`                           | 10 / min per user                           |
+| `GET /search`                                       | 30 / min                                    |
+| `GET /certificates/verify/*`                        | 60 / min per IP                             |
+| Everything else                                     | 120 / min authenticated, 60 / min anonymous |
 
 ## Endpoints
 
 ### Content — public reads
 
-| Method | Path | Auth | Notes |
-|---|---|---|---|
-| `GET` | `/content` | public | Filter: `type`, `categoryId`, `tag`, `authorId`, `q`, `locale`. Only `published`. |
-| `GET` | `/content/{slug}` | public | By slug in the `Accept-Language` locale; increments `view_count` asynchronously |
-| `GET` | `/content/{id}/related` | public | Same category and overlapping tags |
-| `GET` | `/teachers` | public | Verified teachers only |
-| `GET` | `/teachers/{id}` | public | Profile plus their published content |
-| `GET` | `/categories` | public | Full tree, translated |
-| `GET` | `/tags` | public | Ordered by `usage_count` |
-| `GET` | `/search` | public | Across content + library via Meilisearch `multiSearch` — see below |
+| Method | Path                    | Auth   | Notes                                                                             |
+| ------ | ----------------------- | ------ | --------------------------------------------------------------------------------- |
+| `GET`  | `/content`              | public | Filter: `type`, `categoryId`, `tag`, `authorId`, `q`, `locale`. Only `published`. |
+| `GET`  | `/content/{slug}`       | public | By slug in the `Accept-Language` locale; increments `view_count` asynchronously   |
+| `GET`  | `/content/{id}/related` | public | Same category and overlapping tags                                                |
+| `GET`  | `/teachers`             | public | Verified teachers only                                                            |
+| `GET`  | `/teachers/{id}`        | public | Profile plus their published content                                              |
+| `GET`  | `/categories`           | public | Full tree, translated                                                             |
+| `GET`  | `/tags`                 | public | Ordered by `usage_count`                                                          |
+| `GET`  | `/search`               | public | Across content + library via Meilisearch `multiSearch` — see below                |
 
 ### Content — authoring
 
-| Method | Path | Auth |
-|---|---|---|
-| `POST` | `/content` | teacher — creates a `draft` |
-| `GET` | `/content/mine` | teacher — own items, any status |
-| `PATCH` | `/content/{id}` | teacher + owner |
-| `PUT` | `/content/{id}/translations/{locale}` | teacher + owner |
+| Method   | Path                                  | Auth                                            |
+| -------- | ------------------------------------- | ----------------------------------------------- |
+| `POST`   | `/content`                            | teacher — creates a `draft`                     |
+| `GET`    | `/content/mine`                       | teacher — own items, any status                 |
+| `PATCH`  | `/content/{id}`                       | teacher + owner                                 |
+| `PUT`    | `/content/{id}/translations/{locale}` | teacher + owner                                 |
 | `DELETE` | `/content/{id}/translations/{locale}` | teacher + owner — blocked for `original_locale` |
-| `POST` | `/content/{id}/submit` | teacher + owner — `draft` → `in_review` |
-| `POST` | `/content/{id}/archive` | teacher + owner |
-| `DELETE` | `/content/{id}` | teacher + owner — soft delete |
+| `POST`   | `/content/{id}/submit`                | teacher + owner — `draft` → `in_review`         |
+| `POST`   | `/content/{id}/archive`               | teacher + owner                                 |
+| `DELETE` | `/content/{id}`                       | teacher + owner — soft delete                   |
 
 Body accepts `bodyJson` (ProseMirror) only. A request carrying `bodyHtml` is a `400`;
 HTML is rendered server-side and is never an input (ADR-005).
@@ -211,8 +211,16 @@ index.
 ```json
 {
   "data": [
-    { "kind": "content", "id": "0192…", "type": "post", "title": "…",
-      "summary": "…", "slug": "…", "locale": "uz", "highlight": "…<em>kitob</em>…" },
+    {
+      "kind": "content",
+      "id": "0192…",
+      "type": "post",
+      "title": "…",
+      "summary": "…",
+      "slug": "…",
+      "locale": "uz",
+      "highlight": "…<em>kitob</em>…"
+    },
     { "kind": "library", "id": "0192…", "itemType": "law", "title": "…", "url": "…" }
   ],
   "meta": {
@@ -234,45 +242,44 @@ wired and that is a bug.
 
 ### Media
 
-| Method | Path | Auth | Notes |
-|---|---|---|---|
-| `POST` | `/media/upload-intent` | auth | Returns `{ mediaId, uploadUrl, expiresIn }`; requires `Idempotency-Key` |
-| `POST` | `/media/{id}/complete` | auth + owner | Enqueues `media.process` |
-| `GET` | `/media/{id}` | auth + owner | Status and variant list |
+| Method | Path                   | Auth         | Notes                                                                   |
+| ------ | ---------------------- | ------------ | ----------------------------------------------------------------------- |
+| `POST` | `/media/upload-intent` | auth         | Returns `{ mediaId, uploadUrl, expiresIn }`; requires `Idempotency-Key` |
+| `POST` | `/media/{id}/complete` | auth + owner | Enqueues `media.process`                                                |
+| `GET`  | `/media/{id}`          | auth + owner | Status and variant list                                                 |
 
 The client `PUT`s the file to `uploadUrl` (MinIO) directly. Bytes never pass through the
 API process.
 
 ### Library
 
-| Method | Path | Auth |
-|---|---|---|
-| `GET` | `/library` | public — filter by `itemType`, `categoryId`, `contentLocale`, `q` |
-| `GET` | `/library/{id}` | public |
-| `POST` | `/library` | teacher — enters `in_review`; `409 DUPLICATE_LIBRARY_URL` on collision |
-| `PATCH` | `/library/{id}` | teacher + owner, or moderator |
-| `DELETE` | `/library/{id}` | teacher + owner, or moderator |
+| Method   | Path            | Auth                                                                   |
+| -------- | --------------- | ---------------------------------------------------------------------- |
+| `GET`    | `/library`      | public — filter by `itemType`, `categoryId`, `contentLocale`, `q`      |
+| `GET`    | `/library/{id}` | public                                                                 |
+| `POST`   | `/library`      | teacher — enters `in_review`; `409 DUPLICATE_LIBRARY_URL` on collision |
+| `PATCH`  | `/library/{id}` | teacher + owner, or moderator                                          |
+| `DELETE` | `/library/{id}` | teacher + owner, or moderator                                          |
 
 ### Assessment — authoring
 
-| Method | Path | Auth |
-|---|---|---|
-| `POST` / `GET` | `/question-banks` | teacher |
-| `POST` / `GET` | `/question-banks/{id}/questions` | teacher + owner |
-| `PATCH` / `DELETE` | `/questions/{id}` | teacher + owner |
-| `POST` | `/question-banks/{id}/import` | teacher + owner — CSV/XLSX, `multipart/form-data` |
-| `GET` | `/question-banks/{id}/import/template` | teacher — downloads the XLSX template |
-| `POST` / `GET` | `/tests` | teacher |
-| `PATCH` | `/tests/{id}` | teacher + owner |
-| `PUT` | `/tests/{id}/questions` | teacher + owner — sets the pool |
-| `POST` | `/tests/{id}/submit` | teacher + owner — `draft` → `in_review`; `422 POOL_TOO_SMALL` if the pool is smaller than `questionCount` |
-| `GET` | `/tests/{id}/analytics` | teacher + owner — attempts, pass rate, per-question difficulty |
+| Method             | Path                                   | Auth                                                                                                      |
+| ------------------ | -------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `POST` / `GET`     | `/question-banks`                      | teacher                                                                                                   |
+| `POST` / `GET`     | `/question-banks/{id}/questions`       | teacher + owner                                                                                           |
+| `PATCH` / `DELETE` | `/questions/{id}`                      | teacher + owner                                                                                           |
+| `POST`             | `/question-banks/{id}/import`          | teacher + owner — CSV/XLSX, `multipart/form-data`                                                         |
+| `GET`              | `/question-banks/{id}/import/template` | teacher — downloads the XLSX template                                                                     |
+| `POST` / `GET`     | `/tests`                               | teacher                                                                                                   |
+| `PATCH`            | `/tests/{id}`                          | teacher + owner                                                                                           |
+| `PUT`              | `/tests/{id}/questions`                | teacher + owner — sets the pool                                                                           |
+| `POST`             | `/tests/{id}/submit`                   | teacher + owner — `draft` → `in_review`; `422 POOL_TOO_SMALL` if the pool is smaller than `questionCount` |
+| `GET`              | `/tests/{id}/analytics`                | teacher + owner — attempts, pass rate, per-question difficulty                                            |
 
 Import returns a per-row report rather than failing the whole file:
 
 ```json
-{ "imported": 47, "failed": 3,
-  "errors": [ { "row": 12, "code": "NO_CORRECT_OPTION" } ] }
+{ "imported": 47, "failed": 3, "errors": [{ "row": 12, "code": "NO_CORRECT_OPTION" }] }
 ```
 
 ### Assessment — taking a test
@@ -283,6 +290,7 @@ This is the correctness-critical surface (ADR-007). Full shapes, not just paths.
 status, availability window, `max_attempts`, and the one-active-attempt constraint.
 
 `201`:
+
 ```json
 {
   "attemptId": "0192…",
@@ -332,6 +340,7 @@ shape as start, plus the answers already recorded, and re-derives remaining time
 transaction, writes `point_events`, enqueues certificate rendering if earned.
 
 `200`:
+
 ```json
 {
   "attemptId": "0192…",
@@ -342,7 +351,7 @@ transaction, writes `point_events`, enqueues certificate rendering if earned.
   "passed": true,
   "pointsEarned": 10,
   "certificateCode": "K7H2M9QX4T3B",
-  "newBadges": [ { "slug": "first-pass", "name": "First Pass" } ],
+  "newBadges": [{ "slug": "first-pass", "name": "First Pass" }],
   "review": [
     {
       "attemptQuestionId": "0192…",
@@ -366,25 +375,25 @@ the original `200` body — not `409`. Repeat submits are a network reality, not
 
 ### Scoring and gamification
 
-| Method | Path | Auth |
-|---|---|---|
-| `GET` | `/me/stats` | auth — points, streak, counts |
-| `GET` | `/me/points` | auth — the `point_events` ledger, paginated |
-| `GET` | `/me/attempts` | auth — attempt history |
-| `GET` | `/me/badges` | auth |
-| `GET` | `/me/certificates` | auth |
-| `GET` | `/me/bookmarks` | auth |
-| `PUT`/`DELETE` | `/me/bookmarks/{targetType}/{targetId}` | auth |
-| `GET` | `/leaderboard` | public — `scope=global\|category\|teacher`, `period=all_time\|monthly\|weekly` |
+| Method         | Path                                    | Auth                                                                           |
+| -------------- | --------------------------------------- | ------------------------------------------------------------------------------ |
+| `GET`          | `/me/stats`                             | auth — points, streak, counts                                                  |
+| `GET`          | `/me/points`                            | auth — the `point_events` ledger, paginated                                    |
+| `GET`          | `/me/attempts`                          | auth — attempt history                                                         |
+| `GET`          | `/me/badges`                            | auth                                                                           |
+| `GET`          | `/me/certificates`                      | auth                                                                           |
+| `GET`          | `/me/bookmarks`                         | auth                                                                           |
+| `PUT`/`DELETE` | `/me/bookmarks/{targetType}/{targetId}` | auth                                                                           |
+| `GET`          | `/leaderboard`                          | public — `scope=global\|category\|teacher`, `period=all_time\|monthly\|weekly` |
 
 ### Certificates
 
-| Method | Path | Auth | Notes |
-|---|---|---|---|
-| `GET` | `/certificates/{id}/download` | auth + holder | 302 to a signed MinIO URL, 5 min TTL |
-| `POST` | `/certificates` | teacher | Issue by hand to a student, with a reason |
-| `POST` | `/certificates/{id}/revoke` | teacher (issuer) or moderator | Reason required |
-| `GET` | `/certificates/verify/{code}` | **public** | The whole point of a certificate |
+| Method | Path                          | Auth                          | Notes                                     |
+| ------ | ----------------------------- | ----------------------------- | ----------------------------------------- |
+| `GET`  | `/certificates/{id}/download` | auth + holder                 | 302 to a signed MinIO URL, 5 min TTL      |
+| `POST` | `/certificates`               | teacher                       | Issue by hand to a student, with a reason |
+| `POST` | `/certificates/{id}/revoke`   | teacher (issuer) or moderator | Reason required                           |
+| `GET`  | `/certificates/verify/{code}` | **public**                    | The whole point of a certificate          |
 
 **`GET /certificates/verify/{code}`** — unauthenticated, rate-limited, deliberately
 minimal:
@@ -404,7 +413,7 @@ minimal:
 ```
 
 A revoked certificate returns `200` with `"valid": false` and `revokedAt` set — never
-`404`. A verifier needs to learn that a code *was* issued and has since been revoked;
+`404`. A verifier needs to learn that a code _was_ issued and has since been revoked;
 returning "not found" would let a revoked certificate look like a typo.
 
 Fields come from the `*_snapshot` columns, so the response is exactly what was true at
@@ -412,34 +421,34 @@ issue time (`04-DATA-MODEL.md` § 8).
 
 ### Learning paths
 
-| Method | Path | Auth |
-|---|---|---|
-| `GET` | `/paths` / `/paths/{slug}` | public |
-| `GET` | `/paths/{id}/progress` | auth — computed, never stored |
-| `POST` | `/paths` · `PATCH /paths/{id}` · `PUT /paths/{id}/items` | teacher + owner |
+| Method | Path                                                     | Auth                          |
+| ------ | -------------------------------------------------------- | ----------------------------- |
+| `GET`  | `/paths` / `/paths/{slug}`                               | public                        |
+| `GET`  | `/paths/{id}/progress`                                   | auth — computed, never stored |
+| `POST` | `/paths` · `PATCH /paths/{id}` · `PUT /paths/{id}/items` | teacher + owner               |
 
 ### Moderation (admin panel)
 
-| Method | Path | Auth |
-|---|---|---|
-| `GET` | `/moderation/queue` | moderator — unified across content, library, tests, paths |
-| `POST` | `/moderation/{targetType}/{id}/approve` | moderator |
-| `POST` | `/moderation/{targetType}/{id}/reject` | moderator — `reason` ≥ 10 chars, DB-enforced |
-| `GET` | `/moderation/applications` | moderator — teacher applications |
-| `POST` | `/moderation/applications/{id}/decide` | moderator |
-| `GET` | `/moderation/reports` · `POST /moderation/reports/{id}/resolve` | moderator |
-| `GET` | `/admin/users` · `POST /admin/users/{id}/roles` · `DELETE …` | super_admin |
-| `GET` | `/admin/audit-log` | super_admin |
-| `GET` | `/admin/stats` | moderator — platform dashboard |
-| `POST`/`PATCH`/`DELETE` | `/admin/categories`, `/admin/tags`, `/admin/badges` | moderator |
+| Method                  | Path                                                            | Auth                                                      |
+| ----------------------- | --------------------------------------------------------------- | --------------------------------------------------------- |
+| `GET`                   | `/moderation/queue`                                             | moderator — unified across content, library, tests, paths |
+| `POST`                  | `/moderation/{targetType}/{id}/approve`                         | moderator                                                 |
+| `POST`                  | `/moderation/{targetType}/{id}/reject`                          | moderator — `reason` ≥ 10 chars, DB-enforced              |
+| `GET`                   | `/moderation/applications`                                      | moderator — teacher applications                          |
+| `POST`                  | `/moderation/applications/{id}/decide`                          | moderator                                                 |
+| `GET`                   | `/moderation/reports` · `POST /moderation/reports/{id}/resolve` | moderator                                                 |
+| `GET`                   | `/admin/users` · `POST /admin/users/{id}/roles` · `DELETE …`    | super_admin                                               |
+| `GET`                   | `/admin/audit-log`                                              | super_admin                                               |
+| `GET`                   | `/admin/stats`                                                  | moderator — platform dashboard                            |
+| `POST`/`PATCH`/`DELETE` | `/admin/categories`, `/admin/tags`, `/admin/badges`             | moderator                                                 |
 
 ### Operational
 
-| Method | Path | Auth |
-|---|---|---|
-| `GET` | `/health/live` | public — process is up |
-| `GET` | `/health/ready` | public — Postgres, Redis, MinIO reachable |
-| `GET` | `/metrics` | internal only — Prometheus, never exposed through Caddy |
+| Method | Path            | Auth                                                    |
+| ------ | --------------- | ------------------------------------------------------- |
+| `GET`  | `/health/live`  | public — process is up                                  |
+| `GET`  | `/health/ready` | public — Postgres, Redis, MinIO reachable               |
+| `GET`  | `/metrics`      | internal only — Prometheus, never exposed through Caddy |
 
 ## Rules for agents adding an endpoint
 

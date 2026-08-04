@@ -34,16 +34,16 @@ product?"**
 
 ## Docs — read these before any code
 
-| Doc | Contents |
-|---|---|
-| [`01-OVERVIEW.md`](./docs/01-OVERVIEW.md) | Pitch, personas, user stories, definition of done |
-| [`02-TECH-STACK.md`](./docs/02-TECH-STACK.md) | Pinned versions (verified 2026-08-04) and rationale |
-| [`03-ARCHITECTURE.md`](./docs/03-ARCHITECTURE.md) | Module map, key flows, ADR-001…009 |
-| [`04-DATA-MODEL.md`](./docs/04-DATA-MODEL.md) | Full schema, indexes, the traps |
-| [`05-API.md`](./docs/05-API.md) | REST contract, error codes, pagination, auth |
-| [`06-ROADMAP.md`](./docs/06-ROADMAP.md) | **Living state** — phased plan with Done-when bars |
-| [`07-DEVOPS.md`](./docs/07-DEVOPS.md) | Local stack, CI/CD, Caddy, CSP, backups, runbook |
-| [`08-AI-WORKFLOW.md`](./docs/08-AI-WORKFLOW.md) | The agent fleet, the loop, failure modes |
+| Doc                                               | Contents                                            |
+| ------------------------------------------------- | --------------------------------------------------- |
+| [`01-OVERVIEW.md`](./docs/01-OVERVIEW.md)         | Pitch, personas, user stories, definition of done   |
+| [`02-TECH-STACK.md`](./docs/02-TECH-STACK.md)     | Pinned versions (verified 2026-08-04) and rationale |
+| [`03-ARCHITECTURE.md`](./docs/03-ARCHITECTURE.md) | Module map, key flows, ADR-001…009                  |
+| [`04-DATA-MODEL.md`](./docs/04-DATA-MODEL.md)     | Full schema, indexes, the traps                     |
+| [`05-API.md`](./docs/05-API.md)                   | REST contract, error codes, pagination, auth        |
+| [`06-ROADMAP.md`](./docs/06-ROADMAP.md)           | **Living state** — phased plan with Done-when bars  |
+| [`07-DEVOPS.md`](./docs/07-DEVOPS.md)             | Local stack, CI/CD, Caddy, CSP, backups, runbook    |
+| [`08-AI-WORKFLOW.md`](./docs/08-AI-WORKFLOW.md)   | The agent fleet, the loop, failure modes            |
 
 ## Architecture at a glance
 
@@ -60,7 +60,7 @@ EAS Build                       ├── PostgreSQL 18 — system of record
 
 Deliberately **not** used: Kubernetes, a vector database, a video pipeline, a payment
 provider, and an LLM. Each was considered, cut, and the upgrade path documented in an ADR.
-Meilisearch is the one service that *was* bought, and ADR-002 says exactly what it cost.
+Meilisearch is the one service that _was_ bought, and ADR-002 says exactly what it cost.
 
 ## What is interesting here
 

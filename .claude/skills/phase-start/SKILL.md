@@ -21,20 +21,20 @@ Turns a roadmap phase into a set of tasks an implementer can execute without gue
    - `docs/03-ARCHITECTURE.md` — the flows and ADRs it implements
    - `docs/04-DATA-MODEL.md` — the tables it introduces
    - `docs/05-API.md` — the endpoints it exposes
-   Do not re-read the whole doc set.
+     Do not re-read the whole doc set.
 
 4. **Check what already exists.** Some boxes may be partly done from a previous session.
    Verify against the code, not against the checkboxes.
 
 5. **Decompose.** Each task must be one implementer, one PR, and must state:
 
-   | Field | Requirement |
-   |---|---|
-   | **Goal** | 1–2 sentences of observable behaviour |
-   | **File scope** | Exact paths that may be created or modified. Everything else is out of bounds |
-   | **Doc pointers** | Section references, not pasted text (`04-DATA-MODEL.md § 7`) |
-   | **Acceptance check** | The test that must pass, or the behaviour to demonstrate |
-   | **Known traps** | From `docs/08-AI-WORKFLOW.md` § Known failure modes, plus schema traps in `.claude/agents/db.md` |
+   | Field                | Requirement                                                                                      |
+   | -------------------- | ------------------------------------------------------------------------------------------------ |
+   | **Goal**             | 1–2 sentences of observable behaviour                                                            |
+   | **File scope**       | Exact paths that may be created or modified. Everything else is out of bounds                    |
+   | **Doc pointers**     | Section references, not pasted text (`04-DATA-MODEL.md § 7`)                                     |
+   | **Acceptance check** | The test that must pass, or the behaviour to demonstrate                                         |
+   | **Known traps**      | From `docs/08-AI-WORKFLOW.md` § Known failure modes, plus schema traps in `.claude/agents/db.md` |
 
 6. **Sequence.** Contracts before implementations, schema before services, services
    before controllers, backend before the clients that call it. Create tasks with
