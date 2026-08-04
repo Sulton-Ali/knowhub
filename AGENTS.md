@@ -54,7 +54,7 @@ technical English.
 | `docs/04-DATA-MODEL.md` | Full schema, indexes, agent rules | Any DB or migration work |
 | `docs/05-API.md` | REST contract, errors, pagination, auth | Adding or changing an endpoint |
 | `docs/06-ROADMAP.md` | **Living state** — the first phase with unchecked boxes is the current phase | Anything at all |
-| `docs/07-DEVOPS.md` | Local stack, CI/CD, Caddy, CSP, backups, runbook | Infra, CI or security work |
+| `docs/07-DEVOPS.md` | Local stack, the `pnpm verify` gate, **branch/PR protocol**, CI/CD, Caddy, CSP, backups, runbook | Infra or security work, and **before creating any branch** |
 | `docs/08-AI-WORKFLOW.md` | The agent fleet, the loop, context discipline, failure modes | Orchestrating or dispatching other agents |
 
 ## Stack (condensed)
@@ -147,11 +147,19 @@ individually checked. Boxes are ticked exclusively by `/phase-done`.
 Correctness-critical modules — `assessment`, `attempts`, `scoring`, `certificates` —
 require a second reviewer on a different model.
 
+**Branch and merge mechanics — `07-DEVOPS.md` § Branch and PR protocol.** Branch name,
+who opens it, where review findings go, and who merges. Read it before creating a branch.
+
+**The gate is `pnpm verify`** (format → lint → typecheck → test), run locally. **CI is
+dormant until Phase 8** — there is no remote and no workflow runs. Do not treat an
+untouched `.github/workflows/` as proof that anything was checked.
+
 ## Commands
 
 Filled in as apps get scaffolded. Currently only `docs/` and `infra/` are real.
 
 ```bash
+pnpm verify               # THE GATE: format:check → lint → typecheck → test
 pnpm dev:infra            # docker compose up -d  (from repo root)
 pnpm dev:infra:down
 pnpm lint                 # all packages

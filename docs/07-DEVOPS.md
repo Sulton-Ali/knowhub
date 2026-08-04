@@ -176,15 +176,51 @@ two drift apart otherwise.
 
 ## CI/CD
 
-### `.github/workflows/ci.yml` — every PR
+### Status: local until Phase 8
+
+**There is no remote and no CI running.** This is a decision, not an oversight
+(`06-ROADMAP.md` Phase 0). Until Phase 8 the gate runs on the developer machine; the
+workflow files below are written, kept current, and **dormant**.
+
+The rule that makes this safe: **the local gate and the CI job run the same command.**
+When `ci.yml` is switched on in Phase 8 it must not introduce a check that has never run
+locally, and `pnpm verify` must not drift into checking less than the workflow does.
+
+### The gate — `pnpm verify`
+
+```bash
+pnpm verify     # format:check → lint → typecheck → test → scripts/guards.sh
+```
+
+Green before any branch is merged. No exceptions, and no merging "just this once" with a
+red gate — a gate that is skipped once stops being a gate.
+
+**The guards must run locally, not only in CI.** `scripts/guards.sh` holds the
+non-negotiable checks — no skipped test in a correctness-critical module, `.env.example`
+and the Zod env schema in step, no npm or yarn lockfile. `ci.yml`'s `guards` job calls the
+same script rather than repeating the logic inline.
+
+This is the part of deferring CI that is easy to get wrong. Phase 5 ships the
+answer-secrecy and deadline-enforcement tests, and `08-AI-WORKFLOW.md` calls the guard
+"the only automated protection over the correctness-critical path". Phase 5 arrives long
+before Phase 8 turns CI on. If the guard lived only in the workflow, it would protect
+nothing for five phases.
+
+Some steps are vacuous until the packages they cover exist: with no workspace packages,
+`pnpm -r typecheck` and `pnpm -r test` pass by having nothing to do. That is expected
+through Phase 0 and must never be mistaken for proof that the toolchain works. From
+Phase 1 on, every new package ships `lint`, `typecheck` and `test` scripts, or it is
+silently outside the gate.
+
+### `.github/workflows/ci.yml` — dormant until Phase 8, then every PR
 
 ```
 lint → typecheck → unit tests → integration tests (Testcontainers) → build all four apps
 ```
 
-Required to merge. Integration tests run against real Postgres 18.4, Redis **and
-Meilisearch**, never mocks — the scoring, outbox-sync and attempt-timer logic is not
-meaningfully testable otherwise.
+Required to merge **once it is on**. Integration tests run against real Postgres 18.4,
+Redis **and Meilisearch**, never mocks — the scoring, outbox-sync and attempt-timer logic
+is not meaningfully testable otherwise.
 
 The **answer-secrecy** and **deadline-enforcement** tests from Phase 5 are part of this
 job. If they are ever skipped or marked `.todo`, the build fails.
@@ -210,6 +246,84 @@ on every PR point at a staging API. `netlify.toml` lives in each app directory.
 
 EAS Build with `development`, `preview` and `production` profiles. Release builds are
 triggered manually — not on every merge to `main`.
+
+## Branch and PR protocol
+
+How agent-authored work reaches `main`. This is the SDLC loop from
+`08-AI-WORKFLOW.md` § The loop, written down as concrete mechanics.
+
+Until Phase 8 there is no remote, so there is no GitHub pull request. "PR" below means
+**a branch plus a review pass**. Everything else about the loop is identical, and it
+becomes a real PR unchanged when CI is turned on.
+
+### The loop
+
+| # | Who | Does |
+|---|---|---|
+| 1 | Orchestrator | Dispatches one task with its file scope |
+| 2 | **Implementer** | Creates the branch, writes code **and tests**, commits, runs `pnpm verify` |
+| 3 | **Reviewer** (fresh session) | `/phase-review` against `git diff main...HEAD`. **Reports findings. Never edits.** |
+| 4 | Implementer (same or new session) | Fixes the findings on the same branch → back to 3 |
+| 5 | **Owner** | Merges. Only the owner merges |
+
+Step 3 and 4 repeat until the review is clean. The fixer in step 4 may be the same
+implementer that wrote the code — that is fine. The **reviewer** is what must stay a
+separate session (`08-AI-WORKFLOW.md` § Rules 1 and 2).
+
+### Branch naming
+
+```
+phase-<n>/t<task-id>-<short-slug>
+
+phase-0/t1-root-toolchain
+phase-5/t12-attempt-deadline-recheck
+docs/<slug>              # doc-only commits (see below)
+```
+
+One branch, one task, one concern. A branch that grows a second concern is split, not
+extended.
+
+### Commits
+
+Conventional Commits, enforced by a local `commit-msg` hook. Scope is the module name:
+`feat(attempts): re-check deadline on every answer write`.
+
+**Doc fixes are their own commit and their own branch.** When code and docs disagree, the
+doc is corrected first and separately, so the diff that changes behaviour never hides a
+change to the specification (`AGENTS.md` § Operating mode).
+
+### Merging
+
+Merged by the owner with `--no-ff`. **Not squashed.**
+
+Squashing is the usual default and it is the wrong one here. This project's thesis is that
+the *process* is the deliverable (`08-AI-WORKFLOW.md`), and the implement → review → fix
+loop is only visible in history if the individual commits survive. A squashed branch
+records that code arrived, not how it was gated.
+
+### Merge checklist
+
+The owner merges only when all of these hold:
+
+- `pnpm verify` is green on the branch
+- `/phase-review` reports no unresolved findings
+- The branch stayed inside the file scope its task declared
+- The checklist in `.github/pull_request_template.md` passes — it is the review checklist
+  now, and becomes a literal PR template in Phase 8
+- No roadmap checkbox was ticked (only `/phase-done` ticks)
+
+### Correctness-critical branches
+
+Anything touching `assessment`, `attempts`, `scoring` or `certificates` needs a **second
+reviewer on a different model** before step 5. Record which model reviewed it in the merge
+commit body:
+
+```
+Reviewed-by: reviewer (sonnet-5)
+Reviewed-by: reviewer (grok-4.5)   # second model, correctness-critical
+```
+
+An unreviewed correctness-critical branch does not merge, however small the diff.
 
 ## Backups and restore
 
