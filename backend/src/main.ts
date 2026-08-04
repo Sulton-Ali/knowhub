@@ -6,8 +6,11 @@ import helmet from 'helmet';
 
 import { AppModule } from './app.module';
 import type { Env } from './config/env.schema';
+import { loadInfraEnvFiles } from './config/infra-env';
 
 export async function bootstrapApi(): Promise<void> {
+  loadInfraEnvFiles();
+
   const app = await NestFactory.create(AppModule, { bufferLogs: true });
 
   const config = app.get(ConfigService<Env, true>);

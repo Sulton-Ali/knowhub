@@ -1,20 +1,15 @@
 import { Global, Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
-import { join } from 'node:path';
 
+import { getInfraEnvFilePaths } from './infra-env';
 import { parseEnv } from './env.schema';
-
-const envFilePath = [
-  join(__dirname, '..', '..', '..', 'infra', '.env'),
-  join(__dirname, '..', '..', '..', 'infra', '.env.example'),
-];
 
 @Global()
 @Module({
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,
-      envFilePath,
+      envFilePath: getInfraEnvFilePaths(),
       validate: (config) => parseEnv(config as Record<string, unknown>),
     }),
   ],

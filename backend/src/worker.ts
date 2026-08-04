@@ -1,18 +1,22 @@
 import 'reflect-metadata';
 
+import { type INestApplicationContext } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 
 import { AppModule } from './app.module';
-import { parseEnv } from './config/env.schema';
+import { loadInfraEnvFiles } from './config/infra-env';
 
-export async function bootstrapWorker(): Promise<void> {
-  parseEnv(process.env as Record<string, unknown>);
+export async function bootstrapWorker(): Promise<INestApplicationContext> {
+  loadInfraEnvFiles();
 
   const app = await NestFactory.createApplicationContext(AppModule, {
     bufferLogs: true,
   });
 
   app.enableShutdownHooks();
+  return app;
 }
 
-void bootstrapWorker();
+if (require.main === module) {
+  void bootstrapWorker();
+}
