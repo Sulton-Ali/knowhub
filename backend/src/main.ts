@@ -7,6 +7,7 @@ import helmet from 'helmet';
 import { AppModule } from './app.module';
 import type { Env } from './config/env.schema';
 import { loadInfraEnvFiles } from './config/infra-env';
+import { routesOutsideV1Prefix } from './http-routes-outside-v1';
 
 export async function bootstrapApi(): Promise<void> {
   loadInfraEnvFiles();
@@ -16,7 +17,7 @@ export async function bootstrapApi(): Promise<void> {
   const config = app.get(ConfigService<Env, true>);
   const corsOrigins = config.get('CORS_ORIGINS', { infer: true });
 
-  app.setGlobalPrefix('v1');
+  app.setGlobalPrefix('v1', { exclude: [...routesOutsideV1Prefix] });
   app.use(helmet());
   app.enableCors({
     origin: corsOrigins,
