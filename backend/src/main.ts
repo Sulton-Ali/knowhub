@@ -19,6 +19,8 @@ export async function bootstrapApi(): Promise<void> {
   const corsOrigins = config.get('CORS_ORIGINS', { infer: true });
 
   app.setGlobalPrefix('v1', { exclude: [...routesOutsideV1Prefix] });
+  // Single reverse-proxy hop (Caddy on the VPS — docs/07-DEVOPS.md § Caddy).
+  app.getHttpAdapter().getInstance().set('trust proxy', 1);
   app.useGlobalFilters(new ApiExceptionFilter());
   app.use(helmet());
   app.enableCors({
