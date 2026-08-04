@@ -54,39 +54,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-
-      # The answer-secrecy and deadline-enforcement tests (docs/06-ROADMAP.md Phase 5)
-      # must exist and must never be skipped. Disabling them silently would remove the
-      # only automated protection over the correctness-critical path.
-      - name: Correctness-critical tests are not skipped
-        run: |
-          set -euo pipefail
-          if [ -d backend/src/attempts ]; then
-            if grep -rnE '\.(skip|todo)\(' backend/src/attempts backend/src/assessment 2>/dev/null; then
-              echo "::error::Skipped test found in a correctness-critical module."
-              exit 1
-            fi
-          fi
-
-      # docs/07-DEVOPS.md § Secrets — .env.example and the Zod env schema must not drift.
-      - name: Env template matches the env schema
-        run: |
-          set -euo pipefail
-          schema=backend/src/config/env.schema.ts
-          [ -f "$schema" ] || { echo "env schema not created yet — skipping"; exit 0; }
-          missing=0
-          while IFS= read -r key; do
-            grep -q "\b$key\b" "$schema" || { echo "::error::$key is in .env.example but missing from $schema"; missing=1; }
-          done < <(grep -oE '^[A-Z][A-Z0-9_]*=' infra/.env.example | tr -d '=')
-          exit $missing
-
-      - name: No npm or yarn lockfiles
-        run: |
-          set -euo pipefail
-          if ls package-lock.json yarn.lock 2>/dev/null | grep -q .; then
-            echo "::error::pnpm is the package manager (AGENTS.md). Remove the stray lockfile."
-            exit 1
-          fi
+      # Same script as `pnpm verify` — do not duplicate logic here (docs/07-DEVOPS.md § The gate).
+      - name: Run scripts/guards.sh
+        run: bash scripts/guards.sh
 
   build:
     name: Build all apps
