@@ -34,12 +34,12 @@ function defaultCodeForStatus(status: number): ErrorCodeType {
       return ErrorCode.ACCESS_DENIED;
     case HttpStatus.NOT_FOUND:
       return ErrorCode.NOT_FOUND;
+    // 409 and 422 map to many catalogue codes — throw sites must set `code` explicitly.
     case HttpStatus.CONFLICT:
-      return ErrorCode.SLUG_TAKEN;
+    case HttpStatus.UNPROCESSABLE_ENTITY:
+      return ErrorCode.INTERNAL_ERROR;
     case HttpStatus.GONE:
       return ErrorCode.ATTEMPT_DEADLINE_PASSED;
-    case HttpStatus.UNPROCESSABLE_ENTITY:
-      return ErrorCode.TEST_NOT_AVAILABLE;
     case HttpStatus.TOO_MANY_REQUESTS:
       return ErrorCode.RATE_LIMITED;
     default:
@@ -49,47 +49,31 @@ function defaultCodeForStatus(status: number): ErrorCodeType {
 
 type ValidationField = { path: string; code: string };
 
-function validationFieldsFromMessages(messages: string[]): ValidationField[] {
-  return messages.map((message, index) => ({
-    path: String(index),
-    code: message,
-  }));
-}
-
 function extractValidationFields(response: unknown): ValidationField[] | undefined {
   if (!response || typeof response !== 'object') {
     return undefined;
   }
   const record = response as Record<string, unknown>;
   const fields = record['fields'];
-  if (Array.isArray(fields)) {
-    const parsed: ValidationField[] = [];
-    for (const field of fields) {
-      if (
-        field &&
-        typeof field === 'object' &&
-        typeof (field as { path?: unknown }).path === 'string' &&
-        typeof (field as { code?: unknown }).code === 'string'
-      ) {
-        parsed.push({
-          path: (field as { path: string }).path,
-          code: (field as { code: string }).code,
-        });
-      }
-    }
-    if (parsed.length > 0) {
-      return parsed;
+  if (!Array.isArray(fields)) {
+    return undefined;
+  }
+  const parsed: ValidationField[] = [];
+  for (const field of fields) {
+    if (
+      field &&
+      typeof field === 'object' &&
+      typeof (field as { path?: unknown }).path === 'string' &&
+      typeof (field as { code?: unknown }).code === 'string'
+    ) {
+      parsed.push({
+        path: (field as { path: string }).path,
+        code: (field as { code: string }).code,
+      });
     }
   }
-  const message = record['message'];
-  if (Array.isArray(message)) {
-    const strings = message.filter((m): m is string => typeof m === 'string');
-    if (strings.length > 0) {
-      return validationFieldsFromMessages(strings);
-    }
-  }
-  if (typeof message === 'string') {
-    return [{ path: '_', code: message }];
+  if (parsed.length > 0) {
+    return parsed;
   }
   return undefined;
 }

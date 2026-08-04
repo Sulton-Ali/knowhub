@@ -28,4 +28,9 @@ describe('resolveRequestLocale', () => {
   it('falls back to uz for unsupported languages', () => {
     expect(resolveRequestLocale('fr, de, ja')).toBe('uz');
   });
+
+  it('skips languages with q=0', () => {
+    expect(resolveRequestLocale('en;q=0, ru')).toBe('ru');
+    expect(resolveRequestLocale('en;q=0')).toBe('uz');
+  });
 });

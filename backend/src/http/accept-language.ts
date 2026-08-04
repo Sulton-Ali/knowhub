@@ -35,7 +35,9 @@ export function resolveRequestLocale(acceptLanguageHeader: string | undefined): 
         q = Number.parseFloat(match[1] ?? '1');
       }
     }
-    candidates.push({ tag, q });
+    if (q > 0) {
+      candidates.push({ tag, q });
+    }
   }
 
   candidates.sort((a, b) => b.q - a.q);

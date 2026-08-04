@@ -12,6 +12,7 @@ import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { ApiExceptionFilter } from './api-exception.filter';
+import { InvalidCursorError } from './cursor-pagination';
 import { HttpModule } from './http.module';
 
 @Controller('http-test')
@@ -39,6 +40,30 @@ class HttpTestController {
   @Get('boom')
   boom() {
     throw new Error('secret stack detail');
+  }
+
+  @Get('conflict')
+  conflict() {
+    throw new HttpException('Resource conflict', HttpStatus.CONFLICT);
+  }
+
+  @Get('zod-validation')
+  zodValidation() {
+    throw new HttpException(
+      {
+        code: ErrorCode.VALIDATION_FAILED,
+        fields: [
+          { path: 'email', code: 'INVALID_EMAIL' },
+          { path: 'dateOfBirth', code: 'MUST_BE_PAST_DATE' },
+        ],
+      },
+      HttpStatus.BAD_REQUEST,
+    );
+  }
+
+  @Get('bad-cursor')
+  badCursor() {
+    throw new InvalidCursorError('Cursor is not valid base64url JSON.');
   }
 }
 
@@ -78,15 +103,42 @@ describe('ApiExceptionFilter', () => {
     expect(parsed.error.message).toMatch(/not found/i);
   });
 
-  it('maps validation failures to VALIDATION_FAILED with fields', async () => {
+  it('maps Nest ValidationPipe-style errors to VALIDATION_FAILED without prose field codes', async () => {
     const response = await request(app.getHttpServer()).get('/http-test/validation');
 
     expect(response.status).toBe(400);
     const parsed = apiErrorEnvelopeSchema.parse(response.body);
     expect(parsed.error.code).toBe('VALIDATION_FAILED');
-    expect(parsed.error.details?.['fields']).toEqual(
-      expect.arrayContaining([expect.objectContaining({ path: expect.any(String) })]),
-    );
+    expect(parsed.error.details).toBeUndefined();
+  });
+
+  it('includes machine-readable fields when the exception carries them', async () => {
+    const response = await request(app.getHttpServer()).get('/http-test/zod-validation');
+
+    expect(response.status).toBe(400);
+    const parsed = apiErrorEnvelopeSchema.parse(response.body);
+    expect(parsed.error.code).toBe('VALIDATION_FAILED');
+    expect(parsed.error.details?.['fields']).toEqual([
+      { path: 'email', code: 'INVALID_EMAIL' },
+      { path: 'dateOfBirth', code: 'MUST_BE_PAST_DATE' },
+    ]);
+  });
+
+  it('does not guess a domain code for 409 without an explicit code', async () => {
+    const response = await request(app.getHttpServer()).get('/http-test/conflict');
+
+    expect(response.status).toBe(409);
+    const parsed = apiErrorEnvelopeSchema.parse(response.body);
+    expect(parsed.error.code).toBe('INTERNAL_ERROR');
+  });
+
+  it('maps InvalidCursorError to VALIDATION_FAILED with INVALID_CURSOR on cursor', async () => {
+    const response = await request(app.getHttpServer()).get('/http-test/bad-cursor');
+
+    expect(response.status).toBe(400);
+    const parsed = apiErrorEnvelopeSchema.parse(response.body);
+    expect(parsed.error.code).toBe('VALIDATION_FAILED');
+    expect(parsed.error.details?.['fields']).toEqual([{ path: 'cursor', code: 'INVALID_CURSOR' }]);
   });
 
   it('never leaks stack traces for unknown errors', async () => {
