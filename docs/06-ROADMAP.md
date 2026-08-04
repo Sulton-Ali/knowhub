@@ -26,13 +26,23 @@ project's actual thesis; skimping here is how AI-native turns into AI-flavoured 
 - [ ] `.mcp.json` — context7 wired; postgres MCP added once Phase 1 has a live database
 - [ ] `infra/docker-compose.yml` — postgres, redis, meilisearch, minio, mailpit, otel-collector
 - [ ] `pnpm` workspace, Prettier, ESLint, TypeScript 6.0.x base config
-- [ ] GitHub Actions: lint → typecheck → test on every PR, required to merge
-- [ ] Conventional-commit enforcement and PR template
+- [ ] `pnpm verify` — the gate: format → lint → typecheck → test → guards, in one command
+- [ ] `scripts/guards.sh` — the non-negotiable checks, called by **both** the gate and `ci.yml`
+- [ ] Conventional-commit enforcement (local `commit-msg` hook) and PR template
 - [ ] Decide and record the branch/PR protocol for agent-authored work
+- [ ] Every Docker image pinned to an exact tag — no `:latest` anywhere
+
+**CI is deliberately deferred to Phase 8.** `.github/workflows/ci.yml` is written and stays
+in the repo, but it is **dormant**: there is no remote, and nothing runs it. Until Phase 8
+the gate is `pnpm verify` on the local machine, and it is the same set of checks the
+workflow will run when it is switched on. Turning CI on early would mean maintaining a
+pipeline against an empty repo for eight phases; running the identical gate locally costs
+nothing and keeps the guarantee. See `07-DEVOPS.md` § CI/CD.
 
 **Done when:** `docker compose up` from `infra/` brings up every dependency healthy on a
-clean machine, CI runs green on an empty PR, and a fresh agent given only `AGENTS.md`
-can state which phase is current and what it may touch — without being told.
+clean machine, `pnpm verify` runs green from a clean checkout, a commit message that is
+not a Conventional Commit is rejected by the hook, and a fresh agent given only
+`AGENTS.md` can state which phase is current and what it may touch — without being told.
 
 ---
 
@@ -166,7 +176,7 @@ here as non-negotiable.
 - [ ] **Integration test: two concurrent start requests produce exactly one attempt**
 - [ ] **Integration test: a replayed submit awards points exactly once**
 
-**Done when:** all four bolded tests pass in CI, a student can take a test end to end and
+**Done when:** all four bolded tests pass in the gate (`pnpm verify`), a student can take a test end to end and
 see a per-question review, and killing the browser mid-attempt and reopening it restores
 the identical paper with the correct remaining time.
 
@@ -225,6 +235,8 @@ actor.
 - [ ] Library and search
 - [ ] Deep links to content, tests and certificate verification
 - [ ] EAS Build profiles for development, preview and production
+- [ ] **Turn CI/CD on.** Push to GitHub, activate the dormant `ci.yml`, make `quality` and
+      `guards` required status checks on `main`, wire `deploy-api.yml` secrets
 - [ ] Production deploy: Netlify (web + admin), Docker Compose on the VPS, Caddy TLS
 - [ ] Backups: nightly `pg_dump` and MinIO sync, with a **restore drill actually performed**
 - [ ] Observability: OTel traces, Prometheus metrics, Loki logs, Grafana dashboards, alerts

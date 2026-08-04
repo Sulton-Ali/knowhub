@@ -14,7 +14,7 @@ multi-application product?*
 
 | Role | Model | Does | Never does |
 |---|---|---|---|
-| **Owner** (human) | — | Sets scope, approves architecture, accepts or rejects phases, resolves ambiguity, owns every merge | Write production code |
+| **Owner** (human) | — | Sets scope, approves architecture, resolves ambiguity, approves dependencies, accepts or rejects a closed phase | Write production code; run the loop by hand. Merging is delegated to agents |
 | **Orchestrator** | Opus 5 / Grok 4.5 | Reads the roadmap, decomposes a phase into tasks, assembles the *minimum* context per task, dispatches, sequences, integrates | Implement. An orchestrator that starts coding has stopped orchestrating |
 | **Implementer** | Sonnet 5 / Composer 2.5 | Writes code and tests for exactly one scoped task | Touch files outside its brief; tick roadmap boxes; merge |
 | **Reviewer** | Sonnet 5 (different session) | Reviews a diff against the docs and the phase bar; reports findings | Fix what it finds — a reviewer that edits has reviewed its own work |
@@ -39,7 +39,7 @@ flowchart TD
   G --> H{Findings?}
   H -->|yes| I[Report to owner → owner decides → implementer fixes]
   I --> G
-  H -->|no| J[Owner reviews and merges]
+  H -->|no| J["Third session runs the merge checklist<br/>and merges --no-ff"]
   J --> K{All tasks done?}
   K -->|no| E
   K -->|yes| L["/phase-done — verify the Done-when bar<br/>then tick the boxes"]
@@ -70,8 +70,10 @@ task, not in the agent.
 
 These are enforced in `AGENTS.md` and are non-negotiable.
 
-1. **No agent merges its own work.** Reviewer and implementer are separate sessions.
-   The owner merges.
+1. **No agent merges its own work.** Reviewer and implementer are separate sessions, and
+   the merge is performed by a third session that wrote none of the diff. Agents merge —
+   the owner delegated that on 2026-08-04 — but never their own code. What makes the gate
+   real is the separation of sessions, not the presence of a human at the end of it.
 2. **Reviewers report; they never fix.** A reviewer that edits has reviewed itself.
 3. **The docs are the specification.** Code disagreeing with `docs/` is a bug in the
    code — unless the owner rules the doc wrong, in which case the doc is fixed *first*,
