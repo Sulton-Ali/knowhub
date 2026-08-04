@@ -15,6 +15,13 @@
       "when": 1785845558095,
       "tag": "0001_clammy_havok",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1785847649402,
+      "tag": "0002_wise_human_torch",
+      "breakpoints": true
     }
   ]
 }
