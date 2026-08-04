@@ -1,0 +1,33 @@
+{
+  "common": {
+    "appName": "KnowHub",
+    "languageSwitcher": {
+      "label": "Язык",
+      "uz": "Oʻzbekcha",
+      "ru": "Русский",
+      "en": "English"
+    }
+  },
+  "errors": {
+    "VALIDATION_FAILED": "Данные запроса неверны.",
+    "INVALID_RICH_TEXT": "Формат текста не разрешён.",
+    "INVALID_VIDEO_URL": "Неверная ссылка на видео.",
+    "UNAUTHENTICATED": "Нужно войти в систему.",
+    "EMAIL_NOT_VERIFIED": "Email не подтверждён.",
+    "NOT_OWNER": "Нет прав на это действие.",
+    "TEACHER_NOT_VERIFIED": "Заявка преподавателя ещё не одобрена.",
+    "ACCESS_DENIED": "Доступ запрещён.",
+    "NOT_FOUND": "Не найдено.",
+    "ATTEMPT_ALREADY_ACTIVE": "Для этого теста уже есть активная попытка.",
+    "ATTEMPT_ALREADY_SUBMITTED": "Попытка уже отправлена.",
+    "DUPLICATE_LIBRARY_URL": "Эта ссылка уже в библиотеке.",
+    "SLUG_TAKEN": "Этот slug уже используется.",
+    "ATTEMPT_DEADLINE_PASSED": "Время попытки истекло.",
+    "MAX_ATTEMPTS_REACHED": "Лимит попыток исчерпан.",
+    "TEST_NOT_AVAILABLE": "Тест сейчас недоступен.",
+    "POOL_TOO_SMALL": "Недостаточно вопросов.",
+    "MISSING_TRANSLATION": "Нет необходимого перевода.",
+    "RATE_LIMITED": "Слишком много запросов. Подождите.",
+    "INTERNAL_ERROR": "Внутренняя ошибка. Попробуйте позже."
+  }
+}

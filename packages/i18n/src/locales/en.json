@@ -1,0 +1,33 @@
+{
+  "common": {
+    "appName": "KnowHub",
+    "languageSwitcher": {
+      "label": "Language",
+      "uz": "Oʻzbekcha",
+      "ru": "Русский",
+      "en": "English"
+    }
+  },
+  "errors": {
+    "VALIDATION_FAILED": "The request data is invalid.",
+    "INVALID_RICH_TEXT": "Text format is not allowed.",
+    "INVALID_VIDEO_URL": "Video link is invalid.",
+    "UNAUTHENTICATED": "You need to sign in.",
+    "EMAIL_NOT_VERIFIED": "Email is not verified.",
+    "NOT_OWNER": "You cannot perform this action.",
+    "TEACHER_NOT_VERIFIED": "Teacher application is not approved yet.",
+    "ACCESS_DENIED": "Access denied.",
+    "NOT_FOUND": "Not found.",
+    "ATTEMPT_ALREADY_ACTIVE": "An active attempt already exists for this test.",
+    "ATTEMPT_ALREADY_SUBMITTED": "This attempt was already submitted.",
+    "DUPLICATE_LIBRARY_URL": "This link is already in the library.",
+    "SLUG_TAKEN": "This slug is already in use.",
+    "ATTEMPT_DEADLINE_PASSED": "The attempt deadline has passed.",
+    "MAX_ATTEMPTS_REACHED": "Maximum attempts reached.",
+    "TEST_NOT_AVAILABLE": "This test is not available right now.",
+    "POOL_TOO_SMALL": "Not enough questions available.",
+    "MISSING_TRANSLATION": "Required translation is missing.",
+    "RATE_LIMITED": "Too many requests. Please wait.",
+    "INTERNAL_ERROR": "Internal error. Please try again later."
+  }
+}

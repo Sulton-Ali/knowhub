@@ -1,0 +1,33 @@
+{
+  "common": {
+    "appName": "KnowHub",
+    "languageSwitcher": {
+      "label": "Til",
+      "uz": "Oʻzbekcha",
+      "ru": "Русский",
+      "en": "English"
+    }
+  },
+  "errors": {
+    "VALIDATION_FAILED": "Soʻrov maʼlumotlari notoʻgʻri.",
+    "INVALID_RICH_TEXT": "Matn formati ruxsat etilmagan.",
+    "INVALID_VIDEO_URL": "Video havolasi notoʻgʻri.",
+    "UNAUTHENTICATED": "Tizimga kirishingiz kerak.",
+    "EMAIL_NOT_VERIFIED": "Email tasdiqlanmagan.",
+    "NOT_OWNER": "Bu amalni bajarish huquqi yoʻq.",
+    "TEACHER_NOT_VERIFIED": "Oʻqituvchi arizasi hali tasdiqlanmagan.",
+    "ACCESS_DENIED": "Kirish huquqi yoʻq.",
+    "NOT_FOUND": "Topilmadi.",
+    "ATTEMPT_ALREADY_ACTIVE": "Bu test uchun faol urinish mavjud.",
+    "ATTEMPT_ALREADY_SUBMITTED": "Urinish allaqachon yuborilgan.",
+    "DUPLICATE_LIBRARY_URL": "Bu havola kutubxonada allaqachon bor.",
+    "SLUG_TAKEN": "Bu slug allaqachon ishlatilgan.",
+    "ATTEMPT_DEADLINE_PASSED": "Urinish muddati tugagan.",
+    "MAX_ATTEMPTS_REACHED": "Urinishlar limiti tugagan.",
+    "TEST_NOT_AVAILABLE": "Test hozir mavjud emas.",
+    "POOL_TOO_SMALL": "Savollar yetarli emas.",
+    "MISSING_TRANSLATION": "Tarjima yetishmayapti.",
+    "RATE_LIMITED": "Juda koʻp soʻrov. Biroz kuting.",
+    "INTERNAL_ERROR": "Ichki xato. Keyinroq urinib koʻring."
+  }
+}
