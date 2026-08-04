@@ -46,37 +46,56 @@ make delegation safe:
 words, explain jargon the first time it appears. Docs, code and comments stay in normal
 technical English.
 
+## Karpathy guidelines (compact)
+
+Behavioral defaults derived from [Andrej Karpathy's observations on LLM coding
+pitfalls](https://x.com/karpathy/status/2015883857489522876). Bias: caution over speed;
+for trivial tasks, use judgment. These reinforce the operating mode above — they do not
+override `docs/` or the hard rules below.
+
+1. **Think before coding.** State assumptions; if unsure, ask. Surface multiple
+   interpretations and tradeoffs — do not pick silently. Name confusion and stop.
+2. **Simplicity first.** Minimum code that solves the ask. No speculative features,
+   single-use abstractions, or unrequested flexibility. If it could be a third of the
+   size, rewrite it.
+3. **Surgical changes.** Touch only what the task requires. Match existing style. Do not
+   "improve" adjacent code. Clean up only orphans _your_ change created; mention other
+   dead code, do not delete it.
+4. **Goal-driven execution.** Turn the ask into a checkable outcome (tests, commands,
+   Done-when behaviour). Plan multi-step work as step → verify. Loop until the check
+   passes — weak goals ("make it work") are not done.
+
 ## Docs map
 
-| Doc | Contents | Read it before... |
-|---|---|---|
-| `docs/01-OVERVIEW.md` | Pitch, personas, user stories, definition of done | Touching product scope or feature intent |
-| `docs/02-TECH-STACK.md` | Pinned versions and rationale | Adding, bumping or importing any dependency |
-| `docs/03-ARCHITECTURE.md` | Module map, key flows, **ADR-001…009** | Designing anything cross-cutting |
-| `docs/04-DATA-MODEL.md` | Full schema, indexes, agent rules | Any DB or migration work |
-| `docs/05-API.md` | REST contract, errors, pagination, auth | Adding or changing an endpoint |
-| `docs/06-ROADMAP.md` | **Living state** — the first phase with unchecked boxes is the current phase | Anything at all |
-| `docs/07-DEVOPS.md` | Local stack, the `pnpm verify` gate, **branch/PR protocol**, CI/CD, Caddy, CSP, backups, runbook | Infra or security work, and **before creating any branch** |
-| `docs/08-AI-WORKFLOW.md` | The agent fleet, the loop, context discipline, failure modes | Orchestrating or dispatching other agents |
+| Doc                       | Contents                                                                                         | Read it before...                                          |
+| ------------------------- | ------------------------------------------------------------------------------------------------ | ---------------------------------------------------------- |
+| `docs/01-OVERVIEW.md`     | Pitch, personas, user stories, definition of done                                                | Touching product scope or feature intent                   |
+| `docs/02-TECH-STACK.md`   | Pinned versions and rationale                                                                    | Adding, bumping or importing any dependency                |
+| `docs/03-ARCHITECTURE.md` | Module map, key flows, **ADR-001…009**                                                           | Designing anything cross-cutting                           |
+| `docs/04-DATA-MODEL.md`   | Full schema, indexes, agent rules                                                                | Any DB or migration work                                   |
+| `docs/05-API.md`          | REST contract, errors, pagination, auth                                                          | Adding or changing an endpoint                             |
+| `docs/06-ROADMAP.md`      | **Living state** — the first phase with unchecked boxes is the current phase                     | Anything at all                                            |
+| `docs/07-DEVOPS.md`       | Local stack, the `pnpm verify` gate, **branch/PR protocol**, CI/CD, Caddy, CSP, backups, runbook | Infra or security work, and **before creating any branch** |
+| `docs/08-AI-WORKFLOW.md`  | The agent fleet, the loop, context discipline, failure modes                                     | Orchestrating or dispatching other agents                  |
 
 ## Stack (condensed)
 
 `docs/02-TECH-STACK.md` is the authority — this is a quick-reference, not a substitute.
 Versions verified 2026-08-04.
 
-| Layer | Choice |
-|---|---|
-| Backend | Node 24.19 LTS · NestJS 11.1.28 · TypeScript 6.0.x strict · Drizzle 0.45.2 · Zod 4.4.3 |
+| Layer    | Choice                                                                                            |
+| -------- | ------------------------------------------------------------------------------------------------- |
+| Backend  | Node 24.19 LTS · NestJS 11.1.28 · TypeScript 6.0.x strict · Drizzle 0.45.2 · Zod 4.4.3            |
 | Database | PostgreSQL 18.4 — `pg_trgm`, `unaccent`, `citext`, `pgcrypto`. **System of record. No pgvector.** |
-| Search | Meilisearch v1.52 + `meilisearch` 0.60 — **derived index, never a source of truth** (ADR-002) |
-| Jobs | BullMQ 6.0.6 + Redis 8.10 |
-| Auth | better-auth 1.6.25 — owns `auth_*` tables (ADR-003) |
-| Storage | MinIO (S3 API) · sharp 0.35.3 for derivatives |
-| Email | Resend 6.18.1 + React Email |
-| Web | Angular 22.1.0 — `web/` **SSR** (Tailwind 4.3 + CDK), `admin/` **SPA** (Angular Material 22) |
-| i18n | Transloco 8.4 (web) · i18next 26.3 (mobile) · shared JSON in `packages/i18n` |
-| Mobile | Expo SDK 57.0.9 (RN 0.86.2), NativeWind 4.2 — **students only** |
-| Hosting | Netlify (both Angular apps) · Docker Compose on an 8 GB VPS · Caddy 2.11 |
+| Search   | Meilisearch v1.52 + `meilisearch` 0.60 — **derived index, never a source of truth** (ADR-002)     |
+| Jobs     | BullMQ 6.0.6 + Redis 8.10                                                                         |
+| Auth     | better-auth 1.6.25 — owns `auth_*` tables (ADR-003)                                               |
+| Storage  | MinIO (S3 API) · sharp 0.35.3 for derivatives                                                     |
+| Email    | Resend 6.18.1 + React Email                                                                       |
+| Web      | Angular 22.1.0 — `web/` **SSR** (Tailwind 4.3 + CDK), `admin/` **SPA** (Angular Material 22)      |
+| i18n     | Transloco 8.4 (web) · i18next 26.3 (mobile) · shared JSON in `packages/i18n`                      |
+| Mobile   | Expo SDK 57.0.9 (RN 0.86.2), NativeWind 4.2 — **students only**                                   |
+| Hosting  | Netlify (both Angular apps) · Docker Compose on an 8 GB VPS · Caddy 2.11                          |
 
 **TypeScript is 6.0.x, not 7.** `@angular/compiler-cli@22.1.0` requires
 `typescript >=6.0 <6.1`. TS 7 will not compile the Angular apps. Do not "upgrade" it.
