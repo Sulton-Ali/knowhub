@@ -1,0 +1,38 @@
+import { describe, expect, it } from 'vitest';
+
+import { DOCUMENTED_ERROR_CODES, ErrorCode } from '../src/error-code.js';
+
+/** Canonical list from docs/05-API.md § Error code catalogue (keep in sync with the doc). */
+const API_DOC_ERROR_CODES = [
+  'VALIDATION_FAILED',
+  'INVALID_RICH_TEXT',
+  'INVALID_VIDEO_URL',
+  'UNAUTHENTICATED',
+  'EMAIL_NOT_VERIFIED',
+  'NOT_OWNER',
+  'TEACHER_NOT_VERIFIED',
+  'ACCESS_DENIED',
+  'NOT_FOUND',
+  'ATTEMPT_ALREADY_ACTIVE',
+  'ATTEMPT_ALREADY_SUBMITTED',
+  'DUPLICATE_LIBRARY_URL',
+  'SLUG_TAKEN',
+  'ATTEMPT_DEADLINE_PASSED',
+  'MAX_ATTEMPTS_REACHED',
+  'TEST_NOT_AVAILABLE',
+  'POOL_TOO_SMALL',
+  'MISSING_TRANSLATION',
+  'RATE_LIMITED',
+  'INTERNAL_ERROR',
+] as const;
+
+describe('ErrorCode catalogue', () => {
+  it('matches every code documented in 05-API.md', () => {
+    expect([...DOCUMENTED_ERROR_CODES]).toEqual([...API_DOC_ERROR_CODES]);
+  });
+
+  it('ErrorCode const object covers every documented code', () => {
+    const fromConst = Object.values(ErrorCode);
+    expect(fromConst.sort()).toEqual([...API_DOC_ERROR_CODES].sort());
+  });
+});

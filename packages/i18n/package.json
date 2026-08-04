@@ -1,0 +1,33 @@
+{
+  "name": "@knowhub/i18n",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/src/index.d.ts",
+      "import": "./dist/src/index.js"
+    },
+    "./uz.json": "./uz.json",
+    "./ru.json": "./ru.json",
+    "./en.json": "./en.json"
+  },
+  "files": [
+    "dist",
+    "uz.json",
+    "ru.json",
+    "en.json"
+  ],
+  "scripts": {
+    "prepare": "pnpm run build",
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@knowhub/contracts": "workspace:*"
+  },
+  "devDependencies": {
+    "vitest": "4.1.10"
+  }
+}
