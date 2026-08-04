@@ -50,3 +50,9 @@ TypeScript 7 exists but `@angular/compiler-cli@22.1.0` requires `>=6.0 <6.1`. Do
 Scope changes · new dependencies · new or reversed ADRs · destructive migrations ·
 auth, rate limits, CSP, CORS · answer secrecy or attempt timing · anything costing money
 or reaching a real user.
+
+## Cursor model harness
+
+This session is in **Cursor**. Dispatch subagents as **Grok 4.5** or **Composer 2.5**
+only — never Opus, Sonnet or Haiku. Role defaults: orchestrator/reviewer → Grok 4.5;
+implementer/scribe/db → Composer 2.5. See `docs/08-AI-WORKFLOW.md` § The fleet.

@@ -12,18 +12,24 @@ multi-application product?_
 
 ## The fleet
 
-| Role              | Model                        | Does                                                                                                                          | Never does                                                                  |
-| ----------------- | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| **Owner** (human) | —                            | Sets scope, approves architecture, resolves ambiguity, approves dependencies, accepts or rejects a closed phase               | Write production code; run the loop by hand. Merging is delegated to agents |
-| **Orchestrator**  | Opus 5 / Grok 4.5            | Reads the roadmap, decomposes a phase into tasks, assembles the _minimum_ context per task, dispatches, sequences, integrates | Implement. An orchestrator that starts coding has stopped orchestrating     |
-| **Implementer**   | Sonnet 5 / Composer 2.5      | Writes code and tests for exactly one scoped task                                                                             | Touch files outside its brief; tick roadmap boxes; merge                    |
-| **Reviewer**      | Sonnet 5 (different session) | Reviews a diff against the docs and the phase bar; reports findings                                                           | Fix what it finds — a reviewer that edits has reviewed its own work         |
-| **Scribe**        | Haiku 4.5 / Composer 2.5     | Bulk reads, searches, file moves, formatting, changelogs, commit messages                                                     | Make a design decision                                                      |
-| **DB agent**      | Sonnet 5                     | Drizzle schema edits, generated migrations, seed data                                                                         | Hand-write SQL migrations; run a destructive migration                      |
+| Role              | Claude Code              | Cursor                       | Does                                                                                                                          | Never does                                                                  |
+| ----------------- | ------------------------ | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| **Owner** (human) | —                        | —                            | Sets scope, approves architecture, resolves ambiguity, approves dependencies, accepts or rejects a closed phase               | Write production code; run the loop by hand. Merging is delegated to agents |
+| **Orchestrator**  | Opus 5                   | **Grok 4.5**                 | Reads the roadmap, decomposes a phase into tasks, assembles the _minimum_ context per task, dispatches, sequences, integrates | Implement. An orchestrator that starts coding has stopped orchestrating     |
+| **Implementer**   | Sonnet 5                 | **Composer 2.5**             | Writes code and tests for exactly one scoped task                                                                             | Touch files outside its brief; tick roadmap boxes; merge                    |
+| **Reviewer**      | Sonnet 5 (fresh session) | **Grok 4.5** (fresh session) | Reviews a diff against the docs and the phase bar; reports findings                                                           | Fix what it finds — a reviewer that edits has reviewed its own work         |
+| **Scribe**        | Haiku 4.5                | **Composer 2.5**             | Bulk reads, searches, file moves, formatting, changelogs, commit messages                                                     | Make a design decision                                                      |
+| **DB agent**      | Sonnet 5                 | **Composer 2.5**             | Drizzle schema edits, generated migrations, seed data                                                                         | Hand-write SQL migrations; run a destructive migration                      |
+
+**Harness rule.** The left column is for Claude Code; the right column is for Cursor.
+When the session is in **Cursor**, dispatch **only Grok 4.5 or Composer 2.5** — never
+Opus, Sonnet or Haiku. Pick the role's Cursor model from the table. For
+correctness-critical second review, the second pass must still be a _different_ model
+than the first (e.g. implementer Composer 2.5 → reviewers Grok 4.5, or swap).
 
 Model choice is a cost decision, not a status one. Bulk reading and mechanical edits go
-to Haiku — spending Opus tokens on reading forty files is waste, and the orchestrator's
-context is the scarce resource worth protecting.
+to the scribe model — spending orchestrator tokens on reading forty files is waste, and
+the orchestrator's context is the scarce resource worth protecting.
 
 ## The loop
 

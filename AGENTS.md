@@ -168,6 +168,10 @@ individually checked. Boxes are ticked exclusively by `/phase-done`.
 Correctness-critical modules — `assessment`, `attempts`, `scoring`, `certificates` —
 require a second reviewer on a different model.
 
+**Harness models — `08-AI-WORKFLOW.md` § The fleet.** Claude Code uses Opus / Sonnet /
+Haiku. **Cursor uses only Grok 4.5 or Composer 2.5** (never Claude models). Role defaults
+there: orchestrator and reviewer → Grok 4.5; implementer, scribe and db → Composer 2.5.
+
 **Branch and merge mechanics — `07-DEVOPS.md` § Branch and PR protocol.** Branch name,
 who opens it, where review findings go, and who merges. Read it before creating a branch.
 
