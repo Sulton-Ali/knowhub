@@ -19,7 +19,7 @@ export const RATE_LIMIT_AUTH = {
   signUpWindowMs: RATE_LIMIT_TTL_MS.oneHour,
 } as const;
 
-/** Applied via `@Throttle({ default: … })` when those routes exist. */
+/** Applied via named throttler decorators when those routes exist. */
 export const RATE_LIMIT_NAMED = {
   attemptSubmitPerMinute: 10,
   searchPerMinute: 30,

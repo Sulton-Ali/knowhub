@@ -1,22 +1,15 @@
 import type { Request } from 'express';
 
 /**
- * Client IP for rate limiting. Prefer the leftmost `X-Forwarded-For` hop when present
- * (API sits behind Caddy in production — see `docs/07-DEVOPS.md`).
+ * Client IP for rate limiting. Uses Express `req.ip`, which respects `trust proxy`
+ * (see `main.ts` — one hop behind Caddy per `docs/07-DEVOPS.md`).
  */
-export function getClientIp(req: Pick<Request, 'ip' | 'ips' | 'headers'>): string {
-  const forwarded = req.headers['x-forwarded-for'];
-  if (typeof forwarded === 'string' && forwarded.length > 0) {
-    const first = forwarded.split(',')[0]?.trim();
-    if (first) {
-      return first;
-    }
-  }
-  if (Array.isArray(forwarded) && forwarded[0]) {
-    return forwarded[0].trim();
+export function getClientIp(req: Pick<Request, 'ip' | 'ips'>): string {
+  if (typeof req.ip === 'string' && req.ip.length > 0) {
+    return req.ip;
   }
   if (req.ips.length > 0) {
     return req.ips[0] ?? 'unknown';
   }
-  return req.ip ?? 'unknown';
+  return 'unknown';
 }

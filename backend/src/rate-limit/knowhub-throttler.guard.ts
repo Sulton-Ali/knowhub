@@ -11,11 +11,22 @@ import {
   type ThrottlerStorage,
 } from '@nestjs/throttler';
 import { ErrorCode } from '@knowhub/contracts';
+import type { Request } from 'express';
 
 import { BETTER_AUTH } from '../auth/auth.constants';
 import type { KnowHubAuth } from '../auth/create-better-auth';
 import { API_ERROR_MESSAGES } from '../http/api-error-messages';
+import { buildRateLimitStorageKey } from './rate-limit-key';
 import { resolveDefaultRateLimitTracker, type RateLimitAwareRequest } from './rate-limit-request';
+
+function routePathForKey(req: Request): string {
+  if (typeof req.route?.path === 'string') {
+    return req.route.path;
+  }
+  const path = req.path ?? req.url ?? '';
+  const q = path.indexOf('?');
+  return q === -1 ? path : path.slice(0, q);
+}
 
 @Injectable()
 export class KnowHubThrottlerGuard extends ThrottlerGuard {
@@ -37,8 +48,8 @@ export class KnowHubThrottlerGuard extends ThrottlerGuard {
     tracker: string,
     throttlerName: string,
   ): string {
-    void context;
-    return `${throttlerName}:${tracker}`;
+    const req = context.switchToHttp().getRequest<Request>();
+    return buildRateLimitStorageKey(throttlerName, tracker, routePathForKey(req));
   }
 
   protected override async throwThrottlingException(

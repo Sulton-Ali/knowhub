@@ -7,10 +7,11 @@ import type Redis from 'ioredis';
 import { BETTER_AUTH } from '../auth/auth.constants';
 import type { KnowHubAuth } from '../auth/create-better-auth';
 import type { Env } from '../config/env.schema';
-import { RATE_LIMIT_DEFAULT, RATE_LIMIT_TTL_MS } from './rate-limit.constants';
+import { RATE_LIMIT_DEFAULT, RATE_LIMIT_NAMED, RATE_LIMIT_TTL_MS } from './rate-limit.constants';
 import { resolveAuthenticatedUserId, type RateLimitAwareRequest } from './rate-limit-request';
 import { RedisThrottlerStorage } from './redis-throttler.storage';
 import { RATE_LIMIT_REDIS } from './rate-limit-redis.constants';
+import { shouldSkipDefaultThrottler, shouldSkipNamedThrottler } from './rate-limit-throttler-skip';
 
 @Injectable()
 export class RateLimitThrottlerOptionsFactory {
@@ -41,6 +42,25 @@ export class RateLimitThrottlerOptionsFactory {
               ? RATE_LIMIT_DEFAULT.authenticatedPerMinute
               : RATE_LIMIT_DEFAULT.anonymousPerMinute;
           },
+          skipIf: shouldSkipDefaultThrottler,
+        },
+        {
+          name: 'search',
+          ttl: RATE_LIMIT_TTL_MS.oneMinute,
+          limit: RATE_LIMIT_NAMED.searchPerMinute,
+          skipIf: (context) => shouldSkipNamedThrottler(context, 'search'),
+        },
+        {
+          name: 'attemptSubmit',
+          ttl: RATE_LIMIT_TTL_MS.oneMinute,
+          limit: RATE_LIMIT_NAMED.attemptSubmitPerMinute,
+          skipIf: (context) => shouldSkipNamedThrottler(context, 'attemptSubmit'),
+        },
+        {
+          name: 'certificateVerify',
+          ttl: RATE_LIMIT_TTL_MS.oneMinute,
+          limit: RATE_LIMIT_NAMED.certificateVerifyPerIpPerMinute,
+          skipIf: (context) => shouldSkipNamedThrottler(context, 'certificateVerify'),
         },
       ],
     };

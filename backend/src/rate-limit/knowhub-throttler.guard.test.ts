@@ -47,6 +47,7 @@ describe('KnowHubThrottlerGuard', () => {
     }).compile();
 
     app = moduleRef.createNestApplication();
+    app.getHttpAdapter().getInstance().set('trust proxy', 1);
     app.useGlobalFilters(new ApiExceptionFilter());
     await app.init();
   });

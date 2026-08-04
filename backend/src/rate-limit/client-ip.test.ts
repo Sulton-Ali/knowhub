@@ -3,21 +3,19 @@ import { describe, expect, it } from 'vitest';
 import { getClientIp } from './client-ip';
 
 describe('getClientIp', () => {
-  it('uses the leftmost X-Forwarded-For hop when present', () => {
+  it('uses req.ip (trust-proxy aware) rather than parsing X-Forwarded-For directly', () => {
     const ip = getClientIp({
-      ip: '10.0.0.1',
-      ips: [],
-      headers: { 'x-forwarded-for': '203.0.113.5, 10.0.0.1' },
+      ip: '203.0.113.5',
+      ips: ['203.0.113.5', '10.0.0.1'],
     });
     expect(ip).toBe('203.0.113.5');
   });
 
-  it('falls back to req.ip when no forwarded header', () => {
+  it('falls back to the first trusted proxy hop when req.ip is unset', () => {
     const ip = getClientIp({
-      ip: '192.168.1.10',
-      ips: [],
-      headers: {},
+      ip: undefined as unknown as string,
+      ips: ['198.51.100.2'],
     });
-    expect(ip).toBe('192.168.1.10');
+    expect(ip).toBe('198.51.100.2');
   });
 });
