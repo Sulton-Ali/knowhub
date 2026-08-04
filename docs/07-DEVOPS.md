@@ -292,8 +292,11 @@ extended.
 
 ### Commits
 
-Conventional Commits, enforced by a local `commit-msg` hook. Scope is the module name:
-`feat(attempts): re-check deadline on every answer write`.
+Conventional Commits, enforced by a local `commit-msg` hook (`husky` + `commitlint`).
+Scope is the module name: `feat(attempts): re-check deadline on every answer write`.
+
+Allowed types are the Conventional Commits defaults **plus** `merge` (for `--no-ff`
+merge commits below).
 
 **Doc fixes are their own commit and their own branch.** When code and docs disagree, the
 doc is corrected first and separately, so the diff that changes behaviour never hides a
@@ -302,6 +305,14 @@ change to the specification (`AGENTS.md` § Operating mode).
 ### Merging
 
 Merged with `--no-ff` by a session that wrote none of the diff. **Not squashed.**
+Subject form:
+
+```
+merge(<scope>): <branch> — <one-line why>
+```
+
+Example: `merge(repo): phase-0/t3-verify-guards — add pnpm verify and shared guards`.
+The merge commit body must state that the merge checklist below was checked.
 
 Squashing is the usual default and it is the wrong one here. This project's thesis is that
 the _process_ is the deliverable (`08-AI-WORKFLOW.md`), and the implement → review → fix

@@ -23,15 +23,18 @@ Pinned exact versions in the root `package.json` (verified against the npm regis
 **2026-08-04**). Shared TypeScript base is `tsconfig.base.json`; ESLint is flat-config
 `eslint.config.mjs`; Prettier is `.prettierrc.json`.
 
-| Tool                     | Version | Notes                                                              |
-| ------------------------ | ------- | ------------------------------------------------------------------ |
-| TypeScript               | 6.0.3   | Whole monorepo. **Not 7** — see § Language above.                  |
-| Prettier                 | 3.9.6   | `pnpm format` / `pnpm format:check`                                |
-| ESLint                   | 10.8.0  | Flat config                                                        |
-| `@eslint/js`             | 10.0.1  | Recommended base rules                                             |
-| `typescript-eslint`      | 8.66.0  | Peer: `typescript >=4.8.4 <6.1.0`, `eslint ^8.57 \|\| ^9 \|\| ^10` |
-| `globals`                | 17.9.0  | Node globals for ESLint                                            |
-| `eslint-config-prettier` | 10.1.8  | Disables ESLint rules that fight Prettier                          |
+| Tool                              | Version | Notes                                                              |
+| --------------------------------- | ------- | ------------------------------------------------------------------ |
+| TypeScript                        | 6.0.3   | Whole monorepo. **Not 7** — see § Language above.                  |
+| Prettier                          | 3.9.6   | `pnpm format` / `pnpm format:check`                                |
+| ESLint                            | 10.8.0  | Flat config                                                        |
+| `@eslint/js`                      | 10.0.1  | Recommended base rules                                             |
+| `typescript-eslint`               | 8.66.0  | Peer: `typescript >=4.8.4 <6.1.0`, `eslint ^8.57 \|\| ^9 \|\| ^10` |
+| `globals`                         | 17.9.0  | Node globals for ESLint                                            |
+| `eslint-config-prettier`          | 10.1.8  | Disables ESLint rules that fight Prettier                          |
+| husky                             | 9.1.7   | Installs local git hooks via `prepare`                             |
+| `@commitlint/cli`                 | 21.2.1  | `commit-msg` hook rejects non-Conventional Commits                 |
+| `@commitlint/config-conventional` | 21.2.0  | Conventional Commits ruleset; scope = module name                  |
 
 ## Language: TypeScript 6.0.x everywhere
 
