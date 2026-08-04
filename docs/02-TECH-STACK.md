@@ -140,12 +140,15 @@ This is the payoff for choosing NestJS over Go: one language means the API contr
 |---|---|---|
 | Reverse proxy / TLS | Caddy | 2.11.4-alpine — automatic Let's Encrypt, no certbot cron |
 | Container base | `node:24.19.0-alpine` | multi-stage builds |
-| Object storage | MinIO | pinned release tag, S3 API |
+| Object storage | MinIO | `minio/minio:RELEASE.2025-09-07T16-13-09Z` (S3 API); `minio/mc:RELEASE.2025-08-13T08-35-41Z` for bucket init |
+| Local mail catcher | Mailpit | `axllent/mailpit:v1.30.6` |
 | Web hosting | Netlify | both Angular apps; `@netlify/angular-runtime` 4.0.0 for client SSR |
 | Backend hosting | Your VPS (8 GB) | Docker Compose |
 | CI/CD | GitHub Actions | lint → typecheck → test → build → deploy over SSH |
 | Mobile builds | EAS Build | |
-| Observability | OTel Collector → Prometheus + Grafana + Loki | memory budgets in `07-DEVOPS.md` |
+| Observability | OTel Collector → Prometheus + Grafana + Loki | `otel/opentelemetry-collector-contrib:0.157.0` · `prom/prometheus:v3.13.2` · `grafana/loki:3.7.4` · `grafana/grafana:13.0.5` — memory budgets in `07-DEVOPS.md` |
+
+Compose also pins `postgres:18.4-alpine`, `redis:8.10-alpine`, and `getmeili/meilisearch:v1.52.0`. **No `:latest` tags** anywhere under `infra/`.
 
 **MinIO operational note:** recent community releases have de-emphasised the built-in
 web console. Manage buckets and policies with the `mc` CLI (scripted in
