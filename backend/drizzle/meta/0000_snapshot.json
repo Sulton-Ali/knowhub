@@ -1,0 +1,129 @@
+{
+  "id": "ae3aebc5-428e-4fd5-898f-6cbeb9b765ce",
+  "prevId": "00000000-0000-0000-0000-000000000000",
+  "version": "7",
+  "dialect": "postgresql",
+  "tables": {},
+  "enums": {
+    "public.access_level": {
+      "name": "access_level",
+      "schema": "public",
+      "values": ["public", "registered", "paid"]
+    },
+    "public.account_status": {
+      "name": "account_status",
+      "schema": "public",
+      "values": ["active", "suspended", "deleted"]
+    },
+    "public.answer_reveal": {
+      "name": "answer_reveal",
+      "schema": "public",
+      "values": ["never", "after_submit", "after_test_closes"]
+    },
+    "public.attempt_status": {
+      "name": "attempt_status",
+      "schema": "public",
+      "values": ["in_progress", "submitted", "expired", "abandoned"]
+    },
+    "public.badge_kind": {
+      "name": "badge_kind",
+      "schema": "public",
+      "values": ["automatic", "manual"]
+    },
+    "public.content_status": {
+      "name": "content_status",
+      "schema": "public",
+      "values": ["draft", "in_review", "published", "rejected", "archived"]
+    },
+    "public.content_type": {
+      "name": "content_type",
+      "schema": "public",
+      "values": ["post", "video", "photo_gallery"]
+    },
+    "public.difficulty": {
+      "name": "difficulty",
+      "schema": "public",
+      "values": ["easy", "medium", "hard"]
+    },
+    "public.entitlement_source": {
+      "name": "entitlement_source",
+      "schema": "public",
+      "values": ["purchase", "grant", "subscription"]
+    },
+    "public.library_item_type": {
+      "name": "library_item_type",
+      "schema": "public",
+      "values": ["book", "article", "law", "norm", "post", "video", "course", "other"]
+    },
+    "public.locale_code": {
+      "name": "locale_code",
+      "schema": "public",
+      "values": ["uz", "ru", "en"]
+    },
+    "public.media_status": {
+      "name": "media_status",
+      "schema": "public",
+      "values": ["pending", "ready", "failed"]
+    },
+    "public.moderation_decision": {
+      "name": "moderation_decision",
+      "schema": "public",
+      "values": ["approved", "rejected", "changes_requested"]
+    },
+    "public.path_item_type": {
+      "name": "path_item_type",
+      "schema": "public",
+      "values": ["content", "test"]
+    },
+    "public.point_source": {
+      "name": "point_source",
+      "schema": "public",
+      "values": ["test_attempt", "badge", "path_completion", "manual_grant", "penalty"]
+    },
+    "public.question_type": {
+      "name": "question_type",
+      "schema": "public",
+      "values": ["single_choice", "multi_choice", "true_false", "short_answer"]
+    },
+    "public.report_status": {
+      "name": "report_status",
+      "schema": "public",
+      "values": ["open", "resolved", "dismissed"]
+    },
+    "public.search_entity": {
+      "name": "search_entity",
+      "schema": "public",
+      "values": ["content", "library", "test", "path", "teacher"]
+    },
+    "public.search_op": {
+      "name": "search_op",
+      "schema": "public",
+      "values": ["upsert", "delete"]
+    },
+    "public.user_role": {
+      "name": "user_role",
+      "schema": "public",
+      "values": ["student", "teacher", "moderator", "super_admin"]
+    },
+    "public.verification_status": {
+      "name": "verification_status",
+      "schema": "public",
+      "values": ["none", "pending", "verified", "rejected"]
+    },
+    "public.video_provider": {
+      "name": "video_provider",
+      "schema": "public",
+      "values": ["youtube", "vimeo", "self_hosted"]
+    }
+  },
+  "schemas": {},
+  "sequences": {},
+  "roles": {},
+  "policies": {},
+  "views": {},
+  "_meta": {
+    "columns": {},
+    "schemas": {},
+    "tables": {}
+  }
+}
