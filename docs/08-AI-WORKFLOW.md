@@ -139,6 +139,11 @@ Tracked honestly in the phase log, including the numbers that look bad:
 | Escalations per phase                        | non-zero, falling | Zero escalations means agents are guessing                               |
 | Correctness-critical defects reaching `main` | 0                 | The only category with no acceptable rate                                |
 
+**Phase 0 actuals (2026-08-04):** human-written production lines = 0. Review catch rate >
+0 (scope hygiene on Karpathy docs; commitlint vs `merge:` subjects; Postgres 18 volume
+mount). Escalations non-zero (tooling/Docker pins, husky, Cursor-only Grok/Composer,
+no remote until MVP). Correctness-critical defects = n/a (no such modules yet).
+
 ## Known failure modes
 
 Written down because they _will_ happen, and recognising them fast is most of the skill:

@@ -19,18 +19,18 @@ fast it is typed.
 Everything that makes the following eight phases executable by agents. This phase is the
 project's actual thesis; skimping here is how AI-native turns into AI-flavoured chaos.
 
-- [ ] `AGENTS.md` operating mode written and agreed
-- [ ] `.claude/` — subagent definitions (orchestrator, implementer, reviewer, scribe, db)
-- [ ] `.claude/skills/` — `/phase-start`, `/phase-review`, `/phase-done`, `/new-module`
-- [ ] `.cursor/rules/` — scoped rules delegating to `AGENTS.md`
-- [ ] `.mcp.json` — context7 wired; postgres MCP added once Phase 1 has a live database
-- [ ] `infra/docker-compose.yml` — postgres, redis, meilisearch, minio, mailpit, otel-collector
-- [ ] `pnpm` workspace, Prettier, ESLint, TypeScript 6.0.x base config
-- [ ] `pnpm verify` — the gate: format → lint → typecheck → test → guards, in one command
-- [ ] `scripts/guards.sh` — the non-negotiable checks, called by **both** the gate and `ci.yml`
-- [ ] Conventional-commit enforcement (local `commit-msg` hook) and PR template
-- [ ] Decide and record the branch/PR protocol for agent-authored work
-- [ ] Every Docker image pinned to an exact tag — no `:latest` anywhere
+- [x] `AGENTS.md` operating mode written and agreed
+- [x] `.claude/` — subagent definitions (orchestrator, implementer, reviewer, scribe, db)
+- [x] `.claude/skills/` — `/phase-start`, `/phase-review`, `/phase-done`, `/new-module`
+- [x] `.cursor/rules/` — scoped rules delegating to `AGENTS.md`
+- [x] `.mcp.json` — context7 wired; postgres MCP added once Phase 1 has a live database
+- [x] `infra/docker-compose.yml` — postgres, redis, meilisearch, minio, mailpit, otel-collector
+- [x] `pnpm` workspace, Prettier, ESLint, TypeScript 6.0.x base config
+- [x] `pnpm verify` — the gate: format → lint → typecheck → test → guards, in one command
+- [x] `scripts/guards.sh` — the non-negotiable checks, called by **both** the gate and `ci.yml`
+- [x] Conventional-commit enforcement (local `commit-msg` hook) and PR template
+- [x] Decide and record the branch/PR protocol for agent-authored work
+- [x] Every Docker image pinned to an exact tag — no `:latest` anywhere
 
 **CI is deliberately deferred to Phase 8.** `.github/workflows/ci.yml` is written and stays
 in the repo, but it is **dormant**: there is no remote, and nothing runs it. Until Phase 8
@@ -287,6 +287,6 @@ Ordered by expected value, not by interest. Nothing here starts before Phase 8 i
 Appended by `/phase-done` when a phase closes: date, what the Done-when verification
 actually exercised, and anything deferred into a later phase. Empty until Phase 0 closes.
 
-| Phase | Closed | Verified by | Deferred |
-| ----- | ------ | ----------- | -------- |
-| —     | —      | —           | —        |
+| Phase                            | Closed     | Verified by                                                                                                                                                                                                                                                                                                                                                                                                          | Deferred                                                                                                                                              |
+| -------------------------------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0 — AI harness & repo foundation | 2026-08-04 | `pnpm dev:infra`: postgres/redis/meilisearch/minio/mailpit healthy (otel Up; no healthcheck defined); `pg_isready`/`PONG`/Meili `/health`/Mailpit 200/MinIO live 200; minio-init exited 0; `pnpm verify` green; commitlint rejected non-conventional and accepted `feat(repo): …`; fresh agent given only `AGENTS.md` named Phase 0 and `pnpm verify`; `rg ':latest' infra/` empty; ci.yml calls `scripts/guards.sh` | Remote + live CI until MVP readiness (owner); postgres MCP → Phase 1; observability profile (prometheus/loki/grafana) not part of default `dev:infra` |
