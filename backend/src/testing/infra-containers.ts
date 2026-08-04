@@ -1,0 +1,117 @@
+import {
+  GenericContainer,
+  type StartedTestContainer,
+  Wait,
+  getContainerRuntimeClient,
+} from 'testcontainers';
+
+/** Docker images aligned with `infra/docker-compose.yml` service pins. */
+export const infraContainerImages = {
+  postgres: 'postgres:18.4-alpine',
+  redis: 'redis:8.10-alpine',
+  minio: 'minio/minio:RELEASE.2025-09-07T16-13-09Z',
+} as const;
+
+const postgresCredentials = {
+  user: 'knowhub',
+  password: 'knowhub',
+  database: 'knowhub',
+} as const;
+
+const minioCredentials = {
+  user: 'knowhub',
+  password: 'knowhub-dev-secret',
+} as const;
+
+export type InfraContainerEnv = {
+  DATABASE_URL: string;
+  REDIS_URL: string;
+  S3_ENDPOINT: string;
+  S3_ACCESS_KEY: string;
+  S3_SECRET_KEY: string;
+  MINIO_ROOT_USER: string;
+  MINIO_ROOT_PASSWORD: string;
+};
+
+export type StartedInfraTestContainers = {
+  /** Connection settings to merge into `process.env` (with `validEnvFixture` for the rest). */
+  env: InfraContainerEnv;
+  stop: () => Promise<void>;
+};
+
+/**
+ * Boots ephemeral Postgres, Redis and MinIO for integration tests.
+ *
+ * ```ts
+ * import { validEnvFixture } from '../config/env.schema';
+ * import { startInfraTestContainers } from '../testing/infra-containers';
+ *
+ * const infra = await startInfraTestContainers();
+ * Object.assign(process.env, validEnvFixture, infra.env);
+ * try {
+ *   // … exercise code against real services …
+ * } finally {
+ *   await infra.stop();
+ * }
+ * ```
+ */
+export async function startInfraTestContainers(): Promise<StartedInfraTestContainers> {
+  const postgresContainer = await new GenericContainer(infraContainerImages.postgres)
+    .withEnvironment({
+      POSTGRES_USER: postgresCredentials.user,
+      POSTGRES_PASSWORD: postgresCredentials.password,
+      POSTGRES_DB: postgresCredentials.database,
+    })
+    .withExposedPorts(5432)
+    .withWaitStrategy(Wait.forLogMessage('database system is ready to accept connections', 2))
+    .start();
+
+  const redisContainer = await new GenericContainer(infraContainerImages.redis)
+    .withExposedPorts(6379)
+    .withWaitStrategy(Wait.forListeningPorts())
+    .start();
+
+  const minioContainer = await new GenericContainer(infraContainerImages.minio)
+    .withCommand(['server', '/data'])
+    .withEnvironment({
+      MINIO_ROOT_USER: minioCredentials.user,
+      MINIO_ROOT_PASSWORD: minioCredentials.password,
+    })
+    .withExposedPorts(9000)
+    .withWaitStrategy(Wait.forHttp('/minio/health/live', 9000))
+    .start();
+
+  const containers: StartedTestContainer[] = [postgresContainer, redisContainer, minioContainer];
+
+  const host = postgresContainer.getHost();
+  const postgresPort = postgresContainer.getMappedPort(5432);
+  const redisPort = redisContainer.getMappedPort(6379);
+  const minioPort = minioContainer.getMappedPort(9000);
+
+  const env: InfraContainerEnv = {
+    DATABASE_URL: `postgresql://${postgresCredentials.user}:${postgresCredentials.password}@${host}:${postgresPort}/${postgresCredentials.database}`,
+    REDIS_URL: `redis://${host}:${redisPort}`,
+    S3_ENDPOINT: `http://${host}:${minioPort}`,
+    S3_ACCESS_KEY: minioCredentials.user,
+    S3_SECRET_KEY: minioCredentials.password,
+    MINIO_ROOT_USER: minioCredentials.user,
+    MINIO_ROOT_PASSWORD: minioCredentials.password,
+  };
+
+  return {
+    env,
+    stop: async () => {
+      await Promise.all(containers.map((container) => container.stop()));
+    },
+  };
+}
+
+/** Returns whether the local Docker (or compatible) runtime is reachable. */
+export async function isContainerRuntimeAvailable(): Promise<boolean> {
+  try {
+    await getContainerRuntimeClient();
+    return true;
+  } catch {
+    return false;
+  }
+}
