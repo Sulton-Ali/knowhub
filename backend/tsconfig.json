@@ -2,7 +2,11 @@
   "extends": "../tsconfig.base.json",
   "compilerOptions": {
     "module": "CommonJS",
-    "moduleResolution": "node",
+    "moduleResolution": "bundler",
+    "baseUrl": ".",
+    "paths": {
+      "@knowhub/contracts": ["../packages/contracts/dist/index.d.ts"]
+    },
     "verbatimModuleSyntax": false,
     "ignoreDeprecations": "6.0",
     "outDir": "./dist",
