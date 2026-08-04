@@ -25,7 +25,9 @@ services:
     ports:
       - '${POSTGRES_PORT:-5432}:5432'
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      # Postgres 18+ images store data under a versioned subdir of /var/lib/postgresql
+      # (not .../data). Mounting .../data makes the entrypoint refuse to start.
+      - postgres_data:/var/lib/postgresql
       - ./postgres/init.sql:/docker-entrypoint-initdb.d/00-init.sql:ro
     healthcheck:
       test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-knowhub} -d ${POSTGRES_DB:-knowhub}']
