@@ -56,8 +56,9 @@ export class KnowHubThrottlerGuard extends ThrottlerGuard {
     context: ExecutionContext,
     throttlerLimitDetail: ThrottlerLimitDetail,
   ): Promise<void> {
-    void context;
-    void throttlerLimitDetail;
+    const { res } = this.getRequestResponse(context);
+    const retryAfterSeconds = Math.max(1, Math.ceil(throttlerLimitDetail.timeToBlockExpire));
+    res.setHeader('Retry-After', String(retryAfterSeconds));
     throw new HttpException(
       {
         code: ErrorCode.RATE_LIMITED,

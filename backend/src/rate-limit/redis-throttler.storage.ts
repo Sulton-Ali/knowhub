@@ -42,6 +42,7 @@ end
 local timeToBlockExpire = math.ceil((state.blockExpiresAt - now) / 1000)
 if timeToBlockExpire <= 0 and state.isBlocked then
   state.isBlocked = false
+  state.blockExpiresAt = 0
   state.totalHits = 1
   state.expiresAt = now + ttl
   timeToExpire = math.ceil((state.expiresAt - now) / 1000)

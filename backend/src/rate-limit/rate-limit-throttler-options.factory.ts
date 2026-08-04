@@ -8,7 +8,11 @@ import { BETTER_AUTH } from '../auth/auth.constants';
 import type { KnowHubAuth } from '../auth/create-better-auth';
 import type { Env } from '../config/env.schema';
 import { RATE_LIMIT_DEFAULT, RATE_LIMIT_NAMED, RATE_LIMIT_TTL_MS } from './rate-limit.constants';
-import { resolveAuthenticatedUserId, type RateLimitAwareRequest } from './rate-limit-request';
+import {
+  resolveAuthenticatedUserId,
+  resolveIpRateLimitTracker,
+  type RateLimitAwareRequest,
+} from './rate-limit-request';
 import { RedisThrottlerStorage } from './redis-throttler.storage';
 import { RATE_LIMIT_REDIS } from './rate-limit-redis.constants';
 import { shouldSkipDefaultThrottler, shouldSkipNamedThrottler } from './rate-limit-throttler-skip';
@@ -30,6 +34,7 @@ export class RateLimitThrottlerOptionsFactory {
 
     return {
       storage,
+      setHeaders: false,
       throttlers: [
         {
           name: 'default',
@@ -61,6 +66,8 @@ export class RateLimitThrottlerOptionsFactory {
           ttl: RATE_LIMIT_TTL_MS.oneMinute,
           limit: RATE_LIMIT_NAMED.certificateVerifyPerIpPerMinute,
           skipIf: (context) => shouldSkipNamedThrottler(context, 'certificateVerify'),
+          getTracker: (req) =>
+            Promise.resolve(resolveIpRateLimitTracker(req as RateLimitAwareRequest)),
         },
       ],
     };

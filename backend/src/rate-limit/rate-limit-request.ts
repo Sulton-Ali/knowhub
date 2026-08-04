@@ -61,6 +61,11 @@ export async function resolveDefaultRateLimitTracker(
   if (userId) {
     return `user:${userId}`;
   }
+  return resolveIpRateLimitTracker(req);
+}
+
+/** Per `docs/05-API.md` — certificate verify and similar buckets key by IP only. */
+export function resolveIpRateLimitTracker(req: Pick<RateLimitAwareRequest, 'ip' | 'ips'>): string {
   return `ip:${getClientIp(req)}`;
 }
 

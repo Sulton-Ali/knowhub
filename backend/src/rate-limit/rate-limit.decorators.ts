@@ -2,6 +2,7 @@ import { applyDecorators } from '@nestjs/common';
 import { SkipThrottle, Throttle } from '@nestjs/throttler';
 
 import { RATE_LIMIT_NAMED, RATE_LIMIT_TTL_MS } from './rate-limit.constants';
+import { resolveIpRateLimitTracker, type RateLimitAwareRequest } from './rate-limit-request';
 
 /** GET /search — 30/min (`docs/05-API.md`). Uses the `search` throttler, not `default`. */
 export const ThrottleSearch = () =>
@@ -35,6 +36,8 @@ export const ThrottleCertificateVerify = () =>
       certificateVerify: {
         limit: RATE_LIMIT_NAMED.certificateVerifyPerIpPerMinute,
         ttl: RATE_LIMIT_TTL_MS.oneMinute,
+        getTracker: (req) =>
+          Promise.resolve(resolveIpRateLimitTracker(req as RateLimitAwareRequest)),
       },
     }),
   );
