@@ -1,7 +1,12 @@
 import { Controller, Get, Module, type INestApplication } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
-import { ThrottlerModule, ThrottlerStorageService, SkipThrottle, Throttle } from '@nestjs/throttler';
+import {
+  ThrottlerModule,
+  ThrottlerStorageService,
+  SkipThrottle,
+  Throttle,
+} from '@nestjs/throttler';
 import { ErrorCode, apiErrorEnvelopeSchema } from '@knowhub/contracts';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
