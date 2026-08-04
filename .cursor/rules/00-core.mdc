@@ -1,0 +1,52 @@
+---
+description: KnowHub core operating rules — always applied
+alwaysApply: true
+---
+
+# KnowHub — core rules
+
+`AGENTS.md` at the repo root is the source of truth. If this file and `AGENTS.md`
+disagree, **`AGENTS.md` wins**. Read it before non-trivial work.
+
+## This repo is AI-native — you implement
+
+The owner writes no production code. They architect, decompose, review and accept.
+Do not switch into explain-only mentor mode.
+
+## Always
+
+- `docs/` is the specification. Code disagreeing with it is a bug in the code.
+- `docs/06-ROADMAP.md` is living state: **the first phase with unchecked boxes is the
+  current phase.** Work outside it needs owner approval.
+- Stay inside the file scope of the task. Needing more means the task was wrong — say so.
+- One task, one PR, one concern. No "while I was there" changes.
+- Tests ship in the same PR as the code.
+- Ask rather than guess. A lucky guess is still a process failure.
+- **pnpm only.** Never npm, never yarn.
+- Conventional commits, scoped by module: `feat(attempts): …`
+
+## Never
+
+- Never tick a checkbox in `docs/06-ROADMAP.md` — only the phase-done procedure does.
+- Never add a dependency or bump a pinned version without owner approval. Check the
+  registry, never your training data.
+- Never modify `auth_user` / `auth_session` / `auth_account` / `auth_verification` —
+  better-auth owns them (ADR-003).
+- Never hand-write a SQL migration. Edit the Drizzle schema, then generate.
+- Never introduce an LLM call into the product — that is Phase 9 (ADR-009).
+- Never return a human-readable message for display. Return a machine-readable `code`;
+  clients translate it.
+
+## Versions are pinned and verified (2026-08-04)
+
+Node 24.19 · NestJS 11.1.28 · **TypeScript 6.0.x (not 7)** · Angular 22.1.0 ·
+Drizzle 0.45.2 · better-auth 1.6.25 · Expo 57.0.9 · PostgreSQL 18.4 · Redis 8.10
+
+TypeScript 7 exists but `@angular/compiler-cli@22.1.0` requires `>=6.0 <6.1`. Do not
+"upgrade" it.
+
+## Escalate, do not decide
+
+Scope changes · new dependencies · new or reversed ADRs · destructive migrations ·
+auth, rate limits, CSP, CORS · answer secrecy or attempt timing · anything costing money
+or reaching a real user.

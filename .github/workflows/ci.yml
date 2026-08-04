@@ -1,0 +1,105 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: '24.19.0'
+  PNPM_VERSION: '10.20.0'
+
+jobs:
+  quality:
+    name: Lint, typecheck, unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm format:check
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+
+  integration:
+    name: Integration tests (real Postgres + Redis)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # Testcontainers boots real Postgres 18.4, Redis and Meilisearch. The scoring,
+      # outbox-sync and attempt-timer logic is not meaningfully testable against mocks.
+      - run: pnpm --filter backend test:integration
+
+  guards:
+    name: Non-negotiable guards
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      # The answer-secrecy and deadline-enforcement tests (docs/06-ROADMAP.md Phase 5)
+      # must exist and must never be skipped. Disabling them silently would remove the
+      # only automated protection over the correctness-critical path.
+      - name: Correctness-critical tests are not skipped
+        run: |
+          set -euo pipefail
+          if [ -d backend/src/attempts ]; then
+            if grep -rnE '\.(skip|todo)\(' backend/src/attempts backend/src/assessment 2>/dev/null; then
+              echo "::error::Skipped test found in a correctness-critical module."
+              exit 1
+            fi
+          fi
+
+      # docs/07-DEVOPS.md § Secrets — .env.example and the Zod env schema must not drift.
+      - name: Env template matches the env schema
+        run: |
+          set -euo pipefail
+          schema=backend/src/config/env.schema.ts
+          [ -f "$schema" ] || { echo "env schema not created yet — skipping"; exit 0; }
+          missing=0
+          while IFS= read -r key; do
+            grep -q "\b$key\b" "$schema" || { echo "::error::$key is in .env.example but missing from $schema"; missing=1; }
+          done < <(grep -oE '^[A-Z][A-Z0-9_]*=' infra/.env.example | tr -d '=')
+          exit $missing
+
+      - name: No npm or yarn lockfiles
+        run: |
+          set -euo pipefail
+          if ls package-lock.json yarn.lock 2>/dev/null | grep -q .; then
+            echo "::error::pnpm is the package manager (AGENTS.md). Remove the stray lockfile."
+            exit 1
+          fi
+
+  build:
+    name: Build all apps
+    runs-on: ubuntu-latest
+    needs: [quality]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm -r build

@@ -1,0 +1,43 @@
+{
+  "enabledMcpjsonServers": ["context7"],
+  "permissions": {
+    "allow": [
+      "Bash(pnpm install)",
+      "Bash(pnpm lint)",
+      "Bash(pnpm lint:*)",
+      "Bash(pnpm typecheck)",
+      "Bash(pnpm typecheck:*)",
+      "Bash(pnpm test)",
+      "Bash(pnpm test:*)",
+      "Bash(pnpm vitest run)",
+      "Bash(pnpm vitest run:*)",
+      "Bash(pnpm format:check)",
+      "Bash(pnpm --filter *)",
+      "Bash(pnpm dlx drizzle-kit generate)",
+      "Bash(pnpm dev:infra)",
+      "Bash(pnpm dev:infra:logs)",
+      "Bash(docker compose ps)",
+      "Bash(docker compose ps:*)",
+      "Bash(docker compose logs:*)",
+      "Bash(git status)",
+      "Bash(git diff:*)",
+      "Bash(git log:*)",
+      "Bash(git branch)",
+      "Bash(git show:*)"
+    ],
+    "ask": [
+      "Bash(pnpm --filter backend db:migrate)",
+      "Bash(git push:*)",
+      "Bash(gh pr create:*)"
+    ],
+    "deny": [
+      "Bash(npm:*)",
+      "Bash(yarn:*)",
+      "Bash(git push --force:*)",
+      "Bash(docker compose down -v)",
+      "Read(./infra/.env)",
+      "Read(./**/.env)",
+      "Read(./**/.env.local)"
+    ]
+  }
+}

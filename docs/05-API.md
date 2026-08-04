@@ -1,0 +1,455 @@
+# 05 — API
+
+REST over HTTPS. JSON only. OpenAPI 3.1 is generated from the Zod schemas in
+`packages/contracts` and served at `GET /docs` (Swagger UI) and `GET /docs-json`.
+
+- **Production:** `https://api.knowhub.app/v1`
+- **Local:** `http://localhost:3000/v1`
+
+Versioning is in the path. `/v1` is frozen once the MVP ships: additive changes only
+(new endpoints, new optional fields). Anything breaking goes to `/v2`.
+
+## Authentication
+
+better-auth issues the session. Two transports, one session model:
+
+| Client | Transport |
+|---|---|
+| `web/`, `admin/` (browser) | `HttpOnly; Secure; SameSite=None` session cookie. Cross-site because the SPA is on `knowhub.app` and the API on `api.knowhub.app` (ADR-008). |
+| `mobile/` (Expo) | `Authorization: Bearer <access token>`, tokens in `expo-secure-store`. |
+
+Access tokens live 15 minutes; refresh tokens rotate on every use with reuse detection —
+a replayed refresh token revokes the whole family. All of this is better-auth's, not
+hand-rolled (ADR-003).
+
+Endpoints under `/auth/*` are served by better-auth's own handler and are **not**
+redefined in NestJS controllers.
+
+| Route | Purpose |
+|---|---|
+| `POST /auth/sign-up/email` | Register — email, password, firstName, lastName, dateOfBirth |
+| `POST /auth/sign-in/email` | Sign in |
+| `POST /auth/sign-out` | Sign out, revoke session |
+| `POST /auth/verify-email` | Confirm the emailed token |
+| `POST /auth/forget-password` / `POST /auth/reset-password` | Password reset |
+| `GET /auth/sign-in/social/:provider` | Google, Apple |
+| `POST /auth/refresh` | Rotate the refresh token (mobile) |
+
+Registration returns `201` with an **unverified** account. Unverified users may read, but
+`POST /tests/{id}/attempts` returns `403 EMAIL_NOT_VERIFIED` — the gate sits exactly where
+the product value is.
+
+## Authorization
+
+Roles come from `user_roles`, additively. Guards compose:
+
+| Guard | Requires |
+|---|---|
+| `@Public()` | nothing — anonymous allowed |
+| `@Auth()` | a valid session |
+| `@Auth('teacher')` | verified teacher (`teacher_profiles.status = 'verified'`) |
+| `@Auth('moderator')` | moderator or super_admin |
+| `@Auth('super_admin')` | super_admin only |
+
+Ownership is checked **in addition** to role: a teacher may edit their own content, not
+another teacher's. A role check that passes but an ownership check that fails returns
+`403 NOT_OWNER`, never `404` — hiding that distinction from an authenticated teacher
+buys nothing and makes support impossible.
+
+## Request conventions
+
+| Header | Meaning |
+|---|---|
+| `Accept-Language: uz \| ru \| en` | Content locale. Falls back per `03-ARCHITECTURE.md` § i18n. Defaults to `uz`. |
+| `Idempotency-Key: <uuid>` | Required on `POST /attempts/{id}/submit` and `POST /media/upload-intent`. Replaying a key returns the original response. |
+| `X-Request-Id: <uuid>` | Optional; echoed back and attached to every log line and trace. Generated if absent. |
+
+## Response conventions
+
+### Success — collections
+
+Cursor pagination everywhere. No `?page=` / `offset` — an offset query on a feed that is
+being written to skips and duplicates rows.
+
+```json
+{
+  "data": [ /* … */ ],
+  "meta": {
+    "nextCursor": "eyJwdWJsaXNoZWRBdCI6IjIwMjYtMDgtMDRUMTA6MDA6MDBaIiwiaWQiOiIwMTkyLi4uIn0",
+    "hasMore": true
+  }
+}
+```
+
+The cursor is base64 of the sort key plus the row id — opaque to clients, and stable
+under concurrent inserts. `?limit=` defaults to 20, caps at 100.
+
+### Success — single resource
+
+The object is returned at the top level, not wrapped:
+
+```json
+{ "id": "0192…", "type": "post", "title": "…", "translationFallback": false }
+```
+
+`translationFallback: true` means the requested locale was unavailable and another was
+served — the UI shows a "not available in your language" marker.
+
+### Errors
+
+One envelope, always:
+
+```json
+{
+  "error": {
+    "code": "ATTEMPT_DEADLINE_PASSED",
+    "message": "Attempt deadline has passed.",
+    "details": { "deadlineAt": "2026-08-04T10:30:00Z" },
+    "requestId": "0192-…"
+  }
+}
+```
+
+**`code` is the contract; `message` is not.** It is English, for developers and logs
+only. Clients translate `code` through their own i18n files and must never display
+`message` to a user (`03-ARCHITECTURE.md` § i18n). `details` is optional and
+machine-readable.
+
+Validation failures list every offending field at once, not just the first:
+
+```json
+{
+  "error": {
+    "code": "VALIDATION_FAILED",
+    "message": "Request body failed validation.",
+    "details": {
+      "fields": [
+        { "path": "email", "code": "INVALID_EMAIL" },
+        { "path": "dateOfBirth", "code": "MUST_BE_PAST_DATE" }
+      ]
+    }
+  }
+}
+```
+
+### Error code catalogue
+
+| HTTP | Code | Meaning |
+|---|---|---|
+| 400 | `VALIDATION_FAILED` | Body/query failed the Zod schema |
+| 400 | `INVALID_RICH_TEXT` | ProseMirror JSON contains a disallowed node/mark (ADR-005) |
+| 400 | `INVALID_VIDEO_URL` | Not a recognised YouTube/Vimeo URL |
+| 401 | `UNAUTHENTICATED` | Missing or expired session |
+| 403 | `EMAIL_NOT_VERIFIED` | Verified email required for this action |
+| 403 | `NOT_OWNER` | Authenticated, right role, wrong owner |
+| 403 | `TEACHER_NOT_VERIFIED` | Teacher application not approved yet |
+| 403 | `ACCESS_DENIED` | `access_level` not satisfied (no entitlement) |
+| 404 | `NOT_FOUND` | Absent, or soft-deleted, or not visible to this caller |
+| 409 | `ATTEMPT_ALREADY_ACTIVE` | An in-progress attempt exists for this test |
+| 409 | `ATTEMPT_ALREADY_SUBMITTED` | Idempotent replay returns the original result |
+| 409 | `DUPLICATE_LIBRARY_URL` | Normalised URL already in the library |
+| 409 | `SLUG_TAKEN` | Slug already used in this locale |
+| 410 | `ATTEMPT_DEADLINE_PASSED` | Submitted after `deadline_at` + grace |
+| 422 | `MAX_ATTEMPTS_REACHED` | `attempt_no` would exceed `max_attempts` |
+| 422 | `TEST_NOT_AVAILABLE` | Outside `available_from`/`available_to`, or unpublished |
+| 422 | `POOL_TOO_SMALL` | `question_count` exceeds the test's question pool |
+| 422 | `MISSING_TRANSLATION` | Publishing requires at least the `original_locale` |
+| 429 | `RATE_LIMITED` | See `Retry-After` |
+| 500 | `INTERNAL_ERROR` | Never leaks a stack trace or SQL text |
+
+## Rate limits
+
+Redis-backed, per user when authenticated and per IP otherwise.
+
+| Scope | Limit |
+|---|---|
+| `POST /auth/sign-in/email`, `/auth/forget-password` | 5 / 15 min per IP **and** per email |
+| `POST /auth/sign-up/email` | 3 / hour per IP |
+| `POST /attempts/*/submit` | 10 / min per user |
+| `GET /search` | 30 / min |
+| `GET /certificates/verify/*` | 60 / min per IP |
+| Everything else | 120 / min authenticated, 60 / min anonymous |
+
+## Endpoints
+
+### Content — public reads
+
+| Method | Path | Auth | Notes |
+|---|---|---|---|
+| `GET` | `/content` | public | Filter: `type`, `categoryId`, `tag`, `authorId`, `q`, `locale`. Only `published`. |
+| `GET` | `/content/{slug}` | public | By slug in the `Accept-Language` locale; increments `view_count` asynchronously |
+| `GET` | `/content/{id}/related` | public | Same category and overlapping tags |
+| `GET` | `/teachers` | public | Verified teachers only |
+| `GET` | `/teachers/{id}` | public | Profile plus their published content |
+| `GET` | `/categories` | public | Full tree, translated |
+| `GET` | `/tags` | public | Ordered by `usage_count` |
+| `GET` | `/search` | public | Across content + library via Meilisearch `multiSearch` — see below |
+
+### Content — authoring
+
+| Method | Path | Auth |
+|---|---|---|
+| `POST` | `/content` | teacher — creates a `draft` |
+| `GET` | `/content/mine` | teacher — own items, any status |
+| `PATCH` | `/content/{id}` | teacher + owner |
+| `PUT` | `/content/{id}/translations/{locale}` | teacher + owner |
+| `DELETE` | `/content/{id}/translations/{locale}` | teacher + owner — blocked for `original_locale` |
+| `POST` | `/content/{id}/submit` | teacher + owner — `draft` → `in_review` |
+| `POST` | `/content/{id}/archive` | teacher + owner |
+| `DELETE` | `/content/{id}` | teacher + owner — soft delete |
+
+Body accepts `bodyJson` (ProseMirror) only. A request carrying `bodyHtml` is a `400`;
+HTML is rendered server-side and is never an input (ADR-005).
+
+### Search
+
+**`GET /search?q=&type=&categoryId=&tag=&limit=&cursor=`** — public, rate-limited to
+30/min. Queries Meilisearch, then **hydrates the hits from Postgres** and re-checks
+visibility before responding (ADR-002). Results are never returned straight from the
+index.
+
+```json
+{
+  "data": [
+    { "kind": "content", "id": "0192…", "type": "post", "title": "…",
+      "summary": "…", "slug": "…", "locale": "uz", "highlight": "…<em>kitob</em>…" },
+    { "kind": "library", "id": "0192…", "itemType": "law", "title": "…", "url": "…" }
+  ],
+  "meta": {
+    "nextCursor": "eyJvIjo0MH0",
+    "hasMore": true,
+    "totalHits": 137,
+    "degraded": false
+  }
+}
+```
+
+`meta.degraded` is the field clients must handle. When Meilisearch is unreachable the API
+falls back to a Postgres trigram query over titles and sets `"degraded": true` — results
+are title-only and poorly ranked, and the UI should say so rather than pretend. **Search
+never returns a 500 because the index is down**; if it does, the circuit breaker is not
+wired and that is a bug.
+
+`highlight` is present only in non-degraded responses.
+
+### Media
+
+| Method | Path | Auth | Notes |
+|---|---|---|---|
+| `POST` | `/media/upload-intent` | auth | Returns `{ mediaId, uploadUrl, expiresIn }`; requires `Idempotency-Key` |
+| `POST` | `/media/{id}/complete` | auth + owner | Enqueues `media.process` |
+| `GET` | `/media/{id}` | auth + owner | Status and variant list |
+
+The client `PUT`s the file to `uploadUrl` (MinIO) directly. Bytes never pass through the
+API process.
+
+### Library
+
+| Method | Path | Auth |
+|---|---|---|
+| `GET` | `/library` | public — filter by `itemType`, `categoryId`, `contentLocale`, `q` |
+| `GET` | `/library/{id}` | public |
+| `POST` | `/library` | teacher — enters `in_review`; `409 DUPLICATE_LIBRARY_URL` on collision |
+| `PATCH` | `/library/{id}` | teacher + owner, or moderator |
+| `DELETE` | `/library/{id}` | teacher + owner, or moderator |
+
+### Assessment — authoring
+
+| Method | Path | Auth |
+|---|---|---|
+| `POST` / `GET` | `/question-banks` | teacher |
+| `POST` / `GET` | `/question-banks/{id}/questions` | teacher + owner |
+| `PATCH` / `DELETE` | `/questions/{id}` | teacher + owner |
+| `POST` | `/question-banks/{id}/import` | teacher + owner — CSV/XLSX, `multipart/form-data` |
+| `GET` | `/question-banks/{id}/import/template` | teacher — downloads the XLSX template |
+| `POST` / `GET` | `/tests` | teacher |
+| `PATCH` | `/tests/{id}` | teacher + owner |
+| `PUT` | `/tests/{id}/questions` | teacher + owner — sets the pool |
+| `POST` | `/tests/{id}/submit` | teacher + owner — `draft` → `in_review`; `422 POOL_TOO_SMALL` if the pool is smaller than `questionCount` |
+| `GET` | `/tests/{id}/analytics` | teacher + owner — attempts, pass rate, per-question difficulty |
+
+Import returns a per-row report rather than failing the whole file:
+
+```json
+{ "imported": 47, "failed": 3,
+  "errors": [ { "row": 12, "code": "NO_CORRECT_OPTION" } ] }
+```
+
+### Assessment — taking a test
+
+This is the correctness-critical surface (ADR-007). Full shapes, not just paths.
+
+**`POST /tests/{testId}/attempts`** — teacher-authored rules are enforced here: publish
+status, availability window, `max_attempts`, and the one-active-attempt constraint.
+
+`201`:
+```json
+{
+  "attemptId": "0192…",
+  "testId": "0192…",
+  "attemptNo": 1,
+  "startedAt": "2026-08-04T10:00:00Z",
+  "deadlineAt": "2026-08-04T10:30:00Z",
+  "serverTime": "2026-08-04T10:00:00Z",
+  "pointsPossible": 20,
+  "questions": [
+    {
+      "attemptQuestionId": "0192…",
+      "type": "single_choice",
+      "sortOrder": 1,
+      "pointsPossible": 1,
+      "prompt": "…",
+      "options": [
+        { "id": "0192…", "text": "…" },
+        { "id": "0192…", "text": "…" }
+      ]
+    }
+  ]
+}
+```
+
+Note what is **absent** and must stay absent: `isCorrect` on any option, `explanation` on
+any question, and any answer key. This is enforced in the repository layer and asserted by
+an integration test (`01-OVERVIEW.md` DoD #5).
+
+`serverTime` is returned so the client can compute clock skew and render an honest
+countdown. The client's clock is never the authority.
+
+**`PUT /attempts/{attemptId}/answers/{attemptQuestionId}`**
+
+```json
+{ "selectedOptionIds": ["0192…"], "textAnswer": null }
+```
+
+`204` on success. `410 ATTEMPT_DEADLINE_PASSED` once past the deadline. Answers may be
+overwritten freely until submit.
+
+**`GET /attempts/{attemptId}`** — resume after refresh or device switch. Returns the same
+shape as start, plus the answers already recorded, and re-derives remaining time from
+`deadlineAt` and `serverTime`.
+
+**`POST /attempts/{attemptId}/submit`** — requires `Idempotency-Key`. Grades in one
+transaction, writes `point_events`, enqueues certificate rendering if earned.
+
+`200`:
+```json
+{
+  "attemptId": "0192…",
+  "status": "submitted",
+  "scorePercent": 85.0,
+  "pointsAwarded": 17,
+  "pointsPossible": 20,
+  "passed": true,
+  "pointsEarned": 10,
+  "certificateCode": "K7H2M9QX4T3B",
+  "newBadges": [ { "slug": "first-pass", "name": "First Pass" } ],
+  "review": [
+    {
+      "attemptQuestionId": "0192…",
+      "prompt": "…",
+      "yourAnswer": ["0192…"],
+      "correctAnswer": ["0192…"],
+      "isCorrect": true,
+      "pointsAwarded": 1,
+      "explanation": "…"
+    }
+  ]
+}
+```
+
+`review` is the **only** place correct answers and explanations are ever returned, and
+only after `status != 'in_progress'`. If `reveal_answers = 'never'`, `correctAnswer` and
+`explanation` are omitted here too and the response carries scores alone.
+
+Replaying the same `Idempotency-Key`, or submitting an already-submitted attempt, returns
+the original `200` body — not `409`. Repeat submits are a network reality, not an error.
+
+### Scoring and gamification
+
+| Method | Path | Auth |
+|---|---|---|
+| `GET` | `/me/stats` | auth — points, streak, counts |
+| `GET` | `/me/points` | auth — the `point_events` ledger, paginated |
+| `GET` | `/me/attempts` | auth — attempt history |
+| `GET` | `/me/badges` | auth |
+| `GET` | `/me/certificates` | auth |
+| `GET` | `/me/bookmarks` | auth |
+| `PUT`/`DELETE` | `/me/bookmarks/{targetType}/{targetId}` | auth |
+| `GET` | `/leaderboard` | public — `scope=global\|category\|teacher`, `period=all_time\|monthly\|weekly` |
+
+### Certificates
+
+| Method | Path | Auth | Notes |
+|---|---|---|---|
+| `GET` | `/certificates/{id}/download` | auth + holder | 302 to a signed MinIO URL, 5 min TTL |
+| `POST` | `/certificates` | teacher | Issue by hand to a student, with a reason |
+| `POST` | `/certificates/{id}/revoke` | teacher (issuer) or moderator | Reason required |
+| `GET` | `/certificates/verify/{code}` | **public** | The whole point of a certificate |
+
+**`GET /certificates/verify/{code}`** — unauthenticated, rate-limited, deliberately
+minimal:
+
+```json
+{
+  "code": "K7H2M9QX4T3B",
+  "valid": true,
+  "holderName": "Aziza Karimova",
+  "title": "Constitutional Law — Foundations",
+  "issuerName": "Prof. B. Rakhimov",
+  "scorePercent": 85.0,
+  "issuedAt": "2026-08-04T10:30:00Z",
+  "expiresAt": null,
+  "revokedAt": null
+}
+```
+
+A revoked certificate returns `200` with `"valid": false` and `revokedAt` set — never
+`404`. A verifier needs to learn that a code *was* issued and has since been revoked;
+returning "not found" would let a revoked certificate look like a typo.
+
+Fields come from the `*_snapshot` columns, so the response is exactly what was true at
+issue time (`04-DATA-MODEL.md` § 8).
+
+### Learning paths
+
+| Method | Path | Auth |
+|---|---|---|
+| `GET` | `/paths` / `/paths/{slug}` | public |
+| `GET` | `/paths/{id}/progress` | auth — computed, never stored |
+| `POST` | `/paths` · `PATCH /paths/{id}` · `PUT /paths/{id}/items` | teacher + owner |
+
+### Moderation (admin panel)
+
+| Method | Path | Auth |
+|---|---|---|
+| `GET` | `/moderation/queue` | moderator — unified across content, library, tests, paths |
+| `POST` | `/moderation/{targetType}/{id}/approve` | moderator |
+| `POST` | `/moderation/{targetType}/{id}/reject` | moderator — `reason` ≥ 10 chars, DB-enforced |
+| `GET` | `/moderation/applications` | moderator — teacher applications |
+| `POST` | `/moderation/applications/{id}/decide` | moderator |
+| `GET` | `/moderation/reports` · `POST /moderation/reports/{id}/resolve` | moderator |
+| `GET` | `/admin/users` · `POST /admin/users/{id}/roles` · `DELETE …` | super_admin |
+| `GET` | `/admin/audit-log` | super_admin |
+| `GET` | `/admin/stats` | moderator — platform dashboard |
+| `POST`/`PATCH`/`DELETE` | `/admin/categories`, `/admin/tags`, `/admin/badges` | moderator |
+
+### Operational
+
+| Method | Path | Auth |
+|---|---|---|
+| `GET` | `/health/live` | public — process is up |
+| `GET` | `/health/ready` | public — Postgres, Redis, MinIO reachable |
+| `GET` | `/metrics` | internal only — Prometheus, never exposed through Caddy |
+
+## Rules for agents adding an endpoint
+
+1. Define the Zod request/response schemas in `packages/contracts` **first**. The
+   controller imports them; it does not declare its own shapes.
+2. Add the error code to the catalogue above and to the shared `ErrorCode` enum. A code
+   that exists in the backend but not in the enum is a broken client.
+3. Collections are cursor-paginated. Never add `?page=` or `?offset=`.
+4. Any endpoint returning user-authored content honours `Accept-Language` and sets
+   `translationFallback`.
+5. Never return a human-readable sentence intended for display. Return a code.
+6. New endpoints touching attempts must be covered by the answer-secrecy integration
+   test before merge — extend the existing test rather than writing a parallel one.

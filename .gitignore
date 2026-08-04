@@ -1,0 +1,58 @@
+# dependencies
+node_modules/
+.pnpm-store/
+
+# builds
+dist/
+build/
+.angular/
+.output/
+.nitro/
+*.tsbuildinfo
+
+# env & secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+!infra/caddy/*.example
+
+# test & coverage
+coverage/
+.nyc_output/
+playwright-report/
+test-results/
+blob-report/
+
+# expo / mobile
+.expo/
+.expo-shared/
+*.jks
+*.p8
+*.p12
+*.mobileprovision
+*.orig.*
+android/
+ios/
+
+# editors & os
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json.example
+
+# logs
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# local data volumes (if bind-mounted)
+infra/data/
+infra/backups/
+
+# AI tooling — local overrides only; shared config IS committed
+.claude/settings.local.json
+.cursor/mcp.local.json

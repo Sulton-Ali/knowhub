@@ -1,0 +1,73 @@
+---
+description: NestJS backend, database and worker rules
+globs: backend/**,packages/contracts/**
+---
+
+# Backend — NestJS 11.1 + Drizzle + PostgreSQL 18
+
+Authority: `docs/03-ARCHITECTURE.md`, `docs/04-DATA-MODEL.md`, `docs/05-API.md`.
+
+## Structure
+
+- One NestJS module per bounded context: `auth`, `users`, `content`, `library`,
+  `taxonomy`, `media`, `assessment`, `attempts`, `scoring`, `certificates`, `paths`,
+  `moderation`, `notifications`, `search`.
+- Work inside one module; reach others only through their exported service interfaces.
+- `api` and `worker` are two entrypoints over one module graph. Anything slower than a
+  few hundred ms is a BullMQ job, never inline.
+
+## Contracts first
+
+Define Zod request/response schemas in `packages/contracts`, then import them in the
+controller. Controllers never declare their own shapes. Add every new error code to the
+shared `ErrorCode` enum **and** to the catalogue in `docs/05-API.md`.
+
+## Database
+
+- Change `src/db/schema/*.ts`, then `pnpm drizzle-kit generate`. Review the generated SQL.
+- `timestamptz` always, UTC always. `uuid` primary keys.
+- Soft-delete authored content (`deleted_at`); hard-delete join rows.
+- Destructive migrations need explicit owner approval in the PR description.
+- **There are no `tsvector` columns.** Search is Meilisearch (ADR-002). `title_norm` +
+  its trigram index exist only for the degraded-mode fallback — do not build a Postgres
+  FTS path alongside them.
+
+## Search — the rule that gets broken
+
+**Never call the Meilisearch client from a request path.** A write that should become
+searchable inserts a `search_outbox` row **in the same transaction as the data change**;
+the worker drains it. "Await the index update after commit" is exactly the bug the outbox
+exists to prevent — it loses documents whenever the process dies in between.
+
+Search returns IDs. **Hydrate from Postgres and re-check visibility** before responding; a
+stale index must never be able to leak an unpublished item. Only the worker writes the
+index.
+
+Document keys are `{entityId}_{locale}`. **Underscore, not colon** — Meilisearch primary
+keys allow only `a-z A-Z 0-9 - _`, and one bad identifier fails the entire batch.
+
+## Correctness-critical — `assessment`, `attempts`, `scoring`, `certificates`
+
+- Answer keys (`question_options.is_correct`, `short_answer_keys.*`,
+  `question_translations.explanation`) must not appear in any query serving an
+  in-progress attempt. Use the dedicated repository read methods.
+- `deadline_at` is computed server-side at attempt start and re-checked on every answer
+  write and at submit. Client time is never authoritative.
+- Submit is idempotent via `Idempotency-Key`; a replay returns the original result.
+- Points are append-only `point_events` rows. Never `UPDATE user_stats.total_points`.
+- These modules need a second reviewer on a different model.
+
+## Security
+
+- Guards: `@Public()`, `@Auth()`, `@Auth('teacher'|'moderator'|'super_admin')`.
+  Ownership is checked in addition to role.
+- Rich text arrives as ProseMirror JSON only. A disallowed node is a `400` — do not
+  sanitise and accept (ADR-005).
+- Never log passwords, tokens, cookies or attempt bodies.
+- Env is validated by a Zod schema at boot; the process refuses to start on a bad value.
+
+## Tests
+
+Vitest for unit. Testcontainers with real Postgres 18.4 + Redis for integration — the
+scoring, outbox-sync and timer logic is not testable against mocks. The answer-secrecy and
+deadline-enforcement tests must never be skipped or marked `.todo`.

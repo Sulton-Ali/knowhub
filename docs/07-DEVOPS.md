@@ -1,0 +1,267 @@
+# 07 — DevOps
+
+Deployment is deliberately unfashionable: two static frontends on Netlify, everything
+else in Docker Compose on one 8 GB VPS behind Caddy. No Kubernetes, no Helm, no
+Terraform. One person directing agents cannot also operate a control plane, and a real
+running URL is worth more than an unused chart (ADR-008).
+
+## Topology
+
+| Component | Where | Why |
+|---|---|---|
+| `web/` (Angular SSR) | Netlify + `@netlify/angular-runtime` | Global CDN, atomic deploys, deploy previews per PR, free TLS. Takes all static traffic off the VPS. |
+| `admin/` (Angular SPA) | Netlify, separate site | Different domain, different auth posture, independent deploys |
+| `api`, `worker` | VPS — Docker Compose | Needs Postgres/Redis/MinIO/Meilisearch co-located; long-lived stateful process |
+| Postgres, Redis, Meilisearch, MinIO | VPS — Docker Compose | Local disk, local network, no egress cost |
+| Caddy | VPS | TLS termination, automatic Let's Encrypt renewal, reverse proxy |
+| Mobile | EAS Build → TestFlight / Play Console | |
+
+Domains:
+
+| Host | Serves |
+|---|---|
+| `knowhub.app`, `www.knowhub.app` | `web/` (Netlify) |
+| `admin.knowhub.app` | `admin/` (Netlify) |
+| `api.knowhub.app` | Caddy → `api` (VPS) |
+| `cdn.knowhub.app` | Caddy → MinIO (public read of image variants only) |
+
+## Local development
+
+```bash
+cp infra/.env.example infra/.env     # then fill in the secrets
+pnpm install
+pnpm dev:infra                       # docker compose up -d
+pnpm --filter backend db:migrate
+pnpm --filter backend db:seed
+pnpm --filter backend dev            # api  → :3000
+pnpm --filter backend dev:worker     # worker
+pnpm --filter web dev                # → :4200
+pnpm --filter admin dev              # → :4201
+pnpm --filter mobile start           # Expo
+```
+
+`infra/docker-compose.yml` brings up:
+
+| Service | Port | Notes |
+|---|---|---|
+| `postgres` | 5432 | 18.4, extensions preloaded by `infra/postgres/init.sql` |
+| `redis` | 6379 | 8.10 |
+| `meilisearch` | 7700 | v1.52; indexes bootstrapped by the api on boot |
+| `minio` | 9000 / 9001 | buckets created by `infra/minio/init.sh` via `mc` |
+| `mailpit` | 8025 | catches all outbound email locally — **no real email is ever sent in dev** |
+| `otel-collector` | 4317 | traces and metrics |
+| `grafana`, `prometheus`, `loki` | 3001 / 9090 / 3100 | optional profile: `--profile observability` |
+
+The observability stack sits behind a Compose profile so a normal `pnpm dev:infra` on a
+laptop does not start five extra containers.
+
+## VPS memory budget (8 GB)
+
+Every container gets an explicit `mem_limit`. Without limits, one runaway Node heap takes
+down Postgres, and the failure looks like a database problem for an hour before anyone
+checks.
+
+| Container | Limit | Notes |
+|---|---|---|
+| `postgres` | 2.0 GB | `shared_buffers=1GB`, `effective_cache_size=3GB`, `work_mem=16MB` |
+| `meilisearch` | 1.0 GB | Memory-mapped index; wants free page cache more than heap |
+| `worker` | 1.0 GB | sharp, pdf-lib and the index drain are the memory-hungry paths |
+| `api` | 768 MB | `--max-old-space-size=640` |
+| `redis` | 512 MB | `maxmemory 384mb`, `maxmemory-policy allkeys-lru` |
+| `minio` | 512 MB | |
+| `otel-collector` | 256 MB | |
+| `caddy` | 128 MB | |
+| **Total** | **≈ 6.2 GB** | ~1.8 GB left for the OS and page cache |
+
+**Prometheus, Loki and Grafana do not run on the VPS.** Adding Meilisearch (~1 GB) to the
+original budget would have left under 700 MB of headroom, so the observability stack moved
+to **Grafana Cloud's free tier** — the OTel collector on the VPS ships to it. This is the
+trade ADR-002 committed to, and it is the right one: observability is designed to be
+remote, a search index next to its database is not.
+
+They stay in `docker-compose.yml` behind the `observability` profile for local
+development, where the memory budget does not apply.
+
+**Meilisearch memory note:** its index is memory-mapped, so the container's RSS is not the
+real story — it benefits from free page cache, which is why the remaining ~1.8 GB is left
+unallocated rather than handed to Postgres. If search latency degrades as the corpus grows,
+give the *host* more RAM before raising `mem_limit`.
+
+If the budget gets tight again, shrink `postgres` `shared_buffers` before touching
+Meilisearch: Postgres degrades gracefully under memory pressure, Meilisearch does not.
+
+## Caddy
+
+`infra/caddy/Caddyfile`:
+
+```caddyfile
+api.knowhub.app {
+	encode zstd gzip
+	reverse_proxy api:3000 {
+		health_uri /v1/health/live
+		health_interval 10s
+	}
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+	request_body {
+		max_size 20MB
+	}
+}
+
+cdn.knowhub.app {
+	encode zstd gzip
+	# public read of processed image variants only — never the originals bucket
+	reverse_proxy minio:9000
+	header Cache-Control "public, max-age=31536000, immutable"
+}
+```
+
+`/metrics` is **not** exposed through Caddy. The OTel collector scrapes
+`api:3000/v1/metrics` on the internal Docker network and forwards to Grafana Cloud.
+
+## Security configuration
+
+### CORS
+
+Explicit allow-list, credentials enabled, no wildcard — required because the SPA and API
+are on different subdomains (ADR-008):
+
+```
+Access-Control-Allow-Origin: https://knowhub.app | https://admin.knowhub.app
+Access-Control-Allow-Credentials: true
+```
+
+Session cookies: `HttpOnly; Secure; SameSite=None; Domain=.knowhub.app`. `SameSite=None`
+is mandatory here and is only safe because it is paired with `Secure`, a strict origin
+allow-list, and CSRF protection on state-changing requests.
+
+### Content Security Policy
+
+Set by Netlify for the frontends. The embed origins are the part agents break:
+
+```
+default-src 'self';
+script-src 'self';
+style-src 'self' 'unsafe-inline';
+img-src 'self' data: https://cdn.knowhub.app https://i.ytimg.com https://i.vimeocdn.com;
+font-src 'self';
+connect-src 'self' https://api.knowhub.app;
+frame-src https://www.youtube-nocookie.com https://player.vimeo.com;
+frame-ancestors 'none';
+base-uri 'self';
+form-action 'self';
+```
+
+`frame-src` must list `youtube-nocookie.com` — not `youtube.com` — because ADR-004
+specifies privacy-mode embeds. Getting this wrong shows up as a silently blank video
+player, which is easy to misdiagnose as a broken URL parser.
+
+### Secrets
+
+Never in the repo. Three stores, no overlap:
+
+| Store | Holds |
+|---|---|
+| GitHub Actions secrets | `SSH_HOST`, `SSH_KEY`, `NETLIFY_AUTH_TOKEN`, `NETLIFY_SITE_ID_*` |
+| VPS `/opt/knowhub/.env` (mode `600`, root-owned) | `DATABASE_URL`, `REDIS_URL`, `MEILI_MASTER_KEY`, `BETTER_AUTH_SECRET`, `RESEND_API_KEY`, `MINIO_*`, OAuth client secrets |
+| Netlify env vars | `API_URL` and other public build-time values only |
+
+`infra/.env.example` lists every variable with a dummy value. CI fails if a variable
+exists in `.env.example` but is missing from the Zod env schema, and vice versa — the
+two drift apart otherwise.
+
+## CI/CD
+
+### `.github/workflows/ci.yml` — every PR
+
+```
+lint → typecheck → unit tests → integration tests (Testcontainers) → build all four apps
+```
+
+Required to merge. Integration tests run against real Postgres 18.4, Redis **and
+Meilisearch**, never mocks — the scoring, outbox-sync and attempt-timer logic is not
+meaningfully testable otherwise.
+
+The **answer-secrecy** and **deadline-enforcement** tests from Phase 5 are part of this
+job. If they are ever skipped or marked `.todo`, the build fails.
+
+### `.github/workflows/deploy-api.yml` — push to `main`
+
+1. Build and push `api` and `worker` images to GHCR, tagged with the commit SHA.
+2. SSH to the VPS.
+3. `docker compose pull` → run migrations in a one-shot container → `docker compose up -d`.
+4. Poll `/v1/health/ready` for 60 s; roll back to the previous SHA on failure.
+
+Migrations run **before** the new containers start, and every migration must be backward
+compatible with the currently running version — the old and new images coexist for a few
+seconds during the swap. This is why destructive migrations need explicit approval
+(`04-DATA-MODEL.md` § Rules).
+
+### Netlify
+
+Both frontends deploy from the same repo with different base directories. Deploy previews
+on every PR point at a staging API. `netlify.toml` lives in each app directory.
+
+### Mobile
+
+EAS Build with `development`, `preview` and `production` profiles. Release builds are
+triggered manually — not on every merge to `main`.
+
+## Backups and restore
+
+Nightly, via a cron on the VPS:
+
+- `pg_dump -Fc` → `/opt/knowhub/backups/`, retained 14 days, plus a weekly copy synced
+  off-box.
+- `mc mirror` of the MinIO buckets to off-box storage.
+- **Meilisearch is not backed up.** It holds derived documents only (ADR-002); after any
+  restore it is rebuilt with `search.reindex`. Backing it up would risk restoring an index
+  that disagrees with the database — worse than having no index at all.
+
+**A backup that has never been restored is not a backup.** The Phase 8 restore drill is
+a checklist item precisely because it is the step everyone skips:
+
+1. Spin up a scratch Postgres container.
+2. `pg_restore` the most recent nightly dump into it.
+3. Point a local `api` at it and boot.
+4. Run `search.reindex` against the restored database and confirm search returns results.
+5. Confirm a known certificate still verifies and a known test still loads.
+6. Record the wall-clock duration in the phase log.
+
+## Observability
+
+- **Traces** — OpenTelemetry auto-instrumentation for HTTP, Postgres, Redis and BullMQ,
+  exported to the collector. Every trace carries the `X-Request-Id`.
+- **Metrics** — via the collector to Grafana Cloud. Beyond the RED basics, the ones that
+  actually matter here: BullMQ queue depth and failure rate per queue, attempt submit
+  latency, moderation queue depth, certificate render duration, search query duration,
+  **`search_outbox` depth and drain lag**, and time spent in degraded search mode.
+- **Logs** — pino JSON → Loki (Grafana Cloud), correlated by request id. **Never log** a
+  password, a token, a session cookie, or the body of an attempt submission.
+- **Alerts** — API 5xx rate; `/health/ready` failing; any queue depth growing monotonically
+  for 15 minutes; **`search_outbox` above 1,000 rows or any row with `attempts >= 5`**;
+  **search in degraded mode for more than 5 minutes**; disk above 80%; certificate render
+  failures; Postgres connection saturation.
+
+The two search alerts matter more than they look. A silently failing drain does not break
+any page — it just quietly stops new content from being findable, and nobody notices until
+a teacher asks why their post does not come up.
+
+## Runbook
+
+| Symptom | First move |
+|---|---|
+| API 502 through Caddy | `docker compose ps`; `docker compose logs api --tail=200`. Usually OOM — check `mem_limit`. |
+| Jobs queued, nothing processing | Worker container down, or Redis at `maxmemory`. Check `redis-cli info memory`. |
+| Images upload but never appear | `media.process` failures — sharp rejecting a file that is not really an image. Check `media_assets.failure_reason`. |
+| Video player blank | CSP `frame-src` missing `youtube-nocookie.com`, or the URL parser stored a `youtube.com` origin. |
+| Points look wrong | Do not patch `user_stats`. Run `scoring.rebuild` — it recomputes from `point_events`. |
+| Search slow | Check `meilisearch` container memory and host page cache first. If it is in degraded mode the response carries `"degraded": true` — that is the fallback, not slowness. |
+| Search results stale or missing | `SELECT count(*) FROM search_outbox` — sustained depth means the drain is failing. Check `search.drain` job errors and `search_outbox.last_error`. Run `search.reindex` to self-heal. |
+| Search returns 500 | The circuit breaker should have degraded instead. That is a bug — the fallback adapter is not wired. |
+| Certificate PDF missing | Check the `certificate.render` queue for failures; the row exists before the PDF does, by design. |
+| Disk filling | MinIO originals bucket. Originals older than 90 days with `ready` variants can be pruned. |

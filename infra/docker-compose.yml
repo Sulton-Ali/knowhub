@@ -1,0 +1,184 @@
+name: knowhub
+
+services:
+  postgres:
+    image: postgres:18.4-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-knowhub}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-knowhub}
+      POSTGRES_DB: ${POSTGRES_DB:-knowhub}
+      # scram-sha-256 rather than the default md5
+      POSTGRES_INITDB_ARGS: '--auth-host=scram-sha-256'
+    command:
+      - postgres
+      - -c
+      - shared_buffers=1GB
+      - -c
+      - effective_cache_size=3GB
+      - -c
+      - work_mem=16MB
+      - -c
+      - maintenance_work_mem=256MB
+      - -c
+      - max_connections=100
+    ports:
+      - '${POSTGRES_PORT:-5432}:5432'
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./postgres/init.sql:/docker-entrypoint-initdb.d/00-init.sql:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-knowhub} -d ${POSTGRES_DB:-knowhub}']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    mem_limit: 2g
+
+  redis:
+    image: redis:8.10-alpine
+    restart: unless-stopped
+    command:
+      - redis-server
+      - --maxmemory
+      - 384mb
+      - --maxmemory-policy
+      - allkeys-lru
+      - --appendonly
+      - 'yes'
+    ports:
+      - '${REDIS_PORT:-6379}:6379'
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    mem_limit: 512m
+
+  # Derived search index — never a source of truth (ADR-002).
+  # Safe to delete the volume: `search.reindex` rebuilds it from Postgres.
+  meilisearch:
+    image: getmeili/meilisearch:v1.52.0
+    restart: unless-stopped
+    environment:
+      MEILI_MASTER_KEY: ${MEILI_MASTER_KEY:-knowhub-dev-master-key-min-16-bytes}
+      MEILI_ENV: ${MEILI_ENV:-development}
+      MEILI_NO_ANALYTICS: 'true'
+      MEILI_DB_PATH: /meili_data
+    ports:
+      - '${MEILI_PORT:-7700}:7700'
+    volumes:
+      - meili_data:/meili_data
+    healthcheck:
+      test: ['CMD', 'curl', '-fsS', 'http://localhost:7700/health']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    mem_limit: 1g
+
+  minio:
+    image: minio/minio:latest
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-knowhub}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-knowhub-dev-secret}
+    ports:
+      - '${MINIO_PORT:-9000}:9000'
+      - '${MINIO_CONSOLE_PORT:-9001}:9001'
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ['CMD', 'mc', 'ready', 'local']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    mem_limit: 512m
+
+  # Creates the buckets and policies, then exits. See docs/02-TECH-STACK.md —
+  # do not depend on the MinIO web console existing.
+  minio-init:
+    image: minio/mc:latest
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint: ['/bin/sh', '/init.sh']
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-knowhub}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-knowhub-dev-secret}
+    volumes:
+      - ./minio/init.sh:/init.sh:ro
+    restart: 'no'
+
+  # Local mail catcher. No real email is ever sent in development.
+  mailpit:
+    image: axllent/mailpit:latest
+    restart: unless-stopped
+    ports:
+      - '${MAILPIT_SMTP_PORT:-1025}:1025'
+      - '${MAILPIT_UI_PORT:-8025}:8025'
+    environment:
+      MP_MAX_MESSAGES: 500
+      MP_SMTP_AUTH_ACCEPT_ANY: 1
+      MP_SMTP_AUTH_ALLOW_INSECURE: 1
+    mem_limit: 128m
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:latest
+    restart: unless-stopped
+    command: ['--config=/etc/otel-collector.yaml']
+    volumes:
+      - ./otel/collector.yaml:/etc/otel-collector.yaml:ro
+    ports:
+      - '4317:4317' # OTLP gRPC
+      - '4318:4318' # OTLP HTTP
+    mem_limit: 256m
+
+  # --- observability profile: docker compose --profile observability up -d ---
+
+  prometheus:
+    image: prom/prometheus:latest
+    profiles: ['observability']
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=15d
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    ports:
+      - '9090:9090'
+    mem_limit: 512m
+
+  loki:
+    image: grafana/loki:latest
+    profiles: ['observability']
+    restart: unless-stopped
+    ports:
+      - '3100:3100'
+    volumes:
+      - loki_data:/loki
+    mem_limit: 384m
+
+  grafana:
+    image: grafana/grafana:latest
+    profiles: ['observability']
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin}
+      GF_USERS_ALLOW_SIGN_UP: 'false'
+    ports:
+      - '3001:3000'
+    volumes:
+      - grafana_data:/var/lib/grafana
+    mem_limit: 256m
+
+volumes:
+  postgres_data:
+  redis_data:
+  meili_data:
+  minio_data:
+  prometheus_data:
+  loki_data:
+  grafana_data:

@@ -1,0 +1,60 @@
+---
+description: Angular client and admin app rules
+globs: web/**,admin/**,packages/i18n/**
+---
+
+# Web — Angular 22.1
+
+Two separate applications, deliberately different:
+
+| | `web/` (public) | `admin/` (panel) |
+|---|---|---|
+| Rendering | **SSR** via `@angular/ssr` | SPA only |
+| UI | Tailwind 4.3 + `@angular/cdk` | Angular Material 22 + Tailwind for layout |
+| Hosting | Netlify + `@netlify/angular-runtime` | Netlify |
+
+Do not add Angular Material to `web/`, and do not hand-build tables in `admin/`.
+
+## Angular 22 style
+
+- Standalone components, signals, zoneless change detection, `@if` / `@for`.
+- **No NgModules in new code.** No `*ngIf` / `*ngFor`.
+- `inject()` over constructor injection.
+- Typed reactive forms; validate at the boundary with the Zod schemas from
+  `packages/contracts`.
+- TanStack Query (`@tanstack/angular-query-experimental`) for server state — the
+  "experimental" name is historical, the API is stable and pinned.
+
+## i18n — uz / ru / en
+
+- Transloco, runtime switching, **one build for all locales**. Never
+  `@angular/localize` — it is compile-time and would mean six Netlify builds.
+- Translation JSON lives in `packages/i18n` and is shared with mobile. Never fork it.
+- Never hardcode a user-visible string. Never build a sentence by concatenating
+  translated fragments.
+- API errors arrive as codes (`ATTEMPT_DEADLINE_PASSED`); translate them client-side.
+  Never display `error.message`.
+- Content may be missing in the active locale: honour `translationFallback` in the
+  response and show the "not available in your language" marker.
+
+## SSR rules (`web/` only)
+
+- No `window` / `document` / `localStorage` at module scope or in constructors. Guard
+  with `isPlatformBrowser` or move into `afterNextRender`.
+- Content pages must render server-side with correct meta, Open Graph and per-locale
+  `hreflang` alternates.
+- Images: `<picture>` with AVIF/WebP sources and blurhash placeholders.
+
+## Test-taking UI
+
+- The countdown is derived from the server's `deadlineAt` and `serverTime`, corrected for
+  clock skew. It is a display only — the server decides.
+- Autosave each answer; tolerate a dropped connection and resume from
+  `GET /attempts/{id}`.
+- Correct answers do not exist client-side before submit. If you find yourself writing
+  code that reads one, the backend has a leak — report it, do not work around it.
+
+## Tests
+
+Vitest for unit. Playwright for the two e2e flows that matter: take a test end to end,
+and publish through the moderation queue.

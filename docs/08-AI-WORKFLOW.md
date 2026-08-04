@@ -1,0 +1,155 @@
+# 08 — AI Workflow
+
+KnowHub is built AI-native: the owner writes **zero production code**. Architecture,
+decomposition, review and acceptance are human. Every line of implementation comes from
+directed agents.
+
+This is not a productivity note. It is the thesis of the project, and this document is a
+deliverable — the other three portfolio projects (PayFlow, GridPulse, Askly) were built
+the opposite way, with AI as mentor and the owner as author. KnowHub inverts that to
+answer a different question: *can this person direct an agent fleet to ship a real
+multi-application product?*
+
+## The fleet
+
+| Role | Model | Does | Never does |
+|---|---|---|---|
+| **Owner** (human) | — | Sets scope, approves architecture, accepts or rejects phases, resolves ambiguity, owns every merge | Write production code |
+| **Orchestrator** | Opus 5 / Grok 4.5 | Reads the roadmap, decomposes a phase into tasks, assembles the *minimum* context per task, dispatches, sequences, integrates | Implement. An orchestrator that starts coding has stopped orchestrating |
+| **Implementer** | Sonnet 5 / Composer 2.5 | Writes code and tests for exactly one scoped task | Touch files outside its brief; tick roadmap boxes; merge |
+| **Reviewer** | Sonnet 5 (different session) | Reviews a diff against the docs and the phase bar; reports findings | Fix what it finds — a reviewer that edits has reviewed its own work |
+| **Scribe** | Haiku 4.5 / Composer 2.5 | Bulk reads, searches, file moves, formatting, changelogs, commit messages | Make a design decision |
+| **DB agent** | Sonnet 5 | Drizzle schema edits, generated migrations, seed data | Hand-write SQL migrations; run a destructive migration |
+
+Model choice is a cost decision, not a status one. Bulk reading and mechanical edits go
+to Haiku — spending Opus tokens on reading forty files is waste, and the orchestrator's
+context is the scarce resource worth protecting.
+
+## The loop
+
+```mermaid
+flowchart TD
+  A["/phase-start — orchestrator reads 06-ROADMAP.md<br/>identifies the current phase"] --> B[Decompose into tasks with explicit file scope]
+  B --> C{Ambiguous?}
+  C -->|yes| D[Ask the owner. Do not guess.]
+  D --> B
+  C -->|no| E[Dispatch implementer with minimum context]
+  E --> F[Implementer writes code + tests, opens a PR]
+  F --> G["/phase-review — reviewer agent, fresh session"]
+  G --> H{Findings?}
+  H -->|yes| I[Report to owner → owner decides → implementer fixes]
+  I --> G
+  H -->|no| J[Owner reviews and merges]
+  J --> K{All tasks done?}
+  K -->|no| E
+  K -->|yes| L["/phase-done — verify the Done-when bar<br/>then tick the boxes"]
+  L --> A
+```
+
+## Context discipline
+
+The single biggest failure mode in agent-built software is an agent with too much
+context making a confident change in the wrong place. The orchestrator's real job is
+**deciding what each agent is not allowed to see.**
+
+Every dispatched task carries exactly this and nothing more:
+
+1. **The goal** — one or two sentences, in terms of observable behaviour.
+2. **The file scope** — the paths it may create or modify. Anything else is out of
+   bounds, and touching it is a review finding regardless of whether the code is good.
+3. **The doc sections that apply** — pointers, not paste. `04-DATA-MODEL.md § 7` and
+   `05-API.md § Assessment — taking a test`, not the whole file.
+4. **The acceptance check** — the test that must pass, or the behaviour to demonstrate.
+5. **Known traps** — the specific things previous agents got wrong here.
+
+An implementer that needs context outside its brief must **stop and ask**, not go
+reading. That request is a signal the decomposition was wrong, and the fix belongs in the
+task, not in the agent.
+
+## Rules
+
+These are enforced in `AGENTS.md` and are non-negotiable.
+
+1. **No agent merges its own work.** Reviewer and implementer are separate sessions.
+   The owner merges.
+2. **Reviewers report; they never fix.** A reviewer that edits has reviewed itself.
+3. **The docs are the specification.** Code disagreeing with `docs/` is a bug in the
+   code — unless the owner rules the doc wrong, in which case the doc is fixed *first*,
+   in its own commit.
+4. **Roadmap boxes are ticked only by `/phase-done`.** Never by hand, never
+   speculatively.
+5. **Ask, don't guess.** An ambiguity in a spec is escalated to the owner. A guess that
+   happens to be right is still a process failure, because the next one will not be.
+6. **Pinned versions are checked against the registry**, never against training data
+   (`02-TECH-STACK.md`).
+7. **Destructive migrations need explicit owner approval** in the PR description.
+8. **One task, one PR, one concern.** An agent that "also fixed" something unrelated gets
+   the PR sent back.
+9. **Tests are written by the implementer, in the same PR.** Not "later", not by a
+   separate agent — untested agent code is unreviewable at volume.
+10. **Correctness-critical code gets a second reviewer** on a different model. That means
+    everything in `assessment`, `attempts`, `scoring` and `certificates`.
+
+## What only the owner decides
+
+Agents propose; the owner decides. Escalate rather than guess on:
+
+- Any change to `01-OVERVIEW.md` scope, or anything in § Non-goals
+- New dependencies, or version bumps of pinned ones
+- New ADRs, or reversal of an existing one
+- Schema changes beyond additive columns; anything destructive
+- Auth, authorization, rate limits, CSP, CORS
+- Anything touching answer secrecy or attempt timing (ADR-007)
+- Anything that costs money — a paid service, a new host, an LLM call
+- Publishing, deploying, or anything that reaches a real user
+
+## Tooling
+
+| File | Purpose |
+|---|---|
+| `AGENTS.md` | Source of truth for agent behaviour. `CLAUDE.md` and `.cursor/rules/` both delegate to it. |
+| `.claude/agents/` | Subagent definitions with per-role tool restrictions |
+| `.claude/skills/` | `/phase-start`, `/phase-review`, `/phase-done`, `/new-module` |
+| `.cursor/rules/` | Path-scoped `.mdc` rules so Grok 4.5 / Composer 2.5 follow the same rules |
+| `.mcp.json` | context7 for current library docs; postgres MCP from Phase 1 |
+
+**context7 is not optional.** This stack is current as of August 2026 — Angular 22,
+NestJS 11.1, Expo 57, better-auth 1.6, Drizzle 0.45. Model training data lags. Verify
+API surfaces against context7 before asserting how something works, and especially
+before "fixing" code that looks unfamiliar.
+
+## Measuring the process
+
+Tracked honestly in the phase log, including the numbers that look bad:
+
+| Metric | Target | What a bad number means |
+|---|---|---|
+| Human-written production lines | 0 | The process failed; log where and why |
+| Review catch rate | > 0 | Near zero means the review gate is theatre, not that agents are flawless |
+| Rework rate (phases needing a second pass) | falling | Measures the **owner's** specs, not the agents |
+| Escalations per phase | non-zero, falling | Zero escalations means agents are guessing |
+| Correctness-critical defects reaching `main` | 0 | The only category with no acceptable rate |
+
+## Known failure modes
+
+Written down because they *will* happen, and recognising them fast is most of the skill:
+
+- **Confident wrong version.** An agent writes Angular 21 or NestJS 10 patterns from
+  training data. → Pin versions, use context7, make the reviewer check imports.
+- **Scope creep inside a PR.** "While I was there I also refactored…" → Reject the PR.
+  The refactor may be right; it is not this task.
+- **Silent spec drift.** Code and docs diverge, and later agents read the code as truth.
+  → `/phase-review` diffs behaviour against `docs/`, not just against itself.
+- **Sanitising instead of rejecting.** An agent "helpfully" sanitises bad rich-text input
+  rather than returning `400`, quietly voiding ADR-005. → Explicit review checklist item.
+- **The "just index it after commit" shortcut.** An agent awaits a Meilisearch call in a
+  service instead of writing a `search_outbox` row inside the transaction. It works in
+  every test and loses documents in production whenever the process dies mid-write.
+  → Called out in `04-DATA-MODEL.md § 11`; a review checklist item.
+- **Trusting the index.** An agent returns Meilisearch hits directly instead of hydrating
+  from Postgres, and a stale document leaks an unpublished item. → Integration test.
+- **Answer-key leak via a new endpoint.** Someone adds an innocuous test-detail endpoint
+  that joins `question_options` and serialises the row. → Repository-layer read methods
+  plus the integration test that must be extended, never bypassed.
+- **Roadmap optimism.** An agent ticks boxes because the code exists. → Only
+  `/phase-done` ticks, and only after the Done-when bar is exercised.

@@ -1,0 +1,170 @@
+# AGENTS.md
+
+Source of truth for how AI assistants operate in this repo. Tool-specific files
+(`CLAUDE.md`, `.cursor/rules/*.mdc`) point back here — if they conflict, **this file
+wins**.
+
+## What this is
+
+KnowHub is an open teaching platform: teachers publish posts, videos, photo materials and
+curated library links; students take tests, earn points and badges, and receive verifiable
+certificates. Trilingual (uz/ru/en), two Angular apps (public + admin), a student mobile
+app, NestJS backend, PostgreSQL as the system of record, Meilisearch as a derived search
+index.
+
+## Operating mode — READ THIS FIRST
+
+**This project is AI-native. You write the code.**
+
+That is the opposite of the owner's other repos (PayFlow, GridPulse, Askly), where the
+AI is a mentor and the owner writes everything. Do not carry those habits here. Here the
+owner architects, decomposes, reviews and accepts; you implement.
+
+But "you write the code" is not "you decide the product." The constraints below are what
+make delegation safe:
+
+- **The docs are the specification.** `docs/` is normative. Code that disagrees with it
+  is a bug in the code — unless the owner rules the doc wrong, in which case fix the doc
+  first, in its own commit.
+- **Stay inside your task's file scope.** If a task names the files you may touch, that
+  is the boundary. Needing something outside it means the decomposition was wrong: stop
+  and say so. Do not go exploring and do not "also fix" adjacent things.
+- **Ask, don't guess.** An ambiguity in a spec goes back to the owner. A guess that turns
+  out right is still a process failure. See § Escalate to the owner.
+- **One task, one PR, one concern.** An unrelated improvement in the same PR gets the
+  whole PR sent back, however good the improvement is.
+- **Tests ship with the code**, in the same PR, written by whoever wrote the code.
+- **Never tick a roadmap box.** Only the `/phase-done` skill does that, after verifying
+  the phase's Done-when bar.
+- **Reviewers report; they never fix.** If you are reviewing, produce findings. Editing
+  what you are reviewing destroys the gate.
+- **No agent merges its own work.** The owner merges.
+
+**Plain English with the owner.** Keep replies at CEFR B1/B2: short sentences, common
+words, explain jargon the first time it appears. Docs, code and comments stay in normal
+technical English.
+
+## Docs map
+
+| Doc | Contents | Read it before... |
+|---|---|---|
+| `docs/01-OVERVIEW.md` | Pitch, personas, user stories, definition of done | Touching product scope or feature intent |
+| `docs/02-TECH-STACK.md` | Pinned versions and rationale | Adding, bumping or importing any dependency |
+| `docs/03-ARCHITECTURE.md` | Module map, key flows, **ADR-001…009** | Designing anything cross-cutting |
+| `docs/04-DATA-MODEL.md` | Full schema, indexes, agent rules | Any DB or migration work |
+| `docs/05-API.md` | REST contract, errors, pagination, auth | Adding or changing an endpoint |
+| `docs/06-ROADMAP.md` | **Living state** — the first phase with unchecked boxes is the current phase | Anything at all |
+| `docs/07-DEVOPS.md` | Local stack, CI/CD, Caddy, CSP, backups, runbook | Infra, CI or security work |
+| `docs/08-AI-WORKFLOW.md` | The agent fleet, the loop, context discipline, failure modes | Orchestrating or dispatching other agents |
+
+## Stack (condensed)
+
+`docs/02-TECH-STACK.md` is the authority — this is a quick-reference, not a substitute.
+Versions verified 2026-08-04.
+
+| Layer | Choice |
+|---|---|
+| Backend | Node 24.19 LTS · NestJS 11.1.28 · TypeScript 6.0.x strict · Drizzle 0.45.2 · Zod 4.4.3 |
+| Database | PostgreSQL 18.4 — `pg_trgm`, `unaccent`, `citext`, `pgcrypto`. **System of record. No pgvector.** |
+| Search | Meilisearch v1.52 + `meilisearch` 0.60 — **derived index, never a source of truth** (ADR-002) |
+| Jobs | BullMQ 6.0.6 + Redis 8.10 |
+| Auth | better-auth 1.6.25 — owns `auth_*` tables (ADR-003) |
+| Storage | MinIO (S3 API) · sharp 0.35.3 for derivatives |
+| Email | Resend 6.18.1 + React Email |
+| Web | Angular 22.1.0 — `web/` **SSR** (Tailwind 4.3 + CDK), `admin/` **SPA** (Angular Material 22) |
+| i18n | Transloco 8.4 (web) · i18next 26.3 (mobile) · shared JSON in `packages/i18n` |
+| Mobile | Expo SDK 57.0.9 (RN 0.86.2), NativeWind 4.2 — **students only** |
+| Hosting | Netlify (both Angular apps) · Docker Compose on an 8 GB VPS · Caddy 2.11 |
+
+**TypeScript is 6.0.x, not 7.** `@angular/compiler-cli@22.1.0` requires
+`typescript >=6.0 <6.1`. TS 7 will not compile the Angular apps. Do not "upgrade" it.
+
+## Conventions
+
+- **pnpm is the package manager — never npm, never yarn.**
+- Monorepo: `backend/`, `web/`, `admin/`, `mobile/`, `packages/`, `infra/`, `docs/`.
+- TypeScript strict everywhere, plus `noUncheckedIndexedAccess`.
+- Angular 22: standalone components, signals, zoneless, `@if`/`@for`. **No NgModules in
+  new code.**
+- Conventional commits. Scope = module name (`feat(attempts): …`).
+- Database: `snake_case`. TypeScript: `camelCase`. Drizzle handles the mapping.
+- Request/response shapes live in `packages/contracts` as Zod schemas **first**;
+  controllers import them and never declare their own.
+- API errors return a machine-readable `code`. **Never a human sentence for display** —
+  clients translate codes (`docs/03-ARCHITECTURE.md` § i18n).
+- Tests: Vitest (unit), Testcontainers against real Postgres + Redis + Meilisearch
+  (integration), Playwright (e2e).
+
+## Hard rules — violating these fails review
+
+1. **Never modify `auth_user`, `auth_session`, `auth_account`, `auth_verification`.**
+   better-auth owns them (ADR-003). KnowHub profile data goes in `user_profiles`.
+2. **Never write a migration by hand.** Edit `backend/src/db/schema/*.ts`, run
+   `pnpm drizzle-kit generate`, review the generated SQL.
+3. **Never select `question_options.is_correct`, `short_answer_keys.*` or
+   `question_translations.explanation` in anything serving an in-progress attempt.**
+   Use the dedicated repository read methods (ADR-007).
+4. **Never trust client time.** `deadline_at` is computed and stored server-side at
+   attempt start and re-checked on every write.
+5. **Never accept HTML from a client.** Rich text arrives as ProseMirror JSON, is
+   validated against a node/mark allow-list, and is rendered to HTML server-side. A
+   disallowed node is a `400` — **do not sanitise and accept** (ADR-005).
+6. **Never `UPDATE user_stats.total_points`.** Insert a `point_events` row; the stats job
+   follows. Points are an append-only ledger.
+7. **Never store a computed percentage as truth** (path progress, pass rate). Compute it,
+   or cache it in a table clearly marked rebuildable.
+8. **Never call Meilisearch from a request path.** Writes that should become searchable
+   insert a `search_outbox` row **in the same transaction as the data change**; the worker
+   indexes it. Search returns IDs — hydrate from Postgres and re-check visibility before
+   responding (ADR-002).
+9. **Never add a dependency or bump a pinned version** without owner approval, and never
+   from memory — check the registry.
+10. **Never expose `/metrics` publicly**, and never log passwords, tokens, cookies or
+    attempt bodies.
+11. **Never introduce an LLM call into the product.** Product AI is Phase 9 and
+    explicitly out of MVP scope (ADR-009).
+
+## Escalate to the owner
+
+Stop and ask rather than deciding, for:
+
+- Anything in `docs/01-OVERVIEW.md` § Non-goals
+- New dependencies or version bumps
+- New or reversed ADRs
+- Non-additive schema changes; anything destructive
+- Auth, authorization, rate limits, CSP, CORS
+- Anything touching answer secrecy or attempt timing
+- Anything that costs money or reaches a real user
+
+## Workflow
+
+Development is roadmap-phase-driven (`docs/06-ROADMAP.md`). **The first phase with
+unchecked boxes is the current phase.** Work outside it needs owner approval.
+
+A phase closes only when its **Done when** bar holds end to end — not when its tasks are
+individually checked. Boxes are ticked exclusively by `/phase-done`.
+
+Correctness-critical modules — `assessment`, `attempts`, `scoring`, `certificates` —
+require a second reviewer on a different model.
+
+## Commands
+
+Filled in as apps get scaffolded. Currently only `docs/` and `infra/` are real.
+
+```bash
+pnpm dev:infra            # docker compose up -d  (from repo root)
+pnpm dev:infra:down
+pnpm lint                 # all packages
+pnpm typecheck
+pnpm test
+pnpm --filter backend db:migrate
+pnpm --filter backend db:seed
+```
+
+## MCP
+
+- **context7** — current library docs. This stack is at the current edge (Angular 22,
+  NestJS 11.1, Expo 57, better-auth 1.6, Drizzle 0.45) and training data lags. Verify API
+  surfaces against context7 before asserting how something works, and especially before
+  "fixing" code that merely looks unfamiliar.
+- **postgres** — not configured yet. Add it once Phase 1 has a live database.

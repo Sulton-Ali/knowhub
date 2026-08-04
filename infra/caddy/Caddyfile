@@ -1,0 +1,51 @@
+# KnowHub reverse proxy — production VPS only.
+# TLS certificates are obtained and renewed automatically by Caddy.
+# See docs/07-DEVOPS.md.
+
+{
+	email {$ACME_EMAIL}
+}
+
+api.knowhub.app {
+	encode zstd gzip
+
+	reverse_proxy api:3000 {
+		health_uri /v1/health/live
+		health_interval 10s
+		health_timeout 3s
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		-Server
+	}
+
+	request_body {
+		max_size 20MB
+	}
+
+	# /metrics is internal only. Prometheus scrapes api:3000 over the Docker network.
+	@metrics path /v1/metrics
+	respond @metrics 404
+
+	log {
+		output file /var/log/caddy/api.log
+		format json
+	}
+}
+
+cdn.knowhub.app {
+	encode zstd gzip
+
+	# Public read of processed image variants. The originals bucket is never exposed.
+	reverse_proxy minio:9000
+
+	header {
+		Cache-Control "public, max-age=31536000, immutable"
+		X-Content-Type-Options "nosniff"
+		-Server
+	}
+}
