@@ -23,9 +23,10 @@ multi-application product?_
 
 **Harness rule.** The left column is for Claude Code; the right column is for Cursor.
 When the session is in **Cursor**, dispatch **only Grok 4.5 or Composer 2.5** — never
-Opus, Sonnet or Haiku. Pick the role's Cursor model from the table. For
-correctness-critical second review, the second pass must still be a _different_ model
-than the first (e.g. implementer Composer 2.5 → reviewers Grok 4.5, or swap).
+Opus, Sonnet or Haiku. Pick the role's Cursor model from the table. Correctness-critical
+modules still need a **second reviewer pass on a different model** than the first
+reviewer (e.g. first review Grok 4.5 → second review Composer 2.5), not merely a
+different model than the implementer.
 
 Model choice is a cost decision, not a status one. Bulk reading and mechanical edits go
 to the scribe model — spending orchestrator tokens on reading forty files is waste, and
