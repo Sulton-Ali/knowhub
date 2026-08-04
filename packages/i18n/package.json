@@ -5,14 +5,18 @@
   "type": "module",
   "exports": {
     ".": {
-      "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
+      "types": "./dist/src/index.d.ts",
+      "import": "./dist/src/index.js"
     },
-    "./locales/*": "./dist/locales/*"
+    "./uz.json": "./uz.json",
+    "./ru.json": "./ru.json",
+    "./en.json": "./en.json"
   },
   "files": [
     "dist",
-    "locales"
+    "uz.json",
+    "ru.json",
+    "en.json"
   ],
   "scripts": {
     "prepare": "pnpm run build",
