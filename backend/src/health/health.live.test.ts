@@ -4,6 +4,7 @@ import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { validEnvFixture } from '../config/env.schema';
+import { routesOutsideV1Prefix } from '../http-routes-outside-v1';
 
 describe('GET /v1/health/live', () => {
   let app: INestApplication;
@@ -17,7 +18,7 @@ describe('GET /v1/health/live', () => {
     }).compile();
 
     app = moduleRef.createNestApplication();
-    app.setGlobalPrefix('v1');
+    app.setGlobalPrefix('v1', { exclude: [...routesOutsideV1Prefix] });
     await app.init();
   });
 
