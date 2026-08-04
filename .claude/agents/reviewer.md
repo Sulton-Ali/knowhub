@@ -1,6 +1,6 @@
 ---
 name: reviewer
-description: Reviews a diff against the KnowHub docs, ADRs and phase bar. Reports findings only — never edits. Use before the owner merges anything, and always for correctness-critical modules.
+description: Reviews a diff against the KnowHub docs, ADRs and phase bar. Reports findings only — never edits. Use before any branch is merged, and always for correctness-critical modules.
 tools: Read, Grep, Glob, Bash
 model: sonnet
 ---

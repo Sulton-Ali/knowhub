@@ -264,11 +264,18 @@ becomes a real PR unchanged when CI is turned on.
 | 2 | **Implementer** | Creates the branch, writes code **and tests**, commits, runs `pnpm verify` |
 | 3 | **Reviewer** (fresh session) | `/phase-review` against `git diff main...HEAD`. **Reports findings. Never edits.** |
 | 4 | Implementer (same or new session) | Fixes the findings on the same branch → back to 3 |
-| 5 | **Owner** | Merges. Only the owner merges |
+| 5 | **Merging session** (wrote none of the diff) | Runs the merge checklist, merges `--no-ff`, deletes the branch |
 
 Step 3 and 4 repeat until the review is clean. The fixer in step 4 may be the same
-implementer that wrote the code — that is fine. The **reviewer** is what must stay a
-separate session (`08-AI-WORKFLOW.md` § Rules 1 and 2).
+implementer that wrote the code — that is fine. Two things must stay separate sessions:
+the **reviewer**, and whoever performs the **merge** (`08-AI-WORKFLOW.md` § Rules 1
+and 2).
+
+**The owner does not run this loop.** Merging is delegated to agents. The owner sets
+scope, approves dependencies and ADRs, resolves ambiguity, and accepts or rejects a phase
+once `/phase-done` reports — nothing per-branch. If a branch cannot clear the checklist
+below without a human, that is an escalation (`AGENTS.md` § Escalate to the owner), not a
+reason to hand the merge back.
 
 ### Branch naming
 
@@ -294,7 +301,7 @@ change to the specification (`AGENTS.md` § Operating mode).
 
 ### Merging
 
-Merged by the owner with `--no-ff`. **Not squashed.**
+Merged with `--no-ff` by a session that wrote none of the diff. **Not squashed.**
 
 Squashing is the usual default and it is the wrong one here. This project's thesis is that
 the *process* is the deliverable (`08-AI-WORKFLOW.md`), and the implement → review → fix
@@ -303,7 +310,8 @@ records that code arrived, not how it was gated.
 
 ### Merge checklist
 
-The owner merges only when all of these hold:
+The merging session merges only when all of these hold — and states in the merge commit
+that it checked them:
 
 - `pnpm verify` is green on the branch
 - `/phase-review` reports no unresolved findings

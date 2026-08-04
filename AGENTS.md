@@ -38,7 +38,9 @@ make delegation safe:
   the phase's Done-when bar.
 - **Reviewers report; they never fix.** If you are reviewing, produce findings. Editing
   what you are reviewing destroys the gate.
-- **No agent merges its own work.** The owner merges.
+- **No agent merges its own work.** Agents do merge — the owner delegated that. But the
+  session that wrote the code is never the session that merges it. The gate is the
+  separation, not the human.
 
 **Plain English with the owner.** Keep replies at CEFR B1/B2: short sentences, common
 words, explain jargon the first time it appears. Docs, code and comments stay in normal
