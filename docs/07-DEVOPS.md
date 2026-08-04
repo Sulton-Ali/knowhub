@@ -7,23 +7,23 @@ running URL is worth more than an unused chart (ADR-008).
 
 ## Topology
 
-| Component | Where | Why |
-|---|---|---|
-| `web/` (Angular SSR) | Netlify + `@netlify/angular-runtime` | Global CDN, atomic deploys, deploy previews per PR, free TLS. Takes all static traffic off the VPS. |
-| `admin/` (Angular SPA) | Netlify, separate site | Different domain, different auth posture, independent deploys |
-| `api`, `worker` | VPS — Docker Compose | Needs Postgres/Redis/MinIO/Meilisearch co-located; long-lived stateful process |
-| Postgres, Redis, Meilisearch, MinIO | VPS — Docker Compose | Local disk, local network, no egress cost |
-| Caddy | VPS | TLS termination, automatic Let's Encrypt renewal, reverse proxy |
-| Mobile | EAS Build → TestFlight / Play Console | |
+| Component                           | Where                                 | Why                                                                                                 |
+| ----------------------------------- | ------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `web/` (Angular SSR)                | Netlify + `@netlify/angular-runtime`  | Global CDN, atomic deploys, deploy previews per PR, free TLS. Takes all static traffic off the VPS. |
+| `admin/` (Angular SPA)              | Netlify, separate site                | Different domain, different auth posture, independent deploys                                       |
+| `api`, `worker`                     | VPS — Docker Compose                  | Needs Postgres/Redis/MinIO/Meilisearch co-located; long-lived stateful process                      |
+| Postgres, Redis, Meilisearch, MinIO | VPS — Docker Compose                  | Local disk, local network, no egress cost                                                           |
+| Caddy                               | VPS                                   | TLS termination, automatic Let's Encrypt renewal, reverse proxy                                     |
+| Mobile                              | EAS Build → TestFlight / Play Console |                                                                                                     |
 
 Domains:
 
-| Host | Serves |
-|---|---|
-| `knowhub.app`, `www.knowhub.app` | `web/` (Netlify) |
-| `admin.knowhub.app` | `admin/` (Netlify) |
-| `api.knowhub.app` | Caddy → `api` (VPS) |
-| `cdn.knowhub.app` | Caddy → MinIO (public read of image variants only) |
+| Host                             | Serves                                             |
+| -------------------------------- | -------------------------------------------------- |
+| `knowhub.app`, `www.knowhub.app` | `web/` (Netlify)                                   |
+| `admin.knowhub.app`              | `admin/` (Netlify)                                 |
+| `api.knowhub.app`                | Caddy → `api` (VPS)                                |
+| `cdn.knowhub.app`                | Caddy → MinIO (public read of image variants only) |
 
 ## Local development
 
@@ -42,15 +42,15 @@ pnpm --filter mobile start           # Expo
 
 `infra/docker-compose.yml` brings up:
 
-| Service | Port | Notes |
-|---|---|---|
-| `postgres` | 5432 | 18.4, extensions preloaded by `infra/postgres/init.sql` |
-| `redis` | 6379 | 8.10 |
-| `meilisearch` | 7700 | v1.52; indexes bootstrapped by the api on boot |
-| `minio` | 9000 / 9001 | buckets created by `infra/minio/init.sh` via `mc` |
-| `mailpit` | 8025 | catches all outbound email locally — **no real email is ever sent in dev** |
-| `otel-collector` | 4317 | traces and metrics |
-| `grafana`, `prometheus`, `loki` | 3001 / 9090 / 3100 | optional profile: `--profile observability` |
+| Service                         | Port               | Notes                                                                      |
+| ------------------------------- | ------------------ | -------------------------------------------------------------------------- |
+| `postgres`                      | 5432               | 18.4, extensions preloaded by `infra/postgres/init.sql`                    |
+| `redis`                         | 6379               | 8.10                                                                       |
+| `meilisearch`                   | 7700               | v1.52; indexes bootstrapped by the api on boot                             |
+| `minio`                         | 9000 / 9001        | buckets created by `infra/minio/init.sh` via `mc`                          |
+| `mailpit`                       | 8025               | catches all outbound email locally — **no real email is ever sent in dev** |
+| `otel-collector`                | 4317               | traces and metrics                                                         |
+| `grafana`, `prometheus`, `loki` | 3001 / 9090 / 3100 | optional profile: `--profile observability`                                |
 
 The observability stack sits behind a Compose profile so a normal `pnpm dev:infra` on a
 laptop does not start five extra containers.
@@ -61,17 +61,17 @@ Every container gets an explicit `mem_limit`. Without limits, one runaway Node h
 down Postgres, and the failure looks like a database problem for an hour before anyone
 checks.
 
-| Container | Limit | Notes |
-|---|---|---|
-| `postgres` | 2.0 GB | `shared_buffers=1GB`, `effective_cache_size=3GB`, `work_mem=16MB` |
-| `meilisearch` | 1.0 GB | Memory-mapped index; wants free page cache more than heap |
-| `worker` | 1.0 GB | sharp, pdf-lib and the index drain are the memory-hungry paths |
-| `api` | 768 MB | `--max-old-space-size=640` |
-| `redis` | 512 MB | `maxmemory 384mb`, `maxmemory-policy allkeys-lru` |
-| `minio` | 512 MB | |
-| `otel-collector` | 256 MB | |
-| `caddy` | 128 MB | |
-| **Total** | **≈ 6.2 GB** | ~1.8 GB left for the OS and page cache |
+| Container        | Limit        | Notes                                                             |
+| ---------------- | ------------ | ----------------------------------------------------------------- |
+| `postgres`       | 2.0 GB       | `shared_buffers=1GB`, `effective_cache_size=3GB`, `work_mem=16MB` |
+| `meilisearch`    | 1.0 GB       | Memory-mapped index; wants free page cache more than heap         |
+| `worker`         | 1.0 GB       | sharp, pdf-lib and the index drain are the memory-hungry paths    |
+| `api`            | 768 MB       | `--max-old-space-size=640`                                        |
+| `redis`          | 512 MB       | `maxmemory 384mb`, `maxmemory-policy allkeys-lru`                 |
+| `minio`          | 512 MB       |                                                                   |
+| `otel-collector` | 256 MB       |                                                                   |
+| `caddy`          | 128 MB       |                                                                   |
+| **Total**        | **≈ 6.2 GB** | ~1.8 GB left for the OS and page cache                            |
 
 **Prometheus, Loki and Grafana do not run on the VPS.** Adding Meilisearch (~1 GB) to the
 original budget would have left under 700 MB of headroom, so the observability stack moved
@@ -85,7 +85,7 @@ development, where the memory budget does not apply.
 **Meilisearch memory note:** its index is memory-mapped, so the container's RSS is not the
 real story — it benefits from free page cache, which is why the remaining ~1.8 GB is left
 unallocated rather than handed to Postgres. If search latency degrades as the corpus grows,
-give the *host* more RAM before raising `mem_limit`.
+give the _host_ more RAM before raising `mem_limit`.
 
 If the budget gets tight again, shrink `postgres` `shared_buffers` before touching
 Meilisearch: Postgres degrades gracefully under memory pressure, Meilisearch does not.
@@ -164,11 +164,11 @@ player, which is easy to misdiagnose as a broken URL parser.
 
 Never in the repo. Three stores, no overlap:
 
-| Store | Holds |
-|---|---|
-| GitHub Actions secrets | `SSH_HOST`, `SSH_KEY`, `NETLIFY_AUTH_TOKEN`, `NETLIFY_SITE_ID_*` |
+| Store                                            | Holds                                                                                                                    |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------ |
+| GitHub Actions secrets                           | `SSH_HOST`, `SSH_KEY`, `NETLIFY_AUTH_TOKEN`, `NETLIFY_SITE_ID_*`                                                         |
 | VPS `/opt/knowhub/.env` (mode `600`, root-owned) | `DATABASE_URL`, `REDIS_URL`, `MEILI_MASTER_KEY`, `BETTER_AUTH_SECRET`, `RESEND_API_KEY`, `MINIO_*`, OAuth client secrets |
-| Netlify env vars | `API_URL` and other public build-time values only |
+| Netlify env vars                                 | `API_URL` and other public build-time values only                                                                        |
 
 `infra/.env.example` lists every variable with a dummy value. CI fails if a variable
 exists in `.env.example` but is missing from the Zod env schema, and vice versa — the
@@ -258,13 +258,13 @@ becomes a real PR unchanged when CI is turned on.
 
 ### The loop
 
-| # | Who | Does |
-|---|---|---|
-| 1 | Orchestrator | Dispatches one task with its file scope |
-| 2 | **Implementer** | Creates the branch, writes code **and tests**, commits, runs `pnpm verify` |
-| 3 | **Reviewer** (fresh session) | `/phase-review` against `git diff main...HEAD`. **Reports findings. Never edits.** |
-| 4 | Implementer (same or new session) | Fixes the findings on the same branch → back to 3 |
-| 5 | **Merging session** (wrote none of the diff) | Runs the merge checklist, merges `--no-ff`, deletes the branch |
+| #   | Who                                          | Does                                                                               |
+| --- | -------------------------------------------- | ---------------------------------------------------------------------------------- |
+| 1   | Orchestrator                                 | Dispatches one task with its file scope                                            |
+| 2   | **Implementer**                              | Creates the branch, writes code **and tests**, commits, runs `pnpm verify`         |
+| 3   | **Reviewer** (fresh session)                 | `/phase-review` against `git diff main...HEAD`. **Reports findings. Never edits.** |
+| 4   | Implementer (same or new session)            | Fixes the findings on the same branch → back to 3                                  |
+| 5   | **Merging session** (wrote none of the diff) | Runs the merge checklist, merges `--no-ff`, deletes the branch                     |
 
 Step 3 and 4 repeat until the review is clean. The fixer in step 4 may be the same
 implementer that wrote the code — that is fine. Two things must stay separate sessions:
@@ -304,7 +304,7 @@ change to the specification (`AGENTS.md` § Operating mode).
 Merged with `--no-ff` by a session that wrote none of the diff. **Not squashed.**
 
 Squashing is the usual default and it is the wrong one here. This project's thesis is that
-the *process* is the deliverable (`08-AI-WORKFLOW.md`), and the implement → review → fix
+the _process_ is the deliverable (`08-AI-WORKFLOW.md`), and the implement → review → fix
 loop is only visible in history if the individual commits survive. A squashed branch
 records that code arrived, not how it was gated.
 
@@ -375,15 +375,15 @@ a teacher asks why their post does not come up.
 
 ## Runbook
 
-| Symptom | First move |
-|---|---|
-| API 502 through Caddy | `docker compose ps`; `docker compose logs api --tail=200`. Usually OOM — check `mem_limit`. |
-| Jobs queued, nothing processing | Worker container down, or Redis at `maxmemory`. Check `redis-cli info memory`. |
-| Images upload but never appear | `media.process` failures — sharp rejecting a file that is not really an image. Check `media_assets.failure_reason`. |
-| Video player blank | CSP `frame-src` missing `youtube-nocookie.com`, or the URL parser stored a `youtube.com` origin. |
-| Points look wrong | Do not patch `user_stats`. Run `scoring.rebuild` — it recomputes from `point_events`. |
-| Search slow | Check `meilisearch` container memory and host page cache first. If it is in degraded mode the response carries `"degraded": true` — that is the fallback, not slowness. |
+| Symptom                         | First move                                                                                                                                                                            |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| API 502 through Caddy           | `docker compose ps`; `docker compose logs api --tail=200`. Usually OOM — check `mem_limit`.                                                                                           |
+| Jobs queued, nothing processing | Worker container down, or Redis at `maxmemory`. Check `redis-cli info memory`.                                                                                                        |
+| Images upload but never appear  | `media.process` failures — sharp rejecting a file that is not really an image. Check `media_assets.failure_reason`.                                                                   |
+| Video player blank              | CSP `frame-src` missing `youtube-nocookie.com`, or the URL parser stored a `youtube.com` origin.                                                                                      |
+| Points look wrong               | Do not patch `user_stats`. Run `scoring.rebuild` — it recomputes from `point_events`.                                                                                                 |
+| Search slow                     | Check `meilisearch` container memory and host page cache first. If it is in degraded mode the response carries `"degraded": true` — that is the fallback, not slowness.               |
 | Search results stale or missing | `SELECT count(*) FROM search_outbox` — sustained depth means the drain is failing. Check `search.drain` job errors and `search_outbox.last_error`. Run `search.reindex` to self-heal. |
-| Search returns 500 | The circuit breaker should have degraded instead. That is a bug — the fallback adapter is not wired. |
-| Certificate PDF missing | Check the `certificate.render` queue for failures; the row exists before the PDF does, by design. |
-| Disk filling | MinIO originals bucket. Originals older than 90 days with `ready` variants can be pruned. |
+| Search returns 500              | The circuit breaker should have degraded instead. That is a bug — the fallback adapter is not wired.                                                                                  |
+| Certificate PDF missing         | Check the `certificate.render` queue for failures; the row exists before the PDF does, by design.                                                                                     |
+| Disk filling                    | MinIO originals bucket. Originals older than 90 days with `ready` variants can be pruned.                                                                                             |

@@ -9,7 +9,7 @@ done". A phase is complete when its **Done when** bar holds end to end — not w
 tasks are individually checked.
 
 Phases are ordered by dependency, not by date. There are no deadlines here on purpose:
-the variable being measured in this project is how well the work is *specified*, not how
+the variable being measured in this project is how well the work is _specified_, not how
 fast it is typed.
 
 ---
@@ -255,6 +255,7 @@ backup into a scratch container and the app booted against it.
 Ordered by expected value, not by interest. Nothing here starts before Phase 8 is done.
 
 **Engagement**
+
 - [ ] Comments and Q&A under content, moderated
 - [ ] In-app notifications + Expo push + weekly email digest
 - [ ] Follow a teacher; feed of followed teachers
@@ -263,6 +264,7 @@ Ordered by expected value, not by interest. Nothing here starts before Phase 8 i
 - [ ] Certificate sharing to LinkedIn; public profile page
 
 **Product AI** — the first product-side LLM usage (ADR-009)
+
 - [ ] Generate draft questions from a post; teacher edits before publishing
 - [ ] Semantic search — pgvector for embeddings, blended with Meilisearch keyword results
 - [ ] Rubric-based grading of short answers with confidence + teacher override
@@ -270,6 +272,7 @@ Ordered by expected value, not by interest. Nothing here starts before Phase 8 i
 - [ ] Personalised "study next" from weak topics
 
 **Platform**
+
 - [ ] Search relevance tuning from real query logs — synonyms, stop words, ranking rules
 - [ ] Search analytics: top queries, zero-result queries, click-through position
 - [ ] Scheduled publishing
@@ -285,5 +288,5 @@ Appended by `/phase-done` when a phase closes: date, what the Done-when verifica
 actually exercised, and anything deferred into a later phase. Empty until Phase 0 closes.
 
 | Phase | Closed | Verified by | Deferred |
-|---|---|---|---|
-| — | — | — | — |
+| ----- | ------ | ----------- | -------- |
+| —     | —      | —           | —        |

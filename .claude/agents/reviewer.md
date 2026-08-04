@@ -21,11 +21,13 @@ Read `AGENTS.md` and the doc sections relevant to the diff before reviewing.
 ## Checklist
 
 **Scope**
+
 - Does the diff stay inside the task's declared file scope?
 - Is there exactly one concern here, or did unrelated changes ride along?
 - Do tests ship with the code?
 
 **Contract**
+
 - Are request/response shapes defined in `packages/contracts` and imported — not
   re-declared in the controller?
 - Is every new error code in the shared `ErrorCode` enum **and** in `docs/05-API.md`?
@@ -33,6 +35,7 @@ Read `AGENTS.md` and the doc sections relevant to the diff before reviewing.
 - Does anything return a human-readable sentence for display instead of a code?
 
 **Data**
+
 - Were `auth_*` tables touched? (ADR-003 violation.)
 - Was a migration hand-written instead of generated?
 - Is Meilisearch called from a request path instead of via a `search_outbox` row written
@@ -44,6 +47,7 @@ Read `AGENTS.md` and the doc sections relevant to the diff before reviewing.
 - Any computed percentage stored as the source of truth?
 
 **Correctness-critical — `assessment`, `attempts`, `scoring`, `certificates`**
+
 - Can any query in this diff return `is_correct`, a `short_answer_key`, or an
   `explanation` in a response serving an in-progress attempt? Trace it, do not assume.
 - Is `deadline_at` server-computed and re-checked on every answer write and at submit?
@@ -52,6 +56,7 @@ Read `AGENTS.md` and the doc sections relevant to the diff before reviewing.
   unskipped, and extended to cover any new endpoint?
 
 **Security**
+
 - Guards present, and ownership checked in addition to role?
 - Rich text: is a disallowed ProseMirror node **rejected with 400**, or quietly
   sanitised and accepted? (ADR-005 — sanitising is a violation.)
@@ -59,6 +64,7 @@ Read `AGENTS.md` and the doc sections relevant to the diff before reviewing.
 - CSP/CORS changes without owner approval?
 
 **Versions**
+
 - Do imports and API usage match the pinned versions in `docs/02-TECH-STACK.md`, or do
   they look like an older major? Verify unfamiliar surfaces with context7 before flagging.
 

@@ -69,22 +69,22 @@ NestJS modules map one-to-one onto the bounded contexts. An agent implementing a
 feature works inside exactly one of these and touches others only through their exported
 service interfaces.
 
-| Module | Owns | Key rule |
-|---|---|---|
-| `auth` | better-auth integration, sessions, OAuth, email verification, password reset | Never hand-rolls tokens or hashing |
-| `users` | Profiles, roles, teacher applications & verification | Role changes always write to `audit_log` |
-| `content` | Posts, video items, photo galleries, translations, publish lifecycle | Never renders untrusted HTML — see ADR-005 |
-| `library` | Curated links, dedupe by URL hash, per-type metadata | URL normalised before hashing |
-| `taxonomy` | Category tree, tags, their translations | Category tree depth capped at 3 |
-| `media` | Upload intents, MinIO objects, derivative variants | Serves signed URLs only; no public bucket |
-| `assessment` | Question banks, questions, options, tests, test composition | **Correct answers never leave this module unfiltered** |
-| `attempts` | Attempt lifecycle, timer, answer capture, grading | Server-authoritative — see ADR-007 |
-| `scoring` | Point ledger, user stats, leaderboards, badge rules | Points are append-only events, never `UPDATE total = total + n` |
-| `certificates` | Issue, render PDF, public verification, revoke | Verification endpoint is public and unauthenticated |
-| `paths` | Learning paths, ordering, per-user progress | Progress derived from completions, never stored as truth |
-| `moderation` | Review queue, decisions, reports, audit log | Every decision is an immutable row |
-| `notifications` | In-app notifications, email dispatch, push tokens | Only enqueues; never sends inline |
-| `search` | Meilisearch queries, index settings, outbox drain, reindex | Behind a `SearchPort` interface. **Only the worker writes the index** — ADR-002 |
+| Module          | Owns                                                                         | Key rule                                                                        |
+| --------------- | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| `auth`          | better-auth integration, sessions, OAuth, email verification, password reset | Never hand-rolls tokens or hashing                                              |
+| `users`         | Profiles, roles, teacher applications & verification                         | Role changes always write to `audit_log`                                        |
+| `content`       | Posts, video items, photo galleries, translations, publish lifecycle         | Never renders untrusted HTML — see ADR-005                                      |
+| `library`       | Curated links, dedupe by URL hash, per-type metadata                         | URL normalised before hashing                                                   |
+| `taxonomy`      | Category tree, tags, their translations                                      | Category tree depth capped at 3                                                 |
+| `media`         | Upload intents, MinIO objects, derivative variants                           | Serves signed URLs only; no public bucket                                       |
+| `assessment`    | Question banks, questions, options, tests, test composition                  | **Correct answers never leave this module unfiltered**                          |
+| `attempts`      | Attempt lifecycle, timer, answer capture, grading                            | Server-authoritative — see ADR-007                                              |
+| `scoring`       | Point ledger, user stats, leaderboards, badge rules                          | Points are append-only events, never `UPDATE total = total + n`                 |
+| `certificates`  | Issue, render PDF, public verification, revoke                               | Verification endpoint is public and unauthenticated                             |
+| `paths`         | Learning paths, ordering, per-user progress                                  | Progress derived from completions, never stored as truth                        |
+| `moderation`    | Review queue, decisions, reports, audit log                                  | Every decision is an immutable row                                              |
+| `notifications` | In-app notifications, email dispatch, push tokens                            | Only enqueues; never sends inline                                               |
+| `search`        | Meilisearch queries, index settings, outbox drain, reindex                   | Behind a `SearchPort` interface. **Only the worker writes the index** — ADR-002 |
 
 ## Key flows
 
@@ -247,18 +247,18 @@ and a locale-filtered query returns the right one rather than a blended mess.
 > `Document identifier ... is invalid`, and the whole batch fails. Verified against
 > v1.52.0. UUIDs already contain hyphens, so `_` keeps the two parts readable.
 
-| Index | Documents | Filterable | Sortable |
-|---|---|---|---|
-| `content` | one per published `content_translations` row | `locale`, `type`, `categoryId`, `tagIds`, `authorId` | `publishedAt`, `viewCount` |
-| `library` | one per published `library_item_translations` row | `locale`, `itemType`, `categoryId`, `contentLocale` | `publishedYear` |
-| `tests` | one per published `test_translations` row | `locale`, `categoryId`, `authorId`, `difficulty` | `publishedAt` |
-| `paths` | one per published `learning_path_translations` row | `locale`, `categoryId`, `authorId` | `publishedAt` |
-| `teachers` | one per verified teacher | `subjectIds` | `followerCount` |
+| Index      | Documents                                          | Filterable                                           | Sortable                   |
+| ---------- | -------------------------------------------------- | ---------------------------------------------------- | -------------------------- |
+| `content`  | one per published `content_translations` row       | `locale`, `type`, `categoryId`, `tagIds`, `authorId` | `publishedAt`, `viewCount` |
+| `library`  | one per published `library_item_translations` row  | `locale`, `itemType`, `categoryId`, `contentLocale`  | `publishedYear`            |
+| `tests`    | one per published `test_translations` row          | `locale`, `categoryId`, `authorId`, `difficulty`     | `publishedAt`              |
+| `paths`    | one per published `learning_path_translations` row | `locale`, `categoryId`, `authorId`                   | `publishedAt`              |
+| `teachers` | one per verified teacher                           | `subjectIds`                                         | `followerCount`            |
 
 Settings that matter:
 
 - `searchableAttributes` ordered by importance: `title` → `summary` → `body` → `tags`.
-  Meilisearch ranks by attribute position, so this ordering *is* the relevance tuning.
+  Meilisearch ranks by attribute position, so this ordering _is_ the relevance tuning.
 - `typoTolerance` left on, with `disableOnAttributes: []`. It is the whole reason Uzbek
   works here.
 - **Only published content is ever indexed.** Drafts and in-review items are removed from
@@ -304,17 +304,18 @@ a Resend outage must not turn into a failed registration.
 
 Three separate concerns, deliberately not conflated:
 
-| Concern | Mechanism | Storage |
-|---|---|---|
-| **UI strings** | Transloco (web/admin), i18next (mobile) | `packages/i18n/{uz,ru,en}.json` — one source of truth for all three apps |
-| **User content** | Per-locale rows in `*_translations` tables | Postgres — see `04-DATA-MODEL.md` |
-| **API messages** | Machine-readable error codes only | The backend never returns a human sentence; clients translate `error.code` |
+| Concern          | Mechanism                                  | Storage                                                                    |
+| ---------------- | ------------------------------------------ | -------------------------------------------------------------------------- |
+| **UI strings**   | Transloco (web/admin), i18next (mobile)    | `packages/i18n/{uz,ru,en}.json` — one source of truth for all three apps   |
+| **User content** | Per-locale rows in `*_translations` tables | Postgres — see `04-DATA-MODEL.md`                                          |
+| **API messages** | Machine-readable error codes only          | The backend never returns a human sentence; clients translate `error.code` |
 
 That third row is the one agents get wrong. The API returns
 `{ "error": { "code": "ATTEMPT_DEADLINE_PASSED" } }` — not `"Time is up"`. The backend
 carries no UI translation files at all, except for emails.
 
 **Content language resolution** for a request with `Accept-Language: uz`:
+
 1. Return the `uz` translation if it exists.
 2. Otherwise return the item's `original_locale` translation, with
    `"translationFallback": true` in the payload so the UI can show a "not available in
@@ -337,15 +338,15 @@ all four clients. In an AI-native project where agents write every line, a
 compiler-enforced contract is the cheapest possible defence against an invented field
 name.
 
-*Trade-off accepted:* higher memory per instance than Go, and a runtime that is not
+_Trade-off accepted:_ higher memory per instance than Go, and a runtime that is not
 single-binary. Irrelevant at 8 GB and this traffic profile.
 
 ### ADR-002 — Meilisearch for search; Postgres stays the system of record
 
 **Status:** accepted (2026-08-04)
 
-*Supersedes an earlier draft of this ADR that kept search inside Postgres. That draft was
-right about the cost and wrong about the priority.*
+_Supersedes an earlier draft of this ADR that kept search inside Postgres. That draft was
+right about the cost and wrong about the priority._
 
 **Context.** KnowHub is trilingual, and Uzbek is the primary audience language.
 PostgreSQL has dictionaries for Russian and English but **none for Uzbek** — Uzbek text
@@ -412,7 +413,7 @@ YouTube already provides free.
 Teachers submit a URL. We parse and validate it, extract the provider and video ID, and
 render a `youtube-nocookie.com` / Vimeo DNT iframe. We store only the URL and the ID.
 
-*Forward compatibility:* `content_items.video_provider` is an enum that already includes
+_Forward compatibility:_ `content_items.video_provider` is an enum that already includes
 a `self_hosted` value with `video_url` nullable, so adding uploads later adds a code path
 rather than migrating existing rows.
 
@@ -445,7 +446,7 @@ one matters more than it looks: a JSONB column would force the outbox drain to e
 row into N documents and diff them by hand, where a row per locale makes an upsert a
 one-to-one mapping.
 
-*Trade-off accepted:* every content read is a join, and every write touches N rows.
+_Trade-off accepted:_ every content read is a join, and every write touches N rows.
 Both are cheap and both are boring.
 
 ### ADR-007 — The attempt timer and grading are server-authoritative
@@ -472,7 +473,7 @@ the single largest bandwidth saving available.
 The API stays on the VPS because it needs Postgres, Redis and MinIO co-located, and
 because a stateful long-running Node process is not what Netlify Functions are for.
 
-*Consequence:* the browser makes cross-origin requests from `knowhub.app` to
+_Consequence:_ the browser makes cross-origin requests from `knowhub.app` to
 `api.knowhub.app`, so CORS and cookie configuration must be exactly right —
 `SameSite=None; Secure` on session cookies, an explicit origin allow-list, no wildcard.
 Documented in `07-DEVOPS.md`.

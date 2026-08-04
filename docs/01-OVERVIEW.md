@@ -23,7 +23,7 @@ process is a deliverable of this project, not a side note.
 - **Registration must pay for itself immediately.** Anonymous visitors can read
   everything. The moment you sign in you get the thing you cannot get otherwise:
   attempt a test, keep a score, hold a rating, own a certificate. Auth is not a wall in
-  front of content — it is the gate to *proof of learning*.
+  front of content — it is the gate to _proof of learning_.
 - **Certificates that mean something.** Every certificate carries a public
   verification code and resolves at a public URL that anyone — an employer, a
   university — can check without an account. A certificate nobody can verify is a JPEG.
@@ -45,7 +45,7 @@ process is a deliverable of this project, not a side note.
 ## Non-goals (MVP)
 
 - **AI features inside the product.** No question generation, no semantic search, no
-  auto-grading, no chatbot. "AI-native" here means AI *builds* KnowHub; it is not a
+  auto-grading, no chatbot. "AI-native" here means AI _builds_ KnowHub; it is not a
   feature of KnowHub. Product AI is deliberately deferred to Phase 9 (post-launch).
 - **Self-hosted video.** Video is an external URL (YouTube/Vimeo) rendered as a
   privacy-mode embed. No uploads, no transcoding, no HLS, no storage cost. The schema
@@ -61,13 +61,13 @@ process is a deliverable of this project, not a side note.
 
 ## Personas
 
-| Persona | Needs | Where they work |
-|---|---|---|
-| **Visitor** (anonymous) | Read posts, watch videos, browse the library and teacher profiles. Hits a sign-in prompt only when starting a test. | Web, mobile |
-| **Student** (registered) | Take tests, see per-question review afterwards, track rating and streak, collect badges, download and share certificates, bookmark content, resume where they stopped. | Web, mobile |
-| **Teacher** (verified) | Apply for verification, publish posts / media / library items, author tests and question banks, import questions in bulk, issue badges and certificates by hand, see who passed and which questions are too hard. | Web only |
-| **Moderator** (admin) | Work the review queue, approve or reject with a reason, verify teacher applications, handle reports on comments and content, manage categories and tags. | Admin panel |
-| **Super-admin** (owner) | Everything a moderator can do, plus manage admin accounts and roles, view platform-wide analytics, and read the audit log. | Admin panel |
+| Persona                  | Needs                                                                                                                                                                                                             | Where they work |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------- |
+| **Visitor** (anonymous)  | Read posts, watch videos, browse the library and teacher profiles. Hits a sign-in prompt only when starting a test.                                                                                               | Web, mobile     |
+| **Student** (registered) | Take tests, see per-question review afterwards, track rating and streak, collect badges, download and share certificates, bookmark content, resume where they stopped.                                            | Web, mobile     |
+| **Teacher** (verified)   | Apply for verification, publish posts / media / library items, author tests and question banks, import questions in bulk, issue badges and certificates by hand, see who passed and which questions are too hard. | Web only        |
+| **Moderator** (admin)    | Work the review queue, approve or reject with a reason, verify teacher applications, handle reports on comments and content, manage categories and tags.                                                          | Admin panel     |
+| **Super-admin** (owner)  | Everything a moderator can do, plus manage admin accounts and roles, view platform-wide analytics, and read the audit log.                                                                                        | Admin panel     |
 
 Roles are additive and stored per user: a `teacher` is also a `student` and keeps their
 own rating. `moderator` and `super_admin` are platform roles granted only from the admin
@@ -76,12 +76,14 @@ panel, never self-assigned.
 ## MVP user stories
 
 **Visitor**
+
 - As a **visitor**, I can browse published posts, videos, photo materials and library
   items filtered by category, tag and language, and read a teacher's public profile.
 - As a **visitor**, I can open a test's description and see its rules (time limit,
   question count, pass score, attempts allowed) but I am asked to sign in to start it.
 
 **Student**
+
 - As a **student**, I can register with email, first name, last name and date of birth,
   verify my email, and sign in — or use Google/Apple.
 - As a **student**, I can start a test, see a server-authoritative countdown, answer
@@ -99,6 +101,7 @@ panel, never self-assigned.
   does not.
 
 **Teacher**
+
 - As a **student**, I can apply to become a teacher by submitting a bio, subjects and
   credentials, and see the status of my application.
 - As a **verified teacher**, I can write a post in a rich-text editor, upload images,
@@ -115,6 +118,7 @@ panel, never self-assigned.
   by hand, with a reason.
 
 **Moderator / admin**
+
 - As a **moderator**, I can see everything pending review in one queue, open it, and
   approve or reject it with a reason that reaches the author.
 - As a **moderator**, I can review teacher applications and verify or decline them.
@@ -162,8 +166,8 @@ environment, not on a laptop:
 
 ## Success metrics
 
-The portfolio question this project answers is *"can this person direct an agent fleet
-to build and ship a real multi-app product?"* — so the metrics are about the process as
+The portfolio question this project answers is _"can this person direct an agent fleet
+to build and ship a real multi-app product?"_ — so the metrics are about the process as
 much as the product:
 
 1. **Human-written production lines: 0.** Tracked honestly. Config tweaks and one-line
@@ -172,7 +176,7 @@ much as the product:
    owner found a real defect before merge. A rate near zero means the review gate is
    theatre, not that the agents are perfect.
 3. **Rework rate** — share of phases needing a second pass because the spec was
-   ambiguous. This is the number that measures *the owner*, not the agents.
+   ambiguous. This is the number that measures _the owner_, not the agents.
 4. **Test-attempt correctness** — zero answer leaks and zero accepted post-deadline
    submissions across the integration suite. This is the one place a bug is genuinely
    embarrassing.

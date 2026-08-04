@@ -25,11 +25,7 @@
       "Bash(git branch)",
       "Bash(git show:*)"
     ],
-    "ask": [
-      "Bash(pnpm --filter backend db:migrate)",
-      "Bash(git push:*)",
-      "Bash(gh pr create:*)"
-    ],
+    "ask": ["Bash(pnpm --filter backend db:migrate)", "Bash(git push:*)", "Bash(gh pr create:*)"],
     "deny": [
       "Bash(npm:*)",
       "Bash(yarn:*)",

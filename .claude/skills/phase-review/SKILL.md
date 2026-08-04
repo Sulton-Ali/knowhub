@@ -29,12 +29,14 @@ it instead.
 Run every group. Say which groups you checked, even the clean ones.
 
 **Scope and hygiene**
+
 - Diff stays inside the task's declared file scope
 - One concern per PR — no unrelated changes riding along
 - Tests present, in the same change, and actually exercising the behaviour
 - Conventional commit, scoped by module
 
 **Contract** (`docs/05-API.md`)
+
 - Zod schemas in `packages/contracts`, imported not re-declared
 - New error codes in the shared `ErrorCode` enum **and** the doc catalogue
 - Cursor pagination — no `?page=` / `?offset=`
@@ -42,6 +44,7 @@ Run every group. Say which groups you checked, even the clean ones.
 - `Accept-Language` honoured; `translationFallback` set where content may be missing
 
 **Data** (`docs/04-DATA-MODEL.md`)
+
 - `auth_*` tables untouched (ADR-003)
 - Migration generated, not hand-written
 - Meilisearch written **only** via `search_outbox` rows inserted in the same transaction
@@ -52,6 +55,7 @@ Run every group. Say which groups you checked, even the clean ones.
 - No computed percentage stored as source of truth
 
 **Correctness-critical** — `assessment`, `attempts`, `scoring`, `certificates`
+
 - Trace every query in the diff: can any of them return `is_correct`, a
   `short_answer_key`, or an `explanation` in a response serving an in-progress attempt?
   Trace it; do not assume the repository layer handled it
@@ -61,12 +65,14 @@ Run every group. Say which groups you checked, even the clean ones.
   extended to cover any new endpoint
 
 **Security** (`docs/07-DEVOPS.md`)
+
 - Guards present; ownership checked in addition to role
 - Disallowed ProseMirror nodes **rejected with 400**, not sanitised and accepted (ADR-005)
 - No passwords, tokens, cookies or attempt bodies in logs
 - No CSP/CORS/rate-limit change without owner approval
 
 **Versions** (`docs/02-TECH-STACK.md`)
+
 - Imports and API usage match the pinned versions. Verify anything unfamiliar with
   context7 before flagging it — the stack may simply be newer than your training data
 

@@ -44,11 +44,11 @@ roadmap as truth.
 
 6. **Append to the phase log** at the bottom of `docs/06-ROADMAP.md`:
 
-   | Phase | Closed | Verified by | Deferred |
-   |---|---|---|---|
+   | Phase                         | Closed     | Verified by                                                                                                                                                                           | Deferred                                |
+   | ----------------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
    | 3 — Taxonomy, library, search | 2026-09-12 | Seeded 500 items; uz typo query returned the right post at rank 1; stopped the meilisearch container and search degraded instead of 500ing; duplicate `?utm_source=` URL rejected 409 | Library link-check job moved to Phase 7 |
 
-   "Verified by" is what you *did*, not what the phase was *about*.
+   "Verified by" is what you _did_, not what the phase was _about_.
 
 7. **Update the metrics** in `docs/08-AI-WORKFLOW.md` if this phase changed them —
    especially any human-written production lines, which must be logged honestly with the
