@@ -1,0 +1,25 @@
+import { ErrorCode, type ErrorCode as ErrorCodeType } from '@knowhub/contracts';
+
+/** English messages for logs and developers only (docs/05-API.md § Errors). */
+export const API_ERROR_MESSAGES: Record<ErrorCodeType, string> = {
+  [ErrorCode.VALIDATION_FAILED]: 'Request body failed validation.',
+  [ErrorCode.INVALID_RICH_TEXT]: 'Rich text contains a disallowed node or mark.',
+  [ErrorCode.INVALID_VIDEO_URL]: 'Video URL is not a recognised YouTube or Vimeo URL.',
+  [ErrorCode.UNAUTHENTICATED]: 'Missing or expired session.',
+  [ErrorCode.EMAIL_NOT_VERIFIED]: 'Verified email is required for this action.',
+  [ErrorCode.NOT_OWNER]: 'Authenticated user does not own this resource.',
+  [ErrorCode.TEACHER_NOT_VERIFIED]: 'Teacher application is not approved yet.',
+  [ErrorCode.ACCESS_DENIED]: 'Access level not satisfied.',
+  [ErrorCode.NOT_FOUND]: 'Resource was not found or is not visible.',
+  [ErrorCode.ATTEMPT_ALREADY_ACTIVE]: 'An in-progress attempt already exists.',
+  [ErrorCode.ATTEMPT_ALREADY_SUBMITTED]: 'Attempt was already submitted.',
+  [ErrorCode.DUPLICATE_LIBRARY_URL]: 'Library URL already exists.',
+  [ErrorCode.SLUG_TAKEN]: 'Slug is already used in this locale.',
+  [ErrorCode.ATTEMPT_DEADLINE_PASSED]: 'Attempt deadline has passed.',
+  [ErrorCode.MAX_ATTEMPTS_REACHED]: 'Maximum attempts reached for this test.',
+  [ErrorCode.TEST_NOT_AVAILABLE]: 'Test is not available.',
+  [ErrorCode.POOL_TOO_SMALL]: 'Question pool is too small for this test.',
+  [ErrorCode.MISSING_TRANSLATION]: 'Required translation is missing.',
+  [ErrorCode.RATE_LIMITED]: 'Rate limit exceeded.',
+  [ErrorCode.INTERNAL_ERROR]: 'An unexpected error occurred.',
+};
