@@ -4,6 +4,7 @@ import { HealthIndicatorService } from '@nestjs/terminus';
 import { Client } from 'minio';
 
 import type { Env } from '../config/env.schema';
+import { withHealthProbeDeadline } from './health-probe-deadline';
 import { parseS3Endpoint } from './s3-endpoint';
 
 @Injectable()
@@ -29,11 +30,10 @@ export class MinioHealthIndicator {
     });
 
     try {
-      await client.listBuckets();
+      await withHealthProbeDeadline(client.listBuckets());
       return check.up();
-    } catch (error) {
-      const message = error instanceof Error ? error.message : 'minio_unreachable';
-      return check.down({ message });
+    } catch {
+      return check.down({ message: 'minio_unreachable' });
     }
   }
 }

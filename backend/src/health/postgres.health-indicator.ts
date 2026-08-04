@@ -24,9 +24,8 @@ export class PostgresHealthIndicator {
     try {
       await pool.query('SELECT 1');
       return check.up();
-    } catch (error) {
-      const message = error instanceof Error ? error.message : 'postgres_unreachable';
-      return check.down({ message });
+    } catch {
+      return check.down({ message: 'postgres_unreachable' });
     } finally {
       await pool.end().catch(() => undefined);
     }

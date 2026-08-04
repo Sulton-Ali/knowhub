@@ -21,13 +21,14 @@ export class RedisHealthIndicator {
       lazyConnect: true,
     });
 
+    redis.on('error', () => undefined);
+
     try {
       await redis.connect();
       await redis.ping();
       return check.up();
-    } catch (error) {
-      const message = error instanceof Error ? error.message : 'redis_unreachable';
-      return check.down({ message });
+    } catch {
+      return check.down({ message: 'redis_unreachable' });
     } finally {
       redis.disconnect();
     }

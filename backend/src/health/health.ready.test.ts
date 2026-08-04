@@ -46,12 +46,18 @@ describe('GET /v1/health/ready', () => {
   });
 
   it('returns 503 when dependencies are unreachable', async () => {
+    const started = Date.now();
     const response = await request(app.getHttpServer()).get('/v1/health/ready');
+    const elapsed = Date.now() - started;
 
+    expect(elapsed).toBeLessThan(15_000);
     expect(response.status).toBe(503);
     expect(response.body.status).toBe('error');
-    expect(response.body.error).toBeDefined();
-    expect(response.body.info).toBeDefined();
+    expect(response.body.error).toMatchObject({
+      postgres: { status: 'down', message: 'postgres_unreachable' },
+      redis: { status: 'down', message: 'redis_unreachable' },
+      minio: { status: 'down', message: 'minio_unreachable' },
+    });
   });
 
   it('still returns 200 on /v1/health/live', async () => {
