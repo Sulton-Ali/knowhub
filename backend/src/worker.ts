@@ -3,13 +3,13 @@ import 'reflect-metadata';
 import { type INestApplicationContext } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 
-import { AppModule } from './app.module';
+import { WorkerAppModule } from './notifications/worker-app.module';
 import { loadInfraEnvFiles } from './config/infra-env';
 
 export async function bootstrapWorker(): Promise<INestApplicationContext> {
   loadInfraEnvFiles();
 
-  const app = await NestFactory.createApplicationContext(AppModule, {
+  const app = await NestFactory.createApplicationContext(WorkerAppModule, {
     bufferLogs: true,
   });
 
