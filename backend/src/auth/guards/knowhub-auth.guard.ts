@@ -68,8 +68,7 @@ export class KnowHubAuthGuard implements CanActivate {
     for (const role of requiredRoles) {
       const allowed = await this.authz.satisfiesRoleRequirement(userId, role);
       if (!allowed) {
-        const code =
-          role === 'teacher' ? ErrorCode.TEACHER_NOT_VERIFIED : ErrorCode.ACCESS_DENIED;
+        const code = role === 'teacher' ? ErrorCode.TEACHER_NOT_VERIFIED : ErrorCode.ACCESS_DENIED;
         throw new HttpException(
           {
             code,

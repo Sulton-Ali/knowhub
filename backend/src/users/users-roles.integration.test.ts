@@ -20,8 +20,7 @@ import {
 import { UsersModule } from './users.module';
 import { UsersRolesService } from './users-roles.service';
 
-const UUID_V4 =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 const actorId = '01932f5a-0000-7000-8000-000000000001';
 const targetUserId = '01932f5a-0000-7000-8000-000000000002';
@@ -133,9 +132,7 @@ describe('UsersRolesService (Testcontainers)', () => {
     const auditRows = await client.db
       .select()
       .from(audit_log)
-      .where(
-        and(eq(audit_log.targetId, signedUpUserId), eq(audit_log.action, 'role.granted')),
-      );
+      .where(and(eq(audit_log.targetId, signedUpUserId), eq(audit_log.action, 'role.granted')));
 
     await closeDbClient(client);
 

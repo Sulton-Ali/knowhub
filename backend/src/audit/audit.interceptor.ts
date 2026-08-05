@@ -1,9 +1,4 @@
-import {
-  CallHandler,
-  ExecutionContext,
-  Injectable,
-  NestInterceptor,
-} from '@nestjs/common';
+import { CallHandler, ExecutionContext, Injectable, NestInterceptor } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { Request } from 'express';
 import { Observable, from, switchMap } from 'rxjs';
@@ -42,7 +37,8 @@ export class AuditInterceptor implements NestInterceptor {
               action: metadata.action,
               targetType: metadata.targetType,
               targetId: targetId ?? null,
-              after: result && typeof result === 'object' ? (result as Record<string, unknown>) : null,
+              after:
+                result && typeof result === 'object' ? (result as Record<string, unknown>) : null,
             });
             return result;
           })(),

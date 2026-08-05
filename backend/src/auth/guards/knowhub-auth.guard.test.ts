@@ -1,10 +1,4 @@
-import {
-  Controller,
-  Get,
-  Module,
-  Req,
-  type INestApplication,
-} from '@nestjs/common';
+import { Controller, Get, Module, Req, type INestApplication } from '@nestjs/common';
 import type { Request } from 'express';
 import { APP_GUARD } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
