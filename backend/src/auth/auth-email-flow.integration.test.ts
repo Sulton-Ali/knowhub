@@ -141,9 +141,7 @@ describe('auth email verification flow (Testcontainers)', () => {
     const roleAudit = await client.db
       .select()
       .from(audit_log)
-      .where(
-        and(eq(audit_log.targetId, signUp.user.id), eq(audit_log.action, 'role.granted')),
-      );
+      .where(and(eq(audit_log.targetId, signUp.user.id), eq(audit_log.action, 'role.granted')));
     await closeDbClient(client);
 
     expect(profiles).toHaveLength(1);
