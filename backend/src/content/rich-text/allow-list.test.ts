@@ -66,6 +66,8 @@ describe('allow-list', () => {
     expect(href!('mailto:?')).toBe(ATTR_INVALID);
     expect(href!('mailto:?subject=Hi')).toBe(ATTR_INVALID);
     expect(href!('mailto:a@b.c?bcc=evil@x.com')).toBe(ATTR_INVALID);
+    expect(href!('mailto:a@b.c?cc=evil@x.com')).toBe(ATTR_INVALID);
+    expect(href!('mailto:a@b.c?subject=Hi&body=Hello')).toBe('mailto:a@b.c?subject=Hi&body=Hello');
   });
 
   it('rejects a code language outside the safe character set', () => {
@@ -140,6 +142,22 @@ describe('allow-list', () => {
       expect(check('mailto:?subject=Hi')).toBe(ATTR_INVALID);
       expect(check('mailto:foo\u0000bar@x.com')).toBe(ATTR_INVALID);
       expect(check('mailto:a@b.c?bcc=evil@x.com')).toBe(ATTR_INVALID);
+      expect(check('mailto:a@b.c?cc=evil@x.com')).toBe(ATTR_INVALID);
+    });
+
+    it('rejects semicolon-in-query mailto injection (bcc/cc via subject)', () => {
+      expect(check('mailto:a@b.c?subject=Hi;bcc=evil@x.com')).toBe(ATTR_INVALID);
+      expect(check('mailto:a@b.c?subject=Hi;cc=evil@x.com')).toBe(ATTR_INVALID);
+    });
+
+    it('rejects percent-encoded control characters in mailto query values', () => {
+      expect(check('mailto:a@b.c?subject=line1%0abcc:evil@x.com')).toBe(ATTR_INVALID);
+      expect(check('mailto:a@b.c?body=x%0d%0aBcc:evil@x.com')).toBe(ATTR_INVALID);
+      expect(check('mailto:a@b.c?subject=x%00y')).toBe(ATTR_INVALID);
+    });
+
+    it('accepts mailto with subject and body query params', () => {
+      expect(check('mailto:a@b.c?subject=Hi&body=Hello')).toBe('mailto:a@b.c?subject=Hi&body=Hello');
     });
   });
 });
