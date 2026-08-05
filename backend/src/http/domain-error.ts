@@ -9,7 +9,10 @@ import {
 
 import { API_ERROR_MESSAGES } from './api-error-messages';
 
-const DOCUMENTED_CODE_SET = new Set<string>(DOCUMENTED_ERROR_CODES);
+/** Duck-typed domain throws — every documented code except INTERNAL_ERROR (filter logs those). */
+const DUCK_TYPED_DOMAIN_CODE_SET = new Set<string>(
+  DOCUMENTED_ERROR_CODES.filter((code) => code !== ErrorCode.INTERNAL_ERROR),
+);
 
 /** HTTP status per docs/05-API.md § Error code catalogue — keep in sync with the doc table. */
 export const ERROR_CODE_HTTP_STATUS: Record<ErrorCodeType, number> = {
@@ -35,17 +38,17 @@ export const ERROR_CODE_HTTP_STATUS: Record<ErrorCodeType, number> = {
   [ErrorCode.INTERNAL_ERROR]: HttpStatus.INTERNAL_SERVER_ERROR,
 };
 
-function isDocumentedErrorCode(value: unknown): value is ErrorCodeType {
-  return typeof value === 'string' && DOCUMENTED_CODE_SET.has(value);
+function isDuckTypedDomainErrorCode(value: unknown): value is ErrorCodeType {
+  return typeof value === 'string' && DUCK_TYPED_DOMAIN_CODE_SET.has(value);
 }
 
-/** Duck-type: any `Error` whose `code` is a documented catalogue code. */
+/** Duck-type: any `Error` whose `code` is an intentional domain catalogue code. */
 export function getDocumentedErrorCodeFromError(exception: unknown): ErrorCodeType | undefined {
   if (!(exception instanceof Error)) {
     return undefined;
   }
   const code = (exception as Error & { code?: unknown }).code;
-  return isDocumentedErrorCode(code) ? code : undefined;
+  return isDuckTypedDomainErrorCode(code) ? code : undefined;
 }
 
 function extractDomainErrorDetails(exception: Error): Record<string, unknown> | undefined {

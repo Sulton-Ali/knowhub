@@ -50,9 +50,21 @@ describe('getDocumentedErrorCodeFromError', () => {
     err.code = ErrorCode.SLUG_TAKEN;
     expect(getDocumentedErrorCodeFromError(err)).toBe(ErrorCode.SLUG_TAKEN);
   });
+
+  it('returns undefined for INTERNAL_ERROR so the filter logs the stack', () => {
+    const err = new Error('db blew up') as Error & { code: string };
+    err.code = ErrorCode.INTERNAL_ERROR;
+    expect(getDocumentedErrorCodeFromError(err)).toBeUndefined();
+  });
 });
 
 describe('resolveDomainError', () => {
+  it('returns undefined for INTERNAL_ERROR duck-type', () => {
+    const err = new Error('unexpected') as Error & { code: string };
+    err.code = ErrorCode.INTERNAL_ERROR;
+    expect(resolveDomainError(err, 'req-1')).toBeUndefined();
+  });
+
   it('uses catalogue message and puts path/reason in details', () => {
     const err = new Error('disallowed node at body.content[0]: image') as Error & {
       code: string;
