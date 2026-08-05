@@ -156,7 +156,9 @@ describe('allow-list', () => {
       expect(check('mailto:a@b.c?subject=Hi%3bbcc=evil@x.com')).toBe(ATTR_INVALID);
       expect(check('mailto:a@b.c?subject=Hi%3Bbcc=evil@x.com')).toBe(ATTR_INVALID);
       expect(check('mailto:a@b.c?body=Hello%3bworld')).toBe(ATTR_INVALID);
-      expect(check('mailto:a@b.c?subject=Hi&body=Hello')).toBe('mailto:a@b.c?subject=Hi&body=Hello');
+      expect(check('mailto:a@b.c?subject=Hi&body=Hello')).toBe(
+        'mailto:a@b.c?subject=Hi&body=Hello',
+      );
     });
 
     it('rejects percent-encoded control characters in mailto query values', () => {
@@ -173,7 +175,9 @@ describe('allow-list', () => {
     });
 
     it('accepts mailto with subject and body query params', () => {
-      expect(check('mailto:a@b.c?subject=Hi&body=Hello')).toBe('mailto:a@b.c?subject=Hi&body=Hello');
+      expect(check('mailto:a@b.c?subject=Hi&body=Hello')).toBe(
+        'mailto:a@b.c?subject=Hi&body=Hello',
+      );
     });
   });
 });

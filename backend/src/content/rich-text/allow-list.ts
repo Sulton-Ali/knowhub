@@ -91,7 +91,12 @@ function rejectUnlessSafeHttpHttps(parsed: URL): unknown {
  * unchanged; absolute values are parsed with **no base** so a scheme-less value
  * (`evil.example`, `//evil.example`) cannot silently resolve against a fixed base.
  */
-function parseUrlAttrValue(value: unknown): { kind: 'relative'; value: string } | { kind: 'parsed'; parsed: URL; raw: string } | typeof ATTR_INVALID {
+function parseUrlAttrValue(
+  value: unknown,
+):
+  | { kind: 'relative'; value: string }
+  | { kind: 'parsed'; parsed: URL; raw: string }
+  | typeof ATTR_INVALID {
   if (typeof value !== 'string' || value.length === 0 || value.length > 2000) {
     return ATTR_INVALID;
   }
