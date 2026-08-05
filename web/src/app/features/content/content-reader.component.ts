@@ -1,0 +1,181 @@
+import { DatePipe } from '@angular/common';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  DestroyRef,
+  inject,
+  signal,
+} from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { DomSanitizer } from '@angular/platform-browser';
+import { ActivatedRoute, RouterLink } from '@angular/router';
+import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
+import type { ContentDetailResponse } from '@knowhub/contracts';
+import { type I18nLocale } from '@knowhub/i18n';
+import { combineLatest, distinctUntilChanged, map, of, startWith, switchMap, tap } from 'rxjs';
+
+import { ContentApiService } from '../../api/content-api.service';
+import { TranslationFallbackBannerComponent } from './translation-fallback-banner.component';
+import { buildPrivacyVideoEmbedUrl } from './video-embed-url';
+import { recoverLoadError } from './load-stream';
+
+@Component({
+  selector: 'app-content-reader',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [RouterLink, TranslocoPipe, DatePipe, TranslationFallbackBannerComponent],
+  template: `
+    <nav class="mb-6 text-sm">
+      <a routerLink="/content" class="font-medium text-slate-600 hover:text-slate-900">
+        {{ 'content.backToFeed' | transloco }}
+      </a>
+    </nav>
+
+    @if (loading()) {
+      <p class="text-slate-600">{{ 'content.loading' | transloco }}</p>
+    } @else if (errorCode()) {
+      <p class="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">
+        {{ errorMessageKey() | transloco }}
+      </p>
+    } @else if (item()) {
+      <article class="space-y-6">
+        <app-translation-fallback-banner [translationFallback]="item()!.translationFallback" />
+
+        <header class="space-y-2">
+          <p class="text-sm font-medium uppercase tracking-wide text-slate-500">
+            {{ typeLabelKey() | transloco }}
+          </p>
+          <h1 class="text-3xl font-semibold tracking-tight text-slate-900">{{ item()!.title }}</h1>
+          @if (item()!.summary) {
+            <p class="text-lg text-slate-700">{{ item()!.summary }}</p>
+          }
+          <p class="text-sm text-slate-500">
+            @if (item()!.publishedAt) {
+              {{ item()!.publishedAt | date: 'mediumDate' }}
+              ·
+            }
+            <a
+              [routerLink]="['/teachers', item()!.authorId]"
+              class="font-medium text-slate-700 hover:text-slate-900"
+            >
+              {{ 'content.authorLink' | transloco }}
+            </a>
+          </p>
+        </header>
+
+        @if (item()!.type === 'video' && safeVideoEmbedUrl()) {
+          <div class="aspect-video overflow-hidden rounded-xl bg-black shadow-sm">
+            <!-- Privacy-enhanced embed; tracking minimized until user interacts with the player -->
+            <iframe
+              class="h-full w-full border-0"
+              [src]="safeVideoEmbedUrl()"
+              [title]="item()!.title"
+              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+              allowfullscreen
+              loading="lazy"
+              referrerpolicy="strict-origin-when-cross-origin"
+            ></iframe>
+          </div>
+        }
+
+        @if (item()!.type === 'photo_gallery') {
+          <div
+            class="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-300 bg-slate-100 px-6 py-16 text-center"
+          >
+            <p class="text-sm font-medium text-slate-700">
+              {{ 'content.galleryPlaceholderTitle' | transloco }}
+            </p>
+            <p class="mt-2 max-w-md text-sm text-slate-600">
+              {{ 'content.galleryPlaceholderBody' | transloco }}
+            </p>
+          </div>
+        }
+
+        @if (item()!.type === 'post' || item()!.bodyHtml) {
+          <!-- bodyHtml is server-rendered from validated ProseMirror; API-owned trusted HTML -->
+          <div class="max-w-none text-slate-800" [innerHTML]="trustedBodyHtml()"></div>
+        }
+      </article>
+    }
+  `,
+})
+export class ContentReaderComponent {
+  private readonly route = inject(ActivatedRoute);
+  private readonly api = inject(ContentApiService);
+  private readonly transloco = inject(TranslocoService);
+  private readonly sanitizer = inject(DomSanitizer);
+  private readonly destroyRef = inject(DestroyRef);
+
+  readonly loading = signal(true);
+  readonly errorCode = signal<string | null>(null);
+  readonly item = signal<ContentDetailResponse | null>(null);
+
+  readonly errorMessageKey = computed(() => {
+    const code = this.errorCode();
+    return code ? `errors.${code}` : 'errors.INTERNAL_ERROR';
+  });
+
+  readonly typeLabelKey = computed(() => {
+    const type = this.item()?.type;
+    if (type === 'video') return 'content.typeVideo';
+    if (type === 'photo_gallery') return 'content.typeGallery';
+    return 'content.typePost';
+  });
+
+  readonly safeVideoEmbedUrl = computed(() => {
+    const current = this.item();
+    if (!current || current.type !== 'video') {
+      return null;
+    }
+    const url = buildPrivacyVideoEmbedUrl(current.videoProvider, current.videoId);
+    return url ? this.sanitizer.bypassSecurityTrustResourceUrl(url) : null;
+  });
+
+  readonly trustedBodyHtml = computed(() => {
+    const html = this.item()?.bodyHtml;
+    if (!html) {
+      return null;
+    }
+    return this.sanitizer.bypassSecurityTrustHtml(html);
+  });
+
+  constructor() {
+    const slug$ = this.route.paramMap.pipe(
+      map((params) => params.get('slug') ?? ''),
+      distinctUntilChanged(),
+    );
+    const locale$ = this.transloco.langChanges$.pipe(
+      startWith(this.transloco.getActiveLang()),
+      map((lang) => lang as I18nLocale),
+      distinctUntilChanged(),
+    );
+
+    combineLatest([slug$, locale$])
+      .pipe(
+        tap(() => {
+          this.loading.set(true);
+          this.errorCode.set(null);
+        }),
+        switchMap(([slug, locale]) => {
+          if (!slug) {
+            this.loading.set(false);
+            this.errorCode.set('NOT_FOUND');
+            this.item.set(null);
+            return of(null);
+          }
+          return recoverLoadError(this.api.getBySlug(slug, locale), (code) => {
+            this.item.set(null);
+            this.errorCode.set(code);
+          });
+        }),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe((detail) => {
+        if (detail) {
+          this.item.set(detail);
+          this.errorCode.set(null);
+        }
+        this.loading.set(false);
+      });
+  }
+}
