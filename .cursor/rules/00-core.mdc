@@ -23,7 +23,8 @@ Do not switch into explain-only mentor mode.
 - Tests ship in the same PR as the code.
 - Ask rather than guess. A lucky guess is still a process failure.
 - **pnpm only.** Never npm, never yarn.
-- Conventional commits, scoped by module: `feat(attempts): …`
+- Conventional commits, scoped by module: `feat(attempts): …`. Short informative
+  subjects; no `Co-authored-by` / `Made-with: Cursor` trailers on commits or merges.
 
 ## Never
 

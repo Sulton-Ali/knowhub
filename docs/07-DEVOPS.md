@@ -296,6 +296,10 @@ extended.
 
 Conventional Commits, enforced by a local `commit-msg` hook (`husky` + `commitlint`).
 Scope is the module name: `feat(attempts): re-check deadline on every answer write`.
+Subjects stay informative but short; do not paste long checklists into every commit
+subject. **Never** append `Co-authored-by`, `Made-with: Cursor`, or other agent/tool
+attribution trailers — the `commit-msg` hook strips Cursor trailers, and Cursor
+attribution settings must stay off.
 
 Allowed types are the Conventional Commits defaults **plus** `merge` (for `--no-ff`
 merge commits below).

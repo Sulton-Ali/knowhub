@@ -107,7 +107,10 @@ Versions verified 2026-08-04.
 - TypeScript strict everywhere, plus `noUncheckedIndexedAccess`.
 - Angular 22: standalone components, signals, zoneless, `@if`/`@for`. **No NgModules in
   new code.**
-- Conventional commits. Scope = module name (`feat(attempts): …`).
+- Conventional commits. Scope = module name (`feat(attempts): …`). Subject is
+  informative but short; body at most a couple of lines when needed. **Never** add
+  `Co-authored-by`, `Made-with: Cursor`, or any agent/tool attribution trailer to
+  commits or merges (Cursor Settings → Git & PRs → Attribution must stay off).
 - Database: `snake_case`. TypeScript: `camelCase`. Drizzle handles the mapping.
 - Request/response shapes live in `packages/contracts` as Zod schemas **first**;
   controllers import them and never declare their own.

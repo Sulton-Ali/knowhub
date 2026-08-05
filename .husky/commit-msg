@@ -1,1 +1,11 @@
-pnpm exec commitlint --edit "$1"
+#!/usr/bin/env sh
+
+# Strip Cursor agent attribution trailers before commitlint.
+# Owner policy: never keep Co-authored-by / Made-with Cursor on commits.
+msg_file="$1"
+tmp_file="$(mktemp)"
+# Portable filter (works on macOS BSD sed and GNU sed).
+grep -v -E '^Co-authored-by: Cursor <cursoragent@cursor\.com>$|^Made-with: Cursor$|^Made with: Cursor$' \
+  "$msg_file" >"$tmp_file" && mv "$tmp_file" "$msg_file"
+
+pnpm exec commitlint --edit "$msg_file"
