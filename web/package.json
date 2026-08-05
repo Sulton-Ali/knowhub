@@ -24,6 +24,7 @@
     "@angular/ssr": "22.1.2",
     "@jsverse/transloco": "8.4.0",
     "@knowhub/i18n": "workspace:*",
+    "better-auth": "1.6.25",
     "express": "5.1.0",
     "rxjs": "7.8.2",
     "tslib": "2.8.1"
