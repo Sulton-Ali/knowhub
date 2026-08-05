@@ -12,11 +12,11 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import type { TeacherPublicProfile } from '@knowhub/contracts';
 import { type I18nLocale } from '@knowhub/i18n';
-import { combineLatest, distinctUntilChanged, EMPTY, map, startWith, switchMap, tap } from 'rxjs';
+import { combineLatest, distinctUntilChanged, map, of, startWith, switchMap, tap } from 'rxjs';
 
-import { knowhubApiErrorCode } from '../../api/knowhub-api-error';
 import { TeacherApiService } from '../../api/teacher-api.service';
 import { TranslationFallbackBannerComponent } from '../content/translation-fallback-banner.component';
+import { recoverLoadError } from '../content/load-stream';
 
 @Component({
   selector: 'app-teacher-profile',
@@ -119,22 +119,21 @@ export class TeacherProfileComponent {
             this.loading.set(false);
             this.errorCode.set('NOT_FOUND');
             this.teacher.set(null);
-            return EMPTY;
+            return of(null);
           }
-          return this.api.getById(id, locale);
+          return recoverLoadError(this.api.getById(id, locale), (code) => {
+            this.teacher.set(null);
+            this.errorCode.set(code);
+          });
         }),
         takeUntilDestroyed(this.destroyRef),
       )
-      .subscribe({
-        next: (profile) => {
+      .subscribe((profile) => {
+        if (profile) {
           this.teacher.set(profile);
-          this.loading.set(false);
-        },
-        error: (err) => {
-          this.teacher.set(null);
-          this.errorCode.set(knowhubApiErrorCode(err));
-          this.loading.set(false);
-        },
+          this.errorCode.set(null);
+        }
+        this.loading.set(false);
       });
   }
 }

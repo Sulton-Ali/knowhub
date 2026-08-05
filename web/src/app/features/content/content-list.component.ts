@@ -15,8 +15,8 @@ import { type I18nLocale } from '@knowhub/i18n';
 import { distinctUntilChanged, map, startWith, switchMap, tap } from 'rxjs';
 
 import { ContentApiService } from '../../api/content-api.service';
-import { knowhubApiErrorCode } from '../../api/knowhub-api-error';
 import { TranslationFallbackBannerComponent } from './translation-fallback-banner.component';
+import { recoverLoadError } from './load-stream';
 
 @Component({
   selector: 'app-content-list',
@@ -84,19 +84,20 @@ export class ContentListComponent {
           this.loading.set(true);
           this.errorCode.set(null);
         }),
-        switchMap((locale) => this.api.list({}, locale)),
+        switchMap((locale) =>
+          recoverLoadError(this.api.list({}, locale), (code) => {
+            this.items.set([]);
+            this.errorCode.set(code);
+          }),
+        ),
         takeUntilDestroyed(this.destroyRef),
       )
-      .subscribe({
-        next: (response) => {
+      .subscribe((response) => {
+        if (response) {
           this.items.set(response.data);
-          this.loading.set(false);
-        },
-        error: (err) => {
-          this.items.set([]);
-          this.errorCode.set(knowhubApiErrorCode(err));
-          this.loading.set(false);
-        },
+          this.errorCode.set(null);
+        }
+        this.loading.set(false);
       });
   }
 }

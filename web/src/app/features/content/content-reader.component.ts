@@ -13,12 +13,12 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import type { ContentDetailResponse } from '@knowhub/contracts';
 import { type I18nLocale } from '@knowhub/i18n';
-import { combineLatest, distinctUntilChanged, EMPTY, map, startWith, switchMap, tap } from 'rxjs';
+import { combineLatest, distinctUntilChanged, map, of, startWith, switchMap, tap } from 'rxjs';
 
 import { ContentApiService } from '../../api/content-api.service';
-import { knowhubApiErrorCode } from '../../api/knowhub-api-error';
 import { TranslationFallbackBannerComponent } from './translation-fallback-banner.component';
 import { buildPrivacyVideoEmbedUrl } from './video-embed-url';
+import { recoverLoadError } from './load-stream';
 
 @Component({
   selector: 'app-content-reader',
@@ -93,7 +93,7 @@ import { buildPrivacyVideoEmbedUrl } from './video-embed-url';
 
         @if (item()!.type === 'post' || item()!.bodyHtml) {
           <!-- bodyHtml is server-rendered from validated ProseMirror; API-owned trusted HTML -->
-          <div class="prose prose-slate max-w-none" [innerHTML]="trustedBodyHtml()"></div>
+          <div class="max-w-none text-slate-800" [innerHTML]="trustedBodyHtml()"></div>
         }
       </article>
     }
@@ -161,22 +161,21 @@ export class ContentReaderComponent {
             this.loading.set(false);
             this.errorCode.set('NOT_FOUND');
             this.item.set(null);
-            return EMPTY;
+            return of(null);
           }
-          return this.api.getBySlug(slug, locale);
+          return recoverLoadError(this.api.getBySlug(slug, locale), (code) => {
+            this.item.set(null);
+            this.errorCode.set(code);
+          });
         }),
         takeUntilDestroyed(this.destroyRef),
       )
-      .subscribe({
-        next: (detail) => {
+      .subscribe((detail) => {
+        if (detail) {
           this.item.set(detail);
-          this.loading.set(false);
-        },
-        error: (err) => {
-          this.item.set(null);
-          this.errorCode.set(knowhubApiErrorCode(err));
-          this.loading.set(false);
-        },
+          this.errorCode.set(null);
+        }
+        this.loading.set(false);
       });
   }
 }
