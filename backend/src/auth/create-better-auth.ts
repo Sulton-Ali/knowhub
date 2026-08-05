@@ -23,6 +23,11 @@ export function createBetterAuthOptions(db: Db, env: BetterAuthEnv): BetterAuthO
     emailAndPassword: {
       enabled: true,
     },
+    advanced: {
+      database: {
+        generateId: 'uuid',
+      },
+    },
     ...authModelNames,
   };
 }

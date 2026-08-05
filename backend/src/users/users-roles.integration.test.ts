@@ -1,15 +1,17 @@
 import path from 'node:path';
 
 import { Test } from '@nestjs/testing';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
+import { AuditRepository } from '../audit/audit.repository';
+import { createBetterAuth } from '../auth/create-better-auth';
 import { AppConfigModule } from '../config/app-config.module';
 import { validEnvFixture } from '../config/env.schema';
 import { closeDbClient, createDbClient } from '../db/client';
 import { auth_user } from '../db/schema/auth.schema';
-import { audit_log } from '../db/schema/identity.schema';
+import { audit_log, user_roles } from '../db/schema/identity.schema';
 import {
   isContainerRuntimeAvailable,
   startInfraTestContainers,
@@ -18,6 +20,9 @@ import {
 import { UsersModule } from './users.module';
 import { UsersRolesService } from './users-roles.service';
 
+const UUID_V4 =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
 const actorId = '01932f5a-0000-7000-8000-000000000001';
 const targetUserId = '01932f5a-0000-7000-8000-000000000002';
 
@@ -25,6 +30,7 @@ describe('UsersRolesService (Testcontainers)', () => {
   let infra: StartedInfraTestContainers | undefined;
   let dockerAvailable = false;
   let service: UsersRolesService;
+  let moduleRef: Awaited<ReturnType<typeof Test.createTestingModule.prototype.compile>>;
 
   beforeAll(async () => {
     dockerAvailable = await isContainerRuntimeAvailable();
@@ -55,13 +61,14 @@ describe('UsersRolesService (Testcontainers)', () => {
 
     await closeDbClient(client);
 
-    const moduleRef = await Test.createTestingModule({
+    moduleRef = await Test.createTestingModule({
       imports: [AppConfigModule, UsersModule],
     }).compile();
     service = moduleRef.get(UsersRolesService);
   }, 180_000);
 
   afterAll(async () => {
+    await moduleRef?.close();
     await infra?.stop();
   });
 
@@ -92,5 +99,77 @@ describe('UsersRolesService (Testcontainers)', () => {
     const actions = rows.map((row) => row.action).sort();
     expect(actions).toEqual(['role.granted', 'role.revoked']);
     expect(rows.every((row) => row.actorId === actorId)).toBe(true);
+  });
+
+  it('writes role audit for better-auth uuid user ids', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+    }
+
+    const client = createDbClient(process.env['DATABASE_URL']!);
+    const auth = createBetterAuth(client.db, {
+      betterAuthSecret: process.env['BETTER_AUTH_SECRET']!,
+      betterAuthUrl: process.env['BETTER_AUTH_URL']!,
+    });
+
+    const signUp = await auth.api.signUpEmail({
+      body: {
+        name: 'Better Auth User',
+        email: 'better-auth-uuid-role@example.com',
+        password: 'ValidPass123!',
+      },
+      headers: new Headers(),
+    });
+
+    const signedUpUserId = signUp.user.id;
+    expect(signedUpUserId).toMatch(UUID_V4);
+
+    await service.grantRole({
+      targetUserId: signedUpUserId,
+      role: 'teacher',
+      actorId,
+    });
+
+    const auditRows = await client.db
+      .select()
+      .from(audit_log)
+      .where(
+        and(eq(audit_log.targetId, signedUpUserId), eq(audit_log.action, 'role.granted')),
+      );
+
+    await closeDbClient(client);
+
+    expect(auditRows).toHaveLength(1);
+    expect(auditRows[0]?.targetId).toBe(signedUpUserId);
+  });
+
+  it('rolls back role grant when audit insert fails', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+    }
+
+    const auditRepo = moduleRef.get(AuditRepository);
+    const insertSpy = vi
+      .spyOn(auditRepo, 'insert')
+      .mockRejectedValueOnce(new Error('audit unavailable'));
+
+    await expect(
+      service.grantRole({
+        targetUserId,
+        role: 'super_admin',
+        actorId,
+      }),
+    ).rejects.toThrow('audit unavailable');
+
+    insertSpy.mockRestore();
+
+    const client = createDbClient(process.env['DATABASE_URL']!);
+    const roles = await client.db
+      .select()
+      .from(user_roles)
+      .where(and(eq(user_roles.userId, targetUserId), eq(user_roles.role, 'super_admin')));
+    await closeDbClient(client);
+
+    expect(roles).toHaveLength(0);
   });
 });

@@ -1,8 +1,12 @@
 import { Inject, Injectable } from '@nestjs/common';
 
+import type { Db } from '../db/client';
 import type { DbClient } from '../db/client';
 import { DRIZZLE } from '../db/db.constants';
 import { audit_log } from '../db/schema/identity.schema';
+
+/** Drizzle db handle or an active transaction callback argument. */
+export type DbExecutor = Db | Parameters<Parameters<Db['transaction']>[0]>[0];
 
 export type AuditWriteInput = {
   actorId: string | null;
@@ -18,8 +22,8 @@ export type AuditWriteInput = {
 export class AuditRepository {
   constructor(@Inject(DRIZZLE) private readonly dbClient: DbClient) {}
 
-  async insert(entry: AuditWriteInput): Promise<void> {
-    await this.dbClient.db.insert(audit_log).values({
+  async insert(entry: AuditWriteInput, executor: DbExecutor = this.dbClient.db): Promise<void> {
+    await executor.insert(audit_log).values({
       actorId: entry.actorId,
       action: entry.action,
       targetType: entry.targetType,

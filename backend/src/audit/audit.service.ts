@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 
 import type { Request } from 'express';
 
+import type { DbExecutor } from './audit.repository';
 import { getClientIp } from '../rate-limit/client-ip';
 import { AuditRepository, type AuditWriteInput } from './audit.repository';
 
@@ -15,8 +16,8 @@ export function hashClientIp(req: Pick<Request, 'ip' | 'ips'>): string {
 export class AuditService {
   constructor(private readonly repository: AuditRepository) {}
 
-  async write(entry: AuditWriteInput): Promise<void> {
-    await this.repository.insert(entry);
+  async write(entry: AuditWriteInput, executor?: DbExecutor): Promise<void> {
+    await this.repository.insert(entry, executor);
   }
 
   async writeFromRequest(
@@ -25,6 +26,7 @@ export class AuditService {
       actorId?: string | null;
       ipHash?: string | null;
     },
+    executor?: DbExecutor,
   ): Promise<void> {
     const actorId =
       entry.actorId !== undefined
@@ -32,10 +34,13 @@ export class AuditService {
         : typeof req.knowHubUserId === 'string'
           ? req.knowHubUserId
           : null;
-    await this.write({
-      ...entry,
-      actorId,
-      ipHash: entry.ipHash ?? hashClientIp(req),
-    });
+    await this.write(
+      {
+        ...entry,
+        actorId,
+        ipHash: entry.ipHash ?? hashClientIp(req),
+      },
+      executor,
+    );
   }
 }

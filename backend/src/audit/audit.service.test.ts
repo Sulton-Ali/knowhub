@@ -20,12 +20,15 @@ describe('AuditService', () => {
       after: { role: 'moderator' },
     });
 
-    expect(insert).toHaveBeenCalledWith({
-      actorId: 'actor_1',
-      action: 'role.granted',
-      targetType: 'user',
-      targetId: 'target_1',
-      after: { role: 'moderator' },
-    });
+    expect(insert).toHaveBeenCalledWith(
+      {
+        actorId: 'actor_1',
+        action: 'role.granted',
+        targetType: 'user',
+        targetId: 'target_1',
+        after: { role: 'moderator' },
+      },
+      undefined,
+    );
   });
 });
