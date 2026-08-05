@@ -4,7 +4,7 @@ import { Client } from 'minio';
 
 import type { Env } from '../config/env.schema';
 import { parseS3Endpoint } from '../health/s3-endpoint';
-import type { PresignedPutInput, StoragePort } from './storage.port';
+import type { PresignedPutInput, PutObjectInput, StoragePort } from './storage.port';
 
 @Injectable()
 export class MinioStorageAdapter implements StoragePort {
@@ -34,5 +34,20 @@ export class MinioStorageAdapter implements StoragePort {
 
   async presignedPutUrl(input: PresignedPutInput): Promise<string> {
     return this.client.presignedPutObject(input.bucket, input.objectKey, input.expirySeconds);
+  }
+
+  async getObject(bucket: string, objectKey: string): Promise<Buffer> {
+    const stream = await this.client.getObject(bucket, objectKey);
+    const chunks: Buffer[] = [];
+    for await (const chunk of stream) {
+      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    }
+    return Buffer.concat(chunks);
+  }
+
+  async putObject(input: PutObjectInput): Promise<void> {
+    await this.client.putObject(input.bucket, input.objectKey, input.body, input.body.length, {
+      'Content-Type': input.contentType,
+    });
   }
 }

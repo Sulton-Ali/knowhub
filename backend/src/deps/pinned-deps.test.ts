@@ -14,6 +14,8 @@ const pinnedPackages = [
   'react-email',
   'resend',
   'testcontainers',
+  'sharp',
+  'blurhash',
 ] as const;
 
 describe('pinned backend dependencies resolve', () => {
