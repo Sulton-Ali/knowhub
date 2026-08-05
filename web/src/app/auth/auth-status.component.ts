@@ -12,6 +12,9 @@ import { AuthSessionService } from './auth-session.service';
     <div class="flex items-center gap-3 text-sm">
       @if (session()?.user; as user) {
         <span>{{ 'auth.status.signedInAs' | transloco: { email: user.email } }}</span>
+        <a routerLink="/author/content" class="underline">{{
+          'auth.status.authorLink' | transloco
+        }}</a>
         <button
           type="button"
           class="rounded-lg border border-slate-300 px-3 py-1.5 hover:bg-slate-50"

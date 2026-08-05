@@ -23,6 +23,60 @@
     "galleryPlaceholderTitle": "Gallery preview coming soon",
     "galleryPlaceholderBody": "Full photo galleries and cover images will appear in a later release. Media is served via signed URLs, not public buckets."
   },
+  "contentEditor": {
+    "mineTitle": "My content",
+    "mineSubtitle": "Draft posts and items you are authoring.",
+    "mineEmpty": "You have no content yet.",
+    "newDraft": "New draft",
+    "newTitle": "New article draft",
+    "editTitle": "Edit draft",
+    "editLink": "Edit",
+    "backToMine": "Back to my content",
+    "createDraft": "Create draft",
+    "submit": "Submit for review",
+    "bodyHeading": "Body",
+    "categoryHint": "Use a category UUID from your environment (categories API is Phase 3).",
+    "imageUploading": "Uploading image…",
+    "fields": {
+      "title": "Title",
+      "slug": "Slug (optional)",
+      "summary": "Summary (optional)",
+      "categoryId": "Category ID",
+      "originalLocale": "Original language"
+    },
+    "toolbar": {
+      "bold": "Bold",
+      "italic": "Italic",
+      "underline": "Underline",
+      "strike": "Strike",
+      "code": "Code",
+      "list": "Bullet list",
+      "numberedList": "Numbered list",
+      "quote": "Quote",
+      "codeBlock": "Code block",
+      "link": "Link",
+      "image": "Image"
+    },
+    "saveState": {
+      "idle": "All changes saved",
+      "pending": "Unsaved changes…",
+      "saving": "Saving…",
+      "saved": "Saved",
+      "error": "Save failed"
+    },
+    "status": {
+      "draft": "Draft",
+      "in_review": "In review",
+      "published": "Published",
+      "rejected": "Rejected",
+      "archived": "Archived"
+    },
+    "errors": {
+      "notFound": "Content not found.",
+      "notDraft": "Only drafts can be edited here.",
+      "imageUploadFailed": "Image upload failed."
+    }
+  },
   "teachers": {
     "followerCount": "{{count}} followers",
     "publishedContent": "Published content",
@@ -73,7 +127,8 @@
     "status": {
       "signedInAs": "Signed in as {{email}}",
       "signIn": "Sign in",
-      "signUp": "Register"
+      "signUp": "Register",
+      "authorLink": "My drafts"
     }
   },
   "authErrors": {

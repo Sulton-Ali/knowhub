@@ -23,6 +23,60 @@
     "galleryPlaceholderTitle": "Galereya tez orada",
     "galleryPlaceholderBody": "To‘liq foto galereyalar keyingi relizda paydo bo‘ladi. Media hozircha imzolangan URL orqali beriladi."
   },
+  "contentEditor": {
+    "mineTitle": "Mening kontentim",
+    "mineSubtitle": "Qoralama maqolalar va materiallar.",
+    "mineEmpty": "Hozircha kontent yo‘q.",
+    "newDraft": "Yangi qoralama",
+    "newTitle": "Yangi maqola qoralamasi",
+    "editTitle": "Qoralamani tahrirlash",
+    "editLink": "Tahrirlash",
+    "backToMine": "Kontentimga qaytish",
+    "createDraft": "Qoralama yaratish",
+    "submit": "Tekshiruvga yuborish",
+    "bodyHeading": "Matn",
+    "categoryHint": "Muhitdagi kategoriya UUID (kategoriyalar API 3-fazada).",
+    "imageUploading": "Rasm yuklanmoqda…",
+    "fields": {
+      "title": "Sarlavha",
+      "slug": "Slug (ixtiyoriy)",
+      "summary": "Qisqa matn (ixtiyoriy)",
+      "categoryId": "Kategoriya ID",
+      "originalLocale": "Asl til"
+    },
+    "toolbar": {
+      "bold": "Qalin",
+      "italic": "Kursiv",
+      "underline": "Tag chiziq",
+      "strike": "Chizilgan",
+      "code": "Kod",
+      "list": "Ro‘yxat",
+      "numberedList": "Raqamlangan ro‘yxat",
+      "quote": "Iqtibos",
+      "codeBlock": "Kod bloki",
+      "link": "Havola",
+      "image": "Rasm"
+    },
+    "saveState": {
+      "idle": "Saqlangan",
+      "pending": "Saqlanmagan o‘zgarishlar…",
+      "saving": "Saqlanmoqda…",
+      "saved": "Saqlandi",
+      "error": "Saqlash xatosi"
+    },
+    "status": {
+      "draft": "Qoralama",
+      "in_review": "Tekshiruvda",
+      "published": "Nashr etilgan",
+      "rejected": "Rad etilgan",
+      "archived": "Arxiv"
+    },
+    "errors": {
+      "notFound": "Kontent topilmadi.",
+      "notDraft": "Faqat qoralamalar tahrirlanadi.",
+      "imageUploadFailed": "Rasm yuklanmadi."
+    }
+  },
   "teachers": {
     "followerCount": "{{count}} kuzatuvchi",
     "publishedContent": "Nashr etilgan kontent",
@@ -73,7 +127,8 @@
     "status": {
       "signedInAs": "{{email}} sifatida kirdingiz",
       "signIn": "Kirish",
-      "signUp": "Roʻyxatdan oʻtish"
+      "signUp": "Roʻyxatdan oʻtish",
+      "authorLink": "Qoralamalarim"
     }
   },
   "authErrors": {
