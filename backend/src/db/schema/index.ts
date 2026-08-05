@@ -3,3 +3,4 @@ export * from './auth.schema';
 export * from './media.schema';
 export * from './identity.schema';
 export * from './taxonomy.schema';
+export * from './content.schema';
