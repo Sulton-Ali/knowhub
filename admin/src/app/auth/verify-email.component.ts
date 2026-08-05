@@ -13,6 +13,7 @@ import { TranslocoPipe } from '@jsverse/transloco';
 
 import { resolveAuthErrorTranslocoKey } from './auth-error-code';
 import { AuthSessionService } from './auth-session.service';
+import { interpretVerifyEmailQuery } from './verify-email-query';
 
 @Component({
   selector: 'app-verify-email',
@@ -59,14 +60,27 @@ export class VerifyEmailComponent {
       return;
     }
 
-    const token = this.route.snapshot.queryParamMap.get('token');
-    if (!token) {
+    const query = this.route.snapshot.queryParamMap;
+    const outcome = interpretVerifyEmailQuery({
+      token: query.get('token'),
+      error: query.get('error'),
+    });
+
+    if (outcome.kind === 'redirect-error') {
+      this.errorKey.set(resolveAuthErrorTranslocoKey({ code: outcome.errorCode }));
+      this.pending.set(false);
+      return;
+    }
+
+    if (outcome.kind === 'redirect-success') {
+      this.success.set(true);
+      await this.auth.refreshSession();
       this.pending.set(false);
       return;
     }
 
     try {
-      await this.auth.verifyEmail(token);
+      await this.auth.verifyEmail(outcome.token);
       this.success.set(true);
     } catch (error) {
       this.errorKey.set(resolveAuthErrorTranslocoKey(error));

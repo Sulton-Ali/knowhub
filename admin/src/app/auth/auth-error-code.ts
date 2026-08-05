@@ -33,6 +33,9 @@ function extractCodeFromBody(body: unknown): string | undefined {
 export function resolveAuthErrorTranslocoKey(error: unknown): string {
   if (error && typeof error === 'object') {
     const direct = readString((error as Record<string, unknown>)['code']);
+    if (direct === 'TOKEN_EXPIRED') {
+      return 'authErrors.INVALID_TOKEN';
+    }
     if (direct && AUTH_ERROR_CODES.has(direct)) {
       return `authErrors.${direct}`;
     }

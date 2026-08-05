@@ -9,6 +9,7 @@ import {
 import { TranslocoService } from '@jsverse/transloco';
 
 import { createKnowhubAuthClient, type KnowhubAuthClient } from './create-knowhub-auth-client';
+import { throwIfAuthClientError } from './auth-client-result';
 import { KNOWHUB_API_BASE_URL } from './knowhub-api-url';
 
 export type AuthSessionUser = {
@@ -51,6 +52,10 @@ export class AuthSessionService {
     this.sessionPending.set(true);
     try {
       const result = await this.client.getSession();
+      if (result.error) {
+        this.session.set(null);
+        return;
+      }
       const user = result.data?.user;
       if (user?.id && user.email) {
         this.session.set({
@@ -70,10 +75,11 @@ export class AuthSessionService {
   }
 
   async signInEmail(input: { email: string; password: string }): Promise<void> {
-    await this.client.signIn.email({
+    const result = await this.client.signIn.email({
       email: input.email,
       password: input.password,
     });
+    throwIfAuthClientError(result);
     await this.refreshSession();
   }
 
@@ -86,7 +92,7 @@ export class AuthSessionService {
     callbackURL: string;
   }): Promise<void> {
     const name = `${input.firstName} ${input.lastName}`.trim();
-    await this.client.signUp.email({
+    const result = await this.client.signUp.email({
       email: input.email,
       password: input.password,
       name,
@@ -95,31 +101,36 @@ export class AuthSessionService {
       ...(input.dateOfBirth ? { dateOfBirth: input.dateOfBirth } : {}),
       callbackURL: input.callbackURL,
     } as never);
+    throwIfAuthClientError(result);
   }
 
   async signOut(): Promise<void> {
-    await this.client.signOut();
+    const result = await this.client.signOut();
+    throwIfAuthClientError(result);
     this.session.set(null);
   }
 
   async verifyEmail(token: string): Promise<void> {
-    await this.client.verifyEmail({
+    const result = await this.client.verifyEmail({
       query: { token },
     });
+    throwIfAuthClientError(result);
     await this.refreshSession();
   }
 
   async forgetPassword(input: { email: string; redirectTo: string }): Promise<void> {
-    await this.client.requestPasswordReset({
+    const result = await this.client.requestPasswordReset({
       email: input.email,
       redirectTo: input.redirectTo,
     });
+    throwIfAuthClientError(result);
   }
 
   async resetPassword(input: { token: string; newPassword: string }): Promise<void> {
-    await this.client.resetPassword({
+    const result = await this.client.resetPassword({
       newPassword: input.newPassword,
       token: input.token,
     });
+    throwIfAuthClientError(result);
   }
 }

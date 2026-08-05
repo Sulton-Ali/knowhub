@@ -6,6 +6,7 @@ export function createKnowhubAuthClient(
 ) {
   return createAuthClient({
     baseURL,
+    basePath: '/auth',
     fetchOptions: {
       credentials: 'include',
       onRequest: (context) => {
