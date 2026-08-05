@@ -28,6 +28,7 @@ const validContentDetail = {
   videoUrl: null,
   videoId: null,
   videoDurationSeconds: null,
+  accessLevel: 'public',
   originalLocale: 'uz',
   locale: 'uz',
   translationFallback: false,
@@ -123,6 +124,54 @@ describe('createContentRequestSchema', () => {
     });
     expect(parsed.success).toBe(false);
   });
+
+  it('rejects a video payload without a videoUrl — backs the video_fields_present CHECK', () => {
+    const parsed = createContentRequestSchema.safeParse({
+      type: 'video',
+      categoryId: '01927e1a-0000-7000-8000-000000000002',
+      originalLocale: 'ru',
+    });
+    expect(parsed.success).toBe(false);
+  });
+
+  it('accepts a non-video type without a videoUrl', () => {
+    const parsed = createContentRequestSchema.safeParse({
+      type: 'photo_gallery',
+      categoryId: '01927e1a-0000-7000-8000-000000000002',
+      originalLocale: 'uz',
+    });
+    expect(parsed.success).toBe(true);
+  });
+
+  it('defaults accessLevel to public when omitted', () => {
+    const parsed = createContentRequestSchema.safeParse({
+      type: 'post',
+      categoryId: '01927e1a-0000-7000-8000-000000000002',
+      originalLocale: 'uz',
+    });
+    expect(parsed.success).toBe(true);
+    expect(parsed.data?.accessLevel).toBe('public');
+  });
+
+  it('accepts an explicit registered accessLevel', () => {
+    const parsed = createContentRequestSchema.safeParse({
+      type: 'post',
+      categoryId: '01927e1a-0000-7000-8000-000000000002',
+      originalLocale: 'uz',
+      accessLevel: 'registered',
+    });
+    expect(parsed.success).toBe(true);
+  });
+
+  it('rejects accessLevel: paid — monetisation is modelled, not implemented (owner decision 2026-08-05)', () => {
+    const parsed = createContentRequestSchema.safeParse({
+      type: 'post',
+      categoryId: '01927e1a-0000-7000-8000-000000000002',
+      originalLocale: 'uz',
+      accessLevel: 'paid',
+    });
+    expect(parsed.success).toBe(false);
+  });
 });
 
 describe('patchContentRequestSchema', () => {
@@ -177,6 +226,7 @@ describe('contentListItemSchema and contentListQuerySchema', () => {
       categoryId: validContentDetail.categoryId,
       authorId: validContentDetail.authorId,
       coverMediaId: null,
+      accessLevel: 'public',
       originalLocale: 'uz',
       locale: 'uz',
       translationFallback: false,

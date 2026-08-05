@@ -30,22 +30,54 @@ export const VIDEO_PROVIDERS = ['youtube', 'vimeo', 'self_hosted'] as const;
 export const videoProviderSchema = z.enum(VIDEO_PROVIDERS);
 export type VideoProvider = z.infer<typeof videoProviderSchema>;
 
+/**
+ * The DB enum (`docs/04-DATA-MODEL.md` § 4) also has `paid`, but monetisation is
+ * modelled, not implemented (§ 10 — Monetisation). `paid` is deliberately absent here —
+ * not forgotten — until price/currency enforcement exists; owner decision 2026-08-05.
+ * Do not add `price`/`currency` to this contract alongside it.
+ */
+export const ACCESS_LEVELS = ['public', 'registered'] as const;
+export const accessLevelSchema = z.enum(ACCESS_LEVELS);
+export type AccessLevel = z.infer<typeof accessLevelSchema>;
+
 /** Opaque ProseMirror document. Structure is validated elsewhere against an allow-list. */
 export const proseMirrorJsonSchema = z.record(z.string(), z.unknown());
 export type ProseMirrorJson = z.infer<typeof proseMirrorJsonSchema>;
 
-export const createContentRequestSchema = z.strictObject({
-  type: contentTypeSchema,
+/**
+ * `type: 'video'` requires `videoUrl` — it backs the `video_fields_present` CHECK on
+ * `content_items` (docs/04-DATA-MODEL.md § 4). Modelled as a discriminated union so the
+ * requirement is structural, not a refinement. `videoProvider`/`videoId` are never
+ * client-supplied — they are derived server-side by parsing the URL (ADR-004).
+ */
+const createContentSharedFields = {
   categoryId: z.uuid(),
   originalLocale: localeCodeSchema,
-  videoUrl: z.url().optional(),
-});
+  accessLevel: accessLevelSchema.default('public'),
+};
+
+export const createContentRequestSchema = z.discriminatedUnion('type', [
+  z.strictObject({
+    type: z.literal('video'),
+    videoUrl: z.url(),
+    ...createContentSharedFields,
+  }),
+  z.strictObject({
+    type: z.literal('post'),
+    ...createContentSharedFields,
+  }),
+  z.strictObject({
+    type: z.literal('photo_gallery'),
+    ...createContentSharedFields,
+  }),
+]);
 export type CreateContentRequest = z.infer<typeof createContentRequestSchema>;
 
 export const patchContentRequestSchema = z.strictObject({
   categoryId: z.uuid().optional(),
   coverMediaId: z.uuid().optional(),
   videoUrl: z.url().optional(),
+  accessLevel: accessLevelSchema.optional(),
 });
 export type PatchContentRequest = z.infer<typeof patchContentRequestSchema>;
 
@@ -79,6 +111,7 @@ export const contentDetailResponseSchema = z.object({
   videoUrl: z.url().nullable(),
   videoId: z.string().nullable(),
   videoDurationSeconds: z.number().int().nonnegative().nullable(),
+  accessLevel: accessLevelSchema,
   originalLocale: localeCodeSchema,
   locale: localeCodeSchema,
   translationFallback: z.boolean(),
@@ -99,6 +132,7 @@ export const contentListItemSchema = z.object({
   categoryId: z.uuid(),
   authorId: z.uuid(),
   coverMediaId: z.uuid().nullable(),
+  accessLevel: accessLevelSchema,
   originalLocale: localeCodeSchema,
   locale: localeCodeSchema,
   translationFallback: z.boolean(),
