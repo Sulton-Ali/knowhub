@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import {
   accessLevelSchema,
+  contentListQuerySchema,
   contentStatusSchema,
   contentTypeSchema,
   cursorPaginationMetaSchema,
@@ -13,9 +14,13 @@ export {
   createContentRequestSchema,
   patchContentRequestSchema,
   upsertTranslationRequestSchema,
+  contentListQuerySchema,
+  contentListResponseSchema,
+  contentDetailResponseSchema,
   type CreateContentRequest,
   type PatchContentRequest,
   type UpsertTranslationRequest,
+  type ContentListQuery,
 } from '@knowhub/contracts';
 
 export const contentTranslationSummarySchema = z.object({
@@ -61,3 +66,10 @@ export const contentMineResponseSchema = z.object({
 });
 
 export const localeParamSchema = localeCodeSchema;
+
+export const contentPublicListQuerySchema = contentListQuerySchema.extend({
+  limit: z.coerce.number().int().optional(),
+  cursor: z.string().optional(),
+});
+
+export type ContentPublicListQuery = z.infer<typeof contentPublicListQuerySchema>;

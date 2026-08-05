@@ -74,6 +74,7 @@ export const content_items = pgTable(
       'paid_has_price',
       sql`${table.accessLevel} <> 'paid'::access_level OR (${table.priceMinor} IS NOT NULL AND ${table.currency} IS NOT NULL)`,
     ),
+    index('content_items_feed').on(table.status, table.publishedAt.desc()),
   ],
 );
 
