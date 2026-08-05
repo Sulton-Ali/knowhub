@@ -24,7 +24,7 @@
  * Sentinel returned by an `AttrValidator` to mean "reject this value". Anything else
  * returned is the accepted value — usually the input unchanged, but for a URL attribute
  * it is the *normalised* URL, so the string that was checked is the string that is later
- * rendered (see `isSafeUrl`).
+ * rendered (see `isSafeHttpUrl` / `isSafeHref`).
  */
 export const ATTR_INVALID: unique symbol = Symbol('ATTR_INVALID');
 
@@ -74,43 +74,9 @@ function isSiteRelativePath(value: string): boolean {
   );
 }
 
-/**
- * `http:`/`https:`/`mailto:` only, and only as an **absolute** URL — or a site-relative
- * path. For `http:`/`https:` the host must be non-empty and must not carry embedded
- * userinfo (`user:pw@host` is a classic phishing/obfuscation vector). For `mailto:` the
- * address (pathname) or query must be non-empty; control characters in the raw input are
- * rejected. `javascript:`, `data:`, `vbscript:`, `file:`, a protocol-relative
- * `//host/...`, and a bare `user:pw@host` are all rejected.
- *
- * Absolute URLs are parsed with **no base**, so a scheme-less value (`evil.example`,
- * `//evil.example`) cannot silently resolve against a fixed base into something that
- * looks safe. The accepted value is the *normalised* `parsed.href` — not the raw input —
- * so the string that was checked is the string later rendered.
- */
-const isSafeUrl: AttrValidator = (value: unknown): unknown => {
-  if (typeof value !== 'string' || value.length === 0 || value.length > 2000) {
-    return ATTR_INVALID;
-  }
-  if (isSiteRelativePath(value)) {
-    return value;
-  }
-  let parsed: URL;
-  try {
-    parsed = new URL(value);
-  } catch {
-    return ATTR_INVALID;
-  }
-  if (parsed.protocol === 'mailto:') {
-    if (CONTROL_CHARS_PATTERN.test(value)) {
-      return ATTR_INVALID;
-    }
-    const hasAddress = parsed.pathname.length > 0;
-    const hasQuery = parsed.search.length > 1;
-    if (!hasAddress && !hasQuery) {
-      return ATTR_INVALID;
-    }
-    return parsed.href;
-  }
+const MAILTO_ALLOWED_QUERY_KEYS: ReadonlySet<string> = new Set(['subject', 'body']);
+
+function rejectUnlessSafeHttpHttps(parsed: URL): unknown {
   if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
     return ATTR_INVALID;
   }
@@ -118,6 +84,77 @@ const isSafeUrl: AttrValidator = (value: unknown): unknown => {
     return ATTR_INVALID;
   }
   return parsed.href;
+}
+
+/**
+ * Shared prefix checks for absolute URL attributes. Site-relative paths pass through
+ * unchanged; absolute values are parsed with **no base** so a scheme-less value
+ * (`evil.example`, `//evil.example`) cannot silently resolve against a fixed base.
+ */
+function parseUrlAttrValue(value: unknown): { kind: 'relative'; value: string } | { kind: 'parsed'; parsed: URL; raw: string } | typeof ATTR_INVALID {
+  if (typeof value !== 'string' || value.length === 0 || value.length > 2000) {
+    return ATTR_INVALID;
+  }
+  if (isSiteRelativePath(value)) {
+    return { kind: 'relative', value };
+  }
+  try {
+    return { kind: 'parsed', parsed: new URL(value), raw: value };
+  } catch {
+    return ATTR_INVALID;
+  }
+}
+
+/**
+ * For **`image.src`**: `http:`/`https:` absolute URLs or site-relative paths only —
+ * no `mailto:`. Host must be non-empty with no embedded userinfo. `javascript:`, `data:`,
+ * `vbscript:`, `file:`, protocol-relative `//host/...`, and bare `user:pw@host` rejected.
+ * Accepted absolute values are the normalised `parsed.href`.
+ */
+const isSafeHttpUrl: AttrValidator = (value: unknown): unknown => {
+  const parsedOrRelative = parseUrlAttrValue(value);
+  if (parsedOrRelative === ATTR_INVALID) {
+    return ATTR_INVALID;
+  }
+  if (parsedOrRelative.kind === 'relative') {
+    return parsedOrRelative.value;
+  }
+  if (parsedOrRelative.parsed.protocol === 'mailto:') {
+    return ATTR_INVALID;
+  }
+  return rejectUnlessSafeHttpHttps(parsedOrRelative.parsed);
+};
+
+/**
+ * For **`link.href`**: same as `isSafeHttpUrl`, plus `mailto:` with a non-empty address
+ * (pathname). Mailto query keys are limited to `subject` and `body` (case-sensitive);
+ * other keys (`bcc`, `cc`, …) are rejected. Empty query is fine. Control characters in
+ * the raw input are rejected.
+ */
+const isSafeHref: AttrValidator = (value: unknown): unknown => {
+  const parsedOrRelative = parseUrlAttrValue(value);
+  if (parsedOrRelative === ATTR_INVALID) {
+    return ATTR_INVALID;
+  }
+  if (parsedOrRelative.kind === 'relative') {
+    return parsedOrRelative.value;
+  }
+  const { parsed, raw } = parsedOrRelative;
+  if (parsed.protocol === 'mailto:') {
+    if (CONTROL_CHARS_PATTERN.test(raw)) {
+      return ATTR_INVALID;
+    }
+    if (parsed.pathname.length === 0) {
+      return ATTR_INVALID;
+    }
+    for (const key of parsed.searchParams.keys()) {
+      if (!MAILTO_ALLOWED_QUERY_KEYS.has(key)) {
+        return ATTR_INVALID;
+      }
+    }
+    return parsed.href;
+  }
+  return rejectUnlessSafeHttpHttps(parsed);
 };
 
 export const ALLOWED_HEADING_LEVELS: ReadonlySet<number> = new Set([2, 3, 4]);
@@ -175,7 +212,7 @@ const CODE_CONTENT = ['text'] as const;
  * | `codeBlock`      | `language` — enum pattern   | text only       | Rendered into a `class` attribute; pattern blocks quotes/angle brackets   |
  * | `hardBreak`      | none                        | none (leaf)     | Renders to a bare `<br>`                                                  |
  * | `horizontalRule` | none                        | none (leaf)     | Renders to a bare `<hr>`                                                  |
- * | `image`          | `src`, `alt`, `title`       | none (leaf)     | `src` is scheme-checked (`isSafeUrl`); alt/title are plain bounded text   |
+ * | `image`          | `src`, `alt`, `title`       | none (leaf)     | `src` is `http`/`https`/site-relative only (`isSafeHttpUrl`); no `mailto` |
  */
 export const NODE_ALLOW_LIST: Readonly<Record<string, NodeAllowSpec>> = Object.freeze({
   doc: { attrs: {}, content: BLOCK_CONTENT },
@@ -190,7 +227,7 @@ export const NODE_ALLOW_LIST: Readonly<Record<string, NodeAllowSpec>> = Object.f
   horizontalRule: { attrs: {}, content: null },
   image: {
     attrs: {
-      src: isSafeUrl,
+      src: isSafeHttpUrl,
       alt: nullable(isBoundedString(2000)),
       title: nullable(isBoundedString(2000)),
     },
@@ -208,7 +245,7 @@ export const NODE_ALLOW_LIST: Readonly<Record<string, NodeAllowSpec>> = Object.f
  * | `underline` | none    | Renders to `<u>`, no attributes                                                                |
  * | `strike`    | none    | Renders to `<s>`, no attributes                                                                |
  * | `code`      | none    | Renders to inline `<code>`, no attributes                                                      |
- * | `link`      | `href`  | Scheme-checked (`isSafeUrl`); `rel`/`target` are server-forced on render, never taken from the client |
+ * | `link`      | `href`  | `http`/`https`/site-relative/`mailto` (`isSafeHref`); mailto query keys `subject`/`body` only |
  */
 export const MARK_ALLOW_LIST: Readonly<Record<string, MarkAllowSpec>> = Object.freeze({
   bold: { attrs: {} },
@@ -216,7 +253,7 @@ export const MARK_ALLOW_LIST: Readonly<Record<string, MarkAllowSpec>> = Object.f
   underline: { attrs: {} },
   strike: { attrs: {} },
   code: { attrs: {} },
-  link: { attrs: { href: isSafeUrl } },
+  link: { attrs: { href: isSafeHref } },
 });
 
 export const ALLOWED_NODE_TYPES: ReadonlySet<string> = new Set(Object.keys(NODE_ALLOW_LIST));
