@@ -1,8 +1,18 @@
-import { HttpException, HttpStatus } from '@nestjs/common';
 import { ErrorCode } from '@knowhub/contracts';
 import { describe, expect, it } from 'vitest';
 
-import { parseVideoUrl } from './video-url';
+import { InvalidVideoUrlError, parseVideoUrl } from './video-url';
+
+function expectInvalid(rawUrl: string): void {
+  expect(() => parseVideoUrl(rawUrl)).toThrow(InvalidVideoUrlError);
+  try {
+    parseVideoUrl(rawUrl);
+    expect.unreachable('expected parseVideoUrl to throw');
+  } catch (error) {
+    expect(error).toBeInstanceOf(InvalidVideoUrlError);
+    expect((error as InvalidVideoUrlError).code).toBe(ErrorCode.INVALID_VIDEO_URL);
+  }
+}
 
 describe('parseVideoUrl', () => {
   it('parses a youtu.be short link', () => {
@@ -21,6 +31,13 @@ describe('parseVideoUrl', () => {
 
   it('parses a youtube.com/embed/ link', () => {
     expect(parseVideoUrl('https://www.youtube.com/embed/dQw4w9WgXcQ')).toEqual({
+      provider: 'youtube',
+      videoId: 'dQw4w9WgXcQ',
+    });
+  });
+
+  it('parses an m.youtube.com/watch?v= link', () => {
+    expect(parseVideoUrl('https://m.youtube.com/watch?v=dQw4w9WgXcQ')).toEqual({
       provider: 'youtube',
       videoId: 'dQw4w9WgXcQ',
     });
@@ -52,37 +69,29 @@ describe('parseVideoUrl', () => {
   });
 
   it('rejects a non-video URL', () => {
-    expect(() => parseVideoUrl('https://example.com/video.mp4')).toThrow(HttpException);
-    try {
-      parseVideoUrl('https://example.com/video.mp4');
-      expect.unreachable('expected parseVideoUrl to throw');
-    } catch (error) {
-      expect(error).toBeInstanceOf(HttpException);
-      const httpError = error as HttpException;
-      expect(httpError.getStatus()).toBe(HttpStatus.BAD_REQUEST);
-      expect(httpError.getResponse()).toMatchObject({ code: ErrorCode.INVALID_VIDEO_URL });
-    }
+    expectInvalid('https://example.com/video.mp4');
   });
 
   it('rejects a javascript: URL', () => {
-    expect(() => parseVideoUrl('javascript:alert(1)')).toThrow(HttpException);
-    try {
-      parseVideoUrl('javascript:alert(document.cookie)');
-      expect.unreachable('expected parseVideoUrl to throw');
-    } catch (error) {
-      expect(error).toBeInstanceOf(HttpException);
-      const httpError = error as HttpException;
-      expect(httpError.getStatus()).toBe(HttpStatus.BAD_REQUEST);
-      expect(httpError.getResponse()).toMatchObject({ code: ErrorCode.INVALID_VIDEO_URL });
-    }
+    expectInvalid('javascript:alert(document.cookie)');
   });
 
   it('rejects garbage that is not a URL at all', () => {
-    expect(() => parseVideoUrl('not a url')).toThrow(HttpException);
+    expectInvalid('not a url');
   });
 
   it('rejects a YouTube-looking host with a malformed ID', () => {
-    expect(() => parseVideoUrl('https://www.youtube.com/watch?v=short')).toThrow(HttpException);
-    expect(() => parseVideoUrl('https://youtu.be/')).toThrow(HttpException);
+    expectInvalid('https://www.youtube.com/watch?v=short');
+    expectInvalid('https://youtu.be/');
+  });
+
+  it('rejects host-spoofing attempts (exact-match, not substring or suffix)', () => {
+    // Sibling-domain suffix confusion — "youtube.com" is a suffix of the host,
+    // but the host itself is not "youtube.com".
+    expectInvalid('https://youtube.com.evil.com/watch?v=dQw4w9WgXcQ');
+    // "youtube.com" appears in the path, not the host.
+    expectInvalid('https://evil.com/youtube.com/watch?v=dQw4w9WgXcQ');
+    // Similar-looking but different host.
+    expectInvalid('https://notyoutube.com/watch?v=dQw4w9WgXcQ');
   });
 });

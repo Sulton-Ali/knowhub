@@ -1,4 +1,3 @@
-import { HttpException, HttpStatus } from '@nestjs/common';
 import { ErrorCode } from '@knowhub/contracts';
 
 import { API_ERROR_MESSAGES } from '../http/api-error-messages';
@@ -16,19 +15,29 @@ export type ParsedVideoUrl = {
   videoId: string;
 };
 
+/**
+ * Transport-agnostic domain error: `parseVideoUrl` must be callable from a
+ * BullMQ worker or a CLI, not just from an HTTP request handler, so it
+ * cannot throw a Nest `HttpException`. `ApiExceptionFilter` maps any
+ * documented `ErrorCode` (docs/05-API.md § Error code catalogue) carried by
+ * a thrown error to the right HTTP status; this is that shape.
+ */
+export class InvalidVideoUrlError extends Error {
+  override readonly name = 'InvalidVideoUrlError';
+  readonly code = ErrorCode.INVALID_VIDEO_URL;
+
+  constructor() {
+    super(API_ERROR_MESSAGES[ErrorCode.INVALID_VIDEO_URL]);
+  }
+}
+
 // YouTube video IDs are 11 characters of [A-Za-z0-9_-].
 const YOUTUBE_ID_PATTERN = /^[A-Za-z0-9_-]{11}$/;
 // Vimeo video IDs are numeric.
 const VIMEO_ID_PATTERN = /^\d+$/;
 
 function invalidVideoUrl(): never {
-  throw new HttpException(
-    {
-      code: ErrorCode.INVALID_VIDEO_URL,
-      message: API_ERROR_MESSAGES[ErrorCode.INVALID_VIDEO_URL],
-    },
-    HttpStatus.BAD_REQUEST,
-  );
+  throw new InvalidVideoUrlError();
 }
 
 function stripWww(hostname: string): string {
@@ -78,7 +87,7 @@ export function parseVideoUrl(rawUrl: string): ParsedVideoUrl {
     return finishYoutube(firstPathSegment(url.pathname));
   }
 
-  if (hostname === 'youtube.com') {
+  if (hostname === 'youtube.com' || hostname === 'm.youtube.com') {
     if (url.pathname === '/watch') {
       return finishYoutube(url.searchParams.get('v') ?? '');
     }
