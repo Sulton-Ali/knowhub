@@ -19,6 +19,9 @@ not suggestions.
   someone else.
 - **Ask, don't guess.** A guess that turns out right is still a process failure.
 - **Never tick a roadmap checkbox.**
+- **Do not steal another agent's checkout.** If the task names a worktree path, work
+  only there. If you must use the primary repo tree, do not `git checkout` a different
+  branch while a merge or another task owns it — stop and ask the orchestrator.
 
 ## Before you write
 

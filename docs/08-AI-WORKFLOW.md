@@ -53,6 +53,28 @@ flowchart TD
   L --> A
 ```
 
+### Operating constraints (owner-locked 2026-08-05)
+
+Lessons from Phase 2 Wave 1. These do not replace the loop above — they keep it from
+collapsing under parallel agents.
+
+1. **One writer per worktree.** Never dispatch two implementers (or an implementer plus a
+   merger) against the same git checkout. Parallel work uses `git worktree add` (under
+   `.claude/worktrees/`, already gitignored) or runs strictly serial on one tree. A shared
+   checkout is how branches get contaminated and mid-merge `checkout` steals the tree.
+2. **Merge early, in dependency order.** Prefer contracts → schema → services →
+   controllers → clients. Do not stack a long pile of unmerged tips that all assume the
+   same `main`. Schema tasks that both emit the next Drizzle migration number must be
+   serial: merge the first, then rebase and **regenerate** the second (never hand-rename).
+3. **Cap review rounds on ordinary modules.** On APPROVE with only MINOR / NIT findings,
+   merge and open a follow-up task if needed — do not burn cycles on optional hardening
+   in the same PR. **Exception:** correctness-critical modules and ADR-005 rich-text
+   security still require a clean dual-model gate (see Rule 10).
+4. **The orchestrator owns the queue.** It decides what runs next and when to merge. The
+   merging session must hold the primary checkout (or a dedicated merge worktree) until
+   the merge commits land; it does not start while another agent can `git checkout` that
+   tree.
+
 ## Context discipline
 
 The single biggest failure mode in agent-built software is an agent with too much
@@ -97,7 +119,9 @@ These are enforced in `AGENTS.md` and are non-negotiable.
 9. **Tests are written by the implementer, in the same PR.** Not "later", not by a
    separate agent — untested agent code is unreviewable at volume.
 10. **Correctness-critical code gets a second reviewer** on a different model. That means
-    everything in `assessment`, `attempts`, `scoring` and `certificates`.
+    everything in `assessment`, `attempts`, `scoring` and `certificates`, plus
+    **ADR-005 rich-text allow-list / HTML render** (reject-not-sanitise is a security
+    promise, not ordinary content CRUD).
 
 ## What only the owner decides
 
@@ -175,3 +199,11 @@ Written down because they _will_ happen, and recognising them fast is most of th
   plus the integration test that must be extended, never bypassed.
 - **Roadmap optimism.** An agent ticks boxes because the code exists. → Only
   `/phase-done` ticks, and only after the Done-when bar is exercised.
+- **Shared checkout thrash.** Parallel agents `git checkout` the same working tree;
+  branches pick up foreign commits, merges land on the wrong tip. → One writer per
+  worktree; merger holds the tree (§ Operating constraints).
+- **Migration number collision.** Two schema PRs both generate `000N` with the same
+  snapshot `prevId`. Renaming the file breaks the chain silently. → Merge the first,
+  rebase the second, `db:generate` for `000N+1`.
+- **Unmerged tip pile.** Ten green branches, none on `main`, conflicts explode at
+  integrate time. → Merge early in dependency order.

@@ -168,15 +168,17 @@ unchecked boxes is the current phase.** Work outside it needs owner approval.
 A phase closes only when its **Done when** bar holds end to end — not when its tasks are
 individually checked. Boxes are ticked exclusively by `/phase-done`.
 
-Correctness-critical modules — `assessment`, `attempts`, `scoring`, `certificates` —
-require a second reviewer on a different model.
+Correctness-critical modules — `assessment`, `attempts`, `scoring`, `certificates`, and
+ADR-005 rich-text allow-list / HTML render — require a second reviewer on a different
+model.
 
 **Harness models — `08-AI-WORKFLOW.md` § The fleet.** Claude Code uses Opus / Sonnet /
 Haiku. **Cursor uses only Grok 4.5 or Composer 2.5** (never Claude models). Role defaults
 there: orchestrator and reviewer → Grok 4.5; implementer, scribe and db → Composer 2.5.
 
-**Branch and merge mechanics — `07-DEVOPS.md` § Branch and PR protocol.** Branch name,
-who opens it, where review findings go, and who merges. Read it before creating a branch.
+**Branch and merge mechanics — `07-DEVOPS.md` § Branch and PR protocol** (including
+worktrees, early merge cadence, and review caps). Read it before creating a branch.
+Operating constraints for parallel agents: `08-AI-WORKFLOW.md` § Operating constraints.
 
 **The gate is `pnpm verify`** (format → lint → typecheck → test), run locally. **CI
 workflows stay dormant until Phase 8** — a GitHub remote may exist for sync between

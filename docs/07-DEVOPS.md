@@ -301,6 +301,31 @@ once `/phase-done` reports — nothing per-branch. If a branch cannot clear the 
 below without a human, that is an escalation (`AGENTS.md` § Escalate to the owner), not a
 reason to hand the merge back.
 
+### Worktrees and parallelism
+
+Parallel implementers **must not share one working tree**. Each concurrent writer gets
+its own `git worktree` (prefer `.claude/worktrees/<task>/`, gitignored) checked out to
+its branch. Serial work on a single checkout is fine. The merging session either uses
+the primary checkout exclusively until merges finish, or a dedicated merge worktree —
+never while an implementer can switch that tree's branch.
+
+Reviewers may read diffs without checking out (`git diff main...<branch>` / `git show`).
+
+### Merge cadence
+
+Merge approved branches **early**, in dependency order (contracts → schema → services →
+HTTP → clients). Do not accumulate a long unmerged tip pile. When two schema branches
+would both emit the same Drizzle migration index, merge the first, then rebase the
+second onto `main` and regenerate (`pnpm --filter backend db:generate`) — **never**
+hand-rename a migration file.
+
+### Review cadence
+
+- **Ordinary modules:** one reviewer. APPROVE with only MINOR/NIT → merge; optional
+  polish is a follow-up task, not another review loop on the same tip.
+- **Correctness-critical + ADR-005 rich-text:** second reviewer on a different model;
+  CRITICAL/MAJOR must close before merge (`08-AI-WORKFLOW.md` § Rules 10).
+
 ### Branch naming
 
 ```
@@ -361,9 +386,9 @@ that it checked them:
 
 ### Correctness-critical branches
 
-Anything touching `assessment`, `attempts`, `scoring` or `certificates` needs a **second
-reviewer on a different model** before step 5. Record which model reviewed it in the merge
-commit body:
+Anything touching `assessment`, `attempts`, `scoring` or `certificates`, **or** ADR-005
+rich-text allow-list / HTML render, needs a **second reviewer on a different model**
+before step 5. Record which model reviewed it in the merge commit body:
 
 ```
 Reviewed-by: reviewer (sonnet-5)
