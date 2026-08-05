@@ -44,7 +44,7 @@ services:
       - --maxmemory
       - 384mb
       - --maxmemory-policy
-      - allkeys-lru
+      - noeviction
       - --appendonly
       - 'yes'
     ports:

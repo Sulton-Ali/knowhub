@@ -71,7 +71,7 @@ checks.
 | `meilisearch`    | 1.0 GB       | Memory-mapped index; wants free page cache more than heap         |
 | `worker`         | 1.0 GB       | sharp, pdf-lib and the index drain are the memory-hungry paths    |
 | `api`            | 768 MB       | `--max-old-space-size=640`                                        |
-| `redis`          | 512 MB       | `maxmemory 384mb`, `maxmemory-policy allkeys-lru`                 |
+| `redis`          | 512 MB       | `maxmemory 384mb`, `maxmemory-policy noeviction`                   |
 | `minio`          | 512 MB       |                                                                   |
 | `otel-collector` | 256 MB       |                                                                   |
 | `caddy`          | 128 MB       |                                                                   |
