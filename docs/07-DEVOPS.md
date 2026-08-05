@@ -176,11 +176,12 @@ two drift apart otherwise.
 
 ## CI/CD
 
-### Status: local until Phase 8
+### Status: local gate until Phase 8
 
-**There is no remote and no CI running.** This is a decision, not an oversight
-(`06-ROADMAP.md` Phase 0). Until Phase 8 the gate runs on the developer machine; the
-workflow files below are written, kept current, and **dormant**.
+A GitHub remote may exist so work can move between machines. **CI is still not on** —
+that is deliberate until Phase 8 (`06-ROADMAP.md`). Until then the gate is `pnpm verify`
+on the developer machine; the workflow files below are written, kept current, and
+**dormant**. Pushing to origin does not mean checks ran remotely.
 
 The rule that makes this safe: **the local gate and the CI job run the same command.**
 When `ci.yml` is switched on in Phase 8 it must not introduce a check that has never run
@@ -252,9 +253,10 @@ triggered manually — not on every merge to `main`.
 How agent-authored work reaches `main`. This is the SDLC loop from
 `08-AI-WORKFLOW.md` § The loop, written down as concrete mechanics.
 
-Until Phase 8 there is no remote, so there is no GitHub pull request. "PR" below means
-**a branch plus a review pass**. Everything else about the loop is identical, and it
-becomes a real PR unchanged when CI is turned on.
+Until Phase 8, GitHub pull requests and required status checks are optional — the remote
+is for sync, not for gating. "PR" below means **a branch plus a review pass** (locally,
+or a real GitHub PR if you open one). The loop is otherwise identical, and it becomes a
+required PR + CI gate unchanged when Phase 8 turns workflows on.
 
 ### The loop
 

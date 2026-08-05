@@ -33,11 +33,11 @@ project's actual thesis; skimping here is how AI-native turns into AI-flavoured 
 - [x] Every Docker image pinned to an exact tag — no `:latest` anywhere
 
 **CI is deliberately deferred to Phase 8.** `.github/workflows/ci.yml` is written and stays
-in the repo, but it is **dormant**: there is no remote, and nothing runs it. Until Phase 8
-the gate is `pnpm verify` on the local machine, and it is the same set of checks the
-workflow will run when it is switched on. Turning CI on early would mean maintaining a
-pipeline against an empty repo for eight phases; running the identical gate locally costs
-nothing and keeps the guarantee. See `07-DEVOPS.md` § CI/CD.
+in the repo, but it is **dormant**: nothing runs it yet (a GitHub remote may exist for
+sync). Until Phase 8 the gate is `pnpm verify` on the local machine, and it is the same
+set of checks the workflow will run when it is switched on. Turning CI on early would
+mean maintaining a pipeline against an empty repo for eight phases; running the identical
+gate locally costs nothing and keeps the guarantee. See `07-DEVOPS.md` § CI/CD.
 
 **Done when:** `docker compose up` from `infra/` brings up every dependency healthy on a
 clean machine, `pnpm verify` runs green from a clean checkout, a commit message that is
@@ -72,6 +72,35 @@ not a Conventional Commit is rejected by the hook, and a fresh agent given only
 (visible in Mailpit locally), verifies, signs in, switches the UI between uz/ru/en, and
 the session survives a refresh — on both the SSR client app and the SPA admin app. An
 integration test proves an unverified user is blocked from a verified-only route.
+
+### Phase 1 — active notes (handoff only)
+
+Do **not** tick Phase 1 boxes from this section. Only `/phase-done` may tick them after
+the Done-when bar holds.
+
+**On `main` as of 2026-08-05** (task IDs from the Phase 1 `/phase-start` plan): T1
+contracts + i18n; T2 Nest `api`/`worker` + Zod env; T3 Drizzle + enums; T4 better-auth
+with CLI-generated `auth_*`; T5 identity tables + stub `media_assets`; T6 error filter /
+cursors / `Accept-Language`; T8 Redis rate limits; T9 `/health/ready` + Testcontainers
+harness; T13 `web/` SSR shell; T14 `admin/` SPA shell; backend dep pins for Redis /
+BullMQ / Testcontainers.
+
+**Still open:** T7 `@Public`/`@Auth`/role guards + audit interceptor; T10 `email.send` +
+React Email uz/ru/en; T11 email+password verify/reset/refresh; T15 wire web/admin to
+auth and close Done-when. **T12 Google + Apple OAuth is deferred** until the owner has
+real client secrets.
+
+**Owner decisions (locked):**
+
+1. Stub empty `media_assets` for `user_profiles.avatar_media_id` FK (done in T5).
+2. Defer T12 OAuth; empty slots in `infra/.env.example` stay empty for now.
+3. Vitest `4.1.10` OK; locales live at `packages/i18n/{uz,ru,en}.json`.
+4. Postgres driver is `pg@8.22.0` (+ `@types/pg@8.20.3`).
+5. GitHub remote is for machine sync; CI workflows stay dormant until Phase 8.
+
+**Open escalations (block T10):** pin or waive `nodemailer` + `@types/nodemailer`;
+`react` / `react-dom` / `@types/react`; `@react-email/components` + `@react-email/render`.
+Optional: reconcile `@nestjs/bullmq@11.0.4` peer range with stack `bullmq@6.0.6`.
 
 ---
 

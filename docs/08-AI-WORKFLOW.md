@@ -120,7 +120,7 @@ Agents propose; the owner decides. Escalate rather than guess on:
 | `.claude/agents/` | Subagent definitions with per-role tool restrictions                                       |
 | `.claude/skills/` | `/phase-start`, `/phase-review`, `/phase-done`, `/new-module`                              |
 | `.cursor/rules/`  | Path-scoped `.mdc` rules so Grok 4.5 / Composer 2.5 follow the same rules                  |
-| `.mcp.json`       | context7 for current library docs; postgres MCP from Phase 1                               |
+| `.mcp.json`       | context7 + local postgres MCP (`@modelcontextprotocol/server-postgres@0.6.2`)              |
 
 **context7 is not optional.** This stack is current as of August 2026 — Angular 22,
 NestJS 11.1, Expo 57, better-auth 1.6, Drizzle 0.45. Model training data lags. Verify
@@ -142,7 +142,8 @@ Tracked honestly in the phase log, including the numbers that look bad:
 **Phase 0 actuals (2026-08-04):** human-written production lines = 0. Review catch rate >
 0 (scope hygiene on Karpathy docs; commitlint vs `merge:` subjects; Postgres 18 volume
 mount). Escalations non-zero (tooling/Docker pins, husky, Cursor-only Grok/Composer,
-no remote until MVP). Correctness-critical defects = n/a (no such modules yet).
+remote deferred for CI until Phase 8 / MVP readiness). Correctness-critical defects =
+n/a (no such modules yet).
 
 ## Known failure modes
 

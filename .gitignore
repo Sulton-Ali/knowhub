@@ -56,3 +56,6 @@ infra/backups/
 # AI tooling — local overrides only; shared config IS committed
 .claude/settings.local.json
 .cursor/mcp.local.json
+
+# local git worktrees used for parallel Phase branches
+.worktrees/

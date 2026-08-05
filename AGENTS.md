@@ -175,23 +175,30 @@ there: orchestrator and reviewer → Grok 4.5; implementer, scribe and db → Co
 **Branch and merge mechanics — `07-DEVOPS.md` § Branch and PR protocol.** Branch name,
 who opens it, where review findings go, and who merges. Read it before creating a branch.
 
-**The gate is `pnpm verify`** (format → lint → typecheck → test), run locally. **CI is
-dormant until Phase 8** — there is no remote and no workflow runs. Do not treat an
-untouched `.github/workflows/` as proof that anything was checked.
+**The gate is `pnpm verify`** (format → lint → typecheck → test), run locally. **CI
+workflows stay dormant until Phase 8** — a GitHub remote may exist for sync between
+machines, but do not treat an untouched `.github/workflows/` as proof that anything was
+checked remotely.
 
 ## Commands
 
-Filled in as apps get scaffolded. Currently only `docs/` and `infra/` are real.
+Workspace packages on `main`: `backend/`, `web/`, `admin/`, `packages/contracts`,
+`packages/i18n` (plus `infra/` and `docs/`). `mobile/` is still a later-phase shell.
 
 ```bash
-pnpm verify               # THE GATE: format:check → lint → typecheck → test
-pnpm dev:infra            # docker compose up -d  (from repo root)
+pnpm verify                          # THE GATE: format:check → lint → typecheck → test → guards
+pnpm dev:infra                       # docker compose up -d (from repo root)
 pnpm dev:infra:down
-pnpm lint                 # all packages
-pnpm typecheck
-pnpm test
+cp infra/.env.example infra/.env     # once per machine; never commit .env
 pnpm --filter backend db:migrate
 pnpm --filter backend db:seed
+pnpm --filter backend dev            # API on :3000
+pnpm --filter backend dev:worker     # BullMQ worker
+pnpm --filter web dev                # Angular SSR shell (default :4200)
+pnpm --filter admin dev              # Angular SPA shell — use a free port if 4200 is taken
+pnpm lint
+pnpm typecheck
+pnpm test
 ```
 
 ## MCP
@@ -200,4 +207,7 @@ pnpm --filter backend db:seed
   NestJS 11.1, Expo 57, better-auth 1.6, Drizzle 0.45) and training data lags. Verify API
   surfaces against context7 before asserting how something works, and especially before
   "fixing" code that merely looks unfamiliar.
-- **postgres** — not configured yet. Add it once Phase 1 has a live database.
+- **postgres** — `@modelcontextprotocol/server-postgres@0.6.2` in `.mcp.json`, pointed at
+  the local Compose database (`infra/.env.example` credentials). Requires `pnpm
+dev:infra` so Postgres is up. Read-only inspection for agents; schema changes still go
+  through Drizzle generate.
