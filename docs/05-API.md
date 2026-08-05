@@ -117,6 +117,12 @@ only. Clients translate `code` through their own i18n files and must never displ
 `message` to a user (`03-ARCHITECTURE.md` § i18n). `details` is optional and
 machine-readable.
 
+Transport-agnostic domain helpers throw plain `Error` objects that carry a catalogue
+`code` (duck-typed — no Nest imports in domain modules). `ApiExceptionFilter` maps those
+codes to the HTTP status in the table below and fills the response envelope from the
+catalogue entry, not from the thrown error’s internal `message`, so validation paths and
+other internals are not leaked.
+
 Validation failures list every offending field at once, not just the first:
 
 ```json
@@ -203,6 +209,10 @@ Redis-backed, per user when authenticated and per IP otherwise.
 
 Body accepts `bodyJson` (ProseMirror) only. A request carrying `bodyHtml` is a `400`;
 HTML is rendered server-side and is never an input (ADR-005).
+
+On `link` marks, `href` may be `http:`, `https:`, a site-relative path, or `mailto:`.
+Any other scheme (`javascript:`, `data:`, …) is rejected with `400` — same
+allow-and-reject posture as disallowed node types (ADR-005).
 
 The `/content/{id}/publish` endpoint transitions `in_review` → `published` and sets
 `published_at` server-side. The full moderation queue, revision diff view and

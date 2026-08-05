@@ -197,7 +197,13 @@ locally, and `pnpm verify` must not drift into checking less than the workflow d
 
 ```bash
 pnpm verify     # format:check → lint → typecheck → test → scripts/guards.sh
+pnpm verify:live   # same pipeline, but integration tests that need live Postgres/Redis/Meilisearch (Testcontainers)
 ```
+
+**Live-database integration tests are not part of `pnpm verify`.** They run only via
+`pnpm verify:live` (and, from Phase 8 onward, in CI’s integration job). The default gate
+must stay fast and runnable without Docker; agents and hooks treat a green `pnpm verify` as
+merge-ready for day-to-day work.
 
 Green before any branch is merged. No exceptions, and no merging "just this once" with a
 red gate — a gate that is skipped once stops being a gate.

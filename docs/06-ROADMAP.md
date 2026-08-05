@@ -76,6 +76,11 @@ integration test proves an unverified user is blocked from a verified-only route
 
 ## Phase 2 — Content & media
 
+**Scope note (2026-08-05):** `categories`, `tags`, and their translation tables are
+created and seeded in Phase 2 so content can reference them. Admin CRUD, usage counters,
+and the rest of the taxonomy/search surface in Phase 3 — Phase 2 is schema + seed only,
+not full taxonomy management.
+
 - [ ] `media_assets`, `media_variants`; presigned upload intent; `/media/{id}/complete`
 - [ ] `media.process` worker: sharp verification, EXIF strip, AVIF/WebP variants, blurhash
 - [ ] `content_items`, `content_translations`, `content_tags`, `content_media`, `content_revisions`
