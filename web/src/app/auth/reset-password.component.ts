@@ -27,7 +27,9 @@ import { AuthSessionService } from './auth-session.service';
       } @else {
         <form class="space-y-4" [formGroup]="form" (ngSubmit)="submit()">
           <label class="block space-y-1">
-            <span class="text-sm font-medium">{{ 'auth.resetPassword.newPassword' | transloco }}</span>
+            <span class="text-sm font-medium">{{
+              'auth.resetPassword.newPassword' | transloco
+            }}</span>
             <input
               type="password"
               autocomplete="new-password"

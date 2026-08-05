@@ -1,11 +1,5 @@
 import { isPlatformBrowser } from '@angular/common';
-import {
-  Injectable,
-  PLATFORM_ID,
-  inject,
-  signal,
-  type WritableSignal,
-} from '@angular/core';
+import { Injectable, PLATFORM_ID, inject, signal, type WritableSignal } from '@angular/core';
 import { TranslocoService } from '@jsverse/transloco';
 
 import { createKnowhubAuthClient, type KnowhubAuthClient } from './create-knowhub-auth-client';
@@ -32,9 +26,8 @@ export class AuthSessionService {
   readonly session: WritableSignal<AuthSessionState | null> = signal(null);
   readonly sessionPending = signal(false);
 
-  private readonly client: KnowhubAuthClient = createKnowhubAuthClient(
-    this.apiBaseUrl,
-    () => this.transloco.getActiveLang(),
+  private readonly client: KnowhubAuthClient = createKnowhubAuthClient(this.apiBaseUrl, () =>
+    this.transloco.getActiveLang(),
   );
 
   async hydrateSession(): Promise<void> {

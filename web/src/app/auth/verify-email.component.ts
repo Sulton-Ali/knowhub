@@ -31,7 +31,7 @@ import { interpretVerifyEmailQuery } from './verify-email-query';
         }}</a>
       } @else {
         <p class="text-sm text-red-700" role="alert">
-          {{ (errorKey() ?? 'auth.verifyEmail.missingToken') | transloco }}
+          {{ errorKey() ?? 'auth.verifyEmail.missingToken' | transloco }}
         </p>
       }
     </div>

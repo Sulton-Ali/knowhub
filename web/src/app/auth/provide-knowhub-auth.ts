@@ -9,10 +9,9 @@ import {
 import { AuthSessionService } from './auth-session.service';
 import { KNOWHUB_API_BASE_URL } from './knowhub-api-url';
 
-export function provideKnowhubAuth(apiBaseUrl = 'http://localhost:3000'): (
-  | { provide: typeof KNOWHUB_API_BASE_URL; useValue: string }
-  | EnvironmentProviders
-)[] {
+export function provideKnowhubAuth(
+  apiBaseUrl = 'http://localhost:3000',
+): ({ provide: typeof KNOWHUB_API_BASE_URL; useValue: string } | EnvironmentProviders)[] {
   return [
     { provide: KNOWHUB_API_BASE_URL, useValue: apiBaseUrl },
     provideAppInitializer(() => {

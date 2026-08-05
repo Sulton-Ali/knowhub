@@ -32,7 +32,7 @@ import { interpretVerifyEmailQuery } from './verify-email-query';
           <a routerLink="/auth/sign-in">{{ 'auth.signIn.title' | transloco }}</a>
         } @else {
           <p class="text-red-700" role="alert">
-            {{ (errorKey() ?? 'auth.verifyEmail.missingToken') | transloco }}
+            {{ errorKey() ?? 'auth.verifyEmail.missingToken' | transloco }}
           </p>
         }
       </mat-card-content>

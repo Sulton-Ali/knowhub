@@ -43,7 +43,12 @@ import { AuthSessionService } from './auth-session.service';
               <p class="text-sm text-red-700" role="alert">{{ errorKey() | transloco }}</p>
             }
 
-            <button mat-flat-button color="primary" type="submit" [disabled]="form.invalid || submitting()">
+            <button
+              mat-flat-button
+              color="primary"
+              type="submit"
+              [disabled]="form.invalid || submitting()"
+            >
               {{ 'auth.forgotPassword.submit' | transloco }}
             </button>
           </form>
@@ -61,7 +66,10 @@ export class ForgotPasswordComponent {
   readonly errorKey = signal<string | null>(null);
 
   readonly form = new FormGroup({
-    email: new FormControl('', { nonNullable: true, validators: [Validators.required, Validators.email] }),
+    email: new FormControl('', {
+      nonNullable: true,
+      validators: [Validators.required, Validators.email],
+    }),
   });
 
   async submit(): Promise<void> {

@@ -33,19 +33,31 @@ import { AuthSessionService } from './auth-session.service';
           <p class="text-green-800">{{ 'auth.resetPassword.success' | transloco }}</p>
           <a routerLink="/auth/sign-in">{{ 'auth.signIn.title' | transloco }}</a>
         } @else if (!token()) {
-          <p class="text-red-700" role="alert">{{ 'auth.resetPassword.missingToken' | transloco }}</p>
+          <p class="text-red-700" role="alert">
+            {{ 'auth.resetPassword.missingToken' | transloco }}
+          </p>
         } @else {
           <form class="flex flex-col gap-4" [formGroup]="form" (ngSubmit)="submit()">
             <mat-form-field appearance="outline">
               <mat-label>{{ 'auth.resetPassword.newPassword' | transloco }}</mat-label>
-              <input matInput type="password" autocomplete="new-password" formControlName="newPassword" />
+              <input
+                matInput
+                type="password"
+                autocomplete="new-password"
+                formControlName="newPassword"
+              />
             </mat-form-field>
 
             @if (errorKey()) {
               <p class="text-sm text-red-700" role="alert">{{ errorKey() | transloco }}</p>
             }
 
-            <button mat-flat-button color="primary" type="submit" [disabled]="form.invalid || submitting()">
+            <button
+              mat-flat-button
+              color="primary"
+              type="submit"
+              [disabled]="form.invalid || submitting()"
+            >
               {{ 'auth.resetPassword.submit' | transloco }}
             </button>
           </form>

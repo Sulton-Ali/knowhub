@@ -1,9 +1,6 @@
 import { createAuthClient } from 'better-auth/client';
 
-export function createKnowhubAuthClient(
-  baseURL: string,
-  resolveAcceptLanguage: () => string,
-) {
+export function createKnowhubAuthClient(baseURL: string, resolveAcceptLanguage: () => string) {
   return createAuthClient({
     baseURL,
     basePath: '/auth',

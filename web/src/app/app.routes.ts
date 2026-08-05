@@ -15,7 +15,8 @@ export const routes: Routes = [
   },
   {
     path: 'auth/verify-email',
-    loadComponent: () => import('./auth/verify-email.component').then((m) => m.VerifyEmailComponent),
+    loadComponent: () =>
+      import('./auth/verify-email.component').then((m) => m.VerifyEmailComponent),
   },
   {
     path: 'auth/forgot-password',

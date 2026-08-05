@@ -9,7 +9,13 @@ import { AuthStatusComponent } from '../auth/auth-status.component';
 @Component({
   selector: 'app-admin-shell',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterOutlet, MatToolbarModule, TranslocoPipe, LanguageSwitcherComponent, AuthStatusComponent],
+  imports: [
+    RouterOutlet,
+    MatToolbarModule,
+    TranslocoPipe,
+    LanguageSwitcherComponent,
+    AuthStatusComponent,
+  ],
   template: `
     <div class="flex min-h-screen flex-col">
       <mat-toolbar color="primary" class="gap-4">

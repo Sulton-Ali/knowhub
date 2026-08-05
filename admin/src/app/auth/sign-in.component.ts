@@ -36,14 +36,24 @@ import { AuthSessionService } from './auth-session.service';
 
           <mat-form-field appearance="outline">
             <mat-label>{{ 'auth.signIn.password' | transloco }}</mat-label>
-            <input matInput type="password" autocomplete="current-password" formControlName="password" />
+            <input
+              matInput
+              type="password"
+              autocomplete="current-password"
+              formControlName="password"
+            />
           </mat-form-field>
 
           @if (errorKey()) {
             <p class="text-sm text-red-700" role="alert">{{ errorKey() | transloco }}</p>
           }
 
-          <button mat-flat-button color="primary" type="submit" [disabled]="form.invalid || submitting()">
+          <button
+            mat-flat-button
+            color="primary"
+            type="submit"
+            [disabled]="form.invalid || submitting()"
+          >
             {{ 'auth.signIn.submit' | transloco }}
           </button>
         </form>
@@ -64,7 +74,10 @@ export class SignInComponent {
   readonly errorKey = signal<string | null>(null);
 
   readonly form = new FormGroup({
-    email: new FormControl('', { nonNullable: true, validators: [Validators.required, Validators.email] }),
+    email: new FormControl('', {
+      nonNullable: true,
+      validators: [Validators.required, Validators.email],
+    }),
     password: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
   });
 

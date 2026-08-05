@@ -26,6 +26,8 @@ describe('resolveAuthErrorTranslocoKey', () => {
   });
 
   it('maps TOKEN_EXPIRED to the invalid token message', () => {
-    expect(resolveAuthErrorTranslocoKey({ code: 'TOKEN_EXPIRED' })).toBe('authErrors.INVALID_TOKEN');
+    expect(resolveAuthErrorTranslocoKey({ code: 'TOKEN_EXPIRED' })).toBe(
+      'authErrors.INVALID_TOKEN',
+    );
   });
 });

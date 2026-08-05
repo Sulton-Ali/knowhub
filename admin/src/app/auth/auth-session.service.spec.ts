@@ -60,7 +60,11 @@ describe('AuthSessionService', () => {
     await TestBed.inject(ApplicationInitStatus).donePromise;
 
     const service = TestBed.inject(AuthSessionService);
-    (service as unknown as { client: { signIn: { email: typeof signInEmail }; getSession: typeof getSession } }).client = {
+    (
+      service as unknown as {
+        client: { signIn: { email: typeof signInEmail }; getSession: typeof getSession };
+      }
+    ).client = {
       signIn: { email: signInEmail },
       getSession,
     } as never;
