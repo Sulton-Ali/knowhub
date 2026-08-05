@@ -197,11 +197,16 @@ Redis-backed, per user when authenticated and per IP otherwise.
 | `PUT`    | `/content/{id}/translations/{locale}` | teacher + owner                                 |
 | `DELETE` | `/content/{id}/translations/{locale}` | teacher + owner — blocked for `original_locale` |
 | `POST`   | `/content/{id}/submit`                | teacher + owner — `draft` → `in_review`         |
+| `POST`   | `/content/{id}/publish`               | moderator — `in_review` → `published`           |
 | `POST`   | `/content/{id}/archive`               | teacher + owner                                 |
 | `DELETE` | `/content/{id}`                       | teacher + owner — soft delete                   |
 
 Body accepts `bodyJson` (ProseMirror) only. A request carrying `bodyHtml` is a `400`;
 HTML is rendered server-side and is never an input (ADR-005).
+
+The `/content/{id}/publish` endpoint transitions `in_review` → `published` and sets
+`published_at` server-side. The full moderation queue, revision diff view and
+`moderation_reviews` remain Phase 7.
 
 ### Search
 
