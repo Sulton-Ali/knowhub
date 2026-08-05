@@ -14,6 +14,7 @@ import { BETTER_AUTH } from '../auth.constants';
 import type { KnowHubAuth } from '../create-better-auth';
 import { AUTH_ROLES_KEY, type AuthRoleRequirement } from '../decorators/auth.decorator';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
+import { VERIFIED_EMAIL_KEY } from '../decorators/verified-email.decorator';
 import { API_ERROR_MESSAGES } from '../../http/api-error-messages';
 import { AuthzService } from './authz.service';
 import { expressHeadersToFetchHeaders } from './express-headers';
@@ -53,6 +54,21 @@ export class KnowHubAuthGuard implements CanActivate {
           message: API_ERROR_MESSAGES[ErrorCode.UNAUTHENTICATED],
         },
         HttpStatus.UNAUTHORIZED,
+      );
+    }
+
+    const requiresVerifiedEmail = this.reflector.getAllAndOverride<boolean>(VERIFIED_EMAIL_KEY, [
+      context.getHandler(),
+      context.getClass(),
+    ]);
+
+    if (requiresVerifiedEmail && session?.user?.emailVerified !== true) {
+      throw new HttpException(
+        {
+          code: ErrorCode.EMAIL_NOT_VERIFIED,
+          message: API_ERROR_MESSAGES[ErrorCode.EMAIL_NOT_VERIFIED],
+        },
+        HttpStatus.FORBIDDEN,
       );
     }
 

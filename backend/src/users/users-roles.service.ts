@@ -4,6 +4,7 @@ import type { Request } from 'express';
 import { AuditService } from '../audit/audit.service';
 import type { DbClient } from '../db/client';
 import { DRIZZLE } from '../db/db.constants';
+import type { DbExecutor } from '../audit/audit.repository';
 import type { UserRoleRow } from './users-roles.repository';
 import { UsersRolesRepository } from './users-roles.repository';
 
@@ -30,42 +31,45 @@ export class UsersRolesService {
   ) {}
 
   async grantRole(input: GrantRoleInput): Promise<UserRoleRow> {
-    return this.dbClient.db.transaction(async (tx) => {
-      const existing = await this.repository.findRole(input.targetUserId, input.role, tx);
-      if (existing) {
-        return existing;
-      }
+    return this.dbClient.db.transaction(async (tx) => this.grantRoleInTransaction(input, tx));
+  }
 
-      const row = await this.repository.insertRole(
+  /** Grants a role and writes audit when participating in a caller-managed transaction. */
+  async grantRoleInTransaction(input: GrantRoleInput, executor: DbExecutor): Promise<UserRoleRow> {
+    const existing = await this.repository.findRole(input.targetUserId, input.role, executor);
+    if (existing) {
+      return existing;
+    }
+
+    const row = await this.repository.insertRole(
+      {
+        userId: input.targetUserId,
+        role: input.role,
+        grantedBy: input.actorId,
+      },
+      executor,
+    );
+
+    const auditPayload = {
+      action: 'role.granted',
+      targetType: 'user',
+      targetId: input.targetUserId,
+      after: { role: input.role, grantedBy: input.actorId },
+    } as const;
+
+    if (input.req) {
+      await this.audit.writeFromRequest(input.req, auditPayload, executor);
+    } else {
+      await this.audit.write(
         {
-          userId: input.targetUserId,
-          role: input.role,
-          grantedBy: input.actorId,
+          actorId: input.actorId,
+          ...auditPayload,
         },
-        tx,
+        executor,
       );
+    }
 
-      const auditPayload = {
-        action: 'role.granted',
-        targetType: 'user',
-        targetId: input.targetUserId,
-        after: { role: input.role, grantedBy: input.actorId },
-      } as const;
-
-      if (input.req) {
-        await this.audit.writeFromRequest(input.req, auditPayload, tx);
-      } else {
-        await this.audit.write(
-          {
-            actorId: input.actorId,
-            ...auditPayload,
-          },
-          tx,
-        );
-      }
-
-      return row;
-    });
+    return row;
   }
 
   async revokeRole(input: RevokeRoleInput): Promise<UserRoleRow | undefined> {

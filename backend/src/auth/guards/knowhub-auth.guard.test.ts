@@ -11,6 +11,7 @@ import { HttpModule } from '../../http/http.module';
 import { BETTER_AUTH } from '../auth.constants';
 import { Auth } from '../decorators/auth.decorator';
 import { Public } from '../decorators/public.decorator';
+import { VerifiedEmail } from '../decorators/verified-email.decorator';
 import { AuthzService } from './authz.service';
 import { KnowHubAuthGuard } from './knowhub-auth.guard';
 
@@ -38,6 +39,13 @@ class AuthGuardTestController {
   @Auth('teacher')
   @Get('teacher')
   teacherRoute() {
+    return { ok: true };
+  }
+
+  @Auth()
+  @VerifiedEmail()
+  @Get('verified')
+  verifiedRoute() {
     return { ok: true };
   }
 }
@@ -109,6 +117,15 @@ describe('KnowHubAuthGuard', () => {
     const response = await request(app.getHttpServer()).get('/auth-guard-test/whoami');
     expect(response.status).toBe(200);
     expect(response.body).toEqual({ userId: 'user_session_1' });
+  });
+
+  it('returns EMAIL_NOT_VERIFIED for @VerifiedEmail when email is unverified', async () => {
+    getSession.mockResolvedValue({ user: { id: 'user_uv', emailVerified: false } });
+
+    const response = await request(app.getHttpServer()).get('/auth-guard-test/verified');
+    expect(response.status).toBe(403);
+    const parsed = apiErrorEnvelopeSchema.parse(response.body);
+    expect(parsed.error.code).toBe(ErrorCode.EMAIL_NOT_VERIFIED);
   });
 
   it('returns TEACHER_NOT_VERIFIED for @Auth(teacher) without verification', async () => {
