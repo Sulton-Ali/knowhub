@@ -29,15 +29,16 @@ describe('createBetterAuthOptions', () => {
     expect(options.advanced?.database?.generateId).toBe('uuid');
   });
 
-  it('requires email verification and queues verify and reset mail', () => {
+  it('allows sign-in without verified email and queues verify and reset mail', () => {
     const options = createBetterAuthOptions({} as Db, env, integrations);
 
-    expect(options.emailAndPassword?.requireEmailVerification).toBe(true);
+    expect(options.emailAndPassword?.requireEmailVerification).toBe(false);
+    expect(options.emailVerification?.sendOnSignUp).toBe(true);
     expect(options.emailVerification?.sendVerificationEmail).toBeTypeOf('function');
     expect(options.emailAndPassword?.sendResetPassword).toBeTypeOf('function');
   });
 
-  it('sets cross-site session cookies and bearer jwt refresh path', () => {
+  it('sets cross-site session cookies and bearer plugin only', () => {
     const options = createBetterAuthOptions({} as Db, env, integrations);
 
     expect(options.advanced?.defaultCookieAttributes).toMatchObject({
@@ -45,7 +46,7 @@ describe('createBetterAuthOptions', () => {
       secure: true,
       sameSite: 'none',
     });
-    expect(options.plugins?.map((plugin) => plugin.id)).toEqual(['bearer', 'jwt']);
+    expect(options.plugins?.map((plugin) => plugin.id)).toEqual(['bearer']);
     expect(options.session?.expiresIn).toBe(2_592_000);
   });
 });

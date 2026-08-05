@@ -1,7 +1,6 @@
 import { betterAuth } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { bearer } from 'better-auth/plugins/bearer';
-import { jwt } from 'better-auth/plugins/jwt';
 import type { BetterAuthOptions } from 'better-auth';
 
 import { authDrizzleSchema } from './auth-drizzle-schema';
@@ -45,7 +44,7 @@ export function createBetterAuthOptions(
     }),
     emailAndPassword: {
       enabled: true,
-      requireEmailVerification: true,
+      requireEmailVerification: false,
       sendResetPassword: async ({ user, url }, request) => {
         await integrations.emailQueue.enqueuePasswordResetEmail({
           email: user.email,
@@ -99,14 +98,7 @@ export function createBetterAuthOptions(
         },
       },
     },
-    plugins: [
-      bearer(),
-      jwt({
-        jwt: {
-          expirationTime: env.accessTokenTtl,
-        },
-      }),
-    ],
+    plugins: [bearer()],
     ...authModelNames,
     session: {
       ...authModelNames.session,

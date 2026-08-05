@@ -1,10 +1,9 @@
 import path from 'node:path';
-import { randomBytes, randomUUID } from 'node:crypto';
 
 import { getQueueToken } from '@nestjs/bullmq';
 import { type INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -14,8 +13,7 @@ import { BETTER_AUTH } from '../auth/auth.constants';
 import type { KnowHubAuth } from '../auth/create-better-auth';
 import { validEnvFixture } from '../config/env.schema';
 import { closeDbClient, createDbClient } from '../db/client';
-import { auth_session } from '../db/schema/auth.schema';
-import { user_profiles, user_roles } from '../db/schema/identity.schema';
+import { audit_log, user_profiles, user_roles } from '../db/schema/identity.schema';
 import { routesOutsideV1Prefix } from '../http-routes-outside-v1';
 import { EMAIL_SEND_QUEUE } from '../notifications/email-send.constants';
 import type { EmailSendJobPayload } from '../notifications/email-send.job';
@@ -96,7 +94,17 @@ describe('auth email verification flow (Testcontainers)', () => {
     });
 
     expect(signUp.user.emailVerified).toBe(false);
-    expect(signUp.token).toBeNull();
+    expect(signUp.token).toBeTruthy();
+
+    const unverifiedSignIn = await auth.api.signInEmail({
+      body: {
+        email: 'verify-flow@example.com',
+        password: 'ValidPass123!',
+      },
+      headers: new Headers(),
+    });
+    expect(unverifiedSignIn.user.emailVerified).toBe(false);
+    expect(unverifiedSignIn.token).toBeTruthy();
 
     const verifyJob = enqueued.find((job) => job.template === 'verify-email');
     expect(verifyJob?.template).toBe('verify-email');
@@ -130,11 +138,19 @@ describe('auth email verification flow (Testcontainers)', () => {
       .select()
       .from(user_roles)
       .where(eq(user_roles.userId, signUp.user.id));
+    const roleAudit = await client.db
+      .select()
+      .from(audit_log)
+      .where(
+        and(eq(audit_log.targetId, signUp.user.id), eq(audit_log.action, 'role.granted')),
+      );
     await closeDbClient(client);
 
     expect(profiles).toHaveLength(1);
     expect(profiles[0]?.firstName).toBe('Test');
     expect(roles.some((row) => row.role === 'student')).toBe(true);
+    expect(roleAudit).toHaveLength(1);
+    expect(roleAudit[0]?.after).toMatchObject({ role: 'student', grantedBy: signUp.user.id });
   });
 
   it('request-password-reset enqueues password-reset template', async (context) => {
@@ -161,7 +177,7 @@ describe('auth email verification flow (Testcontainers)', () => {
       context.skip();
     }
 
-    const signUp = await auth.api.signUpEmail({
+    await auth.api.signUpEmail({
       body: {
         name: 'Unverified Probe',
         email: 'unverified-probe@example.com',
@@ -172,20 +188,20 @@ describe('auth email verification flow (Testcontainers)', () => {
       headers: new Headers(),
     });
 
-    const sessionToken = randomBytes(16).toString('hex');
-    const client = createDbClient(process.env['DATABASE_URL']!);
-    await client.db.insert(auth_session).values({
-      id: randomUUID(),
-      userId: signUp.user.id,
-      token: sessionToken,
-      expiresAt: new Date(Date.now() + 60 * 60 * 1000),
-      updatedAt: new Date(),
+    const signIn = await auth.api.signInEmail({
+      body: {
+        email: 'unverified-probe@example.com',
+        password: 'ValidPass123!',
+      },
+      headers: new Headers(),
     });
-    await closeDbClient(client);
+
+    expect(signIn.user.emailVerified).toBe(false);
+    expect(signIn.token).toBeTruthy();
 
     const response = await request(app.getHttpServer())
       .get('/v1/users/me/verified-probe')
-      .set('Authorization', `Bearer ${sessionToken}`);
+      .set('Authorization', `Bearer ${signIn.token}`);
 
     expect(response.status).toBe(403);
     expect(response.body.error?.code).toBe('EMAIL_NOT_VERIFIED');

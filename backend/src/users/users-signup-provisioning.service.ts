@@ -4,7 +4,7 @@ import type { SignupProfileFields } from '../auth/auth-signup-context';
 import type { DbClient } from '../db/client';
 import { DRIZZLE } from '../db/db.constants';
 import { UsersProfilesRepository } from './users-profiles.repository';
-import { UsersRolesRepository } from './users-roles.repository';
+import { UsersRolesService } from './users-roles.service';
 
 export type ProvisionSignupUserInput = SignupProfileFields & {
   userId: string;
@@ -15,7 +15,7 @@ export class UsersSignupProvisioningService {
   constructor(
     @Inject(DRIZZLE) private readonly dbClient: DbClient,
     private readonly profilesRepository: UsersProfilesRepository,
-    private readonly rolesRepository: UsersRolesRepository,
+    private readonly rolesService: UsersRolesService,
   ) {}
 
   async provisionOnSignup(input: ProvisionSignupUserInput): Promise<void> {
@@ -31,17 +31,14 @@ export class UsersSignupProvisioningService {
         tx,
       );
 
-      const existingStudent = await this.rolesRepository.findRole(input.userId, 'student', tx);
-      if (!existingStudent) {
-        await this.rolesRepository.insertRole(
-          {
-            userId: input.userId,
-            role: 'student',
-            grantedBy: input.userId,
-          },
-          tx,
-        );
-      }
+      await this.rolesService.grantRoleInTransaction(
+        {
+          targetUserId: input.userId,
+          role: 'student',
+          actorId: input.userId,
+        },
+        tx,
+      );
     });
   }
 }
