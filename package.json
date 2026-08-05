@@ -16,6 +16,7 @@
     "format": "prettier --write \"**/*.{ts,mts,cts,js,mjs,cjs,html,scss,css,json,md,yml,yaml}\"",
     "format:check": "prettier --check \"**/*.{ts,mts,cts,js,mjs,cjs,html,scss,css,json,md,yml,yaml}\"",
     "verify": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && bash scripts/guards.sh",
+    "verify:live": "bash scripts/verify-live.sh",
     "prepare": "husky"
   },
   "devDependencies": {
