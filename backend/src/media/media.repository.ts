@@ -54,11 +54,6 @@ export class MediaRepository {
       .from(media_variants)
       .where(eq(media_variants.mediaId, mediaId));
   }
-
-  async countAssets(): Promise<number> {
-    const rows = await this.dbClient.db.select({ id: media_assets.id }).from(media_assets);
-    return rows.length;
-  }
 }
 
 export function mapAssetStatus(status: MediaAssetRow['status']): MediaAssetStatus {

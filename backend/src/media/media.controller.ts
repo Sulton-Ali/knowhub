@@ -11,9 +11,11 @@ import {
 } from '@nestjs/common';
 import type { Request } from 'express';
 
+import { ErrorCode } from '@knowhub/contracts';
+
 import { Auth } from '../auth/decorators/auth.decorator';
 import { throwMediaDomainError } from './media-domain.error';
-import { ErrorCode } from '@knowhub/contracts';
+import { zodErrorToValidationFields } from './media-validation';
 import { MediaService } from './media.service';
 import { uploadIntentRequestSchema, type UploadIntentRequest } from './media.dto';
 
@@ -31,7 +33,9 @@ export class MediaController {
   ) {
     const parsedBody = uploadIntentRequestSchema.safeParse(body);
     if (!parsedBody.success) {
-      throwMediaDomainError(ErrorCode.VALIDATION_FAILED);
+      throwMediaDomainError(ErrorCode.VALIDATION_FAILED, {
+        fields: zodErrorToValidationFields(parsedBody.error),
+      });
     }
     return this.media.createUploadIntent(req.knowHubUserId!, idempotencyKey, parsedBody.data);
   }

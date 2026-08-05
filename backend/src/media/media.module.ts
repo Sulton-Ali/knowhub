@@ -3,6 +3,7 @@ import { Module } from '@nestjs/common';
 
 import { AppConfigModule } from '../config/app-config.module';
 import { DbModule } from '../db/db.module';
+import { NotificationsModule } from '../notifications/notifications.module';
 import { MinioStorageAdapter } from './minio-storage.adapter';
 import { MEDIA_PROCESS_QUEUE } from './media-process.constants';
 import { MediaController } from './media.controller';
@@ -16,6 +17,7 @@ import { STORAGE_PORT } from './media.constants';
   imports: [
     AppConfigModule,
     DbModule,
+    NotificationsModule,
     BullModule.registerQueue({
       name: MEDIA_PROCESS_QUEUE,
     }),

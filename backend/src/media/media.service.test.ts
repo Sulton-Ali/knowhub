@@ -21,8 +21,7 @@ describe('MediaService', () => {
     listVariantsByMediaId: ReturnType<typeof vi.fn>;
   };
   let idempotency: {
-    getUploadIntentResponse: ReturnType<typeof vi.fn>;
-    storeUploadIntentResponse: ReturnType<typeof vi.fn>;
+    executeUploadIntentIdempotent: ReturnType<typeof vi.fn>;
   };
   let mediaQueue: { enqueueProcess: ReturnType<typeof vi.fn> };
   let storage: StoragePort;
@@ -50,8 +49,9 @@ describe('MediaService', () => {
       listVariantsByMediaId: vi.fn(async () => []),
     };
     idempotency = {
-      getUploadIntentResponse: vi.fn(async () => undefined),
-      storeUploadIntentResponse: vi.fn(async () => {}),
+      executeUploadIntentIdempotent: vi.fn(async (_userId, _key, factory: () => Promise<unknown>) =>
+        factory(),
+      ),
     };
     mediaQueue = { enqueueProcess: vi.fn(async () => {}) };
     storage = {
@@ -91,7 +91,7 @@ describe('MediaService', () => {
       uploadUrl: 'https://minio.example/replay',
       expiresIn: MEDIA_UPLOAD_PRESIGN_EXPIRY_SECONDS,
     };
-    idempotency.getUploadIntentResponse.mockResolvedValue(cached);
+    idempotency.executeUploadIntentIdempotent.mockResolvedValue(cached);
 
     const result = await service.createUploadIntent(userId, idempotencyKey, {
       mimeType: 'image/jpeg',
@@ -112,11 +112,7 @@ describe('MediaService', () => {
     expect(result.uploadUrl).toBe('https://minio.example/upload');
     expect(result.expiresIn).toBe(MEDIA_UPLOAD_PRESIGN_EXPIRY_SECONDS);
     expect(repository.insertPendingAsset).toHaveBeenCalledOnce();
-    expect(idempotency.storeUploadIntentResponse).toHaveBeenCalledWith(
-      userId,
-      idempotencyKey,
-      expect.objectContaining({ mediaId: result.mediaId }),
-    );
+    expect(idempotency.executeUploadIntentIdempotent).toHaveBeenCalledOnce();
     expect(storage.presignedPutUrl).toHaveBeenCalledWith(
       expect.objectContaining({
         bucket: 'knowhub-originals',

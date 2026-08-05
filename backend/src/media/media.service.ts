@@ -4,7 +4,12 @@ import { Inject, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { z } from 'zod';
 
-import { ErrorCode, type MediaAssetResponse, type UploadIntentResponse } from '@knowhub/contracts';
+import {
+  ErrorCode,
+  mediaAssetResponseSchema,
+  type MediaAssetResponse,
+  type UploadIntentResponse,
+} from '@knowhub/contracts';
 
 import type { Env } from '../config/env.schema';
 import { assertMediaOwner, throwMediaDomainError } from './media-domain.error';
@@ -30,7 +35,9 @@ export class MediaService {
   private validateIdempotencyKey(raw: string | undefined): string {
     const parsed = idempotencyKeySchema.safeParse(raw);
     if (!parsed.success) {
-      throwMediaDomainError(ErrorCode.VALIDATION_FAILED, { field: 'Idempotency-Key' });
+      throwMediaDomainError(ErrorCode.VALIDATION_FAILED, {
+        fields: [{ path: 'Idempotency-Key', code: 'INVALID_FORMAT' }],
+      });
     }
     return parsed.data;
   }
@@ -46,36 +53,30 @@ export class MediaService {
   ): Promise<UploadIntentResponse> {
     const idempotencyKey = this.validateIdempotencyKey(idempotencyKeyRaw);
 
-    const cached = await this.idempotency.getUploadIntentResponse(userId, idempotencyKey);
-    if (cached !== undefined) {
-      return cached;
-    }
+    return this.idempotency.executeUploadIntentIdempotent(userId, idempotencyKey, async () => {
+      const mediaId = randomUUID();
+      const objectKey = this.originalObjectKey(mediaId);
+      const bucket = this.config.get('S3_BUCKET_ORIGINALS', { infer: true });
 
-    const mediaId = randomUUID();
-    const objectKey = this.originalObjectKey(mediaId);
-    const bucket = this.config.get('S3_BUCKET_ORIGINALS', { infer: true });
+      await this.repository.insertPendingAsset({
+        ...body,
+        ownerId: userId,
+        objectKey,
+        id: mediaId,
+      });
 
-    await this.repository.insertPendingAsset({
-      ...body,
-      ownerId: userId,
-      objectKey,
-      id: mediaId,
+      const uploadUrl = await this.storage.presignedPutUrl({
+        bucket,
+        objectKey,
+        expirySeconds: MEDIA_UPLOAD_PRESIGN_EXPIRY_SECONDS,
+      });
+
+      return {
+        mediaId,
+        uploadUrl,
+        expiresIn: MEDIA_UPLOAD_PRESIGN_EXPIRY_SECONDS,
+      };
     });
-
-    const uploadUrl = await this.storage.presignedPutUrl({
-      bucket,
-      objectKey,
-      expirySeconds: MEDIA_UPLOAD_PRESIGN_EXPIRY_SECONDS,
-    });
-
-    const response: UploadIntentResponse = {
-      mediaId,
-      uploadUrl,
-      expiresIn: MEDIA_UPLOAD_PRESIGN_EXPIRY_SECONDS,
-    };
-
-    await this.idempotency.storeUploadIntentResponse(userId, idempotencyKey, response);
-    return response;
   }
 
   async completeUpload(userId: string, mediaId: string): Promise<void> {
@@ -96,20 +97,20 @@ export class MediaService {
 
     const variantRows = await this.repository.listVariantsByMediaId(mediaId);
 
-    return {
+    return mediaAssetResponseSchema.parse({
       mediaId: asset.id,
       status: mapAssetStatus(asset.status),
       width: asset.width,
       height: asset.height,
       blurhash: asset.blurhash,
       variants: variantRows.map((row) => ({
-        label: row.label as MediaAssetResponse['variants'][number]['label'],
-        format: row.format as MediaAssetResponse['variants'][number]['format'],
+        label: row.label,
+        format: row.format,
         objectKey: row.objectKey,
         width: row.width,
         height: row.height,
         byteSize: row.byteSize,
       })),
-    };
+    });
   }
 }
