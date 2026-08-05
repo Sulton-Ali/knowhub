@@ -57,5 +57,7 @@ infra/backups/
 .claude/settings.local.json
 .cursor/mcp.local.json
 
-# local git worktrees used for parallel Phase branches
+# local git worktrees used for parallel Phase branches (.worktrees/) and
+# Claude Code agent worktree isolation (.claude/worktrees/) — never commit either
 .worktrees/
+.claude/worktrees/
