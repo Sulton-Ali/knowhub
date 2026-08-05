@@ -8,6 +8,7 @@ import { HealthModule } from './health/health.module';
 import { HttpModule } from './http/http.module';
 import { RateLimitModule } from './rate-limit/rate-limit.module';
 import { UsersModule } from './users/users.module';
+import { MediaModule } from './media/media.module';
 import { NotificationsModule } from './notifications/notifications.module';
 
 @Module({
@@ -21,6 +22,7 @@ import { NotificationsModule } from './notifications/notifications.module';
     UsersModule,
     RateLimitModule,
     NotificationsModule,
+    MediaModule,
   ],
 })
 export class AppModule {}
