@@ -40,6 +40,10 @@ pnpm --filter admin dev              # → :4201
 pnpm --filter mobile start           # Expo
 ```
 
+Local HTTP auth: Angular dev servers proxy `/auth` and `/v1` to `:3000` so session
+cookies stay same-origin (`SameSite=Lax`, not `Secure`). Production keeps
+`Secure; SameSite=None; Domain=.knowhub.app` (see § CORS).
+
 `infra/docker-compose.yml` brings up:
 
 | Service                         | Port               | Notes                                                                                                                                                                                                                                                                                                                                                       |
