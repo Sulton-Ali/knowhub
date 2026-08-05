@@ -21,3 +21,26 @@ export {
   type SearchPaginationMeta,
 } from './cursor-pagination.js';
 export { LOCALE_CODES, localeCodeSchema, type LocaleCode } from './locale.js';
+export {
+  MEDIA_MAX_UPLOAD_BYTES,
+  MEDIA_CLAIMED_MIME_TYPES,
+  MEDIA_VARIANT_LABELS,
+  MEDIA_VARIANT_FORMATS,
+  MEDIA_ASSET_STATUSES,
+  mediaClaimedMimeTypeSchema,
+  mediaVariantLabelSchema,
+  mediaVariantFormatSchema,
+  mediaAssetStatusSchema,
+  uploadIntentRequestSchema,
+  uploadIntentResponseSchema,
+  mediaVariantSchema,
+  mediaAssetResponseSchema,
+  type MediaClaimedMimeType,
+  type MediaVariantLabel,
+  type MediaVariantFormat,
+  type MediaAssetStatus,
+  type UploadIntentRequest,
+  type UploadIntentResponse,
+  type MediaVariant,
+  type MediaAssetResponse,
+} from './media.js';
