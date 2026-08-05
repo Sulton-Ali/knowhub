@@ -1,15 +1,33 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, desc, eq, inArray, isNull, lt, max, ne, or } from 'drizzle-orm';
+import {
+  and,
+  desc,
+  eq,
+  exists,
+  ilike,
+  inArray,
+  isNull,
+  lt,
+  max,
+  ne,
+  not,
+  or,
+  sql,
+} from 'drizzle-orm';
 
 import type { AccessLevel, ContentStatus, ContentType, LocaleCode } from '@knowhub/contracts';
 
 import type { DbClient } from '../db/client';
 import { DRIZZLE } from '../db/db.constants';
+import { auth_user } from '../db/schema/auth.schema';
 import {
   content_items,
   content_revisions,
+  content_tags,
   content_translations,
 } from '../db/schema/content.schema';
+import { teacher_profiles, user_profiles } from '../db/schema/identity.schema';
+import { tags } from '../db/schema/taxonomy.schema';
 
 export type ContentItemRow = typeof content_items.$inferSelect;
 export type ContentTranslationRow = typeof content_translations.$inferSelect;
@@ -64,6 +82,37 @@ export type ListAuthorItemsParams = {
   authorId: string;
   limit: number;
   after?: ListAuthorItemsCursor;
+};
+
+export type ListPublishedFeedCursor = {
+  publishedAt: Date;
+  id: string;
+};
+
+export type ListPublishedPublicParams = {
+  limit: number;
+  after?: ListPublishedFeedCursor;
+  type?: ContentType;
+  categoryId?: string;
+  tagSlug?: string;
+  authorId?: string;
+  q?: string;
+  authenticated: boolean;
+};
+
+export type PublishedSlugMatch = {
+  item: ContentItemRow;
+  matchedLocale: LocaleCode;
+};
+
+export type VerifiedTeacherRow = {
+  userId: string;
+  firstName: string;
+  lastName: string;
+  headline: string | null;
+  avatarMediaId: string | null;
+  followerCount: number;
+  displayName: string;
 };
 
 @Injectable()
@@ -266,5 +315,213 @@ export class ContentRepository {
       'code' in error &&
       (error as { code: string }).code === '23505'
     );
+  }
+
+  private publishedVisibilityWhere(authenticated: boolean) {
+    const accessWhere = authenticated
+      ? inArray(content_items.accessLevel, ['public', 'registered'])
+      : eq(content_items.accessLevel, 'public');
+
+    return and(eq(content_items.status, 'published'), isNull(content_items.deletedAt), accessWhere);
+  }
+
+  async listPublishedPublic(params: ListPublishedPublicParams): Promise<ContentItemRow[]> {
+    const visibility = this.publishedVisibilityWhere(params.authenticated);
+
+    const filters = [visibility];
+
+    if (params.type !== undefined) {
+      filters.push(eq(content_items.type, params.type));
+    }
+    if (params.categoryId !== undefined) {
+      filters.push(eq(content_items.categoryId, params.categoryId));
+    }
+    if (params.authorId !== undefined) {
+      filters.push(eq(content_items.authorId, params.authorId));
+    }
+    if (params.tagSlug !== undefined) {
+      filters.push(
+        exists(
+          this.dbClient.db
+            .select({ one: sql`1` })
+            .from(content_tags)
+            .innerJoin(tags, eq(content_tags.tagId, tags.id))
+            .where(
+              and(eq(content_tags.contentId, content_items.id), eq(tags.slug, params.tagSlug)),
+            ),
+        ),
+      );
+    }
+    if (params.q !== undefined && params.q.trim().length > 0) {
+      const needle = params.q.trim().toLowerCase().replaceAll('%', '\\%').replaceAll('_', '\\_');
+      filters.push(
+        exists(
+          this.dbClient.db
+            .select({ one: sql`1` })
+            .from(content_translations)
+            .where(
+              and(
+                eq(content_translations.contentId, content_items.id),
+                ilike(content_translations.titleNorm, `%${needle}%`),
+              ),
+            ),
+        ),
+      );
+    }
+
+    if (params.after !== undefined) {
+      filters.push(
+        or(
+          lt(content_items.publishedAt, params.after.publishedAt),
+          and(
+            eq(content_items.publishedAt, params.after.publishedAt),
+            lt(content_items.id, params.after.id),
+          ),
+        ),
+      );
+    }
+
+    return this.dbClient.db
+      .select()
+      .from(content_items)
+      .where(and(...filters))
+      .orderBy(desc(content_items.publishedAt), desc(content_items.id))
+      .limit(params.limit);
+  }
+
+  async findPublishedItemById(contentId: string): Promise<ContentItemRow | undefined> {
+    const [row] = await this.dbClient.db
+      .select()
+      .from(content_items)
+      .where(
+        and(
+          eq(content_items.id, contentId),
+          eq(content_items.status, 'published'),
+          isNull(content_items.deletedAt),
+        ),
+      )
+      .limit(1);
+    return row;
+  }
+
+  async findPublishedBySlug(
+    slug: string,
+    preferredLocale: LocaleCode,
+  ): Promise<PublishedSlugMatch | undefined> {
+    const rows = await this.dbClient.db
+      .select({
+        item: content_items,
+        locale: content_translations.locale,
+      })
+      .from(content_translations)
+      .innerJoin(content_items, eq(content_translations.contentId, content_items.id))
+      .where(
+        and(
+          eq(content_translations.slug, slug),
+          eq(content_items.status, 'published'),
+          isNull(content_items.deletedAt),
+        ),
+      );
+
+    if (rows.length === 0) {
+      return undefined;
+    }
+
+    const preferred = rows.find((row) => row.locale === preferredLocale);
+    const picked = preferred ?? rows[0];
+    if (picked === undefined) {
+      return undefined;
+    }
+
+    return { item: picked.item, matchedLocale: picked.locale };
+  }
+
+  async listTagIdsForContent(contentId: string): Promise<string[]> {
+    const rows = await this.dbClient.db
+      .select({ tagId: content_tags.tagId })
+      .from(content_tags)
+      .where(eq(content_tags.contentId, contentId));
+    return rows.map((row) => row.tagId);
+  }
+
+  async listTagIdsForContentIds(
+    contentIds: string[],
+  ): Promise<{ contentId: string; tagId: string }[]> {
+    if (contentIds.length === 0) {
+      return [];
+    }
+    return this.dbClient.db
+      .select({ contentId: content_tags.contentId, tagId: content_tags.tagId })
+      .from(content_tags)
+      .where(inArray(content_tags.contentId, contentIds));
+  }
+
+  async listRelatedPublished(
+    contentId: string,
+    categoryId: string,
+    limit: number,
+    authenticated: boolean,
+  ): Promise<ContentItemRow[]> {
+    const visibility = this.publishedVisibilityWhere(authenticated);
+
+    return this.dbClient.db
+      .select()
+      .from(content_items)
+      .where(
+        and(
+          visibility,
+          eq(content_items.categoryId, categoryId),
+          not(eq(content_items.id, contentId)),
+        ),
+      )
+      .orderBy(desc(content_items.publishedAt), desc(content_items.id))
+      .limit(limit);
+  }
+
+  async incrementViewCount(contentId: string): Promise<void> {
+    await this.dbClient.db
+      .update(content_items)
+      .set({ viewCount: sql`${content_items.viewCount} + 1` })
+      .where(eq(content_items.id, contentId));
+  }
+
+  async listVerifiedTeachers(limit: number): Promise<VerifiedTeacherRow[]> {
+    const rows = await this.dbClient.db
+      .select({
+        userId: teacher_profiles.userId,
+        firstName: user_profiles.firstName,
+        lastName: user_profiles.lastName,
+        headline: teacher_profiles.headline,
+        avatarMediaId: user_profiles.avatarMediaId,
+        followerCount: teacher_profiles.followerCount,
+        displayName: auth_user.name,
+      })
+      .from(teacher_profiles)
+      .innerJoin(user_profiles, eq(teacher_profiles.userId, user_profiles.userId))
+      .innerJoin(auth_user, eq(teacher_profiles.userId, auth_user.id))
+      .where(eq(teacher_profiles.status, 'verified'))
+      .orderBy(desc(teacher_profiles.followerCount), desc(teacher_profiles.userId))
+      .limit(limit);
+
+    return rows;
+  }
+
+  async findVerifiedTeacherById(userId: string): Promise<VerifiedTeacherRow | undefined> {
+    const [row] = await this.dbClient.db
+      .select({
+        userId: teacher_profiles.userId,
+        firstName: user_profiles.firstName,
+        lastName: user_profiles.lastName,
+        headline: teacher_profiles.headline,
+        avatarMediaId: user_profiles.avatarMediaId,
+        followerCount: teacher_profiles.followerCount,
+        displayName: auth_user.name,
+      })
+      .from(teacher_profiles)
+      .innerJoin(user_profiles, eq(teacher_profiles.userId, user_profiles.userId))
+      .innerJoin(auth_user, eq(teacher_profiles.userId, auth_user.id))
+      .where(and(eq(teacher_profiles.userId, userId), eq(teacher_profiles.status, 'verified')))
+      .limit(1);
+    return row;
   }
 }

@@ -2,6 +2,8 @@ import { z } from 'zod';
 
 import {
   accessLevelSchema,
+  contentListQuerySchema,
+  contentListResponseSchema,
   contentStatusSchema,
   contentTypeSchema,
   cursorPaginationMetaSchema,
@@ -13,9 +15,13 @@ export {
   createContentRequestSchema,
   patchContentRequestSchema,
   upsertTranslationRequestSchema,
+  contentListQuerySchema,
+  contentListResponseSchema,
+  contentDetailResponseSchema,
   type CreateContentRequest,
   type PatchContentRequest,
   type UpsertTranslationRequest,
+  type ContentListQuery,
 } from '@knowhub/contracts';
 
 export const contentTranslationSummarySchema = z.object({
@@ -61,3 +67,32 @@ export const contentMineResponseSchema = z.object({
 });
 
 export const localeParamSchema = localeCodeSchema;
+
+export const contentPublicListQuerySchema = contentListQuerySchema.extend({
+  limit: z.coerce.number().int().optional(),
+  cursor: z.string().optional(),
+});
+
+export type ContentPublicListQuery = z.infer<typeof contentPublicListQuerySchema>;
+
+export const teacherPublicSummarySchema = z.object({
+  id: z.uuid(),
+  firstName: z.string(),
+  lastName: z.string(),
+  displayName: z.string(),
+  headline: z.string().nullable(),
+  avatarMediaId: z.uuid().nullable(),
+  followerCount: z.number().int().nonnegative(),
+});
+
+export const teacherPublicProfileSchema = teacherPublicSummarySchema.extend({
+  content: contentListResponseSchema,
+});
+
+export type TeacherPublicProfile = z.infer<typeof teacherPublicProfileSchema>;
+
+export type TeacherPublicSummary = z.infer<typeof teacherPublicSummarySchema>;
+
+export const teachersPublicListResponseSchema = z.object({
+  data: z.array(teacherPublicSummarySchema),
+});

@@ -1,0 +1,1 @@
+CREATE INDEX "content_items_feed" ON "content_items" USING btree ("status","published_at" DESC NULLS LAST);

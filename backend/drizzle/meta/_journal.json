@@ -43,6 +43,13 @@
       "when": 1785930296416,
       "tag": "0005_milky_red_wolf",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1785933900081,
+      "tag": "0006_fine_killer_shrike",
+      "breakpoints": true
     }
   ]
 }
