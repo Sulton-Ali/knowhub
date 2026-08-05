@@ -117,6 +117,11 @@ only. Clients translate `code` through their own i18n files and must never displ
 `message` to a user (`03-ARCHITECTURE.md` § i18n). `details` is optional and
 machine-readable.
 
+Transport-agnostic domain errors that carry a catalogue `code` (duck-typed on thrown
+`Error` objects) are mapped to the HTTP status in the table below by
+`ApiExceptionFilter`, using the catalogue message — not the error’s internal
+`message` — so validation paths and other internals are not leaked.
+
 Validation failures list every offending field at once, not just the first:
 
 ```json
