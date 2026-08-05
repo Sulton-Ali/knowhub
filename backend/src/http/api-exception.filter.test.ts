@@ -13,6 +13,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { ApiExceptionFilter } from './api-exception.filter';
 import { InvalidCursorError } from './cursor-pagination';
+import { API_ERROR_MESSAGES } from './api-error-messages';
 import { HttpModule } from './http.module';
 
 @Controller('http-test')
@@ -64,6 +65,42 @@ class HttpTestController {
   @Get('bad-cursor')
   badCursor() {
     throw new InvalidCursorError('Cursor is not valid base64url JSON.');
+  }
+
+  @Get('domain-invalid-rich-text')
+  domainInvalidRichText() {
+    const err = new Error('disallowed node at body.content[0]: secret-path') as Error & {
+      code: string;
+    };
+    err.code = ErrorCode.INVALID_RICH_TEXT;
+    throw err;
+  }
+
+  @Get('domain-invalid-rich-text-details')
+  domainInvalidRichTextDetails() {
+    const err = new Error('internal rich text detail') as Error & {
+      code: string;
+      path: string;
+      reason: string;
+    };
+    err.code = ErrorCode.INVALID_RICH_TEXT;
+    err.path = 'body.content[0]';
+    err.reason = 'disallowed node: image';
+    throw err;
+  }
+
+  @Get('domain-invalid-video-url')
+  domainInvalidVideoUrl() {
+    const err = new Error('not youtube') as Error & { code: string };
+    err.code = ErrorCode.INVALID_VIDEO_URL;
+    throw err;
+  }
+
+  @Get('domain-slug-taken')
+  domainSlugTaken() {
+    const err = new Error('slug conflict') as Error & { code: string };
+    err.code = ErrorCode.SLUG_TAKEN;
+    throw err;
   }
 }
 
@@ -148,5 +185,45 @@ describe('ApiExceptionFilter', () => {
     const parsed = apiErrorEnvelopeSchema.parse(response.body);
     expect(parsed.error.code).toBe('INTERNAL_ERROR');
     expect(JSON.stringify(response.body)).not.toContain('secret stack detail');
+  });
+
+  it('maps domain Error with INVALID_RICH_TEXT to 400 and catalogue message', async () => {
+    const response = await request(app.getHttpServer()).get('/http-test/domain-invalid-rich-text');
+
+    expect(response.status).toBe(400);
+    const parsed = apiErrorEnvelopeSchema.parse(response.body);
+    expect(parsed.error.code).toBe('INVALID_RICH_TEXT');
+    expect(parsed.error.message).toBe(API_ERROR_MESSAGES[ErrorCode.INVALID_RICH_TEXT]);
+    expect(JSON.stringify(response.body)).not.toContain('secret-path');
+  });
+
+  it('puts path and reason in details for domain INVALID_RICH_TEXT', async () => {
+    const response = await request(app.getHttpServer()).get(
+      '/http-test/domain-invalid-rich-text-details',
+    );
+
+    expect(response.status).toBe(400);
+    const parsed = apiErrorEnvelopeSchema.parse(response.body);
+    expect(parsed.error.details).toEqual({
+      path: 'body.content[0]',
+      reason: 'disallowed node: image',
+    });
+    expect(JSON.stringify(response.body)).not.toContain('internal rich text detail');
+  });
+
+  it('maps domain Error with INVALID_VIDEO_URL to 400', async () => {
+    const response = await request(app.getHttpServer()).get('/http-test/domain-invalid-video-url');
+
+    expect(response.status).toBe(400);
+    const parsed = apiErrorEnvelopeSchema.parse(response.body);
+    expect(parsed.error.code).toBe('INVALID_VIDEO_URL');
+  });
+
+  it('maps domain Error with SLUG_TAKEN to 409', async () => {
+    const response = await request(app.getHttpServer()).get('/http-test/domain-slug-taken');
+
+    expect(response.status).toBe(409);
+    const parsed = apiErrorEnvelopeSchema.parse(response.body);
+    expect(parsed.error.code).toBe('SLUG_TAKEN');
   });
 });

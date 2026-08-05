@@ -17,6 +17,7 @@ import type { Request, Response } from 'express';
 
 import { InvalidCursorError } from './cursor-pagination';
 import { API_ERROR_MESSAGES } from './api-error-messages';
+import { resolveDomainError } from './domain-error';
 
 const DOCUMENTED_CODE_SET = new Set<string>(DOCUMENTED_ERROR_CODES);
 
@@ -155,6 +156,14 @@ export class ApiExceptionFilter implements ExceptionFilter {
       });
       response.status(HttpStatus.BAD_REQUEST).json(body);
       return;
+    }
+
+    if (exception instanceof Error) {
+      const resolved = resolveDomainError(exception, requestId);
+      if (resolved) {
+        response.status(resolved.status).json(resolved.body);
+        return;
+      }
     }
 
     this.logger.error(
