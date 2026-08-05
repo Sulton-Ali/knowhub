@@ -8,6 +8,7 @@ import { HealthModule } from './health/health.module';
 import { HttpModule } from './http/http.module';
 import { RateLimitModule } from './rate-limit/rate-limit.module';
 import { UsersModule } from './users/users.module';
+import { NotificationsModule } from './notifications/notifications.module';
 
 @Module({
   imports: [
@@ -19,6 +20,7 @@ import { UsersModule } from './users/users.module';
     AuditModule,
     UsersModule,
     RateLimitModule,
+    NotificationsModule,
   ],
 })
 export class AppModule {}
