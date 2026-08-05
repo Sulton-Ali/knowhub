@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   ALLOWED_MARK_TYPES,
   ALLOWED_NODE_TYPES,
+  ATTR_INVALID,
   MARK_ALLOW_LIST,
   NODE_ALLOW_LIST,
 } from './allow-list';
@@ -34,33 +35,68 @@ describe('allow-list', () => {
 
   it('validates heading level against the enum, not just "is a number"', () => {
     const { level } = NODE_ALLOW_LIST['heading']!.attrs;
-    expect(level!(2)).toBe(true);
-    expect(level!(3)).toBe(true);
-    expect(level!(4)).toBe(true);
-    expect(level!(1)).toBe(false);
-    expect(level!(5)).toBe(false);
-    expect(level!('2')).toBe(false);
+    expect(level!(2)).toBe(2);
+    expect(level!(3)).toBe(3);
+    expect(level!(4)).toBe(4);
+    expect(level!(1)).toBe(ATTR_INVALID);
+    expect(level!(5)).toBe(ATTR_INVALID);
+    expect(level!('2')).toBe(ATTR_INVALID);
   });
 
   it('rejects non-http(s) schemes for image src', () => {
     const { src } = NODE_ALLOW_LIST['image']!.attrs;
-    expect(src!('https://cdn.knowhub.app/x.png')).toBe(true);
-    expect(src!('/media/x.png')).toBe(true);
-    expect(src!('javascript:alert(1)')).toBe(false);
-    expect(src!('data:text/html,<script>alert(1)</script>')).toBe(false);
+    expect(src!('https://cdn.knowhub.app/x.png')).toBe('https://cdn.knowhub.app/x.png');
+    expect(src!('/media/x.png')).toBe('/media/x.png');
+    expect(src!('javascript:alert(1)')).toBe(ATTR_INVALID);
+    expect(src!('data:text/html,<script>alert(1)</script>')).toBe(ATTR_INVALID);
   });
 
   it('rejects non-http(s) schemes for link href', () => {
     const { href } = MARK_ALLOW_LIST['link']!.attrs;
-    expect(href!('https://example.com')).toBe(true);
-    expect(href!('javascript:alert(document.cookie)')).toBe(false);
+    expect(href!('https://example.com')).toBe('https://example.com/');
+    expect(href!('javascript:alert(document.cookie)')).toBe(ATTR_INVALID);
   });
 
   it('rejects a code language outside the safe character set', () => {
     const { language } = NODE_ALLOW_LIST['codeBlock']!.attrs;
-    expect(language!('typescript')).toBe(true);
-    expect(language!(null)).toBe(true);
-    expect(language!(undefined)).toBe(true);
-    expect(language!('"><script>alert(1)</script>')).toBe(false);
+    expect(language!('typescript')).toBe('typescript');
+    expect(language!(null)).toBe(null);
+    expect(language!(undefined)).toBe(undefined);
+    expect(language!('"><script>alert(1)</script>')).toBe(ATTR_INVALID);
+  });
+
+  // --- M5: isSafeUrl must validate what is actually emitted -----------------------------
+  describe('isSafeUrl (M5)', () => {
+    const { src } = NODE_ALLOW_LIST['image']!.attrs;
+    const check = src!;
+
+    it('rejects a protocol-relative URL (a different host, disguised as relative)', () => {
+      expect(check('//evil.example/track.gif')).toBe(ATTR_INVALID);
+    });
+
+    it('rejects a backslash-based host-confusion attempt', () => {
+      expect(check('\\\\evil.example\\x.gif')).toBe(ATTR_INVALID);
+      expect(check('/\\evil.example')).toBe(ATTR_INVALID);
+    });
+
+    it('rejects a URL carrying userinfo', () => {
+      expect(check('https://user:pw@evil.example/')).toBe(ATTR_INVALID);
+    });
+
+    it('rejects a whitespace-only value', () => {
+      expect(check('   ')).toBe(ATTR_INVALID);
+    });
+
+    it('normalises an accepted absolute URL and returns the normalised form', () => {
+      expect(check('https://CDN.knowhub.app:443/x.png')).toBe('https://cdn.knowhub.app/x.png');
+    });
+
+    it('accepts a site-relative path unchanged', () => {
+      expect(check('/media/x.png')).toBe('/media/x.png');
+    });
+
+    it('rejects a bare double-slash root (not a valid site-relative path)', () => {
+      expect(check('//')).toBe(ATTR_INVALID);
+    });
   });
 });
