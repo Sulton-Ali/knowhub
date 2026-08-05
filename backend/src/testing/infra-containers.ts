@@ -1,3 +1,5 @@
+import { join } from 'node:path';
+
 import {
   GenericContainer,
   type StartedTestContainer,
@@ -11,6 +13,13 @@ export const infraContainerImages = {
   redis: 'redis:8.10-alpine',
   minio: 'minio/minio:RELEASE.2025-09-07T16-13-09Z',
 } as const;
+
+/**
+ * Same file `docker-entrypoint-initdb.d` runs under Compose (`infra/docker-compose.yml`).
+ * Copied into the container so Postgres runs it itself on first init — extensions and
+ * `kh_unaccent()` stay defined in exactly one place.
+ */
+const postgresInitScriptPath = join(__dirname, '..', '..', '..', 'infra', 'postgres', 'init.sql');
 
 const postgresCredentials = {
   user: 'knowhub',
@@ -62,6 +71,9 @@ export async function startInfraTestContainers(): Promise<StartedInfraTestContai
       POSTGRES_PASSWORD: postgresCredentials.password,
       POSTGRES_DB: postgresCredentials.database,
     })
+    .withCopyFilesToContainer([
+      { source: postgresInitScriptPath, target: '/docker-entrypoint-initdb.d/00-init.sql' },
+    ])
     .withExposedPorts(5432)
     .withWaitStrategy(Wait.forLogMessage('database system is ready to accept connections', 2))
     .start();
