@@ -1,10 +1,19 @@
 import { sql } from 'drizzle-orm';
-import { bigint, check, integer, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import {
+  bigint,
+  check,
+  integer,
+  pgTable,
+  text,
+  timestamp,
+  unique,
+  uuid,
+} from 'drizzle-orm/pg-core';
 
 import { auth_user } from './auth.schema';
 import { mediaStatusEnum } from './enums';
 
-/** Stub for Phase 1 — full media module is Phase 2. See docs/04-DATA-MODEL.md § 3. */
+/** See docs/04-DATA-MODEL.md § 3 — Media. */
 export const media_assets = pgTable(
   'media_assets',
   {
@@ -24,4 +33,21 @@ export const media_assets = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [check('size_cap', sql`${table.byteSize} <= 15728640`)],
+);
+
+export const media_variants = pgTable(
+  'media_variants',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    mediaId: uuid('media_id')
+      .notNull()
+      .references(() => media_assets.id, { onDelete: 'cascade' }),
+    label: text('label').notNull(), // thumb | sm | md | lg
+    format: text('format').notNull(), // avif | webp | jpeg
+    objectKey: text('object_key').notNull(),
+    width: integer('width').notNull(),
+    height: integer('height').notNull(),
+    byteSize: bigint('byte_size', { mode: 'number' }).notNull(),
+  },
+  (table) => [unique().on(table.mediaId, table.label, table.format)],
 );
