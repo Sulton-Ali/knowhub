@@ -150,6 +150,15 @@ describe('allow-list', () => {
       expect(check('mailto:a@b.c?subject=Hi;cc=evil@x.com')).toBe(ATTR_INVALID);
     });
 
+    it('rejects percent-encoded semicolons in mailto address and query values', () => {
+      expect(check('mailto:a%3bbcc:evil@x.com')).toBe(ATTR_INVALID);
+      expect(check('mailto:a%3Bbcc:evil@x.com')).toBe(ATTR_INVALID);
+      expect(check('mailto:a@b.c?subject=Hi%3bbcc=evil@x.com')).toBe(ATTR_INVALID);
+      expect(check('mailto:a@b.c?subject=Hi%3Bbcc=evil@x.com')).toBe(ATTR_INVALID);
+      expect(check('mailto:a@b.c?body=Hello%3bworld')).toBe(ATTR_INVALID);
+      expect(check('mailto:a@b.c?subject=Hi&body=Hello')).toBe('mailto:a@b.c?subject=Hi&body=Hello');
+    });
+
     it('rejects percent-encoded control characters in mailto query values', () => {
       expect(check('mailto:a@b.c?subject=line1%0abcc:evil@x.com')).toBe(ATTR_INVALID);
       expect(check('mailto:a@b.c?body=x%0d%0aBcc:evil@x.com')).toBe(ATTR_INVALID);

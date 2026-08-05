@@ -130,8 +130,8 @@ const isSafeHttpUrl: AttrValidator = (value: unknown): unknown => {
  * (pathname). Mailto query keys are limited to `subject` and `body` (case-sensitive);
  * other keys (`bcc`, `cc`, …) are rejected. Empty query is fine. Control characters in
  * the raw input are rejected; semicolons in the query string and control characters in
- * the decoded address (including percent-encoded controls in pathname) or query values
- * (e.g. percent-encoded CRLF) are also rejected.
+ * the decoded address (including percent-encoded controls and semicolons in pathname)
+ * or query values (e.g. percent-encoded CRLF or `%3b` in `subject`/`body`) are also rejected.
  */
 const isSafeHref: AttrValidator = (value: unknown): unknown => {
   const parsedOrRelative = parseUrlAttrValue(value);
@@ -158,7 +158,7 @@ const isSafeHref: AttrValidator = (value: unknown): unknown => {
     } catch {
       return ATTR_INVALID;
     }
-    if (CONTROL_CHARS_PATTERN.test(mailtoAddress)) {
+    if (CONTROL_CHARS_PATTERN.test(mailtoAddress) || mailtoAddress.includes(';')) {
       return ATTR_INVALID;
     }
     for (const key of parsed.searchParams.keys()) {
@@ -167,7 +167,7 @@ const isSafeHref: AttrValidator = (value: unknown): unknown => {
       }
     }
     for (const value of parsed.searchParams.values()) {
-      if (CONTROL_CHARS_PATTERN.test(value)) {
+      if (CONTROL_CHARS_PATTERN.test(value) || value.includes(';')) {
         return ATTR_INVALID;
       }
     }
