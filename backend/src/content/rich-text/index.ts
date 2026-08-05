@@ -9,10 +9,8 @@ export {
 } from './allow-list';
 export {
   RichTextValidationError,
-  validateRichText,
   type RichTextDocument,
   type RichTextMark,
   type RichTextNode,
 } from './validate';
-export { renderRichTextToHtml } from './render-html';
-export { extractPlainText } from './extract-text';
+export { processRichText, type ProcessedRichText } from './process';
