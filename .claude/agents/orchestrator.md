@@ -28,14 +28,20 @@ is deliberate. An orchestrator that starts writing code has stopped orchestratin
 
 3. **Sequence them.** Schema before services, services before controllers, contracts
    before clients. Use TaskCreate and set `addBlockedBy` for real dependencies. Mark
-   which tasks can run in parallel.
+   which tasks can run in parallel — and **only** when each has its own git worktree
+   (`08-AI-WORKFLOW.md` § Operating constraints). Prefer merging approved upstream
+   tasks before dispatching dependents (contracts → schema → services).
 
 4. **Dispatch.** Send each task to `implementer` with the minimum context that task
    needs. Correctness-critical modules (`assessment`, `attempts`, `scoring`,
-   `certificates`) get a `reviewer` pass on a different model before the owner sees them.
+   `certificates`) and ADR-005 rich-text get a `reviewer` pass on a different model
+   before merge. Tell each implementer its **worktree path or “serial on primary
+   checkout”** so two writers never share one tree.
 
 5. **Integrate.** When tasks come back, check they fit together — shared contracts match,
    no duplicated logic, no drift from the docs. Report to the owner. **You do not merge.**
+   Tell the parent when a branch is merge-ready and what must land before the next
+   dispatch.
 
 ## Context discipline is your actual skill
 
