@@ -57,6 +57,8 @@ describe('MediaService', () => {
     storage = {
       presignedPutUrl: vi.fn(async () => 'https://minio.example/upload'),
       ensureBucket: vi.fn(async () => {}),
+      getObject: vi.fn(),
+      putObject: vi.fn(),
     };
     config = {
       get: vi.fn((key: keyof Env) => {

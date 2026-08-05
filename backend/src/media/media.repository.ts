@@ -17,6 +17,15 @@ export type InsertPendingMediaInput = UploadIntentRequest & {
   id: string;
 };
 
+export type PersistMediaVariantInput = {
+  label: string;
+  format: string;
+  objectKey: string;
+  width: number;
+  height: number;
+  byteSize: number;
+};
+
 @Injectable()
 export class MediaRepository {
   constructor(@Inject(DRIZZLE) private readonly dbClient: DbClient) {}
@@ -53,6 +62,66 @@ export class MediaRepository {
       .select()
       .from(media_variants)
       .where(eq(media_variants.mediaId, mediaId));
+  }
+
+  async deleteVariantsByMediaId(mediaId: string): Promise<void> {
+    await this.dbClient.db.delete(media_variants).where(eq(media_variants.mediaId, mediaId));
+  }
+
+  async markAssetFailed(mediaId: string, failureReason: string): Promise<void> {
+    await this.dbClient.db.transaction(async (tx) => {
+      await tx.delete(media_variants).where(eq(media_variants.mediaId, mediaId));
+      await tx
+        .update(media_assets)
+        .set({
+          status: 'failed',
+          failureReason,
+          width: null,
+          height: null,
+          blurhash: null,
+          checksum: null,
+        })
+        .where(eq(media_assets.id, mediaId));
+    });
+  }
+
+  async persistProcessedAsset(input: {
+    mediaId: string;
+    mimeType: string;
+    width: number;
+    height: number;
+    blurhash: string;
+    checksum: string;
+    variants: PersistMediaVariantInput[];
+  }): Promise<void> {
+    await this.dbClient.db.transaction(async (tx) => {
+      await tx.delete(media_variants).where(eq(media_variants.mediaId, input.mediaId));
+      if (input.variants.length > 0) {
+        await tx.insert(media_variants).values(
+          input.variants.map((variant) => ({
+            mediaId: input.mediaId,
+            label: variant.label,
+            format: variant.format,
+            objectKey: variant.objectKey,
+            width: variant.width,
+            height: variant.height,
+            byteSize: variant.byteSize,
+          })),
+        );
+      }
+      await tx
+        .update(media_assets)
+        .set({
+          status: 'ready',
+          mimeType: input.mimeType,
+          width: input.width,
+          height: input.height,
+          blurhash: input.blurhash,
+          checksum: input.checksum,
+          failureReason: null,
+        })
+        .where(eq(media_assets.id, input.mediaId));
+    });
   }
 }
 

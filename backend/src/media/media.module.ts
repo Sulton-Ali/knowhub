@@ -34,6 +34,14 @@ import { STORAGE_PORT } from './media.constants';
       useExisting: MinioStorageAdapter,
     },
   ],
-  exports: [MediaService],
+  exports: [
+    MediaService,
+    MediaRepository,
+    MinioStorageAdapter,
+    {
+      provide: STORAGE_PORT,
+      useExisting: MinioStorageAdapter,
+    },
+  ],
 })
 export class MediaModule {}
