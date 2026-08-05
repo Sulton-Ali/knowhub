@@ -38,15 +38,36 @@ describe('createBetterAuthOptions', () => {
     expect(options.emailAndPassword?.sendResetPassword).toBeTypeOf('function');
   });
 
-  it('sets cross-site session cookies and bearer plugin only', () => {
+  it('sets lax local session cookies in non-production and bearer plugin only', () => {
     const options = createBetterAuthOptions({} as Db, env, integrations);
 
+    expect(options.advanced?.useSecureCookies).toBe(false);
+    expect(options.advanced?.defaultCookieAttributes).toMatchObject({
+      httpOnly: true,
+      secure: false,
+      sameSite: 'lax',
+    });
+    expect(options.advanced?.crossSubDomainCookies).toBeUndefined();
+    expect(options.plugins?.map((plugin) => plugin.id)).toEqual(['bearer']);
+    expect(options.session?.expiresIn).toBe(2_592_000);
+  });
+
+  it('sets cross-site session cookies in production', () => {
+    const options = createBetterAuthOptions(
+      {} as Db,
+      { ...env, nodeEnv: 'production' },
+      integrations,
+    );
+
+    expect(options.advanced?.useSecureCookies).toBe(true);
     expect(options.advanced?.defaultCookieAttributes).toMatchObject({
       httpOnly: true,
       secure: true,
       sameSite: 'none',
     });
-    expect(options.plugins?.map((plugin) => plugin.id)).toEqual(['bearer']);
-    expect(options.session?.expiresIn).toBe(2_592_000);
+    expect(options.advanced?.crossSubDomainCookies).toEqual({
+      enabled: true,
+      domain: '.knowhub.app',
+    });
   });
 });

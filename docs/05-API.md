@@ -18,6 +18,8 @@ better-auth issues the session. Two transports, one session model:
 | `web/`, `admin/` (browser) | `HttpOnly; Secure; SameSite=None` session cookie. Cross-site because the SPA is on `knowhub.app` and the API on `api.knowhub.app` (ADR-008). |
 | `mobile/` (Expo)           | `Authorization: Bearer <access token>`, tokens in `expo-secure-store`.                                                                       |
 
+Local HTTP uses `SameSite=Lax` with the Angular dev proxy; see `07-DEVOPS.md` § Local development.
+
 Access tokens live 15 minutes; refresh tokens rotate on every use with reuse detection —
 a replayed refresh token revokes the whole family. All of this is better-auth's, not
 hand-rolled (ADR-003).

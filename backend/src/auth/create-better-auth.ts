@@ -31,7 +31,7 @@ export function createBetterAuthOptions(
   integrations: BetterAuthIntegrations,
 ): BetterAuthOptions {
   const sessionExpiresIn = parseDurationToSeconds(env.refreshTokenTtl);
-  const productionCookies = env.nodeEnv === 'production';
+  const isProduction = env.nodeEnv === 'production';
 
   return {
     secret: env.betterAuthSecret,
@@ -67,13 +67,19 @@ export function createBetterAuthOptions(
       database: {
         generateId: 'uuid',
       },
-      useSecureCookies: true,
-      defaultCookieAttributes: {
-        httpOnly: true,
-        secure: true,
-        sameSite: 'none',
-      },
-      ...(productionCookies
+      useSecureCookies: isProduction,
+      defaultCookieAttributes: isProduction
+        ? {
+            httpOnly: true,
+            secure: true,
+            sameSite: 'none',
+          }
+        : {
+            httpOnly: true,
+            secure: false,
+            sameSite: 'lax',
+          },
+      ...(isProduction
         ? {
             crossSubDomainCookies: {
               enabled: true,
