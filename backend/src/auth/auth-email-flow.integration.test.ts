@@ -8,13 +8,18 @@ import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
+import { ErrorCode, apiErrorEnvelopeSchema } from '@knowhub/contracts';
+
 import { AppModule } from '../app.module';
 import { BETTER_AUTH } from '../auth/auth.constants';
 import type { KnowHubAuth } from '../auth/create-better-auth';
+import { AppConfigModule } from '../config/app-config.module';
 import { validEnvFixture } from '../config/env.schema';
 import { closeDbClient, createDbClient } from '../db/client';
+import { IntegrationConfigModule } from '../testing/integration-config.module';
 import { audit_log, user_profiles, user_roles } from '../db/schema/identity.schema';
 import { routesOutsideV1Prefix } from '../http-routes-outside-v1';
+import { ApiExceptionFilter } from '../http/api-exception.filter';
 import { EMAIL_SEND_QUEUE } from '../notifications/email-send.constants';
 import type { EmailSendJobPayload } from '../notifications/email-send.job';
 import {
@@ -54,6 +59,8 @@ describe('auth email verification flow (Testcontainers)', () => {
     const moduleRef = await Test.createTestingModule({
       imports: [AppModule],
     })
+      .overrideModule(AppConfigModule)
+      .useModule(IntegrationConfigModule.register())
       .overrideProvider(getQueueToken(EMAIL_SEND_QUEUE))
       .useValue({
         add: vi.fn(async (_name: string, data: EmailSendJobPayload) => {
@@ -64,6 +71,7 @@ describe('auth email verification flow (Testcontainers)', () => {
       .compile();
 
     app = moduleRef.createNestApplication();
+    app.useGlobalFilters(new ApiExceptionFilter());
     app.setGlobalPrefix('v1', { exclude: [...routesOutsideV1Prefix] });
     await app.init();
 
@@ -202,6 +210,7 @@ describe('auth email verification flow (Testcontainers)', () => {
       .set('Authorization', `Bearer ${signIn.token}`);
 
     expect(response.status).toBe(403);
-    expect(response.body.error?.code).toBe('EMAIL_NOT_VERIFIED');
+    const parsed = apiErrorEnvelopeSchema.parse(response.body);
+    expect(parsed.error.code).toBe(ErrorCode.EMAIL_NOT_VERIFIED);
   });
 });

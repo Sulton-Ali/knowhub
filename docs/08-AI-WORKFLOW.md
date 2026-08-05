@@ -145,6 +145,13 @@ mount). Escalations non-zero (tooling/Docker pins, husky, Cursor-only Grok/Compo
 remote deferred for CI until Phase 8 / MVP readiness). Correctness-critical defects =
 n/a (no such modules yet).
 
+**Phase 1 actuals (2026-08-05):** human-written production lines = 0. Escalations non-zero
+(T12 OAuth deferred to Phase 8 until client secrets; T11 mobile refresh/JWT deferred;
+UI stack confirmed Tailwind+CDK / Material; local Node 24.17 vs engines `>=24.19`).
+Review catch rate > 0 (auth drizzle schema keys vs `modelName`; `/auth` proxy vs Angular
+UI routes; Testcontainers vs Compose `DATABASE_URL`). Correctness-critical defects = n/a
+(assessment/attempts/scoring/certificates not in scope yet).
+
 ## Known failure modes
 
 Written down because they _will_ happen, and recognising them fast is most of the skill:

@@ -3,8 +3,10 @@ import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { AppConfigModule } from '../config/app-config.module';
 import { validEnvFixture } from '../config/env.schema';
 import { routesOutsideV1Prefix } from '../http-routes-outside-v1';
+import { IntegrationConfigModule } from '../testing/integration-config.module';
 import {
   isContainerRuntimeAvailable,
   startInfraTestContainers,
@@ -28,7 +30,10 @@ describe('GET /v1/health/ready (Testcontainers)', () => {
     const { AppModule } = await import('../app.module');
     const moduleRef = await Test.createTestingModule({
       imports: [AppModule],
-    }).compile();
+    })
+      .overrideModule(AppConfigModule)
+      .useModule(IntegrationConfigModule.register())
+      .compile();
 
     app = moduleRef.createNestApplication();
     app.setGlobalPrefix('v1', { exclude: [...routesOutsideV1Prefix] });

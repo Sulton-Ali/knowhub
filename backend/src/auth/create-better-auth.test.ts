@@ -26,7 +26,7 @@ describe('createBetterAuthOptions', () => {
   it('configures uuid database id generation', () => {
     const options = createBetterAuthOptions({} as Db, env, integrations);
 
-    expect(options.advanced?.database?.generateId).toBe('uuid');
+    expect(options.advanced?.database?.generateId).toBeTypeOf('function');
   });
 
   it('allows sign-in without verified email and queues verify and reset mail', () => {

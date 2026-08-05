@@ -7,9 +7,10 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { AuditRepository } from '../audit/audit.repository';
 import { createBetterAuth } from '../auth/create-better-auth';
-import { AppConfigModule } from '../config/app-config.module';
 import { validEnvFixture } from '../config/env.schema';
+import type { Env } from '../config/env.schema';
 import { closeDbClient, createDbClient } from '../db/client';
+import { DRIZZLE } from '../db/db.constants';
 import { auth_user } from '../db/schema/auth.schema';
 import { audit_log, user_roles } from '../db/schema/identity.schema';
 import {
@@ -17,6 +18,8 @@ import {
   startInfraTestContainers,
   type StartedInfraTestContainers,
 } from '../testing/infra-containers';
+import { IntegrationConfigModule } from '../testing/integration-config.module';
+import { ConfigService } from '@nestjs/config';
 import { UsersModule } from './users.module';
 import { UsersRolesService } from './users-roles.service';
 
@@ -43,7 +46,15 @@ describe('UsersRolesService (Testcontainers)', () => {
     const client = createDbClient(process.env['DATABASE_URL']!);
     await migrate(client.db, { migrationsFolder: path.join(__dirname, '../../drizzle') });
 
-    await client.db.insert(auth_user).values([
+    await closeDbClient(client);
+
+    moduleRef = await Test.createTestingModule({
+      imports: [IntegrationConfigModule.register(), UsersModule],
+    }).compile();
+    service = moduleRef.get(UsersRolesService);
+
+    const dbClient = moduleRef.get(DRIZZLE);
+    await dbClient.db.insert(auth_user).values([
       {
         id: actorId,
         name: 'Actor',
@@ -57,13 +68,6 @@ describe('UsersRolesService (Testcontainers)', () => {
         emailVerified: true,
       },
     ]);
-
-    await closeDbClient(client);
-
-    moduleRef = await Test.createTestingModule({
-      imports: [AppConfigModule, UsersModule],
-    }).compile();
-    service = moduleRef.get(UsersRolesService);
   }, 180_000);
 
   afterAll(async () => {
@@ -105,16 +109,17 @@ describe('UsersRolesService (Testcontainers)', () => {
       context.skip();
     }
 
-    const client = createDbClient(process.env['DATABASE_URL']!);
+    const config = moduleRef.get(ConfigService<Env, true>);
+    const dbClient = moduleRef.get(DRIZZLE);
     const auth = createBetterAuth(
-      client.db,
+      dbClient.db,
       {
-        betterAuthSecret: process.env['BETTER_AUTH_SECRET']!,
-        betterAuthUrl: process.env['BETTER_AUTH_URL']!,
+        betterAuthSecret: config.get('BETTER_AUTH_SECRET', { infer: true }),
+        betterAuthUrl: config.get('BETTER_AUTH_URL', { infer: true }),
         nodeEnv: 'test',
-        accessTokenTtl: process.env['ACCESS_TOKEN_TTL']!,
-        refreshTokenTtl: process.env['REFRESH_TOKEN_TTL']!,
-        corsOrigins: process.env['CORS_ORIGINS']!.split(','),
+        accessTokenTtl: config.get('ACCESS_TOKEN_TTL', { infer: true }),
+        refreshTokenTtl: config.get('REFRESH_TOKEN_TTL', { infer: true }),
+        corsOrigins: config.get('CORS_ORIGINS', { infer: true }),
       },
       {
         emailQueue: {
@@ -145,12 +150,10 @@ describe('UsersRolesService (Testcontainers)', () => {
       actorId,
     });
 
-    const auditRows = await client.db
+    const auditRows = await dbClient.db
       .select()
       .from(audit_log)
       .where(and(eq(audit_log.targetId, signedUpUserId), eq(audit_log.action, 'role.granted')));
-
-    await closeDbClient(client);
 
     expect(auditRows).toHaveLength(1);
     expect(auditRows[0]?.targetId).toBe(signedUpUserId);

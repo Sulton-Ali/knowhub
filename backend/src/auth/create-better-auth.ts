@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import { betterAuth } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { bearer } from 'better-auth/plugins/bearer';
@@ -65,7 +67,8 @@ export function createBetterAuthOptions(
     },
     advanced: {
       database: {
-        generateId: 'uuid',
+        // Text PKs without `DEFAULT gen_random_uuid()` — app must assign UUIDs (pg adapter sets supportsUUIDs).
+        generateId: () => randomUUID(),
       },
       useSecureCookies: isProduction,
       defaultCookieAttributes: isProduction

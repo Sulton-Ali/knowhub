@@ -1,12 +1,12 @@
 import * as generated from '../db/schema/auth.schema';
 
-/** Maps CLI-generated `auth_*` tables to better-auth drizzle adapter model keys. */
+/** Keys must match `authModelNames.*.modelName` — the drizzle adapter indexes schema by model name. */
 export const authDrizzleSchema = {
-  user: generated.auth_user,
-  session: generated.auth_session,
-  account: generated.auth_account,
-  verification: generated.auth_verification,
-  userRelations: generated.auth_userRelations,
-  sessionRelations: generated.auth_sessionRelations,
-  accountRelations: generated.auth_accountRelations,
+  auth_user: generated.auth_user,
+  auth_session: generated.auth_session,
+  auth_account: generated.auth_account,
+  auth_verification: generated.auth_verification,
+  auth_userRelations: generated.auth_userRelations,
+  auth_sessionRelations: generated.auth_sessionRelations,
+  auth_accountRelations: generated.auth_accountRelations,
 } as const;

@@ -40,8 +40,10 @@ pnpm --filter admin dev              # → :4201
 pnpm --filter mobile start           # Expo
 ```
 
-Local HTTP auth: Angular dev servers proxy `/auth` and `/v1` to `:3000` so session
-cookies stay same-origin (`SameSite=Lax`, not `Secure`). Production keeps
+Local HTTP auth: Angular dev servers proxy `/auth` API calls and `/v1` to `:3000` so
+session cookies stay same-origin (`SameSite=Lax`, not `Secure`); GET/HEAD of the
+Angular auth screens (`/auth/sign-in`, `/auth/sign-up`, etc.) are not proxied.
+Production keeps
 `Secure; SameSite=None; Domain=.knowhub.app` (see § CORS).
 
 `infra/docker-compose.yml` brings up:
@@ -71,7 +73,7 @@ checks.
 | `meilisearch`    | 1.0 GB       | Memory-mapped index; wants free page cache more than heap         |
 | `worker`         | 1.0 GB       | sharp, pdf-lib and the index drain are the memory-hungry paths    |
 | `api`            | 768 MB       | `--max-old-space-size=640`                                        |
-| `redis`          | 512 MB       | `maxmemory 384mb`, `maxmemory-policy noeviction`                   |
+| `redis`          | 512 MB       | `maxmemory 384mb`, `maxmemory-policy noeviction`                  |
 | `minio`          | 512 MB       |                                                                   |
 | `otel-collector` | 256 MB       |                                                                   |
 | `caddy`          | 128 MB       |                                                                   |
