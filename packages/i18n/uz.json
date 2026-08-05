@@ -8,6 +8,26 @@
       "en": "English"
     }
   },
+  "content": {
+    "feedTitle": "Nashr etilgan kontent",
+    "feedSubtitle": "Tasdiqlangan o‘qituvchilardan maqolalar, videolar va galereyalar.",
+    "feedLink": "Nashr etilgan kontentni ko‘rish",
+    "feedEmpty": "Hozircha nashr etilgan kontent yo‘q.",
+    "backToFeed": "Kontentga qaytish",
+    "loading": "Yuklanmoqda…",
+    "translationFallback": "Bu material sizning tilingizda mavjud emas. Boshqa tarjima ko‘rsatilmoqda.",
+    "typePost": "Maqola",
+    "typeVideo": "Video",
+    "typeGallery": "Foto galereya",
+    "authorLink": "O‘qituvchini ko‘rish",
+    "galleryPlaceholderTitle": "Galereya tez orada",
+    "galleryPlaceholderBody": "To‘liq foto galereyalar keyingi relizda paydo bo‘ladi. Media hozircha imzolangan URL orqali beriladi."
+  },
+  "teachers": {
+    "followerCount": "{{count}} kuzatuvchi",
+    "publishedContent": "Nashr etilgan kontent",
+    "noPublishedContent": "Hozircha nashr etilgan kontent yo‘q."
+  },
   "auth": {
     "signIn": {
       "title": "Kirish",

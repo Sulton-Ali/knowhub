@@ -8,6 +8,26 @@
       "en": "English"
     }
   },
+  "content": {
+    "feedTitle": "Опубликованный контент",
+    "feedSubtitle": "Статьи, видео и галереи от проверенных преподавателей.",
+    "feedLink": "Смотреть опубликованный контент",
+    "feedEmpty": "Пока нет опубликованного контента.",
+    "backToFeed": "К списку контента",
+    "loading": "Загрузка…",
+    "translationFallback": "Материал недоступен на вашем языке. Показан другой перевод.",
+    "typePost": "Статья",
+    "typeVideo": "Видео",
+    "typeGallery": "Фотогалерея",
+    "authorLink": "Профиль преподавателя",
+    "galleryPlaceholderTitle": "Галерея скоро появится",
+    "galleryPlaceholderBody": "Полные фотогалереи и обложки появятся в следующих версиях. Медиа выдаётся по подписанным URL."
+  },
+  "teachers": {
+    "followerCount": "{{count}} подписчиков",
+    "publishedContent": "Опубликованный контент",
+    "noPublishedContent": "Пока нет опубликованного контента."
+  },
   "auth": {
     "signIn": {
       "title": "Вход",

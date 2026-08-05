@@ -23,6 +23,7 @@
     "@angular/router": "22.1.0",
     "@angular/ssr": "22.1.2",
     "@jsverse/transloco": "8.4.0",
+    "@knowhub/contracts": "workspace:*",
     "@knowhub/i18n": "workspace:*",
     "better-auth": "1.6.25",
     "express": "5.1.0",

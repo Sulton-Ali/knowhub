@@ -291,6 +291,9 @@ importers:
       '@jsverse/transloco':
         specifier: 8.4.0
         version: 8.4.0(@angular/core@22.1.0(@angular/compiler@22.1.0)(rxjs@7.8.2))(rxjs@7.8.2)(typescript@6.0.3)
+      '@knowhub/contracts':
+        specifier: workspace:*
+        version: link:../packages/contracts
       '@knowhub/i18n':
         specifier: workspace:*
         version: link:../packages/i18n

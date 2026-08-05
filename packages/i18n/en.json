@@ -8,6 +8,26 @@
       "en": "English"
     }
   },
+  "content": {
+    "feedTitle": "Published content",
+    "feedSubtitle": "Articles, videos, and galleries from verified teachers.",
+    "feedLink": "Browse published content",
+    "feedEmpty": "No published content yet.",
+    "backToFeed": "Back to content",
+    "loading": "Loading…",
+    "translationFallback": "This item is not available in your language. Showing another translation.",
+    "typePost": "Article",
+    "typeVideo": "Video",
+    "typeGallery": "Photo gallery",
+    "authorLink": "View teacher",
+    "galleryPlaceholderTitle": "Gallery preview coming soon",
+    "galleryPlaceholderBody": "Full photo galleries and cover images will appear in a later release. Media is served via signed URLs, not public buckets."
+  },
+  "teachers": {
+    "followerCount": "{{count}} followers",
+    "publishedContent": "Published content",
+    "noPublishedContent": "No published content yet."
+  },
   "auth": {
     "signIn": {
       "title": "Sign in",

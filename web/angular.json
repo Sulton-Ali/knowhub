@@ -64,7 +64,7 @@
           "options": {
             "proxyConfig": "proxy.conf.cjs",
             "prebundle": {
-              "exclude": ["@knowhub/i18n"]
+              "exclude": ["@knowhub/i18n", "@knowhub/contracts"]
             }
           },
           "configurations": {

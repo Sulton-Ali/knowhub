@@ -6,6 +6,23 @@ export const routes: Routes = [
     loadComponent: () => import('./features/home/home.component').then((m) => m.HomeComponent),
   },
   {
+    path: 'content',
+    loadComponent: () =>
+      import('./features/content/content-list.component').then((m) => m.ContentListComponent),
+  },
+  {
+    path: 'content/:slug',
+    loadComponent: () =>
+      import('./features/content/content-reader.component').then((m) => m.ContentReaderComponent),
+  },
+  {
+    path: 'teachers/:id',
+    loadComponent: () =>
+      import('./features/teachers/teacher-profile.component').then(
+        (m) => m.TeacherProfileComponent,
+      ),
+  },
+  {
     path: 'auth/sign-in',
     loadComponent: () => import('./auth/sign-in.component').then((m) => m.SignInComponent),
   },
