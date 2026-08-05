@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, desc, eq, isNull, max, ne } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, lt, max, ne, or } from 'drizzle-orm';
 
 import type { AccessLevel, ContentStatus, ContentType, LocaleCode } from '@knowhub/contracts';
 
@@ -49,12 +49,21 @@ export type UpsertTranslationInput = {
   bodyText: string;
 };
 
-export type InsertRevisionInput = {
+export type SubmitForReviewInput = {
   contentId: string;
-  revisionNo: number;
   snapshot: unknown;
-  status: ContentStatus;
   createdBy: string;
+};
+
+export type ListAuthorItemsCursor = {
+  updatedAt: Date;
+  id: string;
+};
+
+export type ListAuthorItemsParams = {
+  authorId: string;
+  limit: number;
+  after?: ListAuthorItemsCursor;
 };
 
 @Injectable()
@@ -91,12 +100,42 @@ export class ContentRepository {
     return row;
   }
 
-  async listItemsByAuthor(authorId: string): Promise<ContentItemRow[]> {
+  async listItemsByAuthorPaginated(params: ListAuthorItemsParams): Promise<ContentItemRow[]> {
+    const baseWhere = and(
+      eq(content_items.authorId, params.authorId),
+      isNull(content_items.deletedAt),
+    );
+
+    const cursorWhere =
+      params.after === undefined
+        ? baseWhere
+        : and(
+            baseWhere,
+            or(
+              lt(content_items.updatedAt, params.after.updatedAt),
+              and(
+                eq(content_items.updatedAt, params.after.updatedAt),
+                lt(content_items.id, params.after.id),
+              ),
+            ),
+          );
+
     return this.dbClient.db
       .select()
       .from(content_items)
-      .where(and(eq(content_items.authorId, authorId), isNull(content_items.deletedAt)))
-      .orderBy(desc(content_items.updatedAt));
+      .where(cursorWhere)
+      .orderBy(desc(content_items.updatedAt), desc(content_items.id))
+      .limit(params.limit);
+  }
+
+  async listTranslationsForContentIds(contentIds: string[]): Promise<ContentTranslationRow[]> {
+    if (contentIds.length === 0) {
+      return [];
+    }
+    return this.dbClient.db
+      .select()
+      .from(content_translations)
+      .where(inArray(content_translations.contentId, contentIds));
   }
 
   async updateItem(contentId: string, patch: UpdateContentItemPatch): Promise<ContentItemRow> {
@@ -192,22 +231,31 @@ export class ContentRepository {
     return row !== undefined;
   }
 
-  async nextRevisionNo(contentId: string): Promise<number> {
-    const [row] = await this.dbClient.db
-      .select({ maxNo: max(content_revisions.revisionNo) })
-      .from(content_revisions)
-      .where(eq(content_revisions.contentId, contentId));
-    const current = row?.maxNo ?? 0;
-    return current + 1;
-  }
+  async submitForReview(input: SubmitForReviewInput): Promise<ContentItemRow> {
+    return this.dbClient.db.transaction(async (tx) => {
+      const [maxRow] = await tx
+        .select({ maxNo: max(content_revisions.revisionNo) })
+        .from(content_revisions)
+        .where(eq(content_revisions.contentId, input.contentId));
+      const revisionNo = (maxRow?.maxNo ?? 0) + 1;
 
-  async insertRevision(input: InsertRevisionInput): Promise<void> {
-    await this.dbClient.db.insert(content_revisions).values({
-      contentId: input.contentId,
-      revisionNo: input.revisionNo,
-      snapshot: input.snapshot,
-      status: input.status,
-      createdBy: input.createdBy,
+      await tx.insert(content_revisions).values({
+        contentId: input.contentId,
+        revisionNo,
+        snapshot: input.snapshot,
+        status: 'in_review',
+        createdBy: input.createdBy,
+      });
+
+      const [row] = await tx
+        .update(content_items)
+        .set({ status: 'in_review' })
+        .where(and(eq(content_items.id, input.contentId), isNull(content_items.deletedAt)))
+        .returning();
+      if (!row) {
+        throw new Error('content_items submit update returned no row');
+      }
+      return row;
     });
   }
 

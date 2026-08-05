@@ -10,6 +10,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { ErrorCode, apiErrorEnvelopeSchema } from '@knowhub/contracts';
 
+import { contentMineResponseSchema } from './content.dto';
+
 import { AppModule } from '../app.module';
 import { BETTER_AUTH } from '../auth/auth.constants';
 import type { KnowHubAuth } from '../auth/create-better-auth';
@@ -325,5 +327,70 @@ describe('Content authoring HTTP (Testcontainers)', () => {
     expect(apiErrorEnvelopeSchema.parse(response.body).error.code).toBe(
       ErrorCode.VALIDATION_FAILED,
     );
+  });
+
+  it('returns MISSING_TRANSLATION when submit without original locale translation', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+    }
+
+    const createRes = await request(app.getHttpServer())
+      .post('/v1/content')
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .send({ type: 'post', categoryId, originalLocale: 'uz' });
+
+    const response = await request(app.getHttpServer())
+      .post(`/v1/content/${createRes.body.id}/submit`)
+      .set('Authorization', `Bearer ${teacherToken}`);
+
+    expect(response.status).toBe(422);
+    expect(apiErrorEnvelopeSchema.parse(response.body).error.code).toBe(
+      ErrorCode.MISSING_TRANSLATION,
+    );
+  });
+
+  it('paginates GET /content/mine with limit and cursor', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+    }
+
+    const ids: string[] = [];
+    for (let i = 0; i < 3; i += 1) {
+      const createRes = await request(app.getHttpServer())
+        .post('/v1/content')
+        .set('Authorization', `Bearer ${teacherToken}`)
+        .send({ type: 'post', categoryId, originalLocale: 'uz' });
+      ids.push(createRes.body.id as string);
+    }
+
+    const page1 = await request(app.getHttpServer())
+      .get('/v1/content/mine')
+      .query({ limit: 2 })
+      .set('Authorization', `Bearer ${teacherToken}`);
+
+    expect(page1.status).toBe(200);
+    const parsed1 = contentMineResponseSchema.parse(page1.body);
+    expect(parsed1.data).toHaveLength(2);
+    expect(parsed1.meta.hasMore).toBe(true);
+    expect(parsed1.meta.nextCursor).toBeDefined();
+
+    const page2 = await request(app.getHttpServer())
+      .get('/v1/content/mine')
+      .query({ limit: 2, cursor: parsed1.meta.nextCursor })
+      .set('Authorization', `Bearer ${teacherToken}`);
+
+    expect(page2.status).toBe(200);
+    const parsed2 = contentMineResponseSchema.parse(page2.body);
+    expect(parsed2.data.length).toBeGreaterThanOrEqual(1);
+
+    const page1Ids = new Set(parsed1.data.map((row) => row.id));
+    for (const row of parsed2.data) {
+      expect(page1Ids.has(row.id)).toBe(false);
+    }
+
+    const fetched = new Set([...page1Ids, ...parsed2.data.map((row) => row.id)]);
+    for (const id of ids) {
+      expect(fetched.has(id)).toBe(true);
+    }
   });
 });

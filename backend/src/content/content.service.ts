@@ -8,13 +8,23 @@ import {
   type UpsertTranslationRequest,
 } from '@knowhub/contracts';
 
+import {
+  buildCursorPage,
+  clampCursorLimit,
+  decodeCursor,
+  type CursorPageResult,
+} from '../http/cursor-pagination';
 import { MediaRepository } from '../media/media.repository';
 import { processRichText } from './rich-text/process';
 import { generateSlug } from './slug';
 import { parseVideoUrl } from './video-url';
 import { assertContentOwner, throwContentDomainError } from './content-domain.error';
-import { ContentRepository, type ContentItemRow } from './content.repository';
-import type { ContentAuthoringItem } from './content.dto';
+import {
+  ContentRepository,
+  type ContentItemRow,
+  type ContentTranslationRow,
+} from './content.repository';
+import type { ContentAuthoringItem, ContentMineQuery } from './content.dto';
 
 function computeReadingTimeMinutes(bodyText: string): number | null {
   const trimmed = bodyText.trim();
@@ -27,6 +37,18 @@ function computeReadingTimeMinutes(bodyText: string): number | null {
 
 function toIso(value: Date | null): string | null {
   return value === null ? null : value.toISOString();
+}
+
+function groupTranslationsByContentId(
+  rows: ContentTranslationRow[],
+): Map<string, ContentTranslationRow[]> {
+  const map = new Map<string, ContentTranslationRow[]>();
+  for (const row of rows) {
+    const list = map.get(row.contentId) ?? [];
+    list.push(row);
+    map.set(row.contentId, list);
+  }
+  return map;
 }
 
 function mapItemRow(
@@ -110,14 +132,48 @@ export class ContentService {
     return mapItemRow(row, []);
   }
 
-  async listMine(authorId: string): Promise<ContentAuthoringItem[]> {
-    const rows = await this.repository.listItemsByAuthor(authorId);
-    const result: ContentAuthoringItem[] = [];
-    for (const row of rows) {
-      const translations = await this.repository.listTranslations(row.id);
-      result.push(mapItemRow(row, translations));
+  async listMine(
+    authorId: string,
+    query: ContentMineQuery,
+  ): Promise<CursorPageResult<ContentAuthoringItem>> {
+    const limit = clampCursorLimit(query.limit);
+
+    let after: { updatedAt: Date; id: string } | undefined;
+    if (query.cursor !== undefined && query.cursor.trim().length > 0) {
+      const payload = decodeCursor(query.cursor);
+      const updatedAtRaw = payload['updatedAt'];
+      const idRaw = payload['id'];
+      if (typeof updatedAtRaw !== 'string' || typeof idRaw !== 'string') {
+        throwContentDomainError(ErrorCode.VALIDATION_FAILED, {
+          fields: [{ path: 'cursor', code: 'INVALID_CURSOR' }],
+        });
+      }
+      const updatedAt = new Date(updatedAtRaw);
+      if (Number.isNaN(updatedAt.getTime())) {
+        throwContentDomainError(ErrorCode.VALIDATION_FAILED, {
+          fields: [{ path: 'cursor', code: 'INVALID_CURSOR' }],
+        });
+      }
+      after = { updatedAt, id: idRaw };
     }
-    return result;
+
+    const rows = await this.repository.listItemsByAuthorPaginated({
+      authorId,
+      limit: limit + 1,
+      after,
+    });
+
+    const contentIds = rows.map((row) => row.id);
+    const translationRows = await this.repository.listTranslationsForContentIds(contentIds);
+    const translationsByContentId = groupTranslationsByContentId(translationRows);
+
+    const items = rows.map((row) => mapItemRow(row, translationsByContentId.get(row.id) ?? []));
+
+    return buildCursorPage({
+      items,
+      limit,
+      toCursorPayload: (item) => ({ updatedAt: item.updatedAt, id: item.id }),
+    });
   }
 
   async patchContent(
@@ -251,23 +307,26 @@ export class ContentService {
       });
     }
 
+    const originalTranslation = await this.repository.findTranslation(
+      contentId,
+      row.originalLocale,
+    );
+    if (originalTranslation === undefined) {
+      throwContentDomainError(ErrorCode.MISSING_TRANSLATION);
+    }
+
     const translations = await this.repository.listTranslations(contentId);
-    const revisionNo = await this.repository.nextRevisionNo(contentId);
 
     const snapshot = {
       item: row,
       translations,
     };
 
-    await this.repository.insertRevision({
+    const updated = await this.repository.submitForReview({
       contentId,
-      revisionNo,
       snapshot,
-      status: 'in_review',
       createdBy: userId,
     });
-
-    const updated = await this.repository.updateItem(contentId, { status: 'in_review' });
     return mapItemRow(updated, translations);
   }
 

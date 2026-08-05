@@ -44,7 +44,8 @@ describe('ContentService', () => {
   beforeEach(() => {
     repository = {
       findItemById: vi.fn(),
-      listItemsByAuthor: vi.fn(),
+      listItemsByAuthorPaginated: vi.fn(),
+      listTranslationsForContentIds: vi.fn(),
       insertItem: vi.fn(),
       updateItem: vi.fn(),
       listTranslations: vi.fn(),
@@ -52,8 +53,7 @@ describe('ContentService', () => {
       upsertTranslation: vi.fn(),
       deleteTranslation: vi.fn(),
       slugTakenByOtherContent: vi.fn(),
-      nextRevisionNo: vi.fn(),
-      insertRevision: vi.fn(),
+      submitForReview: vi.fn(),
       isUniqueViolation: vi.fn(),
     } as unknown as ContentRepository;
 
@@ -100,5 +100,43 @@ describe('ContentService', () => {
         bodyJson: validBodyJson,
       }),
     ).rejects.toMatchObject({ code: ErrorCode.SLUG_TAKEN });
+  });
+
+  it('throws MISSING_TRANSLATION on submit without original locale row', async () => {
+    vi.mocked(repository.findItemById).mockResolvedValue(draftRow);
+    vi.mocked(repository.findTranslation).mockResolvedValue(undefined);
+
+    await expect(service.submit('teacher_1', draftRow.id)).rejects.toMatchObject({
+      code: ErrorCode.MISSING_TRANSLATION,
+    });
+    expect(repository.submitForReview).not.toHaveBeenCalled();
+  });
+
+  it('delegates submit to submitForReview after translation check', async () => {
+    vi.mocked(repository.findItemById).mockResolvedValue(draftRow);
+    vi.mocked(repository.findTranslation).mockResolvedValue({
+      id: 'tr_1',
+      contentId: draftRow.id,
+      locale: 'uz',
+      title: 'T',
+      slug: 't',
+      summary: null,
+      bodyJson: validBodyJson,
+      bodyHtml: '<p>Hello</p>',
+      bodyText: 'Hello',
+      titleNorm: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    vi.mocked(repository.listTranslations).mockResolvedValue([]);
+    vi.mocked(repository.submitForReview).mockResolvedValue({
+      ...draftRow,
+      status: 'in_review',
+    });
+
+    const result = await service.submit('teacher_1', draftRow.id);
+
+    expect(repository.submitForReview).toHaveBeenCalledTimes(1);
+    expect(result.status).toBe('in_review');
   });
 });

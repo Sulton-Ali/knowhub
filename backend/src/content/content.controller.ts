@@ -9,6 +9,7 @@ import {
   Patch,
   Post,
   Put,
+  Query,
   Req,
 } from '@nestjs/common';
 import type { Request } from 'express';
@@ -20,6 +21,7 @@ import { throwContentDomainError } from './content-domain.error';
 import { zodErrorToValidationFields } from './content-validation';
 import {
   contentAuthoringItemSchema,
+  contentMineQuerySchema,
   contentMineResponseSchema,
   createContentRequestSchema,
   localeParamSchema,
@@ -51,9 +53,15 @@ export class ContentController {
 
   @Auth('teacher')
   @Get('mine')
-  async listMine(@Req() req: Request) {
-    const data = await this.content.listMine(req.knowHubUserId!);
-    return contentMineResponseSchema.parse({ data });
+  async listMine(@Req() req: Request, @Query() queryRaw: Record<string, unknown>) {
+    const parsedQuery = contentMineQuerySchema.safeParse(queryRaw);
+    if (!parsedQuery.success) {
+      throwContentDomainError(ErrorCode.VALIDATION_FAILED, {
+        fields: zodErrorToValidationFields(parsedQuery.error),
+      });
+    }
+    const page = await this.content.listMine(req.knowHubUserId!, parsedQuery.data);
+    return contentMineResponseSchema.parse(page);
   }
 
   @Auth('teacher')

@@ -4,6 +4,7 @@ import {
   accessLevelSchema,
   contentStatusSchema,
   contentTypeSchema,
+  cursorPaginationMetaSchema,
   localeCodeSchema,
   videoProviderSchema,
 } from '@knowhub/contracts';
@@ -47,8 +48,16 @@ export const contentAuthoringItemSchema = z.object({
 
 export type ContentAuthoringItem = z.infer<typeof contentAuthoringItemSchema>;
 
+export const contentMineQuerySchema = z.object({
+  limit: z.coerce.number().int().optional(),
+  cursor: z.string().optional(),
+});
+
+export type ContentMineQuery = z.infer<typeof contentMineQuerySchema>;
+
 export const contentMineResponseSchema = z.object({
   data: z.array(contentAuthoringItemSchema),
+  meta: cursorPaginationMetaSchema,
 });
 
 export const localeParamSchema = localeCodeSchema;
