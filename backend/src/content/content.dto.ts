@@ -3,7 +3,6 @@ import { z } from 'zod';
 import {
   accessLevelSchema,
   contentListQuerySchema,
-  contentListResponseSchema,
   contentStatusSchema,
   contentTypeSchema,
   cursorPaginationMetaSchema,
@@ -74,25 +73,3 @@ export const contentPublicListQuerySchema = contentListQuerySchema.extend({
 });
 
 export type ContentPublicListQuery = z.infer<typeof contentPublicListQuerySchema>;
-
-export const teacherPublicSummarySchema = z.object({
-  id: z.uuid(),
-  firstName: z.string(),
-  lastName: z.string(),
-  displayName: z.string(),
-  headline: z.string().nullable(),
-  avatarMediaId: z.uuid().nullable(),
-  followerCount: z.number().int().nonnegative(),
-});
-
-export const teacherPublicProfileSchema = teacherPublicSummarySchema.extend({
-  content: contentListResponseSchema,
-});
-
-export type TeacherPublicProfile = z.infer<typeof teacherPublicProfileSchema>;
-
-export type TeacherPublicSummary = z.infer<typeof teacherPublicSummarySchema>;
-
-export const teachersPublicListResponseSchema = z.object({
-  data: z.array(teacherPublicSummarySchema),
-});

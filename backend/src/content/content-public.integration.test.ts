@@ -13,6 +13,8 @@ import {
   apiErrorEnvelopeSchema,
   contentDetailResponseSchema,
   contentListResponseSchema,
+  teacherPublicProfileSchema,
+  teachersPublicListResponseSchema,
 } from '@knowhub/contracts';
 
 import { AppModule } from '../app.module';
@@ -34,7 +36,6 @@ import {
   type StartedInfraTestContainers,
 } from '../testing/infra-containers';
 import { IntegrationConfigModule } from '../testing/integration-config.module';
-import { teacherPublicProfileSchema } from './content.dto';
 
 const VALID_DOC = {
   type: 'doc',
@@ -354,5 +355,78 @@ describe('Content public reads HTTP (Testcontainers)', () => {
     expect(response.status).toBe(200);
     const profile = teacherPublicProfileSchema.parse(response.body);
     expect(profile.content.data.some((row) => row.slug === 'teacher-public-item')).toBe(true);
+  });
+
+  it('paginates GET /teachers with limit and cursor', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+    }
+
+    async function addVerifiedTeacher(
+      email: string,
+      name: string,
+      followerCount: number,
+    ): Promise<string> {
+      await auth.api.signUpEmail({
+        body: { name, email, password: 'ValidPass123!' } as never,
+        headers: new Headers(),
+      });
+      const signIn = await auth.api.signInEmail({
+        body: { email, password: 'ValidPass123!' },
+        headers: new Headers(),
+      });
+      const session = await auth.api.getSession({
+        headers: new Headers({ authorization: `Bearer ${signIn.token}` }),
+      });
+      const userId = session!.user!.id;
+      const db = createDbClient(process.env['DATABASE_URL']!);
+      await db.db
+        .insert(teacher_profiles)
+        .values({ userId, status: 'verified', followerCount })
+        .onConflictDoUpdate({
+          target: teacher_profiles.userId,
+          set: { status: 'verified', followerCount },
+        });
+      await closeDbClient(db);
+      return userId;
+    }
+
+    const highId = await addVerifiedTeacher('teacher-high@example.com', 'High Followers', 100);
+    const lowId = await addVerifiedTeacher('teacher-low@example.com', 'Low Followers', 1);
+
+    const page1 = await request(app.getHttpServer()).get('/v1/teachers').query({ limit: 1 });
+    expect(page1.status).toBe(200);
+    const parsed1 = teachersPublicListResponseSchema.parse(page1.body);
+    expect(parsed1.data).toHaveLength(1);
+    expect(parsed1.meta.hasMore).toBe(true);
+    expect(parsed1.meta.nextCursor).toBeDefined();
+    expect(parsed1.data[0]?.id).toBe(highId);
+
+    const page2 = await request(app.getHttpServer())
+      .get('/v1/teachers')
+      .query({ limit: 1, cursor: parsed1.meta.nextCursor });
+    expect(page2.status).toBe(200);
+    const parsed2 = teachersPublicListResponseSchema.parse(page2.body);
+    expect(parsed2.data[0]?.id).not.toBe(highId);
+
+    const ids = new Set([parsed1.data[0]?.id, parsed2.data[0]?.id]);
+    expect(ids.has(highId)).toBe(true);
+    expect(ids.has(lowId)).toBe(true);
+  });
+
+  it('returns VALIDATION_FAILED for invalid ?locale= on slug detail', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+    }
+
+    await publishPost({ title: 'Locale check', slug: 'locale-check-post' });
+
+    const response = await request(app.getHttpServer())
+      .get('/v1/content/locale-check-post')
+      .query({ locale: 'fr' });
+    expect(response.status).toBe(400);
+    expect(apiErrorEnvelopeSchema.parse(response.body).error.code).toBe(
+      ErrorCode.VALIDATION_FAILED,
+    );
   });
 });

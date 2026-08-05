@@ -6,6 +6,9 @@ import {
   type ContentListItem,
   type ContentListQuery,
   type LocaleCode,
+  type TeacherPublicProfile,
+  type TeacherPublicSummary,
+  type TeachersPublicListQuery,
 } from '@knowhub/contracts';
 
 import {
@@ -21,11 +24,7 @@ import {
   type ContentItemRow,
   type ContentTranslationRow,
 } from './content.repository';
-import type {
-  ContentPublicListQuery,
-  TeacherPublicProfile,
-  TeacherPublicSummary,
-} from './content.dto';
+import type { ContentPublicListQuery } from './content.dto';
 
 function toIso(value: Date | null): string | null {
   return value === null ? null : value.toISOString();
@@ -323,11 +322,36 @@ export class ContentPublicService {
     };
   }
 
-  async listTeachers(limitRaw: number | undefined): Promise<TeacherPublicSummary[]> {
-    const limit = clampCursorLimit(limitRaw ?? 50);
-    const rows = await this.repository.listVerifiedTeachers(limit);
-    return rows.map((row) => ({
-      id: row.userId as TeacherPublicProfile['id'],
+  async listTeachers(
+    query: TeachersPublicListQuery,
+  ): Promise<CursorPageResult<TeacherPublicSummary>> {
+    const limit = clampCursorLimit(query.limit);
+
+    let after: { followerCount: number; userId: string } | undefined;
+    if (query.cursor !== undefined && query.cursor.trim().length > 0) {
+      const payload = decodeCursor(query.cursor);
+      const followerCountRaw = payload['followerCount'];
+      const userIdRaw = payload['userId'];
+      if (typeof followerCountRaw !== 'number' || typeof userIdRaw !== 'string') {
+        throwContentDomainError(ErrorCode.VALIDATION_FAILED, {
+          fields: [{ path: 'cursor', code: 'INVALID_CURSOR' }],
+        });
+      }
+      if (!Number.isInteger(followerCountRaw) || followerCountRaw < 0) {
+        throwContentDomainError(ErrorCode.VALIDATION_FAILED, {
+          fields: [{ path: 'cursor', code: 'INVALID_CURSOR' }],
+        });
+      }
+      after = { followerCount: followerCountRaw, userId: userIdRaw };
+    }
+
+    const rows = await this.repository.listVerifiedTeachers({
+      limit: limit + 1,
+      after,
+    });
+
+    const items: TeacherPublicSummary[] = rows.map((row) => ({
+      id: row.userId as TeacherPublicSummary['id'],
       firstName: row.firstName,
       lastName: row.lastName,
       displayName: row.displayName,
@@ -335,5 +359,15 @@ export class ContentPublicService {
       avatarMediaId: row.avatarMediaId,
       followerCount: row.followerCount,
     }));
+
+    return buildCursorPage({
+      items,
+      limit,
+      // Keyset: ORDER BY follower_count DESC, user_id DESC (see ContentRepository.listVerifiedTeachers).
+      toCursorPayload: (item) => ({
+        followerCount: item.followerCount,
+        userId: item.id,
+      }),
+    });
   }
 }

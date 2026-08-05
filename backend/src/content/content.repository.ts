@@ -115,6 +115,17 @@ export type VerifiedTeacherRow = {
   displayName: string;
 };
 
+export type ListVerifiedTeachersCursor = {
+  /** Keyset sort key — matches `ORDER BY follower_count DESC, user_id DESC`. */
+  followerCount: number;
+  userId: string;
+};
+
+export type ListVerifiedTeachersParams = {
+  limit: number;
+  after?: ListVerifiedTeachersCursor;
+};
+
 @Injectable()
 export class ContentRepository {
   constructor(@Inject(DRIZZLE) private readonly dbClient: DbClient) {}
@@ -485,7 +496,23 @@ export class ContentRepository {
       .where(eq(content_items.id, contentId));
   }
 
-  async listVerifiedTeachers(limit: number): Promise<VerifiedTeacherRow[]> {
+  async listVerifiedTeachers(params: ListVerifiedTeachersParams): Promise<VerifiedTeacherRow[]> {
+    const baseWhere = eq(teacher_profiles.status, 'verified');
+
+    const cursorWhere =
+      params.after === undefined
+        ? baseWhere
+        : and(
+            baseWhere,
+            or(
+              lt(teacher_profiles.followerCount, params.after.followerCount),
+              and(
+                eq(teacher_profiles.followerCount, params.after.followerCount),
+                lt(teacher_profiles.userId, params.after.userId),
+              ),
+            ),
+          );
+
     const rows = await this.dbClient.db
       .select({
         userId: teacher_profiles.userId,
@@ -499,9 +526,9 @@ export class ContentRepository {
       .from(teacher_profiles)
       .innerJoin(user_profiles, eq(teacher_profiles.userId, user_profiles.userId))
       .innerJoin(auth_user, eq(teacher_profiles.userId, auth_user.id))
-      .where(eq(teacher_profiles.status, 'verified'))
+      .where(cursorWhere)
       .orderBy(desc(teacher_profiles.followerCount), desc(teacher_profiles.userId))
-      .limit(limit);
+      .limit(params.limit);
 
     return rows;
   }

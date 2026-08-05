@@ -74,3 +74,13 @@ export {
   type ContentListQuery,
   type ContentListResponse,
 } from './content.js';
+export {
+  teacherPublicSummarySchema,
+  teachersPublicListQuerySchema,
+  teachersPublicListResponseSchema,
+  teacherPublicProfileSchema,
+  type TeacherPublicSummary,
+  type TeachersPublicListQuery,
+  type TeachersPublicListResponse,
+  type TeacherPublicProfile,
+} from './teachers.js';
