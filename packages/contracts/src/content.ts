@@ -1,0 +1,163 @@
+import { z } from 'zod';
+
+import { cursorPaginationMetaSchema } from './cursor-pagination.js';
+import { localeCodeSchema } from './locale.js';
+
+/**
+ * Content authoring and public-read shapes (docs/05-API.md § Content — public reads and
+ * § Content — authoring; docs/04-DATA-MODEL.md § 4 — Content).
+ *
+ * `bodyJson` (ProseMirror) is the only rich-text input. It is deliberately typed as an
+ * opaque JSON object here — node/mark allow-list validation is a separate concern
+ * (ADR-005) owned by its own validator, not duplicated at the contract layer.
+ */
+
+export const CONTENT_TYPES = ['post', 'video', 'photo_gallery'] as const;
+export const contentTypeSchema = z.enum(CONTENT_TYPES);
+export type ContentType = z.infer<typeof contentTypeSchema>;
+
+export const CONTENT_STATUSES = [
+  'draft',
+  'in_review',
+  'published',
+  'rejected',
+  'archived',
+] as const;
+export const contentStatusSchema = z.enum(CONTENT_STATUSES);
+export type ContentStatus = z.infer<typeof contentStatusSchema>;
+
+export const VIDEO_PROVIDERS = ['youtube', 'vimeo', 'self_hosted'] as const;
+export const videoProviderSchema = z.enum(VIDEO_PROVIDERS);
+export type VideoProvider = z.infer<typeof videoProviderSchema>;
+
+/**
+ * The DB enum (`docs/04-DATA-MODEL.md` § 4) also has `paid`, but monetisation is
+ * modelled, not implemented (§ 10 — Monetisation). `paid` is deliberately absent here —
+ * not forgotten — until price/currency enforcement exists; owner decision 2026-08-05.
+ * Do not add `price`/`currency` to this contract alongside it.
+ */
+export const ACCESS_LEVELS = ['public', 'registered'] as const;
+export const accessLevelSchema = z.enum(ACCESS_LEVELS);
+export type AccessLevel = z.infer<typeof accessLevelSchema>;
+
+/** Opaque ProseMirror document. Structure is validated elsewhere against an allow-list. */
+export const proseMirrorJsonSchema = z.record(z.string(), z.unknown());
+export type ProseMirrorJson = z.infer<typeof proseMirrorJsonSchema>;
+
+/**
+ * `type: 'video'` requires `videoUrl` — it backs the `video_fields_present` CHECK on
+ * `content_items` (docs/04-DATA-MODEL.md § 4). Modelled as a discriminated union so the
+ * requirement is structural, not a refinement. `videoProvider`/`videoId` are never
+ * client-supplied — they are derived server-side by parsing the URL (ADR-004).
+ */
+const createContentSharedFields = {
+  categoryId: z.uuid(),
+  originalLocale: localeCodeSchema,
+  accessLevel: accessLevelSchema.default('public'),
+};
+
+export const createContentRequestSchema = z.discriminatedUnion('type', [
+  z.strictObject({
+    type: z.literal('video'),
+    videoUrl: z.url(),
+    ...createContentSharedFields,
+  }),
+  z.strictObject({
+    type: z.literal('post'),
+    ...createContentSharedFields,
+  }),
+  z.strictObject({
+    type: z.literal('photo_gallery'),
+    ...createContentSharedFields,
+  }),
+]);
+export type CreateContentRequest = z.infer<typeof createContentRequestSchema>;
+
+export const patchContentRequestSchema = z.strictObject({
+  categoryId: z.uuid().optional(),
+  coverMediaId: z.uuid().optional(),
+  videoUrl: z.url().optional(),
+  accessLevel: accessLevelSchema.optional(),
+});
+export type PatchContentRequest = z.infer<typeof patchContentRequestSchema>;
+
+/**
+ * `PUT /content/{id}/translations/{locale}`. `bodyJson` is the only body input — a
+ * request carrying `bodyHtml` is not a recognised field and fails validation (400),
+ * per docs/05-API.md § Content — authoring and ADR-005.
+ */
+export const upsertTranslationRequestSchema = z.strictObject({
+  title: z.string().min(1),
+  slug: z.string().min(1).optional(),
+  summary: z.string().min(1).optional(),
+  bodyJson: proseMirrorJsonSchema,
+});
+export type UpsertTranslationRequest = z.infer<typeof upsertTranslationRequestSchema>;
+
+/**
+ * `GET /content/{slug}` — the resolved translation plus the three-step locale-fallback
+ * outcome (docs/03-ARCHITECTURE.md § Internationalisation). `locale` is the locale
+ * actually served; `translationFallback` is required, never optional, so clients cannot
+ * silently skip the "not available in your language" marker.
+ */
+export const contentDetailResponseSchema = z.object({
+  id: z.uuid(),
+  type: contentTypeSchema,
+  status: contentStatusSchema,
+  categoryId: z.uuid(),
+  authorId: z.uuid(),
+  coverMediaId: z.uuid().nullable(),
+  videoProvider: videoProviderSchema.nullable(),
+  videoUrl: z.url().nullable(),
+  videoId: z.string().nullable(),
+  videoDurationSeconds: z.number().int().nonnegative().nullable(),
+  accessLevel: accessLevelSchema,
+  originalLocale: localeCodeSchema,
+  locale: localeCodeSchema,
+  translationFallback: z.boolean(),
+  title: z.string(),
+  slug: z.string(),
+  summary: z.string().nullable(),
+  bodyHtml: z.string(),
+  readingTimeMinutes: z.number().int().nonnegative().nullable(),
+  viewCount: z.number().int().nonnegative(),
+  publishedAt: z.iso.datetime().nullable(),
+});
+export type ContentDetailResponse = z.infer<typeof contentDetailResponseSchema>;
+
+/** `GET /content` list row — same locale-resolution contract as the detail response. */
+export const contentListItemSchema = z.object({
+  id: z.uuid(),
+  type: contentTypeSchema,
+  categoryId: z.uuid(),
+  authorId: z.uuid(),
+  coverMediaId: z.uuid().nullable(),
+  accessLevel: accessLevelSchema,
+  originalLocale: localeCodeSchema,
+  locale: localeCodeSchema,
+  translationFallback: z.boolean(),
+  title: z.string(),
+  slug: z.string(),
+  summary: z.string().nullable(),
+  readingTimeMinutes: z.number().int().nonnegative().nullable(),
+  viewCount: z.number().int().nonnegative(),
+  publishedAt: z.iso.datetime().nullable(),
+});
+export type ContentListItem = z.infer<typeof contentListItemSchema>;
+
+/** `GET /content` query filters (docs/05-API.md § Content — public reads). */
+export const contentListQuerySchema = z.object({
+  type: contentTypeSchema.optional(),
+  categoryId: z.uuid().optional(),
+  tag: z.string().optional(),
+  authorId: z.uuid().optional(),
+  q: z.string().optional(),
+  locale: localeCodeSchema.optional(),
+});
+export type ContentListQuery = z.infer<typeof contentListQuerySchema>;
+
+export const contentListResponseSchema = z.object({
+  data: z.array(contentListItemSchema),
+  meta: cursorPaginationMetaSchema,
+});
+export type ContentListResponse = z.infer<typeof contentListResponseSchema>;
