@@ -78,29 +78,66 @@ integration test proves an unverified user is blocked from a verified-only route
 Do **not** tick Phase 1 boxes from this section. Only `/phase-done` may tick them after
 the Done-when bar holds.
 
-**On `main` as of 2026-08-05** (task IDs from the Phase 1 `/phase-start` plan): T1
-contracts + i18n; T2 Nest `api`/`worker` + Zod env; T3 Drizzle + enums; T4 better-auth
-with CLI-generated `auth_*`; T5 identity tables + stub `media_assets`; T6 error filter /
-cursors / `Accept-Language`; T8 Redis rate limits; T9 `/health/ready` + Testcontainers
-harness; T13 `web/` SSR shell; T14 `admin/` SPA shell; backend dep pins for Redis /
-BullMQ / Testcontainers.
+**On local `main` as of 2026-08-05 (late)** — task IDs from the Phase 1 `/phase-start`
+plan. GitHub `origin/main` may lag; this machine’s local `main` is the working tip
+(~22 commits ahead of `origin/main` at handoff; **not pushed** — owner asked to merge
+feature work into local `main` only). Stale remote feature branches may still exist
+(`phase-1/t7-*`, `t10-*`, `t11-*`, `t15-*`, `t15b-*`); safe to delete after a push of
+`main` if desired.
 
-**Still open:** T7 `@Public`/`@Auth`/role guards + audit interceptor; T10 `email.send` +
-React Email uz/ru/en; T11 email+password verify/reset/refresh; T15 wire web/admin to
-auth and close Done-when. **T12 Google + Apple OAuth is deferred** until the owner has
-real client secrets.
+**Implemented on local `main` (code present; boxes still unchecked):**
+
+| ID | What |
+| -- | ---- |
+| T1–T6, T8–T9, T13–T14 | Prior foundation (contracts, Nest api/worker, Drizzle, better-auth mount, identity, HTTP envelope, rate limits, health+Testcontainers, web/admin shells) |
+| T7 | `@Public` / `@Auth` / role guards, `req.knowHubUserId`, role grant/revoke → `audit_log` (atomic); `generateId: 'uuid'` |
+| T10 | BullMQ `email.send`; React Email uz/ru/en (`verify-email`, `password-reset`); SMTP→Mailpit or Resend |
+| T11 | Verify/reset via queue; unverified **may** sign in; `@VerifiedEmail` / `GET /v1/users/me/verified-probe` → `403 EMAIL_NOT_VERIFIED`; signup → `user_profiles` + audited `student` role; **no** `jwt()` / no `jwks`; mobile refresh deferred |
+| T15 | web + admin better-auth client (`basePath: '/auth'`), auth screens, i18n auth strings |
+| T15b | Local HTTP sessions: non-prod cookies `SameSite=Lax` + Angular proxy `/auth`+`/v1`; production still `Secure; SameSite=None` |
+| Infra | Redis `maxmemory-policy **noeviction**` (was `allkeys-lru`) |
+| Repo | No Cursor `Co-authored-by` / Made-with trailers; `.husky/commit-msg` strips them; CLI attribution off |
+
+**Still open / deferred:**
+
+- **T12 Google + Apple OAuth** — deferred until real client secrets (owner-locked).
+- **Phase 1 Done-when** — code path exists; owner should exercise manually, then run
+  `/phase-done` (do **not** tick boxes by hand). Decide at close whether T12 stays open,
+  moves later, or blocks phase close.
+- **Production API base URL** for Netlify — apps default to `''` (same-origin / proxy) for
+  local; wire absolute `https://api.knowhub.app` when deploying.
+- **Node:** stack wants `>=24.19 <25`; this laptop may still be on 24.17 (engine warning only).
 
 **Owner decisions (locked):**
 
-1. Stub empty `media_assets` for `user_profiles.avatar_media_id` FK (done in T5).
+1. Stub empty `media_assets` for `user_profiles.avatar_media_id` FK (T5).
 2. Defer T12 OAuth; empty slots in `infra/.env.example` stay empty for now.
-3. Vitest `4.1.10` OK; locales live at `packages/i18n/{uz,ru,en}.json`.
-4. Postgres driver is `pg@8.22.0` (+ `@types/pg@8.20.3`).
-5. GitHub remote is for machine sync; CI workflows stay dormant until Phase 8.
+3. Vitest `4.1.10`; locales at `packages/i18n/{uz,ru,en}.json`.
+4. Postgres driver `pg@8.22.0` (+ `@types/pg@8.20.3`).
+5. GitHub remote for machine sync; CI dormant until Phase 8.
+6. T10 pins: `nodemailer@9.0.4`, `@types/nodemailer@8.0.1`, `react@19.2.8`,
+   `react-dom@19.2.8`, `@types/react@19.2.18`, `@react-email/components@1.0.12`,
+   `@react-email/render@2.1.0`; waive `@nestjs/bullmq` peer vs `bullmq@6.0.6`.
+7. T11: unverified sessions allowed (1A); no `jwt()` (2A); refresh/JWT deferred (4A).
+8. T15: `better-auth@1.6.25` on web + admin.
+9. Local cookies Option A: Lax + proxy in non-prod; prod unchanged.
+10. Merge feature branches to **local** `main` with `--no-ff`; do not rely on GitHub merge
+    for gating until Phase 8.
 
-**Open escalations (block T10):** pin or waive `nodemailer` + `@types/nodemailer`;
-`react` / `react-dom` / `@types/react`; `@react-email/components` + `@react-email/render`.
-Optional: reconcile `@nestjs/bullmq@11.0.4` peer range with stack `bullmq@6.0.6`.
+**Next session — suggested order:**
+
+1. Start Docker → `pnpm --filter @knowhub/i18n build` → `pnpm dev:infra` → migrate if
+   needed → API + worker → `pnpm --filter web dev` / `admin dev`.
+2. Manual Done-when: register → Mailpit `:8025` → verify → sign-in → uz/ru/en → refresh
+   on web `:4200` and admin `:4201`.
+3. If bar holds: `/phase-done` (ticks boxes + phase log). Else fix gaps only.
+4. Optional: `git push origin main` when owner wants remotes synced; prune stale
+   `origin/phase-1/*` branches.
+
+**Local run reminders:** Mailpit UI `http://localhost:8025`. After i18n JSON edits,
+rebuild `@knowhub/i18n`. Vite must not prebundle `@knowhub/i18n` (already excluded in
+`angular.json`). If locale import errors return, clear `web/.angular/cache` and
+`admin/.angular/cache`.
 
 ---
 
