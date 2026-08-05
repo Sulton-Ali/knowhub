@@ -18,6 +18,20 @@ describe('generateSlug', () => {
     expect(generateSlug('Oʻzbekiston')).toBe(generateSlug('Oʼzbekiston'));
   });
 
+  it('transliterates Uzbek-specific Cyrillic letters (Ў, Қ, Ғ, Ҳ) instead of dropping them', () => {
+    expect(generateSlug('Ғалаба')).toBe('galaba');
+    expect(generateSlug('Қишлоқ')).toBe('qishloq');
+    expect(generateSlug('Тўй')).toBe('toy');
+    expect(generateSlug('Ўзбекистон')).toBe('ozbekiston');
+  });
+
+  it('produces the same slug for the Cyrillic and Latin spelling of the same Uzbek word', () => {
+    expect(generateSlug('Ғалаба')).toBe(generateSlug('Gʻalaba'));
+    expect(generateSlug('Қишлоқ')).toBe(generateSlug('Qishloq'));
+    expect(generateSlug('Тўй')).toBe(generateSlug('Toʻy'));
+    expect(generateSlug('Ўзбекистон')).toBe(generateSlug('Oʻzbekiston'));
+  });
+
   it('falls back to a deterministic hash-based slug for a punctuation-only title', () => {
     const slug = generateSlug('!!!');
     expect(slug).toMatch(/^untitled-[0-9a-f]{8}$/);
