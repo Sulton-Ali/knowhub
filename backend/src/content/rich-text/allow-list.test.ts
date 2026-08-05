@@ -51,10 +51,15 @@ describe('allow-list', () => {
     expect(src!('data:text/html,<script>alert(1)</script>')).toBe(ATTR_INVALID);
   });
 
-  it('rejects non-http(s) schemes for link href', () => {
+  it('accepts http(s) and mailto for link href; rejects other schemes', () => {
     const { href } = MARK_ALLOW_LIST['link']!.attrs;
     expect(href!('https://example.com')).toBe('https://example.com/');
+    expect(href!('mailto:teacher@example.com')).toBe('mailto:teacher@example.com');
+    expect(href!('mailto:a@b.c?subject=Hi')).toBe('mailto:a@b.c?subject=Hi');
     expect(href!('javascript:alert(document.cookie)')).toBe(ATTR_INVALID);
+    expect(href!('data:text/html,<script>alert(1)</script>')).toBe(ATTR_INVALID);
+    expect(href!('mailto:')).toBe(ATTR_INVALID);
+    expect(href!('mailto:?')).toBe(ATTR_INVALID);
   });
 
   it('rejects a code language outside the safe character set', () => {
@@ -97,6 +102,24 @@ describe('allow-list', () => {
 
     it('rejects a bare double-slash root (not a valid site-relative path)', () => {
       expect(check('//')).toBe(ATTR_INVALID);
+    });
+
+    it('accepts mailto and normalises via the URL parser', () => {
+      expect(check('mailto:teacher@example.com')).toBe('mailto:teacher@example.com');
+      expect(check('mailto:a@b.c?subject=Hi')).toBe('mailto:a@b.c?subject=Hi');
+    });
+
+    it('rejects malformed or dangerous mailto values', () => {
+      expect(check('mailto:')).toBe(ATTR_INVALID);
+      expect(check('mailto:?')).toBe(ATTR_INVALID);
+      expect(check('mailto:foo\u0000bar@x.com')).toBe(ATTR_INVALID);
+    });
+
+    it('still rejects javascript and data schemes', () => {
+      expect(check('javascript:alert(1)')).toBe(ATTR_INVALID);
+      expect(check('data:text/html,evil')).toBe(ATTR_INVALID);
+      expect(check('vbscript:msgbox(1)')).toBe(ATTR_INVALID);
+      expect(check('file:///etc/passwd')).toBe(ATTR_INVALID);
     });
   });
 });

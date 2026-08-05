@@ -75,9 +75,11 @@ function isSiteRelativePath(value: string): boolean {
 }
 
 /**
- * `http:`/`https:` only, and only as an **absolute** URL with a non-empty host and no
- * embedded userinfo (`user:pw@host` is a classic phishing/obfuscation vector) — or a
- * site-relative path. `javascript:`, `data:`, `vbscript:`, `file:`, a protocol-relative
+ * `http:`/`https:`/`mailto:` only, and only as an **absolute** URL — or a site-relative
+ * path. For `http:`/`https:` the host must be non-empty and must not carry embedded
+ * userinfo (`user:pw@host` is a classic phishing/obfuscation vector). For `mailto:` the
+ * address (pathname) or query must be non-empty; control characters in the raw input are
+ * rejected. `javascript:`, `data:`, `vbscript:`, `file:`, a protocol-relative
  * `//host/...`, and a bare `user:pw@host` are all rejected.
  *
  * Absolute URLs are parsed with **no base**, so a scheme-less value (`evil.example`,
@@ -97,6 +99,17 @@ const isSafeUrl: AttrValidator = (value: unknown): unknown => {
     parsed = new URL(value);
   } catch {
     return ATTR_INVALID;
+  }
+  if (parsed.protocol === 'mailto:') {
+    if (CONTROL_CHARS_PATTERN.test(value)) {
+      return ATTR_INVALID;
+    }
+    const hasAddress = parsed.pathname.length > 0;
+    const hasQuery = parsed.search.length > 1;
+    if (!hasAddress && !hasQuery) {
+      return ATTR_INVALID;
+    }
+    return parsed.href;
   }
   if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
     return ATTR_INVALID;
