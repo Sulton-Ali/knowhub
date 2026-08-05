@@ -156,6 +156,13 @@ describe('allow-list', () => {
       expect(check('mailto:a@b.c?subject=x%00y')).toBe(ATTR_INVALID);
     });
 
+    it('rejects percent-encoded control characters in mailto address', () => {
+      expect(check('mailto:a%0abcc:evil@x.com')).toBe(ATTR_INVALID);
+      expect(check('mailto:a%0d%0abcc:evil@x.com')).toBe(ATTR_INVALID);
+      expect(check('mailto:a%00b@c.com')).toBe(ATTR_INVALID);
+      expect(check('mailto:teacher@example.com')).toBe('mailto:teacher@example.com');
+    });
+
     it('accepts mailto with subject and body query params', () => {
       expect(check('mailto:a@b.c?subject=Hi&body=Hello')).toBe('mailto:a@b.c?subject=Hi&body=Hello');
     });
