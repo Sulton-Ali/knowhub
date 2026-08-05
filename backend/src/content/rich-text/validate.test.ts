@@ -232,4 +232,222 @@ describe('validateRichText', () => {
     expect(() => validateRichText(doc)).toThrow(RichTextValidationError);
     expect(Date.now() - start).toBeLessThan(1000);
   });
+
+  // --- C1/C2: prototype-chain property access must never let a magic key through --------
+  describe('prototype-named node types and attributes (C1, C2)', () => {
+    const MAGIC_KEYS = [
+      'constructor',
+      '__proto__',
+      'toString',
+      'hasOwnProperty',
+      'valueOf',
+      'isPrototypeOf',
+      'propertyIsEnumerable',
+      'toLocaleString',
+    ];
+
+    it.each(MAGIC_KEYS)(
+      'rejects a node type of %s with RichTextValidationError, not a TypeError',
+      (type) => {
+        const doc = { type: 'doc', content: [{ type }] };
+        let caught: unknown;
+        try {
+          validateRichText(doc);
+        } catch (error) {
+          caught = error;
+        }
+        expect(caught).toBeInstanceOf(RichTextValidationError);
+        expect(caught).not.toBeInstanceOf(TypeError);
+      },
+    );
+
+    it.each(MAGIC_KEYS)(
+      'rejects an attribute named %s on an allowed node, and drops it from nothing (it never validates)',
+      (key) => {
+        const doc = {
+          type: 'doc',
+          content: [
+            { type: 'paragraph', attrs: { [key]: 'x' }, content: [{ type: 'text', text: 'x' }] },
+          ],
+        };
+        let caught: unknown;
+        try {
+          validateRichText(doc);
+        } catch (error) {
+          caught = error;
+        }
+        expect(caught).toBeInstanceOf(RichTextValidationError);
+        expect(caught).not.toBeInstanceOf(TypeError);
+      },
+    );
+
+    it.each(MAGIC_KEYS)(
+      'rejects a mark type of %s with RichTextValidationError, not a TypeError',
+      (type) => {
+        const doc = {
+          type: 'doc',
+          content: [
+            { type: 'paragraph', content: [{ type: 'text', text: 'x', marks: [{ type }] }] },
+          ],
+        };
+        let caught: unknown;
+        try {
+          validateRichText(doc);
+        } catch (error) {
+          caught = error;
+        }
+        expect(caught).toBeInstanceOf(RichTextValidationError);
+        expect(caught).not.toBeInstanceOf(TypeError);
+      },
+    );
+
+    it('does not crash validating a document where every node type is prototype-named', () => {
+      // Reproduces the exact C1 crash: NODE_ALLOW_LIST['constructor'] is a truthy
+      // inherited function, so `if (!spec)` used to pass straight through to
+      // `validateAttrs(..., spec.attrs, ...)` with `spec.attrs === undefined`.
+      const doc = { type: 'doc', content: [{ type: 'constructor' }] };
+      expect(() => validateRichText(doc)).toThrow(RichTextValidationError);
+    });
+  });
+
+  // --- M3: content model — a node may only contain what its allow-list entry permits ----
+  describe('content model (M3)', () => {
+    it('rejects a doc nested inside a doc', () => {
+      const doc = {
+        type: 'doc',
+        content: [{ type: 'doc', content: [{ type: 'paragraph', content: [] }] }],
+      };
+      expect(() => validateRichText(doc)).toThrow(RichTextValidationError);
+    });
+
+    it('rejects content on a leaf node (hardBreak)', () => {
+      const doc = {
+        type: 'doc',
+        content: [
+          {
+            type: 'paragraph',
+            content: [{ type: 'hardBreak', content: [{ type: 'text', text: 'hidden' }] }],
+          },
+        ],
+      };
+      expect(() => validateRichText(doc)).toThrow(RichTextValidationError);
+    });
+
+    it('rejects content on a leaf node (image)', () => {
+      const doc = {
+        type: 'doc',
+        content: [
+          {
+            type: 'image',
+            attrs: { src: 'https://cdn.knowhub.app/x.png' },
+            content: [{ type: 'text', text: 'hidden' }],
+          },
+        ],
+      };
+      expect(() => validateRichText(doc)).toThrow(RichTextValidationError);
+    });
+
+    it('rejects a block node (paragraph) inside inline content (heading)', () => {
+      const doc = {
+        type: 'doc',
+        content: [
+          {
+            type: 'heading',
+            attrs: { level: 2 },
+            content: [{ type: 'paragraph', content: [{ type: 'text', text: 'x' }] }],
+          },
+        ],
+      };
+      expect(() => validateRichText(doc)).toThrow(RichTextValidationError);
+    });
+
+    it('rejects a paragraph directly inside a bulletList (must go through listItem)', () => {
+      const doc = {
+        type: 'doc',
+        content: [
+          {
+            type: 'bulletList',
+            content: [{ type: 'paragraph', content: [{ type: 'text', text: 'x' }] }],
+          },
+        ],
+      };
+      expect(() => validateRichText(doc)).toThrow(RichTextValidationError);
+    });
+  });
+
+  // --- M4: duplicate mark types are rejected, not silently last-wins -------------------
+  it('rejects two marks of the same type on one text node', () => {
+    const doc = {
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          content: [
+            {
+              type: 'text',
+              text: 'x',
+              marks: [
+                { type: 'link', attrs: { href: 'https://a.example' } },
+                { type: 'link', attrs: { href: 'https://b.example' } },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    expect(() => validateRichText(doc)).toThrow(RichTextValidationError);
+  });
+
+  // --- Bounds (minor) --------------------------------------------------------------------
+  describe('bounds', () => {
+    it('rejects a single text node over the length cap', () => {
+      const doc = {
+        type: 'doc',
+        content: [{ type: 'paragraph', content: [{ type: 'text', text: 'a'.repeat(20_001) }] }],
+      };
+      expect(() => validateRichText(doc)).toThrow(RichTextValidationError);
+    });
+
+    it('accepts a single text node right at the length cap', () => {
+      const doc = {
+        type: 'doc',
+        content: [{ type: 'paragraph', content: [{ type: 'text', text: 'a'.repeat(20_000) }] }],
+      };
+      expect(() => validateRichText(doc)).not.toThrow();
+    });
+
+    it('rejects cumulative text across many nodes over the total cap', () => {
+      const content = Array.from({ length: 40 }, () => ({
+        type: 'paragraph',
+        content: [{ type: 'text', text: 'a'.repeat(20_000) }],
+      }));
+      const doc = { type: 'doc', content };
+      expect(() => validateRichText(doc)).toThrow(RichTextValidationError);
+    });
+
+    it('rejects an oversized marks array on one text node', () => {
+      const doc = {
+        type: 'doc',
+        content: [
+          {
+            type: 'paragraph',
+            content: [
+              {
+                type: 'text',
+                text: 'x',
+                // Distinct-ish types so this cannot also be caught by the duplicate check —
+                // it is the array-length bound that must reject this.
+                marks: Array.from({ length: 200_000 }, (_, i) => ({
+                  type: i % 2 === 0 ? 'bold' : 'italic',
+                })),
+              },
+            ],
+          },
+        ],
+      };
+      const start = Date.now();
+      expect(() => validateRichText(doc)).toThrow(RichTextValidationError);
+      expect(Date.now() - start).toBeLessThan(1000);
+    });
+  });
 });
