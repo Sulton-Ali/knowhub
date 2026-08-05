@@ -40,6 +40,18 @@ pnpm --filter admin dev              # → :4201
 pnpm --filter mobile start           # Expo
 ```
 
+**Live DB tests (optional, not in `pnpm verify`).** Some backend suites (`*.live.test.ts`)
+assert the migrated Compose Postgres schema (auth tables, enums, identity tables). They
+skip unless `KNOWHUB_LIVE_DB=1`. After `pnpm dev:infra` and `pnpm --filter backend
+db:migrate`, run:
+
+```bash
+pnpm verify:live   # KNOWHUB_LIVE_DB=1, DATABASE_URL from env or infra/.env
+```
+
+`pnpm verify` stays Docker-free and does not run these files. Use `verify:live` when you
+change Drizzle schema or migrations and want confidence against your local Compose database.
+
 Local HTTP auth: Angular dev servers proxy `/auth` API calls and `/v1` to `:3000` so
 session cookies stay same-origin (`SameSite=Lax`, not `Secure`); GET/HEAD of the
 Angular auth screens (`/auth/sign-in`, `/auth/sign-up`, etc.) are not proxied.
@@ -197,13 +209,11 @@ locally, and `pnpm verify` must not drift into checking less than the workflow d
 
 ```bash
 pnpm verify     # format:check → lint → typecheck → test → scripts/guards.sh
-pnpm verify:live   # same pipeline, but integration tests that need live Postgres/Redis/Meilisearch (Testcontainers)
 ```
 
-**Live-database integration tests are not part of `pnpm verify`.** They run only via
-`pnpm verify:live` (and, from Phase 8 onward, in CI’s integration job). The default gate
-must stay fast and runnable without Docker; agents and hooks treat a green `pnpm verify` as
-merge-ready for day-to-day work.
+Live Compose schema tests (`KNOWHUB_LIVE_DB`-gated `*.live.test.ts` suites) are **not**
+part of this gate. Run `pnpm verify:live` after infra is up and migrations are applied
+(see § Local development).
 
 Green before any branch is merged. No exceptions, and no merging "just this once" with a
 red gate — a gate that is skipped once stops being a gate.
