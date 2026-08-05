@@ -38,6 +38,6 @@ describe.skipIf(!runLiveDb)('auth_* tables (live Compose)', () => {
       ORDER BY tablename
     `);
 
-    expect(result.rows.map((row) => row.tablename)).toEqual([...authTables]);
+    expect(result.rows.map((row) => row.tablename)).toEqual([...authTables].sort());
   });
 });
