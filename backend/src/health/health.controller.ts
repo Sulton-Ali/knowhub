@@ -1,6 +1,7 @@
 import { Controller, Get } from '@nestjs/common';
 import { HealthCheck, HealthCheckService } from '@nestjs/terminus';
 
+import { Public } from '../auth/decorators/public.decorator';
 import { MinioHealthIndicator } from './minio.health-indicator';
 import { PostgresHealthIndicator } from './postgres.health-indicator';
 import { RedisHealthIndicator } from './redis.health-indicator';
@@ -14,6 +15,7 @@ export class HealthController {
     private readonly minio: MinioHealthIndicator,
   ) {}
 
+  @Public()
   @Get('live')
   @HealthCheck()
   live() {
@@ -25,6 +27,7 @@ export class HealthController {
     ]);
   }
 
+  @Public()
   @Get('ready')
   @HealthCheck()
   ready() {

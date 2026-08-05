@@ -1,13 +1,24 @@
 import { Module } from '@nestjs/common';
 
 import { AppConfigModule } from './config/app-config.module';
+import { AuditModule } from './audit/audit.module';
 import { AuthModule } from './auth/auth.module';
 import { DbModule } from './db/db.module';
 import { HealthModule } from './health/health.module';
 import { HttpModule } from './http/http.module';
 import { RateLimitModule } from './rate-limit/rate-limit.module';
+import { UsersModule } from './users/users.module';
 
 @Module({
-  imports: [AppConfigModule, DbModule, HealthModule, HttpModule, RateLimitModule, AuthModule],
+  imports: [
+    AppConfigModule,
+    DbModule,
+    HealthModule,
+    HttpModule,
+    AuthModule,
+    AuditModule,
+    UsersModule,
+    RateLimitModule,
+  ],
 })
 export class AppModule {}
