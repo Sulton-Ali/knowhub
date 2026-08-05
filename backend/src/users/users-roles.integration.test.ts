@@ -106,10 +106,26 @@ describe('UsersRolesService (Testcontainers)', () => {
     }
 
     const client = createDbClient(process.env['DATABASE_URL']!);
-    const auth = createBetterAuth(client.db, {
-      betterAuthSecret: process.env['BETTER_AUTH_SECRET']!,
-      betterAuthUrl: process.env['BETTER_AUTH_URL']!,
-    });
+    const auth = createBetterAuth(
+      client.db,
+      {
+        betterAuthSecret: process.env['BETTER_AUTH_SECRET']!,
+        betterAuthUrl: process.env['BETTER_AUTH_URL']!,
+        nodeEnv: 'test',
+        accessTokenTtl: process.env['ACCESS_TOKEN_TTL']!,
+        refreshTokenTtl: process.env['REFRESH_TOKEN_TTL']!,
+        corsOrigins: process.env['CORS_ORIGINS']!.split(','),
+      },
+      {
+        emailQueue: {
+          enqueueVerificationEmail: async () => {},
+          enqueuePasswordResetEmail: async () => {},
+        },
+        signupProvisioning: {
+          provisionOnSignup: async () => {},
+        },
+      },
+    );
 
     const signUp = await auth.api.signUpEmail({
       body: {

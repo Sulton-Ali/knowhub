@@ -1,8 +1,10 @@
 import { Test } from '@nestjs/testing';
 import { ConfigModule } from '@nestjs/config';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { parseEnv, validEnvFixture } from '../config/env.schema';
+import { EmailQueueService } from '../notifications/email-queue.service';
+import { UsersSignupProvisioningService } from '../users/users-signup-provisioning.service';
 import { BETTER_AUTH } from './auth.constants';
 import { AuthModule } from './auth.module';
 
@@ -20,7 +22,16 @@ describe('AuthModule', () => {
         }),
         AuthModule,
       ],
-    }).compile();
+    })
+      .overrideProvider(EmailQueueService)
+      .useValue({
+        enqueue: vi.fn().mockResolvedValue('job-1'),
+      })
+      .overrideProvider(UsersSignupProvisioningService)
+      .useValue({
+        provisionOnSignup: vi.fn(),
+      })
+      .compile();
 
     const auth = moduleRef.get(BETTER_AUTH);
     expect(auth).toBeDefined();
