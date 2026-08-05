@@ -8,6 +8,63 @@
       "en": "English"
     }
   },
+  "auth": {
+    "signIn": {
+      "title": "Вход",
+      "email": "Email",
+      "password": "Пароль",
+      "submit": "Войти",
+      "noAccount": "Нет аккаунта?",
+      "signUpLink": "Зарегистрироваться",
+      "forgotPassword": "Забыли пароль?"
+    },
+    "signUp": {
+      "title": "Регистрация",
+      "firstName": "Имя",
+      "lastName": "Фамилия",
+      "dateOfBirth": "Дата рождения (необязательно)",
+      "email": "Email",
+      "password": "Пароль",
+      "submit": "Зарегистрироваться",
+      "hasAccount": "Уже есть аккаунт?",
+      "signInLink": "Войти",
+      "success": "Проверьте почту, чтобы подтвердить email."
+    },
+    "signOut": "Выйти",
+    "verifyEmail": {
+      "title": "Подтверждение email",
+      "pending": "Подтверждаем email…",
+      "success": "Email подтверждён. Можно войти.",
+      "missingToken": "Ссылка недействительна или устарела."
+    },
+    "forgotPassword": {
+      "title": "Сброс пароля",
+      "email": "Email",
+      "submit": "Отправить ссылку",
+      "success": "Если email есть в системе, мы отправили ссылку."
+    },
+    "resetPassword": {
+      "title": "Новый пароль",
+      "newPassword": "Новый пароль",
+      "submit": "Обновить пароль",
+      "success": "Пароль обновлён. Можно войти.",
+      "missingToken": "Ссылка недействительна или устарела."
+    },
+    "status": {
+      "signedInAs": "Вы вошли как {{email}}",
+      "signIn": "Войти",
+      "signUp": "Регистрация"
+    }
+  },
+  "authErrors": {
+    "INVALID_EMAIL_OR_PASSWORD": "Неверный email или пароль.",
+    "USER_ALREADY_EXISTS": "Аккаунт с этим email уже существует.",
+    "EMAIL_NOT_VERIFIED": "Email не подтверждён.",
+    "INVALID_TOKEN": "Ссылка недействительна или устарела.",
+    "VALIDATION_FAILED": "Данные запроса неверны.",
+    "RATE_LIMITED": "Слишком много запросов. Подождите.",
+    "INTERNAL_ERROR": "Что-то пошло не так. Попробуйте снова."
+  },
   "errors": {
     "VALIDATION_FAILED": "Данные запроса неверны.",
     "INVALID_RICH_TEXT": "Формат текста не разрешён.",

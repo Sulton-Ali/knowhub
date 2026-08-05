@@ -8,6 +8,63 @@
       "en": "English"
     }
   },
+  "auth": {
+    "signIn": {
+      "title": "Kirish",
+      "email": "Email",
+      "password": "Parol",
+      "submit": "Kirish",
+      "noAccount": "Hisobingiz yoʻqmi?",
+      "signUpLink": "Roʻyxatdan oʻting",
+      "forgotPassword": "Parolni unutdingizmi?"
+    },
+    "signUp": {
+      "title": "Roʻyxatdan oʻtish",
+      "firstName": "Ism",
+      "lastName": "Familiya",
+      "dateOfBirth": "Tugʻilgan sana (ixtiyoriy)",
+      "email": "Email",
+      "password": "Parol",
+      "submit": "Roʻyxatdan oʻtish",
+      "hasAccount": "Allaqachon hisobingiz bormi?",
+      "signInLink": "Kirish",
+      "success": "Email manzilingizni tasdiqlash uchun pochtangizni tekshiring."
+    },
+    "signOut": "Chiqish",
+    "verifyEmail": {
+      "title": "Emailni tasdiqlash",
+      "pending": "Email tasdiqlanmoqda…",
+      "success": "Email tasdiqlandi. Endi tizimga kirishingiz mumkin.",
+      "missingToken": "Tasdiqlash havolasi notoʻgʻri yoki muddati tugagan."
+    },
+    "forgotPassword": {
+      "title": "Parolni tiklash",
+      "email": "Email",
+      "submit": "Tiklash havolasini yuborish",
+      "success": "Agar bunday email mavjud boʻlsa, tiklash havolasi yuborildi."
+    },
+    "resetPassword": {
+      "title": "Yangi parol",
+      "newPassword": "Yangi parol",
+      "submit": "Parolni yangilash",
+      "success": "Parol yangilandi. Endi tizimga kirishingiz mumkin.",
+      "missingToken": "Tiklash havolasi notoʻgʻri yoki muddati tugagan."
+    },
+    "status": {
+      "signedInAs": "{{email}} sifatida kirdingiz",
+      "signIn": "Kirish",
+      "signUp": "Roʻyxatdan oʻtish"
+    }
+  },
+  "authErrors": {
+    "INVALID_EMAIL_OR_PASSWORD": "Email yoki parol notoʻgʻri.",
+    "USER_ALREADY_EXISTS": "Bu email bilan hisob allaqachon mavjud.",
+    "EMAIL_NOT_VERIFIED": "Email tasdiqlanmagan.",
+    "INVALID_TOKEN": "Havola notoʻgʻri yoki muddati tugagan.",
+    "VALIDATION_FAILED": "Soʻrov maʼlumotlari notoʻgʻri.",
+    "RATE_LIMITED": "Juda koʻp soʻrov. Biroz kuting.",
+    "INTERNAL_ERROR": "Xatolik yuz berdi. Qayta urinib koʻring."
+  },
   "errors": {
     "VALIDATION_FAILED": "Soʻrov maʼlumotlari notoʻgʻri.",
     "INVALID_RICH_TEXT": "Matn formati ruxsat etilmagan.",

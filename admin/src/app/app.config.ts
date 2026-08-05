@@ -7,6 +7,7 @@ import { provideAnimationsAsync } from '@angular/platform-browser/animations/asy
 import { provideRouter } from '@angular/router';
 
 import { provideKnowhubI18n } from './i18n/provide-knowhub-i18n';
+import { provideKnowhubAuth } from './auth/provide-knowhub-auth';
 import { routes } from './app.routes';
 
 export const appConfig: ApplicationConfig = {
@@ -16,5 +17,6 @@ export const appConfig: ApplicationConfig = {
     provideRouter(routes),
     provideAnimationsAsync(),
     ...provideKnowhubI18n(),
+    ...provideKnowhubAuth(),
   ],
 };

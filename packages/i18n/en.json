@@ -8,6 +8,63 @@
       "en": "English"
     }
   },
+  "auth": {
+    "signIn": {
+      "title": "Sign in",
+      "email": "Email",
+      "password": "Password",
+      "submit": "Sign in",
+      "noAccount": "No account yet?",
+      "signUpLink": "Create one",
+      "forgotPassword": "Forgot password?"
+    },
+    "signUp": {
+      "title": "Create account",
+      "firstName": "First name",
+      "lastName": "Last name",
+      "dateOfBirth": "Date of birth (optional)",
+      "email": "Email",
+      "password": "Password",
+      "submit": "Register",
+      "hasAccount": "Already have an account?",
+      "signInLink": "Sign in",
+      "success": "Check your email to verify your address."
+    },
+    "signOut": "Sign out",
+    "verifyEmail": {
+      "title": "Verify email",
+      "pending": "Confirming your email…",
+      "success": "Email verified. You can sign in now.",
+      "missingToken": "Verification link is invalid or expired."
+    },
+    "forgotPassword": {
+      "title": "Reset password",
+      "email": "Email",
+      "submit": "Send reset link",
+      "success": "If that email exists, we sent a reset link."
+    },
+    "resetPassword": {
+      "title": "Choose a new password",
+      "newPassword": "New password",
+      "submit": "Update password",
+      "success": "Password updated. You can sign in now.",
+      "missingToken": "Reset link is invalid or expired."
+    },
+    "status": {
+      "signedInAs": "Signed in as {{email}}",
+      "signIn": "Sign in",
+      "signUp": "Register"
+    }
+  },
+  "authErrors": {
+    "INVALID_EMAIL_OR_PASSWORD": "Email or password is incorrect.",
+    "USER_ALREADY_EXISTS": "An account with this email already exists.",
+    "EMAIL_NOT_VERIFIED": "Email is not verified.",
+    "INVALID_TOKEN": "This link is invalid or expired.",
+    "VALIDATION_FAILED": "The request data is invalid.",
+    "RATE_LIMITED": "Too many requests. Please wait.",
+    "INTERNAL_ERROR": "Something went wrong. Please try again."
+  },
   "errors": {
     "VALIDATION_FAILED": "The request data is invalid.",
     "INVALID_RICH_TEXT": "Text format is not allowed.",

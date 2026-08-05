@@ -7,6 +7,7 @@ import { provideClientHydration } from '@angular/platform-browser';
 import { provideRouter } from '@angular/router';
 
 import { provideKnowhubI18n } from './i18n/provide-knowhub-i18n';
+import { provideKnowhubAuth } from './auth/provide-knowhub-auth';
 import { routes } from './app.routes';
 
 export const appConfig: ApplicationConfig = {
@@ -16,5 +17,6 @@ export const appConfig: ApplicationConfig = {
     provideRouter(routes),
     provideClientHydration(),
     ...provideKnowhubI18n(),
+    ...provideKnowhubAuth(),
   ],
 };
