@@ -110,12 +110,8 @@
           "name": "auth_account_user_id_auth_user_id_fk",
           "tableFrom": "auth_account",
           "tableTo": "auth_user",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -202,12 +198,8 @@
           "name": "auth_session_user_id_auth_user_id_fk",
           "tableFrom": "auth_session",
           "tableTo": "auth_user",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -217,9 +209,7 @@
         "auth_session_token_unique": {
           "name": "auth_session_token_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "token"
-          ]
+          "columns": ["token"]
         }
       },
       "policies": {},
@@ -283,9 +273,7 @@
         "auth_user_email_unique": {
           "name": "auth_user_email_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "email"
-          ]
+          "columns": ["email"]
         }
       },
       "policies": {},
@@ -446,12 +434,8 @@
           "name": "media_assets_owner_id_auth_user_id_fk",
           "tableFrom": "media_assets",
           "tableTo": "auth_user",
-          "columnsFrom": [
-            "owner_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["owner_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -461,9 +445,7 @@
         "media_assets_object_key_unique": {
           "name": "media_assets_object_key_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "object_key"
-          ]
+          "columns": ["object_key"]
         }
       },
       "policies": {},
@@ -535,12 +517,8 @@
           "name": "media_variants_media_id_media_assets_id_fk",
           "tableFrom": "media_variants",
           "tableTo": "media_assets",
-          "columnsFrom": [
-            "media_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["media_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -550,11 +528,7 @@
         "media_variants_media_id_label_format_unique": {
           "name": "media_variants_media_id_label_format_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "media_id",
-            "label",
-            "format"
-          ]
+          "columns": ["media_id", "label", "format"]
         }
       },
       "policies": {},
@@ -676,12 +650,8 @@
           "name": "audit_log_actor_id_auth_user_id_fk",
           "tableFrom": "audit_log",
           "tableTo": "auth_user",
-          "columnsFrom": [
-            "actor_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["actor_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         }
@@ -785,12 +755,8 @@
           "name": "teacher_applications_user_id_auth_user_id_fk",
           "tableFrom": "teacher_applications",
           "tableTo": "auth_user",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -798,12 +764,8 @@
           "name": "teacher_applications_reviewed_by_auth_user_id_fk",
           "tableFrom": "teacher_applications",
           "tableTo": "auth_user",
-          "columnsFrom": [
-            "reviewed_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["reviewed_by"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -903,12 +865,8 @@
           "name": "teacher_profiles_user_id_auth_user_id_fk",
           "tableFrom": "teacher_profiles",
           "tableTo": "auth_user",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -916,12 +874,8 @@
           "name": "teacher_profiles_verified_by_auth_user_id_fk",
           "tableFrom": "teacher_profiles",
           "tableTo": "auth_user",
-          "columnsFrom": [
-            "verified_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["verified_by"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -1016,12 +970,8 @@
           "name": "user_profiles_user_id_auth_user_id_fk",
           "tableFrom": "user_profiles",
           "tableTo": "auth_user",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -1029,12 +979,8 @@
           "name": "user_profiles_avatar_media_id_media_assets_id_fk",
           "tableFrom": "user_profiles",
           "tableTo": "media_assets",
-          "columnsFrom": [
-            "avatar_media_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["avatar_media_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         }
@@ -1087,12 +1033,8 @@
           "name": "user_roles_user_id_auth_user_id_fk",
           "tableFrom": "user_roles",
           "tableTo": "auth_user",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -1100,12 +1042,8 @@
           "name": "user_roles_granted_by_auth_user_id_fk",
           "tableFrom": "user_roles",
           "tableTo": "auth_user",
-          "columnsFrom": [
-            "granted_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["granted_by"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -1113,10 +1051,7 @@
       "compositePrimaryKeys": {
         "user_roles_user_id_role_pk": {
           "name": "user_roles_user_id_role_pk",
-          "columns": [
-            "user_id",
-            "role"
-          ]
+          "columns": ["user_id", "role"]
         }
       },
       "uniqueConstraints": {},
@@ -1181,12 +1116,8 @@
           "name": "categories_parent_id_categories_id_fk",
           "tableFrom": "categories",
           "tableTo": "categories",
-          "columnsFrom": [
-            "parent_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["parent_id"],
+          "columnsTo": ["id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         }
@@ -1196,9 +1127,7 @@
         "categories_slug_unique": {
           "name": "categories_slug_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "slug"
-          ]
+          "columns": ["slug"]
         }
       },
       "policies": {},
@@ -1246,12 +1175,8 @@
           "name": "category_translations_category_id_categories_id_fk",
           "tableFrom": "category_translations",
           "tableTo": "categories",
-          "columnsFrom": [
-            "category_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["category_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -1259,10 +1184,7 @@
       "compositePrimaryKeys": {
         "category_translations_category_id_locale_pk": {
           "name": "category_translations_category_id_locale_pk",
-          "columns": [
-            "category_id",
-            "locale"
-          ]
+          "columns": ["category_id", "locale"]
         }
       },
       "uniqueConstraints": {},
@@ -1300,12 +1222,8 @@
           "name": "tag_translations_tag_id_tags_id_fk",
           "tableFrom": "tag_translations",
           "tableTo": "tags",
-          "columnsFrom": [
-            "tag_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["tag_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -1313,10 +1231,7 @@
       "compositePrimaryKeys": {
         "tag_translations_tag_id_locale_pk": {
           "name": "tag_translations_tag_id_locale_pk",
-          "columns": [
-            "tag_id",
-            "locale"
-          ]
+          "columns": ["tag_id", "locale"]
         }
       },
       "uniqueConstraints": {},
@@ -1356,9 +1271,7 @@
         "tags_slug_unique": {
           "name": "tags_slug_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "slug"
-          ]
+          "columns": ["slug"]
         }
       },
       "policies": {},
@@ -1370,212 +1283,112 @@
     "public.access_level": {
       "name": "access_level",
       "schema": "public",
-      "values": [
-        "public",
-        "registered",
-        "paid"
-      ]
+      "values": ["public", "registered", "paid"]
     },
     "public.account_status": {
       "name": "account_status",
       "schema": "public",
-      "values": [
-        "active",
-        "suspended",
-        "deleted"
-      ]
+      "values": ["active", "suspended", "deleted"]
     },
     "public.answer_reveal": {
       "name": "answer_reveal",
       "schema": "public",
-      "values": [
-        "never",
-        "after_submit",
-        "after_test_closes"
-      ]
+      "values": ["never", "after_submit", "after_test_closes"]
     },
     "public.attempt_status": {
       "name": "attempt_status",
       "schema": "public",
-      "values": [
-        "in_progress",
-        "submitted",
-        "expired",
-        "abandoned"
-      ]
+      "values": ["in_progress", "submitted", "expired", "abandoned"]
     },
     "public.badge_kind": {
       "name": "badge_kind",
       "schema": "public",
-      "values": [
-        "automatic",
-        "manual"
-      ]
+      "values": ["automatic", "manual"]
     },
     "public.content_status": {
       "name": "content_status",
       "schema": "public",
-      "values": [
-        "draft",
-        "in_review",
-        "published",
-        "rejected",
-        "archived"
-      ]
+      "values": ["draft", "in_review", "published", "rejected", "archived"]
     },
     "public.content_type": {
       "name": "content_type",
       "schema": "public",
-      "values": [
-        "post",
-        "video",
-        "photo_gallery"
-      ]
+      "values": ["post", "video", "photo_gallery"]
     },
     "public.difficulty": {
       "name": "difficulty",
       "schema": "public",
-      "values": [
-        "easy",
-        "medium",
-        "hard"
-      ]
+      "values": ["easy", "medium", "hard"]
     },
     "public.entitlement_source": {
       "name": "entitlement_source",
       "schema": "public",
-      "values": [
-        "purchase",
-        "grant",
-        "subscription"
-      ]
+      "values": ["purchase", "grant", "subscription"]
     },
     "public.library_item_type": {
       "name": "library_item_type",
       "schema": "public",
-      "values": [
-        "book",
-        "article",
-        "law",
-        "norm",
-        "post",
-        "video",
-        "course",
-        "other"
-      ]
+      "values": ["book", "article", "law", "norm", "post", "video", "course", "other"]
     },
     "public.locale_code": {
       "name": "locale_code",
       "schema": "public",
-      "values": [
-        "uz",
-        "ru",
-        "en"
-      ]
+      "values": ["uz", "ru", "en"]
     },
     "public.media_status": {
       "name": "media_status",
       "schema": "public",
-      "values": [
-        "pending",
-        "ready",
-        "failed"
-      ]
+      "values": ["pending", "ready", "failed"]
     },
     "public.moderation_decision": {
       "name": "moderation_decision",
       "schema": "public",
-      "values": [
-        "approved",
-        "rejected",
-        "changes_requested"
-      ]
+      "values": ["approved", "rejected", "changes_requested"]
     },
     "public.path_item_type": {
       "name": "path_item_type",
       "schema": "public",
-      "values": [
-        "content",
-        "test"
-      ]
+      "values": ["content", "test"]
     },
     "public.point_source": {
       "name": "point_source",
       "schema": "public",
-      "values": [
-        "test_attempt",
-        "badge",
-        "path_completion",
-        "manual_grant",
-        "penalty"
-      ]
+      "values": ["test_attempt", "badge", "path_completion", "manual_grant", "penalty"]
     },
     "public.question_type": {
       "name": "question_type",
       "schema": "public",
-      "values": [
-        "single_choice",
-        "multi_choice",
-        "true_false",
-        "short_answer"
-      ]
+      "values": ["single_choice", "multi_choice", "true_false", "short_answer"]
     },
     "public.report_status": {
       "name": "report_status",
       "schema": "public",
-      "values": [
-        "open",
-        "resolved",
-        "dismissed"
-      ]
+      "values": ["open", "resolved", "dismissed"]
     },
     "public.search_entity": {
       "name": "search_entity",
       "schema": "public",
-      "values": [
-        "content",
-        "library",
-        "test",
-        "path",
-        "teacher"
-      ]
+      "values": ["content", "library", "test", "path", "teacher"]
     },
     "public.search_op": {
       "name": "search_op",
       "schema": "public",
-      "values": [
-        "upsert",
-        "delete"
-      ]
+      "values": ["upsert", "delete"]
     },
     "public.user_role": {
       "name": "user_role",
       "schema": "public",
-      "values": [
-        "student",
-        "teacher",
-        "moderator",
-        "super_admin"
-      ]
+      "values": ["student", "teacher", "moderator", "super_admin"]
     },
     "public.verification_status": {
       "name": "verification_status",
       "schema": "public",
-      "values": [
-        "none",
-        "pending",
-        "verified",
-        "rejected"
-      ]
+      "values": ["none", "pending", "verified", "rejected"]
     },
     "public.video_provider": {
       "name": "video_provider",
       "schema": "public",
-      "values": [
-        "youtube",
-        "vimeo",
-        "self_hosted"
-      ]
+      "values": ["youtube", "vimeo", "self_hosted"]
     }
   },
   "schemas": {},
