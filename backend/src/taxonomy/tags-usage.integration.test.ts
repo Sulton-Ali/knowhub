@@ -286,7 +286,7 @@ describe('Tags and usage_count (Testcontainers)', () => {
     await contentRepository.publishItem(contentId, new Date());
     expect(await usageCount(tagId)).toBe(1);
 
-    await contentRepository.softDeleteItem(contentId);
+    await contentRepository.softDeleteItem(contentId, new Date());
     expect(await usageCount(tagId)).toBe(0);
   });
 });

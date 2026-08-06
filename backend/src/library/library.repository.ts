@@ -6,6 +6,8 @@ import type { ContentStatus, LibraryItemType, LocaleCode } from '@knowhub/contra
 import type { DbClient } from '../db/client';
 import { DRIZZLE } from '../db/db.constants';
 import { library_item_translations, library_items } from '../db/schema/library.schema';
+import { SearchOutboxWriter } from '../search/search-outbox.writer';
+import type { DbTransaction } from '../search/search-outbox.types';
 
 export type LibraryItemRow = typeof library_items.$inferSelect;
 export type LibraryTranslationRow = typeof library_item_translations.$inferSelect;
@@ -58,7 +60,10 @@ export type ListPublishedLibraryParams = {
 
 @Injectable()
 export class LibraryRepository {
-  constructor(@Inject(DRIZZLE) private readonly dbClient: DbClient) {}
+  constructor(
+    @Inject(DRIZZLE) private readonly dbClient: DbClient,
+    private readonly searchOutbox: SearchOutboxWriter,
+  ) {}
 
   isUrlHashUniqueViolation(error: unknown): boolean {
     const candidates: unknown[] = [error];
@@ -214,42 +219,126 @@ export class LibraryRepository {
       .limit(params.limit);
   }
 
-  async updateItem(libraryItemId: string, patch: UpdateLibraryItemPatch): Promise<LibraryItemRow> {
-    const [row] = await this.dbClient.db
-      .update(library_items)
-      .set(patch)
-      .where(and(eq(library_items.id, libraryItemId), isNull(library_items.deletedAt)))
-      .returning();
-    if (!row) {
-      throw new Error('library_items update returned no row');
-    }
-    return row;
-  }
-
-  async upsertTranslation(
-    input: LibraryTranslationInput & { libraryItemId: string },
+  private async enqueueLibraryItemSearchChange(
+    tx: DbTransaction,
+    libraryItemId: string,
+    prior: LibraryItemRow,
+    next: LibraryItemRow,
+    patch: UpdateLibraryItemPatch,
   ): Promise<void> {
-    await this.dbClient.db
-      .insert(library_item_translations)
-      .values({
-        libraryItemId: input.libraryItemId,
-        locale: input.locale,
-        title: input.title,
-        description: input.description,
-      })
-      .onConflictDoUpdate({
-        target: [library_item_translations.libraryItemId, library_item_translations.locale],
-        set: {
-          title: input.title,
-          description: input.description,
-        },
+    const wasPublished = prior.status === 'published';
+    const isPublished = next.status === 'published';
+
+    if (!wasPublished && isPublished) {
+      await this.searchOutbox.enqueue(tx, {
+        entity: 'library',
+        entityId: libraryItemId,
+        locale: null,
+        op: 'upsert',
       });
+      return;
+    }
+    if (wasPublished && !isPublished) {
+      await this.searchOutbox.enqueue(tx, {
+        entity: 'library',
+        entityId: libraryItemId,
+        locale: null,
+        op: 'delete',
+      });
+      return;
+    }
+    if (!isPublished) {
+      return;
+    }
+
+    const metadataTouched =
+      patch.categoryId !== undefined ||
+      patch.itemType !== undefined ||
+      patch.url !== undefined ||
+      patch.urlHash !== undefined ||
+      patch.sourceName !== undefined ||
+      patch.authorName !== undefined ||
+      patch.publishedYear !== undefined ||
+      patch.contentLocale !== undefined;
+    if (metadataTouched) {
+      await this.searchOutbox.enqueue(tx, {
+        entity: 'library',
+        entityId: libraryItemId,
+        locale: null,
+        op: 'upsert',
+      });
+    }
   }
 
-  async softDelete(libraryItemId: string): Promise<void> {
-    await this.dbClient.db
-      .update(library_items)
-      .set({ deletedAt: new Date() })
-      .where(and(eq(library_items.id, libraryItemId), isNull(library_items.deletedAt)));
+  async patchItemWithSearchOutbox(
+    prior: LibraryItemRow,
+    patch: UpdateLibraryItemPatch,
+    translationUpdates: LibraryTranslationInput[],
+  ): Promise<LibraryItemRow> {
+    return this.dbClient.db.transaction(async (tx) => {
+      let row = prior;
+      if (Object.keys(patch).length > 0) {
+        const [updated] = await tx
+          .update(library_items)
+          .set(patch)
+          .where(and(eq(library_items.id, prior.id), isNull(library_items.deletedAt)))
+          .returning();
+        if (!updated) {
+          throw new Error('library_items patch update returned no row');
+        }
+        row = updated;
+        await this.enqueueLibraryItemSearchChange(tx, prior.id, prior, row, patch);
+      }
+
+      const isPublished = row.status === 'published';
+      for (const tr of translationUpdates) {
+        await tx
+          .insert(library_item_translations)
+          .values({
+            libraryItemId: prior.id,
+            locale: tr.locale,
+            title: tr.title,
+            description: tr.description,
+          })
+          .onConflictDoUpdate({
+            target: [library_item_translations.libraryItemId, library_item_translations.locale],
+            set: {
+              title: tr.title,
+              description: tr.description,
+            },
+          });
+        if (isPublished) {
+          await this.searchOutbox.enqueue(tx, {
+            entity: 'library',
+            entityId: prior.id,
+            locale: tr.locale,
+            op: 'upsert',
+          });
+        }
+      }
+
+      return row;
+    });
+  }
+
+  async softDeleteWithSearchOutbox(prior: LibraryItemRow): Promise<void> {
+    await this.dbClient.db.transaction(async (tx) => {
+      const [row] = await tx
+        .update(library_items)
+        .set({ deletedAt: new Date() })
+        .where(and(eq(library_items.id, prior.id), isNull(library_items.deletedAt)))
+        .returning();
+      if (!row) {
+        throw new Error('library_items soft-delete update returned no row');
+      }
+      if (prior.status === 'published') {
+        await this.searchOutbox.enqueue(tx, {
+          entity: 'library',
+          entityId: prior.id,
+          locale: null,
+          op: 'delete',
+        });
+      }
+    });
   }
 }

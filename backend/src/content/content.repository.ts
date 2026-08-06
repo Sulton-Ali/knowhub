@@ -35,6 +35,7 @@ import {
   loadContentItemForTagCount,
 } from '../taxonomy/tag-usage';
 import { media_assets, media_variants } from '../db/schema/media.schema';
+import { SearchOutboxWriter } from '../search/search-outbox.writer';
 import { PUBLIC_CONTENT_COVER_LABELS } from './content-public-cover';
 
 export type ContentItemRow = typeof content_items.$inferSelect;
@@ -136,7 +137,22 @@ export type ListVerifiedTeachersParams = {
 
 @Injectable()
 export class ContentRepository {
-  constructor(@Inject(DRIZZLE) private readonly dbClient: DbClient) {}
+  /** @internal Integration-test seam — runs after outbox enqueue, still inside the repository transaction. */
+  private transactionPostEnqueueHook: (() => void) | undefined;
+
+  constructor(
+    @Inject(DRIZZLE) private readonly dbClient: DbClient,
+    private readonly searchOutbox: SearchOutboxWriter,
+  ) {}
+
+  /** @internal */
+  setTransactionPostEnqueueHookForTests(hook: (() => void) | undefined): void {
+    this.transactionPostEnqueueHook = hook;
+  }
+
+  private invokeTransactionPostEnqueueHook(): void {
+    this.transactionPostEnqueueHook?.();
+  }
 
   async insertItem(input: InsertContentItemInput): Promise<ContentItemRow> {
     const [row] = await this.dbClient.db
@@ -216,6 +232,102 @@ export class ContentRepository {
       throw new Error('content_items update returned no row');
     }
     return row;
+  }
+
+  async publishItem(contentId: string, publishedAt: Date): Promise<ContentItemRow> {
+    return this.dbClient.db.transaction(async (tx) => {
+      const before = await loadContentItemForTagCount(tx, contentId);
+      if (before === undefined) {
+        throw new Error('content_items publish: not found');
+      }
+      const wasCounted = countsTowardTagUsage(before.status, before.deletedAt);
+
+      const [row] = await tx
+        .update(content_items)
+        .set({ status: 'published', publishedAt })
+        .where(and(eq(content_items.id, contentId), isNull(content_items.deletedAt)))
+        .returning();
+      if (!row) {
+        throw new Error('content_items publish returned no row');
+      }
+
+      if (!wasCounted) {
+        const tagIds = await listTagIdsForContentInTx(tx, contentId);
+        await adjustTagUsageCounts(tx, tagIds, 1);
+      }
+
+      await this.searchOutbox.enqueue(tx, {
+        entity: 'content',
+        entityId: contentId,
+        locale: null,
+        op: 'upsert',
+      });
+      this.invokeTransactionPostEnqueueHook();
+      return row;
+    });
+  }
+
+  async archiveItem(contentId: string): Promise<ContentItemRow> {
+    return this.dbClient.db.transaction(async (tx) => {
+      const item = await loadContentItemForTagCount(tx, contentId);
+      if (item === undefined) {
+        throw new Error('content_items archive: not found');
+      }
+
+      if (countsTowardTagUsage(item.status, item.deletedAt)) {
+        const tagIds = await listTagIdsForContentInTx(tx, contentId);
+        await adjustTagUsageCounts(tx, tagIds, -1);
+      }
+
+      const [row] = await tx
+        .update(content_items)
+        .set({ status: 'archived' })
+        .where(and(eq(content_items.id, contentId), isNull(content_items.deletedAt)))
+        .returning();
+      if (!row) {
+        throw new Error('content_items archive returned no row');
+      }
+      if (item.status === 'published') {
+        await this.searchOutbox.enqueue(tx, {
+          entity: 'content',
+          entityId: contentId,
+          locale: null,
+          op: 'delete',
+        });
+      }
+      return row;
+    });
+  }
+
+  async softDeleteItem(contentId: string, deletedAt: Date): Promise<void> {
+    await this.dbClient.db.transaction(async (tx) => {
+      const item = await loadContentItemForTagCount(tx, contentId);
+      if (item === undefined) {
+        throw new Error('content_items soft delete: not found');
+      }
+
+      if (countsTowardTagUsage(item.status, item.deletedAt)) {
+        const tagIds = await listTagIdsForContentInTx(tx, contentId);
+        await adjustTagUsageCounts(tx, tagIds, -1);
+      }
+
+      const [row] = await tx
+        .update(content_items)
+        .set({ deletedAt })
+        .where(and(eq(content_items.id, contentId), isNull(content_items.deletedAt)))
+        .returning();
+      if (!row) {
+        throw new Error('content_items soft-delete update returned no row');
+      }
+      if (row.status === 'published') {
+        await this.searchOutbox.enqueue(tx, {
+          entity: 'content',
+          entityId: contentId,
+          locale: null,
+          op: 'delete',
+        });
+      }
+    });
   }
 
   async listTranslations(contentId: string): Promise<ContentTranslationRow[]> {
@@ -624,74 +736,6 @@ export class ContentRepository {
       if (deleted.length > 0 && countsTowardTagUsage(item.status, item.deletedAt)) {
         await adjustTagUsageCounts(tx, [tagId], -1);
       }
-    });
-  }
-
-  async publishItem(contentId: string, publishedAt: Date): Promise<ContentItemRow> {
-    return this.dbClient.db.transaction(async (tx) => {
-      const before = await loadContentItemForTagCount(tx, contentId);
-      if (before === undefined) {
-        throw new Error('content_items publish: not found');
-      }
-      const wasCounted = countsTowardTagUsage(before.status, before.deletedAt);
-
-      const [row] = await tx
-        .update(content_items)
-        .set({ status: 'published', publishedAt })
-        .where(and(eq(content_items.id, contentId), isNull(content_items.deletedAt)))
-        .returning();
-      if (!row) {
-        throw new Error('content_items publish returned no row');
-      }
-
-      if (!wasCounted) {
-        const tagIds = await listTagIdsForContentInTx(tx, contentId);
-        await adjustTagUsageCounts(tx, tagIds, 1);
-      }
-      return row;
-    });
-  }
-
-  async archiveItem(contentId: string): Promise<ContentItemRow> {
-    return this.dbClient.db.transaction(async (tx) => {
-      const item = await loadContentItemForTagCount(tx, contentId);
-      if (item === undefined) {
-        throw new Error('content_items archive: not found');
-      }
-
-      if (countsTowardTagUsage(item.status, item.deletedAt)) {
-        const tagIds = await listTagIdsForContentInTx(tx, contentId);
-        await adjustTagUsageCounts(tx, tagIds, -1);
-      }
-
-      const [row] = await tx
-        .update(content_items)
-        .set({ status: 'archived' })
-        .where(and(eq(content_items.id, contentId), isNull(content_items.deletedAt)))
-        .returning();
-      if (!row) {
-        throw new Error('content_items archive returned no row');
-      }
-      return row;
-    });
-  }
-
-  async softDeleteItem(contentId: string): Promise<void> {
-    await this.dbClient.db.transaction(async (tx) => {
-      const item = await loadContentItemForTagCount(tx, contentId);
-      if (item === undefined) {
-        throw new Error('content_items soft delete: not found');
-      }
-
-      if (countsTowardTagUsage(item.status, item.deletedAt)) {
-        const tagIds = await listTagIdsForContentInTx(tx, contentId);
-        await adjustTagUsageCounts(tx, tagIds, -1);
-      }
-
-      await tx
-        .update(content_items)
-        .set({ deletedAt: new Date() })
-        .where(eq(content_items.id, contentId));
     });
   }
 }

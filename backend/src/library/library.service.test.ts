@@ -69,7 +69,7 @@ describe('LibraryService', () => {
 
     const patchRepository = {
       findItemById: vi.fn(),
-      updateItem: vi.fn(),
+      patchItemWithSearchOutbox: vi.fn(),
       listTranslations: vi.fn(),
       isUrlHashUniqueViolation: vi.fn(),
     } as unknown as LibraryRepository;
@@ -91,11 +91,13 @@ describe('LibraryService', () => {
           titleNorm: null,
         },
       ]);
-      vi.mocked(patchRepository.updateItem).mockImplementation(async (_id, patch) => ({
-        ...baseRow,
-        ...patch,
-        updatedAt: new Date('2026-01-02T00:00:00.000Z'),
-      }));
+      vi.mocked(patchRepository.patchItemWithSearchOutbox).mockImplementation(
+        async (_prior, patch) => ({
+          ...baseRow,
+          ...patch,
+          updatedAt: new Date('2026-01-02T00:00:00.000Z'),
+        }),
+      );
     });
 
     it('denies status changes for teachers', async () => {
@@ -106,7 +108,7 @@ describe('LibraryService', () => {
       await expect(
         patchService.patchItem(ownerId, itemId, { status: 'published' }, 'uz'),
       ).rejects.toMatchObject({ code: ErrorCode.ACCESS_DENIED });
-      expect(patchRepository.updateItem).not.toHaveBeenCalled();
+      expect(patchRepository.patchItemWithSearchOutbox).not.toHaveBeenCalled();
     });
 
     it('allows moderators to set status from the patch body', async () => {
@@ -115,7 +117,11 @@ describe('LibraryService', () => {
       });
 
       await patchService.patchItem('mod-id', itemId, { status: 'published' }, 'uz');
-      expect(patchRepository.updateItem).toHaveBeenCalledWith(itemId, { status: 'published' });
+      expect(patchRepository.patchItemWithSearchOutbox).toHaveBeenCalledWith(
+        baseRow,
+        { status: 'published' },
+        [],
+      );
     });
   });
 });

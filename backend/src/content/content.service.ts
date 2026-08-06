@@ -409,6 +409,6 @@ export class ContentService {
 
   async softDelete(userId: string, contentId: string): Promise<void> {
     await this.loadOwnedItem(contentId, userId);
-    await this.repository.softDeleteItem(contentId);
+    await this.repository.softDeleteItem(contentId, new Date());
   }
 }
