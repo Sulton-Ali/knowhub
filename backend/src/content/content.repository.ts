@@ -603,10 +603,7 @@ export class ContentRepository {
         .onConflictDoNothing()
         .returning({ tagId: content_tags.tagId });
 
-      if (
-        inserted.length > 0 &&
-        countsTowardTagUsage(item.status, item.deletedAt)
-      ) {
+      if (inserted.length > 0 && countsTowardTagUsage(item.status, item.deletedAt)) {
         await adjustTagUsageCounts(tx, [tagId], 1);
       }
     });

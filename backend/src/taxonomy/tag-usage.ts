@@ -32,10 +32,7 @@ export async function adjustTagUsageCounts(tx: Tx, tagIds: string[], delta: numb
     .where(inArray(tags.id, uniqueIds));
 }
 
-export async function listTagIdsForContentInTx(
-  tx: Tx,
-  contentId: string,
-): Promise<string[]> {
+export async function listTagIdsForContentInTx(tx: Tx, contentId: string): Promise<string[]> {
   const rows = await tx
     .select({ tagId: content_tags.tagId })
     .from(content_tags)

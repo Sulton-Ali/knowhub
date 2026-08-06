@@ -248,9 +248,7 @@ describe('Tags and usage_count (Testcontainers)', () => {
     await contentRepository.publishItem(lowContent, new Date());
     await contentRepository.attachContentTag(highContent, lowId);
 
-    const listRes = await request(app.getHttpServer())
-      .get('/v1/tags')
-      .set('Accept-Language', 'en');
+    const listRes = await request(app.getHttpServer()).get('/v1/tags').set('Accept-Language', 'en');
 
     expect(listRes.status).toBe(200);
     const parsed = tagsResponseSchema.parse(listRes.body);

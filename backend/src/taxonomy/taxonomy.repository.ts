@@ -7,7 +7,12 @@ import { ErrorCode } from '@knowhub/contracts';
 import type { DbClient } from '../db/client';
 import { content_tags } from '../db/schema/content.schema';
 import { DRIZZLE } from '../db/db.constants';
-import { categories, category_translations, tags, tag_translations } from '../db/schema/taxonomy.schema';
+import {
+  categories,
+  category_translations,
+  tags,
+  tag_translations,
+} from '../db/schema/taxonomy.schema';
 import { throwTaxonomyDomainError } from './taxonomy-domain.error';
 
 export type CategoryRow = typeof categories.$inferSelect;
@@ -206,10 +211,7 @@ export class TaxonomyRepository {
   }
 
   async listTagsByUsageDesc(): Promise<TagRow[]> {
-    return this.db.db
-      .select()
-      .from(tags)
-      .orderBy(desc(tags.usageCount), tags.slug);
+    return this.db.db.select().from(tags).orderBy(desc(tags.usageCount), tags.slug);
   }
 
   async listTagTranslations(tagId: string): Promise<TagTranslationRow[]> {

@@ -1,6 +1,11 @@
 import { Injectable } from '@nestjs/common';
 
-import type { CategoriesResponse, CategoryTreeNode, LocaleCode, TagsResponse } from '@knowhub/contracts';
+import type {
+  CategoriesResponse,
+  CategoryTreeNode,
+  LocaleCode,
+  TagsResponse,
+} from '@knowhub/contracts';
 
 import { TaxonomyRepository, type CategoryRow } from './taxonomy.repository';
 import { TaxonomyService } from './taxonomy.service';
