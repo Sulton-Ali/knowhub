@@ -1,5 +1,15 @@
 import type { ParamMap } from '@angular/router';
 import type { CategoryTreeNode, SearchKind, SearchQuery } from '@knowhub/contracts';
+import { z } from 'zod';
+
+/** Drops malformed UUIDs so API Zod parse does not throw outside recoverLoadError. */
+export function optionalUuidQueryParam(raw: string | null): string | undefined {
+  if (!raw) {
+    return undefined;
+  }
+  const parsed = z.uuid().safeParse(raw);
+  return parsed.success ? parsed.data : undefined;
+}
 
 export function flattenActiveCategories(nodes: CategoryTreeNode[]): CategoryTreeNode[] {
   const out: CategoryTreeNode[] = [];
@@ -20,10 +30,9 @@ export function searchQueryFromParamMap(params: ParamMap): Partial<SearchQuery> 
   const typeRaw = params.get('type');
   const type =
     typeRaw === 'content' || typeRaw === 'library' ? (typeRaw satisfies SearchKind) : undefined;
-  const categoryId = params.get('categoryId') ?? undefined;
+  const categoryId = optionalUuidQueryParam(params.get('categoryId'));
   const tag = params.get('tag') ?? undefined;
-  const cursor = params.get('cursor') ?? undefined;
-  return { q, type, categoryId, tag, cursor };
+  return { q, type, categoryId, tag };
 }
 
 export function isSearchQueryReady(query: { q: string }): query is SearchQuery {

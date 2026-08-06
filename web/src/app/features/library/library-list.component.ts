@@ -21,6 +21,7 @@ import {
   of,
   startWith,
   switchMap,
+  take,
   tap,
 } from 'rxjs';
 
@@ -225,15 +226,10 @@ export class LibraryListComponent {
           }
           this.syncDraftFromParams(paramMap);
           this.errorCode.set(null);
-          const paging = Boolean(paramMap.get('cursor'));
-          if (paging) {
-            this.loadingMore.set(true);
-          } else {
-            this.loading.set(true);
-            this.items.set([]);
-            this.hasMore.set(false);
-            this.nextCursor.set(undefined);
-          }
+          this.loading.set(true);
+          this.items.set([]);
+          this.hasMore.set(false);
+          this.nextCursor.set(undefined);
         }),
         switchMap(([uiLocale, langQuery, paramMap]) => {
           const requestLocale = langQuery ?? uiLocale;
@@ -248,12 +244,7 @@ export class LibraryListComponent {
       )
       .subscribe((response) => {
         if (response) {
-          const append = Boolean(this.route.snapshot.queryParamMap.get('cursor'));
-          if (append) {
-            this.items.update((prev) => [...prev, ...response.data]);
-          } else {
-            this.items.set(response.data);
-          }
+          this.items.set(response.data);
           this.hasMore.set(response.meta.hasMore);
           this.nextCursor.set(response.meta.nextCursor);
           this.errorCode.set(null);
@@ -287,20 +278,22 @@ export class LibraryListComponent {
     }
     const paramMap = this.route.snapshot.queryParamMap;
     const base = libraryListQueryFromParamMap(paramMap);
-    const queryParams: Record<string, string> = {
-      lang: this.transloco.getActiveLang(),
-      cursor,
-    };
-    if (base.q) {
-      queryParams['q'] = base.q;
-    }
-    if (base.itemType) {
-      queryParams['itemType'] = base.itemType;
-    }
-    if (base.categoryId) {
-      queryParams['categoryId'] = base.categoryId;
-    }
-    void this.router.navigate(['/library'], { queryParams });
+    const requestLocale = this.requestLocaleFromRoute();
+    this.loadingMore.set(true);
+    this.errorCode.set(null);
+    recoverLoadError(this.api.list({ ...base, cursor }, requestLocale), (code) => {
+      this.errorCode.set(code);
+    })
+      .pipe(take(1), takeUntilDestroyed(this.destroyRef))
+      .subscribe((response) => {
+        if (response) {
+          this.items.update((prev) => [...prev, ...response.data]);
+          this.hasMore.set(response.meta.hasMore);
+          this.nextCursor.set(response.meta.nextCursor);
+          this.errorCode.set(null);
+        }
+        this.loadingMore.set(false);
+      });
   }
 
   itemTypeLabelKey(itemType: (typeof LIBRARY_ITEM_TYPES)[number]): string {
@@ -310,6 +303,11 @@ export class LibraryListComponent {
   categoryOptionLabel(cat: CategoryTreeNode): string {
     const indent = cat.depth > 0 ? `${'—'.repeat(cat.depth)} ` : '';
     return `${indent}${cat.name}`;
+  }
+
+  private requestLocaleFromRoute(): I18nLocale {
+    const langQuery = localeFromLangQuery(this.route.snapshot.queryParamMap.get('lang'));
+    return langQuery ?? (this.transloco.getActiveLang() as I18nLocale);
   }
 
   private syncDraftFromParams(paramMap: import('@angular/router').ParamMap): void {

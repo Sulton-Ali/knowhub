@@ -21,6 +21,7 @@ import {
   of,
   startWith,
   switchMap,
+  take,
   tap,
 } from 'rxjs';
 
@@ -298,17 +299,12 @@ export class SearchComponent {
           this.syncDraftFromParams(paramMap);
           this.submittedQuery.set(paramMap.get('q')?.trim() ?? '');
           this.errorCode.set(null);
-          const paging = Boolean(paramMap.get('cursor'));
-          if (paging) {
-            this.loadingMore.set(true);
-          } else {
-            this.loading.set(true);
-            this.results.set([]);
-            this.degraded.set(false);
-            this.totalHits.set(null);
-            this.hasMore.set(false);
-            this.nextCursor.set(undefined);
-          }
+          this.loading.set(true);
+          this.results.set([]);
+          this.degraded.set(false);
+          this.totalHits.set(null);
+          this.hasMore.set(false);
+          this.nextCursor.set(undefined);
         }),
         switchMap(([uiLocale, langQuery, paramMap]) => {
           const requestLocale = langQuery ?? uiLocale;
@@ -322,7 +318,6 @@ export class SearchComponent {
             type: partial.type,
             categoryId: partial.categoryId,
             tag: partial.tag,
-            cursor: partial.cursor,
           };
           return recoverLoadError(this.api.search(query, requestLocale), (code) => {
             this.results.set([]);
@@ -333,12 +328,7 @@ export class SearchComponent {
       )
       .subscribe((response) => {
         if (response) {
-          const append = Boolean(this.route.snapshot.queryParamMap.get('cursor'));
-          if (append) {
-            this.results.update((prev) => [...prev, ...response.data]);
-          } else {
-            this.results.set(response.data);
-          }
+          this.results.set(response.data);
           this.degraded.set(response.meta.degraded);
           this.totalHits.set(response.meta.totalHits);
           this.hasMore.set(response.meta.hasMore);
@@ -378,27 +368,33 @@ export class SearchComponent {
     const paramMap = this.route.snapshot.queryParamMap;
     const partial = searchQueryFromParamMap(paramMap);
     if (!isSearchQueryReady(partial)) {
-      this.loadingMore.set(false);
       return;
     }
-    const queryParams: Record<string, string> = {
+    const requestLocale = this.requestLocaleFromRoute();
+    const query = {
       q: partial.q,
+      type: partial.type,
+      categoryId: partial.categoryId,
+      tag: partial.tag,
       cursor,
     };
-    const lang = paramMap.get('lang');
-    if (lang) {
-      queryParams['lang'] = lang;
-    }
-    if (partial.type) {
-      queryParams['type'] = partial.type;
-    }
-    if (partial.categoryId) {
-      queryParams['categoryId'] = partial.categoryId;
-    }
-    if (partial.tag) {
-      queryParams['tag'] = partial.tag;
-    }
-    void this.router.navigate(['/search'], { queryParams });
+    this.loadingMore.set(true);
+    this.errorCode.set(null);
+    recoverLoadError(this.api.search(query, requestLocale), (code) => {
+      this.errorCode.set(code);
+    })
+      .pipe(take(1), takeUntilDestroyed(this.destroyRef))
+      .subscribe((response) => {
+        if (response) {
+          this.results.update((prev) => [...prev, ...response.data]);
+          this.degraded.set(response.meta.degraded);
+          this.totalHits.set(response.meta.totalHits);
+          this.hasMore.set(response.meta.hasMore);
+          this.nextCursor.set(response.meta.nextCursor);
+          this.errorCode.set(null);
+        }
+        this.loadingMore.set(false);
+      });
   }
 
   trackResult(row: SearchResult): string {
@@ -426,6 +422,11 @@ export class SearchComponent {
   categoryOptionLabel(cat: CategoryTreeNode): string {
     const indent = cat.depth > 0 ? `${'—'.repeat(cat.depth)} ` : '';
     return `${indent}${cat.name}`;
+  }
+
+  private requestLocaleFromRoute(): I18nLocale {
+    const langQuery = localeFromLangQuery(this.route.snapshot.queryParamMap.get('lang'));
+    return langQuery ?? (this.transloco.getActiveLang() as I18nLocale);
   }
 
   private syncDraftFromParams(paramMap: import('@angular/router').ParamMap): void {
