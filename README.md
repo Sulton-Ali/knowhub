@@ -85,19 +85,35 @@ Meilisearch is the one service that _was_ bought, and ADR-002 says exactly what 
 ## Getting started
 
 ```bash
-cp infra/.env.example infra/.env    # then fill in the secrets
+cp infra/.env.example infra/.env    # once per machine; never commit .env
 pnpm install
-pnpm dev:infra                      # postgres, redis, minio, mailpit, otel
+pnpm dev:infra                      # postgres, redis, minio, meilisearch, mailpit, …
 pnpm --filter backend db:migrate
 pnpm --filter backend db:seed
+pnpm --filter backend dev           # API  → :3000
+pnpm --filter backend dev:worker    # email + media.process (required for covers)
+pnpm --filter web dev               # SSR  → :4200
+pnpm --filter admin dev             # SPA  → free port (often :4201)
 ```
 
-Then open [`docs/06-ROADMAP.md`](./docs/06-ROADMAP.md) — the first phase with unchecked
-boxes is the current phase.
+Useful URLs: web http://localhost:4200 · Mailpit http://localhost:8025 · API
+http://localhost:3000.
+
+Then open [`docs/06-ROADMAP.md`](./docs/06-ROADMAP.md) — the **first phase with unchecked
+boxes** is the current phase. Gate: `pnpm verify`.
 
 > **pnpm only.** Never npm, never yarn.
 
 ## Status
 
-**Phase 0 — AI harness & repo foundation.** Docs and AI context are written; no
-application code exists yet.
+**Phases 0–2 closed (2026-08-06).** Current work is **Phase 3 — Taxonomy, library,
+search**.
+
+| Shipped locally                                                  | Not yet                                            |
+| ---------------------------------------------------------------- | -------------------------------------------------- |
+| Sign up / verify (Mailpit) / sign in; uz·ru·en; session refresh  | Search, library browser, taxonomy admin            |
+| Content drafts (TipTap), cover upload, YouTube, submit → publish | Photo gallery attach APIs (→ Phase 7)              |
+| Public reader SSR (hreflang, OG, `<picture>`), teacher profile   | Tests, attempts, certificates, mobile, live deploy |
+
+Teacher authoring needs a verified `teacher_profiles` row; publish needs a moderator.
+See [`docs/07-DEVOPS.md`](./docs/07-DEVOPS.md) § Local development.

@@ -198,13 +198,17 @@ cp infra/.env.example infra/.env     # once per machine; never commit .env
 pnpm --filter backend db:migrate
 pnpm --filter backend db:seed
 pnpm --filter backend dev            # API on :3000
-pnpm --filter backend dev:worker     # BullMQ worker
-pnpm --filter web dev                # Angular SSR shell (default :4200)
-pnpm --filter admin dev              # Angular SPA shell — use a free port if 4200 is taken
+pnpm --filter backend dev:worker     # BullMQ: email + media.process (needed for covers)
+pnpm --filter web dev                # public SSR app (default :4200)
+pnpm --filter admin dev              # admin SPA — use a free port if 4200 is taken
+# Mailpit UI: http://localhost:8025 — see docs/07-DEVOPS.md § Local development
 pnpm lint
 pnpm typecheck
 pnpm test
 ```
+
+Current roadmap phase: first unchecked box in `docs/06-ROADMAP.md` (**Phase 3** as of
+2026-08-06).
 
 ## MCP
 

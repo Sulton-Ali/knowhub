@@ -34,11 +34,59 @@ pnpm dev:infra                       # docker compose up -d
 pnpm --filter backend db:migrate
 pnpm --filter backend db:seed
 pnpm --filter backend dev            # api  → :3000
-pnpm --filter backend dev:worker     # worker
+pnpm --filter backend dev:worker     # email + media.process (required for cover variants)
 pnpm --filter web dev                # → :4200
-pnpm --filter admin dev              # → :4201
-pnpm --filter mobile start           # Expo
+pnpm --filter admin dev              # → free port if 4200 is taken (often :4201)
+pnpm --filter mobile start           # Expo — later phase; shell only until Phase 8
 ```
+
+| URL                   | Purpose                                                    |
+| --------------------- | ---------------------------------------------------------- |
+| http://localhost:4200 | Public web (SSR)                                           |
+| http://localhost:4201 | Typical admin SPA port when 4200 is busy                   |
+| http://localhost:3000 | NestJS API (`/auth`, `/v1/…`)                              |
+| http://localhost:8025 | Mailpit — catch verify / reset email (no real mail in dev) |
+| http://localhost:9001 | MinIO console                                              |
+
+### What you can exercise after Phase 2
+
+- **Auth:** register → Mailpit verify → sign in; uz/ru/en switch; session survives refresh
+  (web + admin).
+- **Content:** teacher drafts at `/author/content` (TipTap, translations, cover upload,
+  YouTube); submit; moderator publish; public `/content/:slug` with SSR meta / hreflang /
+  cover `<picture>` / privacy embed; teacher profile at `/teachers/:id`.
+- **Not yet:** Meilisearch-backed search UI, library, taxonomy CRUD, gallery attach,
+  assessments, certificates, mobile, public deploy URL.
+
+### Local roles (no admin “verify teacher” UI yet)
+
+Authoring routes require `@Auth('teacher')` → `teacher_profiles.status = 'verified'`.
+Publish requires a `moderator` (or `super_admin`) in `user_roles`. After sign-up, grant
+them in Compose Postgres (replace the user ids from `GET /auth/get-session` or the DB):
+
+```sql
+INSERT INTO teacher_profiles (user_id, status)
+VALUES ('<teacher-user-id>', 'verified')
+ON CONFLICT (user_id) DO UPDATE SET status = 'verified';
+
+INSERT INTO user_roles (user_id, role)
+VALUES ('<moderator-user-id>', 'moderator')
+ON CONFLICT DO NOTHING;
+```
+
+Example via Docker:
+
+```bash
+docker exec -i knowhub-postgres-1 psql -U knowhub -d knowhub
+```
+
+### Web SSR notes
+
+- `web/angular.json` → `security.allowedHosts` includes **`localhost`**. Add the real
+  deploy host before Netlify production SSR; or set `NG_ALLOWED_HOSTS`.
+- Production SSR bundle: set `KNOWHUB_API_BASE_URL` (API origin) and
+  `KNOWHUB_PUBLIC_ORIGIN` (canonical site origin for OG/hreflang).
+- `web/` depends on **`zod@4.4.3`** so Vite SSR can resolve `@knowhub/contracts`.
 
 **Live DB tests (optional, not in `pnpm verify`).** Some backend suites (`*.live.test.ts`)
 assert the migrated Compose Postgres schema (auth tables, enums, identity tables). They

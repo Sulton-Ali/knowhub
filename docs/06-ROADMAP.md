@@ -106,6 +106,8 @@ rejected with `400`, not sanitised.
 
 ## Phase 3 — Taxonomy, library, search
 
+**Current phase (as of 2026-08-06).** Phases 0–2 are closed — see the phase log.
+
 - [ ] `categories` + translations, 3-level depth cap, admin CRUD
 - [ ] `tags` + translations, usage counters
 - [ ] `library_items` + translations; URL normalisation and `url_hash` dedupe
@@ -293,7 +295,7 @@ Ordered by expected value, not by interest. Nothing here starts before Phase 8 i
 ## Phase log
 
 Appended by `/phase-done` when a phase closes: date, what the Done-when verification
-actually exercised, and anything deferred into a later phase. Empty until Phase 0 closes.
+actually exercised, and anything deferred into a later phase.
 
 | Phase                            | Closed     | Verified by                                                                                                                                                                                                                                                                                                                                                                                                          | Deferred                                                                                                                                                |
 | -------------------------------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
