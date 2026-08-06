@@ -1,7 +1,33 @@
 <div class="min-h-dvh bg-slate-50 text-slate-900">
   <header class="border-b border-slate-200 bg-white">
     <div class="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-4 px-4 py-4">
-      <p class="text-lg font-semibold tracking-tight">{{ 'common.appName' | transloco }}</p>
+      <div class="flex flex-wrap items-center gap-6">
+        <a
+          routerLink="/"
+          [queryParams]="null | langQueryParams"
+          class="text-lg font-semibold tracking-tight text-slate-900 hover:underline"
+        >
+          {{ 'common.appName' | transloco }}
+        </a>
+        <nav class="flex flex-wrap gap-4 text-sm font-medium text-slate-700">
+          <a routerLink="/content" [queryParams]="null | langQueryParams" class="hover:text-slate-900">
+            {{ 'nav.content' | transloco }}
+          </a>
+          <a routerLink="/search" [queryParams]="null | langQueryParams" class="hover:text-slate-900">
+            {{ 'nav.search' | transloco }}
+          </a>
+          <a
+            routerLink="/categories"
+            [queryParams]="null | langQueryParams"
+            class="hover:text-slate-900"
+          >
+            {{ 'nav.categories' | transloco }}
+          </a>
+          <a routerLink="/library" [queryParams]="null | langQueryParams" class="hover:text-slate-900">
+            {{ 'nav.library' | transloco }}
+          </a>
+        </nav>
+      </div>
       <div class="flex flex-wrap items-center gap-4">
         <app-auth-status />
         <app-language-switcher />

@@ -7,6 +7,10 @@ describe('app routes', () => {
     const paths = routes.map((r) => r.path);
     expect(paths).toContain('content');
     expect(paths).toContain('content/:slug');
+    expect(paths).toContain('search');
+    expect(paths).toContain('categories');
+    expect(paths).toContain('library');
+    expect(paths).toContain('library/:id');
     expect(paths).toContain('teachers/:id');
     expect(paths).toContain('author/content');
     expect(paths).toContain('author/content/:id/edit');

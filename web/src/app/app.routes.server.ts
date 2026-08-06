@@ -10,6 +10,10 @@ export const serverRoutes: ServerRoute[] = [
     renderMode: RenderMode.Server,
   },
   {
+    path: 'library/**',
+    renderMode: RenderMode.Server,
+  },
+  {
     path: 'author/**',
     renderMode: RenderMode.Client,
   },

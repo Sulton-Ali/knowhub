@@ -1,11 +1,71 @@
 {
   "common": {
     "appName": "KnowHub",
+    "backHome": "Bosh sahifaga",
     "languageSwitcher": {
       "label": "Til",
       "uz": "Oʻzbekcha",
       "ru": "Русский",
       "en": "English"
+    }
+  },
+  "nav": {
+    "content": "Kontent",
+    "search": "Qidiruv",
+    "categories": "Kategoriyalar",
+    "library": "Kutubxona"
+  },
+  "search": {
+    "title": "Qidiruv",
+    "subtitle": "Nashr etilgan kontent va tanlangan kutubxona havolalarini toping.",
+    "queryLabel": "Qidiruv so‘rovi",
+    "queryPlaceholder": "Sarlavha bo‘yicha qidirish…",
+    "facetsLegend": "Filtrlar",
+    "facetType": "Natija turi",
+    "facetTypeAll": "Kontent va kutubxona",
+    "facetCategory": "Kategoriya",
+    "facetTag": "Teg",
+    "facetAny": "Hammasi",
+    "submit": "Qidirish",
+    "prompt": "Qidirish uchun so‘rov kiriting.",
+    "empty": "Qidiruvga mos natija topilmadi.",
+    "resultCount": "{{count}} ta natija",
+    "loadMore": "Yana yuklash",
+    "degradedBanner": "Qidiruv cheklangan rejimda ishlayapti. Natijalar to‘liq bo‘lmasligi va tartiblash aniq emas bo‘lishi mumkin.",
+    "kindContent": "Faqat kontent",
+    "kindLibrary": "Faqat kutubxona",
+    "libraryResult": "Kutubxona havolasi"
+  },
+  "categories": {
+    "title": "Kategoriyalar",
+    "subtitle": "Mavzular bo‘yicha ko‘ring va kutubxona yoki qidiruv filtriga o‘ting.",
+    "empty": "Hozircha kategoriyalar yo‘q.",
+    "browseLibrary": "Ushbu kategoriyadagi kutubxona",
+    "searchInCategory": "Ushbu kategoriyada qidirish"
+  },
+  "library": {
+    "listTitle": "Kutubxona",
+    "listSubtitle": "Tanlangan tashqi kitoblar, qonunlar, maqolalar va boshqa manbalar.",
+    "filterQuery": "Kutubxonada qidirish",
+    "filterQueryPlaceholder": "Sarlavha bo‘yicha filtrlash…",
+    "filterType": "Manba turi",
+    "filterCategory": "Kategoriya",
+    "applyFilters": "Filtrlarni qo‘llash",
+    "empty": "Filtrlarga mos kutubxona elementi topilmadi.",
+    "backToList": "Kutubxonaga qaytish",
+    "openExternal": "Asl havolani ochish",
+    "sourceName": "Manba",
+    "authorName": "Muallif",
+    "publishedYear": "Yil",
+    "itemType": {
+      "book": "Kitob",
+      "article": "Maqola",
+      "law": "Qonun",
+      "norm": "Norma",
+      "post": "Post",
+      "video": "Video",
+      "course": "Kurs",
+      "other": "Boshqa"
     }
   },
   "content": {

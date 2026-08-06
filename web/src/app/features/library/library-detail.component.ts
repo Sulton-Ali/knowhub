@@ -1,0 +1,176 @@
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  DestroyRef,
+  inject,
+  signal,
+} from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { ActivatedRoute, RouterLink } from '@angular/router';
+import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
+import type { LibraryDetailResponse } from '@knowhub/contracts';
+import { LIBRARY_ITEM_TYPES } from '@knowhub/contracts';
+import { type I18nLocale } from '@knowhub/i18n';
+import { combineLatest, distinctUntilChanged, map, of, startWith, switchMap, tap } from 'rxjs';
+
+import { LibraryApiService } from '../../api/library-api.service';
+import { LangQueryParamsPipe } from '../../i18n/lang-query-params.pipe';
+import { buildPathHreflangAlternates, buildPublicPathUrl } from '../../seo/build-public-path-seo';
+import { localeFromLangQuery } from '../../seo/locale-from-query';
+import { PageSeoService } from '../../seo/page-seo.service';
+import { KNOWHUB_PUBLIC_ORIGIN } from '../../seo/public-origin';
+import { TranslationFallbackBannerComponent } from '../content/translation-fallback-banner.component';
+import { recoverLoadError } from '../content/load-stream';
+
+@Component({
+  selector: 'app-library-detail',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [RouterLink, TranslocoPipe, LangQueryParamsPipe, TranslationFallbackBannerComponent],
+  template: `
+    <nav class="mb-6 text-sm">
+      <a
+        routerLink="/library"
+        [queryParams]="null | langQueryParams"
+        class="font-medium text-slate-600 hover:text-slate-900"
+      >
+        {{ 'library.backToList' | transloco }}
+      </a>
+    </nav>
+
+    @if (loading()) {
+      <p class="text-slate-600">{{ 'content.loading' | transloco }}</p>
+    } @else if (errorCode()) {
+      <p class="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">
+        {{ errorMessageKey() | transloco }}
+      </p>
+    } @else if (item()) {
+      @if (item()!.translationFallback) {
+        <app-translation-fallback-banner [translationFallback]="true" />
+      }
+      <header class="mb-6 space-y-2">
+        <p class="text-xs font-medium uppercase tracking-wide text-slate-500">
+          {{ itemTypeLabelKey(item()!.itemType) | transloco }}
+        </p>
+        <h1 class="text-3xl font-semibold tracking-tight text-slate-900">{{ item()!.title }}</h1>
+      </header>
+      <p class="mb-6 whitespace-pre-wrap text-slate-700">{{ item()!.description }}</p>
+      <p class="mb-6">
+        <a
+          [href]="item()!.url"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="font-medium text-slate-900 underline decoration-slate-300 underline-offset-4 hover:decoration-slate-600"
+        >
+          {{ 'library.openExternal' | transloco }}
+        </a>
+      </p>
+      @if (item()!.sourceName || item()!.authorName || item()!.publishedYear) {
+        <dl class="grid gap-2 text-sm text-slate-600 sm:grid-cols-2">
+          @if (item()!.sourceName) {
+            <div>
+              <dt class="font-medium text-slate-800">{{ 'library.sourceName' | transloco }}</dt>
+              <dd>{{ item()!.sourceName }}</dd>
+            </div>
+          }
+          @if (item()!.authorName) {
+            <div>
+              <dt class="font-medium text-slate-800">{{ 'library.authorName' | transloco }}</dt>
+              <dd>{{ item()!.authorName }}</dd>
+            </div>
+          }
+          @if (item()!.publishedYear) {
+            <div>
+              <dt class="font-medium text-slate-800">{{ 'library.publishedYear' | transloco }}</dt>
+              <dd>{{ item()!.publishedYear }}</dd>
+            </div>
+          }
+        </dl>
+      }
+    }
+  `,
+})
+export class LibraryDetailComponent {
+  private readonly api = inject(LibraryApiService);
+  private readonly transloco = inject(TranslocoService);
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly route = inject(ActivatedRoute);
+  private readonly pageSeo = inject(PageSeoService);
+  private readonly publicOrigin = inject(KNOWHUB_PUBLIC_ORIGIN);
+
+  readonly loading = signal(true);
+  readonly errorCode = signal<string | null>(null);
+  readonly item = signal<LibraryDetailResponse | null>(null);
+
+  readonly errorMessageKey = computed(() => {
+    const code = this.errorCode();
+    return code ? `errors.${code}` : 'errors.INTERNAL_ERROR';
+  });
+
+  constructor() {
+    const langQuery$ = this.route.queryParamMap.pipe(
+      map((params) => localeFromLangQuery(params.get('lang'))),
+      distinctUntilChanged(),
+    );
+    const locale$ = this.transloco.langChanges$.pipe(
+      startWith(this.transloco.getActiveLang()),
+      map((lang) => lang as I18nLocale),
+      distinctUntilChanged(),
+    );
+    const id$ = this.route.paramMap.pipe(
+      map((params) => params.get('id') ?? ''),
+      distinctUntilChanged(),
+    );
+
+    combineLatest([locale$, langQuery$, id$])
+      .pipe(
+        tap(([uiLocale, langQuery]) => {
+          if (langQuery && langQuery !== this.transloco.getActiveLang()) {
+            this.transloco.setActiveLang(langQuery);
+          }
+          this.loading.set(true);
+          this.errorCode.set(null);
+        }),
+        switchMap(([uiLocale, langQuery, id]) => {
+          if (!id) {
+            this.item.set(null);
+            this.errorCode.set('NOT_FOUND');
+            return of(null);
+          }
+          const requestLocale = langQuery ?? uiLocale;
+          return recoverLoadError(this.api.getById(id, requestLocale), (code) => {
+            this.item.set(null);
+            this.errorCode.set(code);
+          }).pipe(
+            tap((detail) => {
+              if (detail) {
+                this.applySeo(detail, requestLocale);
+              }
+            }),
+          );
+        }),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe((response) => {
+        if (response) {
+          this.item.set(response);
+          this.errorCode.set(null);
+        }
+        this.loading.set(false);
+      });
+  }
+
+  itemTypeLabelKey(itemType: (typeof LIBRARY_ITEM_TYPES)[number]): string {
+    return `library.itemType.${itemType}`;
+  }
+
+  private applySeo(detail: LibraryDetailResponse, activeLocale: I18nLocale): void {
+    const path = `/library/${detail.id}`;
+    this.pageSeo.applyStaticPageSeo({
+      documentTitle: detail.title,
+      description: detail.description,
+      canonicalUrl: buildPublicPathUrl(this.publicOrigin, path, activeLocale),
+      hreflangAlternates: buildPathHreflangAlternates(this.publicOrigin, path),
+    });
+  }
+}

@@ -18,6 +18,28 @@ export const routes: Routes = [
       import('./features/content/content-reader.component').then((m) => m.ContentReaderComponent),
   },
   {
+    path: 'search',
+    loadComponent: () =>
+      import('./features/search/search.component').then((m) => m.SearchComponent),
+  },
+  {
+    path: 'categories',
+    loadComponent: () =>
+      import('./features/categories/categories-browser.component').then(
+        (m) => m.CategoriesBrowserComponent,
+      ),
+  },
+  {
+    path: 'library',
+    loadComponent: () =>
+      import('./features/library/library-list.component').then((m) => m.LibraryListComponent),
+  },
+  {
+    path: 'library/:id',
+    loadComponent: () =>
+      import('./features/library/library-detail.component').then((m) => m.LibraryDetailComponent),
+  },
+  {
     path: 'teachers/:id',
     loadComponent: () =>
       import('./features/teachers/teacher-profile.component').then(

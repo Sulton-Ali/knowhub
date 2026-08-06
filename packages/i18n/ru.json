@@ -1,11 +1,71 @@
 {
   "common": {
     "appName": "KnowHub",
+    "backHome": "На главную",
     "languageSwitcher": {
       "label": "Язык",
       "uz": "Oʻzbekcha",
       "ru": "Русский",
       "en": "English"
+    }
+  },
+  "nav": {
+    "content": "Контент",
+    "search": "Поиск",
+    "categories": "Категории",
+    "library": "Библиотека"
+  },
+  "search": {
+    "title": "Поиск",
+    "subtitle": "Ищите опубликованный контент и ссылки из библиотеки.",
+    "queryLabel": "Поисковый запрос",
+    "queryPlaceholder": "Поиск по названию…",
+    "facetsLegend": "Фильтры",
+    "facetType": "Тип результата",
+    "facetTypeAll": "Контент и библиотека",
+    "facetCategory": "Категория",
+    "facetTag": "Тег",
+    "facetAny": "Любой",
+    "submit": "Искать",
+    "prompt": "Введите запрос для поиска.",
+    "empty": "По вашему запросу ничего не найдено.",
+    "resultCount": "{{count}} результатов",
+    "loadMore": "Загрузить ещё",
+    "degradedBanner": "Поиск работает в ограниченном режиме. Результаты могут быть неполными, а релевантность ниже.",
+    "kindContent": "Только контент",
+    "kindLibrary": "Только библиотека",
+    "libraryResult": "Ссылка из библиотеки"
+  },
+  "categories": {
+    "title": "Категории",
+    "subtitle": "Просматривайте темы и переходите к библиотеке или фильтрам поиска.",
+    "empty": "Категории пока недоступны.",
+    "browseLibrary": "Библиотека в этой категории",
+    "searchInCategory": "Искать в этой категории"
+  },
+  "library": {
+    "listTitle": "Библиотека",
+    "listSubtitle": "Подобранные внешние книги, законы, статьи и другие ресурсы.",
+    "filterQuery": "Поиск в библиотеке",
+    "filterQueryPlaceholder": "Фильтр по названию…",
+    "filterType": "Тип ресурса",
+    "filterCategory": "Категория",
+    "applyFilters": "Применить фильтры",
+    "empty": "Нет элементов библиотеки по вашим фильтрам.",
+    "backToList": "Назад к библиотеке",
+    "openExternal": "Открыть исходную ссылку",
+    "sourceName": "Источник",
+    "authorName": "Автор",
+    "publishedYear": "Год",
+    "itemType": {
+      "book": "Книга",
+      "article": "Статья",
+      "law": "Закон",
+      "norm": "Норма",
+      "post": "Пост",
+      "video": "Видео",
+      "course": "Курс",
+      "other": "Другое"
     }
   },
   "content": {

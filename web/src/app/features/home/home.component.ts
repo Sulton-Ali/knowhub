@@ -17,13 +17,34 @@ import { KNOWHUB_PUBLIC_ORIGIN } from '../../seo/public-origin';
   imports: [TranslocoPipe, RouterLink, LangQueryParamsPipe],
   template: `
     <h1 class="text-3xl font-semibold tracking-tight">{{ 'common.appName' | transloco }}</h1>
-    <p class="mt-4">
+    <p class="mt-4 flex flex-wrap gap-x-6 gap-y-2">
       <a
         routerLink="/content"
         [queryParams]="null | langQueryParams"
         class="text-base font-medium text-slate-800 underline decoration-slate-300 underline-offset-4 hover:decoration-slate-600"
       >
         {{ 'content.feedLink' | transloco }}
+      </a>
+      <a
+        routerLink="/search"
+        [queryParams]="null | langQueryParams"
+        class="text-base font-medium text-slate-800 underline decoration-slate-300 underline-offset-4 hover:decoration-slate-600"
+      >
+        {{ 'nav.search' | transloco }}
+      </a>
+      <a
+        routerLink="/categories"
+        [queryParams]="null | langQueryParams"
+        class="text-base font-medium text-slate-800 underline decoration-slate-300 underline-offset-4 hover:decoration-slate-600"
+      >
+        {{ 'nav.categories' | transloco }}
+      </a>
+      <a
+        routerLink="/library"
+        [queryParams]="null | langQueryParams"
+        class="text-base font-medium text-slate-800 underline decoration-slate-300 underline-offset-4 hover:decoration-slate-600"
+      >
+        {{ 'nav.library' | transloco }}
       </a>
     </p>
   `,
