@@ -155,8 +155,9 @@ export function parseContentMineResponse(raw: unknown): ContentMineResponse {
   if (typeof hasMore !== 'boolean') {
     throw new Error('INVALID_MINE_RESPONSE');
   }
-  // The backend omits `nextCursor` entirely on the last page (no `hasMore`), so
-  // `undefined` here means "no more pages" — the same as an explicit `null`.
+  // The backend always sends `hasMore`, but omits `nextCursor` entirely on the
+  // last page, so `undefined` here means "no more pages" — the same as an
+  // explicit `null`.
   if (nextCursor !== undefined && nextCursor !== null && typeof nextCursor !== 'string') {
     throw new Error('INVALID_MINE_RESPONSE');
   }
