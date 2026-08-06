@@ -1,6 +1,14 @@
-import { ChangeDetectionStrategy, Component } from '@angular/core';
-import { RouterLink } from '@angular/router';
-import { TranslocoPipe } from '@jsverse/transloco';
+import { ChangeDetectionStrategy, Component, DestroyRef, inject } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { ActivatedRoute, RouterLink } from '@angular/router';
+import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
+import { type I18nLocale } from '@knowhub/i18n';
+import { combineLatest, distinctUntilChanged, map, startWith, tap } from 'rxjs';
+
+import { buildPathHreflangAlternates, buildPublicPathUrl } from '../../seo/build-public-path-seo';
+import { localeFromLangQuery } from '../../seo/locale-from-query';
+import { PageSeoService } from '../../seo/page-seo.service';
+import { KNOWHUB_PUBLIC_ORIGIN } from '../../seo/public-origin';
 
 @Component({
   selector: 'app-home',
@@ -18,4 +26,41 @@ import { TranslocoPipe } from '@jsverse/transloco';
     </p>
   `,
 })
-export class HomeComponent {}
+export class HomeComponent {
+  private readonly transloco = inject(TranslocoService);
+  private readonly route = inject(ActivatedRoute);
+  private readonly pageSeo = inject(PageSeoService);
+  private readonly publicOrigin = inject(KNOWHUB_PUBLIC_ORIGIN);
+  private readonly destroyRef = inject(DestroyRef);
+
+  constructor() {
+    const langQuery$ = this.route.queryParamMap.pipe(
+      map((params) => localeFromLangQuery(params.get('lang'))),
+      distinctUntilChanged(),
+    );
+    const locale$ = this.transloco.langChanges$.pipe(
+      startWith(this.transloco.getActiveLang()),
+      map((lang) => lang as I18nLocale),
+      distinctUntilChanged(),
+    );
+
+    combineLatest([locale$, langQuery$])
+      .pipe(
+        tap(([uiLocale, langQuery]) => {
+          if (langQuery && langQuery !== this.transloco.getActiveLang()) {
+            this.transloco.setActiveLang(langQuery);
+          }
+          const activeLocale = langQuery ?? uiLocale;
+          const path = '/';
+          this.pageSeo.applyStaticPageSeo({
+            documentTitle: this.transloco.translate('common.appName'),
+            description: null,
+            canonicalUrl: buildPublicPathUrl(this.publicOrigin, path, activeLocale),
+            hreflangAlternates: buildPathHreflangAlternates(this.publicOrigin, path),
+          });
+        }),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe();
+  }
+}
