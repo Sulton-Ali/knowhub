@@ -1,0 +1,299 @@
+import { Injectable } from '@nestjs/common';
+
+import {
+  ErrorCode,
+  LOCALE_CODES,
+  type CategoryTreeNode,
+  type CreateCategoryRequest,
+  type LocaleCode,
+  type PatchCategoryRequest,
+} from '@knowhub/contracts';
+
+import { throwTaxonomyDomainError } from './taxonomy-domain.error';
+import { resolveCategoryTranslation } from './taxonomy-locale';
+import {
+  assertActivationTranslations,
+  assertCategoryDepthAllowed,
+  assertSubtreeFitsMaxDepth,
+  mergeTranslationMaps,
+} from './taxonomy-rules';
+import { TaxonomyRepository, type CategoryRow, type CategoryTranslationRow } from './taxonomy.repository';
+
+function translationMapFromRows(
+  rows: Awaited<ReturnType<TaxonomyRepository['listTranslations']>>,
+): Map<LocaleCode, { name: string; description: string | null }> {
+  const map = new Map<LocaleCode, { name: string; description: string | null }>();
+  for (const row of rows) {
+    map.set(row.locale, { name: row.name, description: row.description });
+  }
+  return map;
+}
+
+function buildSubtreeRelativeDepth(
+  rootId: string,
+  rows: CategoryRow[],
+): number {
+  const byParent = new Map<string | null, CategoryRow[]>();
+  for (const row of rows) {
+    const key = row.parentId;
+    const list = byParent.get(key) ?? [];
+    list.push(row);
+    byParent.set(key, list);
+  }
+
+  function maxDepthFrom(id: string, current: number): number {
+    const children = byParent.get(id) ?? [];
+    if (children.length === 0) {
+      return current;
+    }
+    let deepest = current;
+    for (const child of children) {
+      deepest = Math.max(deepest, maxDepthFrom(child.id, current + 1));
+    }
+    return deepest;
+  }
+
+  return maxDepthFrom(rootId, 0);
+}
+
+function collectDescendantIds(rootId: string, rows: CategoryRow[]): Set<string> {
+  const byParent = new Map<string | null, CategoryRow[]>();
+  for (const row of rows) {
+    const list = byParent.get(row.parentId) ?? [];
+    list.push(row);
+    byParent.set(row.parentId, list);
+  }
+  const ids = new Set<string>();
+  const stack = [rootId];
+  while (stack.length > 0) {
+    const id = stack.pop()!;
+    const children = byParent.get(id) ?? [];
+    for (const child of children) {
+      ids.add(child.id);
+      stack.push(child.id);
+    }
+  }
+  return ids;
+}
+
+@Injectable()
+export class TaxonomyService {
+  constructor(private readonly repository: TaxonomyRepository) {}
+
+  async resolveDepthForParent(parentId: string | null): Promise<number> {
+    if (parentId === null) {
+      return 0;
+    }
+    const parent = await this.repository.findCategoryById(parentId);
+    if (parent === undefined) {
+      throwTaxonomyDomainError(ErrorCode.NOT_FOUND);
+    }
+    const depth = parent.depth + 1;
+    assertCategoryDepthAllowed(depth);
+    return depth;
+  }
+
+  async create(input: CreateCategoryRequest): Promise<CategoryRow> {
+    const parentId = input.parentId ?? null;
+    const depth = await this.resolveDepthForParent(parentId);
+    const isActive = input.isActive ?? true;
+    const sortOrder = input.sortOrder ?? 0;
+    const icon = input.icon ?? null;
+
+    const translations = mergeTranslationMaps(new Map(), input.translations);
+    if (isActive) {
+      assertActivationTranslations(translations);
+    }
+
+    try {
+      const row = await this.repository.insertCategory({
+        parentId,
+        slug: input.slug,
+        depth,
+        sortOrder,
+        icon,
+        isActive,
+      });
+      for (const locale of LOCALE_CODES) {
+        const tr = translations.get(locale);
+        if (tr !== undefined) {
+          await this.repository.upsertTranslation({
+            categoryId: row.id,
+            locale,
+            name: tr.name,
+            description: tr.description,
+          });
+        }
+      }
+      return row;
+    } catch (error) {
+      if (this.repository.isUniqueViolation(error)) {
+        throwTaxonomyDomainError(ErrorCode.SLUG_TAKEN);
+      }
+      if (this.repository.isForeignKeyViolation(error)) {
+        throwTaxonomyDomainError(ErrorCode.NOT_FOUND);
+      }
+      throw error;
+    }
+  }
+
+  async patch(categoryId: string, input: PatchCategoryRequest): Promise<CategoryRow> {
+    const existing = await this.repository.findCategoryById(categoryId);
+    if (existing === undefined) {
+      throwTaxonomyDomainError(ErrorCode.NOT_FOUND);
+    }
+
+    const allRows = await this.repository.listAllCategories();
+    const descendants = collectDescendantIds(categoryId, allRows);
+
+    let depth = existing.depth;
+    let parentId = existing.parentId;
+
+    if (input.parentId !== undefined) {
+      const nextParentId = input.parentId;
+      if (nextParentId === categoryId) {
+        throwTaxonomyDomainError(ErrorCode.VALIDATION_FAILED, {
+          fields: [{ path: 'parentId', code: 'INVALID_PARENT' }],
+        });
+      }
+      if (nextParentId !== null && descendants.has(nextParentId)) {
+        throwTaxonomyDomainError(ErrorCode.VALIDATION_FAILED, {
+          fields: [{ path: 'parentId', code: 'INVALID_PARENT' }],
+        });
+      }
+      parentId = nextParentId;
+      depth = await this.resolveDepthForParent(parentId);
+      const relativeDepth = buildSubtreeRelativeDepth(categoryId, allRows);
+      assertSubtreeFitsMaxDepth(depth, relativeDepth);
+    }
+
+    const existingTranslations = translationMapFromRows(
+      await this.repository.listTranslations(categoryId),
+    );
+    const mergedTranslations = mergeTranslationMaps(existingTranslations, input.translations);
+    const nextIsActive = input.isActive ?? existing.isActive;
+    if (nextIsActive) {
+      assertActivationTranslations(mergedTranslations);
+    }
+
+    const patch: Parameters<TaxonomyRepository['updateCategory']>[1] = {};
+    if (input.parentId !== undefined) {
+      patch.parentId = parentId;
+      patch.depth = depth;
+    }
+    if (input.slug !== undefined) {
+      patch.slug = input.slug;
+    }
+    if (input.sortOrder !== undefined) {
+      patch.sortOrder = input.sortOrder;
+    }
+    if (input.icon !== undefined) {
+      patch.icon = input.icon;
+    }
+    if (input.isActive !== undefined) {
+      patch.isActive = input.isActive;
+    }
+
+    try {
+      const row =
+        Object.keys(patch).length > 0
+          ? await this.repository.updateCategory(categoryId, patch)
+          : existing;
+
+      if (input.translations !== undefined) {
+        for (const locale of LOCALE_CODES) {
+          const tr = mergedTranslations.get(locale);
+          if (tr !== undefined) {
+            await this.repository.upsertTranslation({
+              categoryId,
+              locale,
+              name: tr.name,
+              description: tr.description,
+            });
+          }
+        }
+      }
+
+      if (input.parentId !== undefined && descendants.size > 0) {
+        await this.redepthDescendants(categoryId, depth, allRows);
+      }
+
+      return row;
+    } catch (error) {
+      if (this.repository.isUniqueViolation(error)) {
+        throwTaxonomyDomainError(ErrorCode.SLUG_TAKEN);
+      }
+      if (this.repository.isForeignKeyViolation(error)) {
+        throwTaxonomyDomainError(ErrorCode.NOT_FOUND);
+      }
+      throw error;
+    }
+  }
+
+  private async redepthDescendants(
+    rootId: string,
+    rootDepth: number,
+    allRows: CategoryRow[],
+  ): Promise<void> {
+    const byParent = new Map<string | null, CategoryRow[]>();
+    for (const row of allRows) {
+      const list = byParent.get(row.parentId) ?? [];
+      list.push(row);
+      byParent.set(row.parentId, list);
+    }
+
+    const queue: { id: string; depth: number }[] = [];
+    for (const child of byParent.get(rootId) ?? []) {
+      queue.push({ id: child.id, depth: rootDepth + 1 });
+    }
+
+    while (queue.length > 0) {
+      const current = queue.shift()!;
+      assertCategoryDepthAllowed(current.depth);
+      await this.repository.updateCategory(current.id, { depth: current.depth });
+      for (const child of byParent.get(current.id) ?? []) {
+        queue.push({ id: child.id, depth: current.depth + 1 });
+      }
+    }
+  }
+
+  async delete(categoryId: string): Promise<void> {
+    const existing = await this.repository.findCategoryById(categoryId);
+    if (existing === undefined) {
+      throwTaxonomyDomainError(ErrorCode.NOT_FOUND);
+    }
+
+    const childCount = await this.repository.countChildren(categoryId);
+    if (childCount > 0) {
+      throwTaxonomyDomainError(ErrorCode.VALIDATION_FAILED, {
+        fields: [{ path: 'id', code: 'CATEGORY_HAS_CHILDREN' }],
+      });
+    }
+
+    await this.repository.deleteCategory(categoryId);
+  }
+
+  toTreeNode(
+    row: CategoryRow,
+    requestedLocale: LocaleCode,
+    translationsByCategory: Map<string, CategoryTranslationRow[]>,
+    children: CategoryTreeNode[],
+  ): CategoryTreeNode {
+    const translations = translationsByCategory.get(row.id) ?? [];
+    const resolved = resolveCategoryTranslation(translations, requestedLocale);
+    const name = resolved?.translation.name ?? row.slug;
+    const description = resolved?.translation.description ?? null;
+
+    return {
+      id: row.id,
+      slug: row.slug,
+      depth: row.depth,
+      sortOrder: row.sortOrder,
+      icon: row.icon,
+      isActive: row.isActive,
+      name,
+      description,
+      children,
+    };
+  }
+}
