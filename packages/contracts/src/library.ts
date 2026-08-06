@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { contentStatusSchema } from './content.js';
 import { cursorPaginationMetaSchema } from './cursor-pagination.js';
 import { localeCodeSchema } from './locale.js';
 
@@ -114,6 +115,10 @@ export const createLibraryItemRequestSchema = z.strictObject({
 });
 export type CreateLibraryItemRequest = z.infer<typeof createLibraryItemRequestSchema>;
 
+/**
+ * `PATCH /library/{id}` — teachers may edit their submission fields; `status` is
+ * moderator-only (enforced server-side). Phase 3: no separate moderation queue API.
+ */
 export const patchLibraryItemRequestSchema = z.strictObject({
   itemType: libraryItemTypeSchema.optional(),
   categoryId: z.uuid().optional(),
@@ -123,5 +128,6 @@ export const patchLibraryItemRequestSchema = z.strictObject({
   publishedYear: z.number().int().nullable().optional(),
   contentLocale: localeCodeSchema.nullable().optional(),
   translations: libraryItemTranslationsInputSchema.optional(),
+  status: contentStatusSchema.optional(),
 });
 export type PatchLibraryItemRequest = z.infer<typeof patchLibraryItemRequestSchema>;

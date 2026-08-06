@@ -99,11 +99,9 @@ export class LibraryController {
   async patch(
     @Req() req: Request,
     @Param('id', ParseUUIDPipe) libraryItemId: string,
-    @Body() body: Record<string, unknown>,
+    @Body() body: PatchLibraryItemRequest,
   ) {
-    const bodyForSchema = { ...body };
-    delete bodyForSchema['status'];
-    const parsed = patchLibraryItemRequestSchema.safeParse(bodyForSchema);
+    const parsed = patchLibraryItemRequestSchema.safeParse(body);
     if (!parsed.success) {
       throwLibraryDomainError(ErrorCode.VALIDATION_FAILED, {
         fields: zodErrorToValidationFields(parsed.error),
@@ -112,8 +110,7 @@ export class LibraryController {
     const detail = await this.library.patchItem(
       req.knowHubUserId!,
       libraryItemId,
-      parsed.data as PatchLibraryItemRequest,
-      body,
+      parsed.data,
       req.locale,
     );
     return libraryDetailResponseSchema.parse(detail);

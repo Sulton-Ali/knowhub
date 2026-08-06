@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ErrorCode } from '@knowhub/contracts';
 
@@ -43,6 +43,80 @@ describe('LibraryService', () => {
         translations: {},
       }),
     ).rejects.toMatchObject({ code: ErrorCode.MISSING_TRANSLATION });
+  });
+
+  describe('patchItem', () => {
+    const itemId = '01927e1a-0000-7000-8000-000000000099';
+    const ownerId = 'teacher-id';
+    const baseRow = {
+      id: itemId,
+      submittedBy: ownerId,
+      categoryId: '01927e1a-0000-7000-8000-000000000031',
+      itemType: 'law' as const,
+      url: 'https://lex.uz/docs/1',
+      urlHash: 'hash',
+      sourceName: null,
+      authorName: null,
+      publishedYear: null,
+      contentLocale: null,
+      status: 'in_review' as const,
+      lastCheckedAt: null,
+      isReachable: null,
+      createdAt: new Date('2026-01-01T00:00:00.000Z'),
+      updatedAt: new Date('2026-01-01T00:00:00.000Z'),
+      deletedAt: null,
+    };
+
+    const patchRepository = {
+      findItemById: vi.fn(),
+      updateItem: vi.fn(),
+      listTranslations: vi.fn(),
+      isUrlHashUniqueViolation: vi.fn(),
+    } as unknown as LibraryRepository;
+
+    const patchAuthz = {
+      satisfiesRoleRequirement: vi.fn(),
+    } as unknown as AuthzService;
+
+    const patchService = new LibraryService(patchRepository, patchAuthz);
+
+    beforeEach(() => {
+      vi.mocked(patchRepository.findItemById).mockResolvedValue(baseRow);
+      vi.mocked(patchRepository.listTranslations).mockResolvedValue([
+        {
+          libraryItemId: itemId,
+          locale: 'uz',
+          title: 'Title',
+          description: 'Desc',
+          titleNorm: null,
+        },
+      ]);
+      vi.mocked(patchRepository.updateItem).mockImplementation(async (_id, patch) => ({
+        ...baseRow,
+        ...patch,
+        updatedAt: new Date('2026-01-02T00:00:00.000Z'),
+      }));
+    });
+
+    it('denies status changes for teachers', async () => {
+      vi.mocked(patchAuthz.satisfiesRoleRequirement).mockImplementation(async (_userId, role) => {
+        return role === 'teacher';
+      });
+
+      await expect(
+        patchService.patchItem(ownerId, itemId, { status: 'published' }, 'uz'),
+      ).rejects.toMatchObject({ code: ErrorCode.ACCESS_DENIED });
+      expect(patchRepository.updateItem).not.toHaveBeenCalled();
+    });
+
+    it('allows moderators to set status from the patch body', async () => {
+      vi.mocked(patchAuthz.satisfiesRoleRequirement).mockImplementation(async (_userId, role) => {
+        return role === 'moderator';
+      });
+
+      await patchService.patchItem('mod-id', itemId, { status: 'published' }, 'uz');
+      expect(patchRepository.updateItem).toHaveBeenCalledWith(itemId, { status: 'published' });
+    });
   });
 });
 

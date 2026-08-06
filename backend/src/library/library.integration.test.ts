@@ -210,4 +210,46 @@ describe('Library HTTP (Testcontainers)', () => {
     await closeDbClient(db);
     expect(row?.deletedAt).not.toBeNull();
   });
+
+  it('rejects teacher PATCH with status; moderator may publish via contract body', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+    }
+
+    const createRes = await request(app.getHttpServer())
+      .post('/v1/library')
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .send({
+        itemType: 'book',
+        categoryId,
+        url: 'https://example.com/library-status-patch',
+        translations: { uz: { title: 'Status test', description: 'Moderation field' } },
+      });
+    expect(createRes.status).toBe(201);
+    const itemId = createRes.body.id as string;
+
+    const teacherStatus = await request(app.getHttpServer())
+      .patch(`/v1/library/${itemId}`)
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .send({ status: 'published' });
+    expect(teacherStatus.status).toBe(403);
+    const teacherEnvelope = apiErrorEnvelopeSchema.safeParse(teacherStatus.body);
+    expect(teacherEnvelope.success).toBe(true);
+    expect(teacherEnvelope.data?.error.code).toBe(ErrorCode.ACCESS_DENIED);
+
+    const modPublish = await request(app.getHttpServer())
+      .patch(`/v1/library/${itemId}`)
+      .set('Authorization', `Bearer ${moderatorToken}`)
+      .send({ status: 'published' });
+    expect(modPublish.status).toBe(200);
+
+    const invalidStatus = await request(app.getHttpServer())
+      .patch(`/v1/library/${itemId}`)
+      .set('Authorization', `Bearer ${moderatorToken}`)
+      .send({ status: 'not-a-status' });
+    expect(invalidStatus.status).toBe(400);
+    const invalidEnvelope = apiErrorEnvelopeSchema.safeParse(invalidStatus.body);
+    expect(invalidEnvelope.success).toBe(true);
+    expect(invalidEnvelope.data?.error.code).toBe(ErrorCode.VALIDATION_FAILED);
+  });
 });

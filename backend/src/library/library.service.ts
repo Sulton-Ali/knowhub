@@ -2,7 +2,6 @@ import { Injectable } from '@nestjs/common';
 
 import {
   ErrorCode,
-  contentStatusSchema,
   type CreateLibraryItemRequest,
   type LibraryDetailResponse,
   type LibraryListItem,
@@ -251,7 +250,6 @@ export class LibraryService {
     userId: string,
     libraryItemId: string,
     body: PatchLibraryItemRequest,
-    rawBody: Record<string, unknown>,
     requestedLocale: LocaleCode,
   ): Promise<LibraryDetailResponse> {
     const row = await this.repository.findItemById(libraryItemId);
@@ -260,10 +258,8 @@ export class LibraryService {
     }
     const isModerator = await this.assertCanMutate(userId, row);
 
-    if (!isModerator && rawBody['status'] !== undefined) {
-      throwLibraryDomainError(ErrorCode.VALIDATION_FAILED, {
-        fields: [{ path: 'status', code: 'UNRECOGNIZED_FIELD' }],
-      });
+    if (!isModerator && body.status !== undefined) {
+      throwLibraryDomainError(ErrorCode.ACCESS_DENIED);
     }
 
     const patch: Parameters<LibraryRepository['updateItem']>[1] = {};
@@ -291,14 +287,8 @@ export class LibraryService {
       patch.urlHash = hashLibraryUrl(body.url);
     }
 
-    if (isModerator && rawBody['status'] !== undefined) {
-      const statusParsed = contentStatusSchema.safeParse(rawBody['status']);
-      if (!statusParsed.success) {
-        throwLibraryDomainError(ErrorCode.VALIDATION_FAILED, {
-          fields: [{ path: 'status', code: 'INVALID_ENUM_VALUE' }],
-        });
-      }
-      patch.status = statusParsed.data;
+    if (body.status !== undefined) {
+      patch.status = body.status;
     }
 
     let updated = row;
