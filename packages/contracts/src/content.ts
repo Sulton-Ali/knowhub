@@ -2,6 +2,10 @@ import { z } from 'zod';
 
 import { cursorPaginationMetaSchema } from './cursor-pagination.js';
 import { localeCodeSchema } from './locale.js';
+import {
+  mediaVariantFormatSchema,
+  mediaVariantLabelSchema,
+} from './media.js';
 
 /**
  * Content authoring and public-read shapes (docs/05-API.md § Content — public reads and
@@ -156,6 +160,21 @@ export const contentAuthoringDetailResponseSchema = z.object({
 
 export type ContentAuthoringDetailResponse = z.infer<typeof contentAuthoringDetailResponseSchema>;
 
+/** Public CDN URL for one responsive variant — no object keys or signed URLs. */
+export const contentPublicCoverVariantSchema = z.object({
+  label: mediaVariantLabelSchema,
+  format: mediaVariantFormatSchema,
+  url: z.url(),
+});
+export type ContentPublicCoverVariant = z.infer<typeof contentPublicCoverVariantSchema>;
+
+/** Hydrated cover on public content reads when `coverMediaId` is a ready asset. */
+export const contentPublicCoverSchema = z.object({
+  blurhash: z.string().nullable(),
+  variants: z.array(contentPublicCoverVariantSchema),
+});
+export type ContentPublicCover = z.infer<typeof contentPublicCoverSchema>;
+
 /**
  * `GET /content/{slug}` — the resolved translation plus the three-step locale-fallback
  * outcome (docs/03-ARCHITECTURE.md § Internationalisation). `locale` is the locale
@@ -184,6 +203,7 @@ export const contentDetailResponseSchema = z.object({
   readingTimeMinutes: z.number().int().nonnegative().nullable(),
   viewCount: z.number().int().nonnegative(),
   publishedAt: z.iso.datetime().nullable(),
+  cover: contentPublicCoverSchema.optional(),
 });
 export type ContentDetailResponse = z.infer<typeof contentDetailResponseSchema>;
 
@@ -204,6 +224,7 @@ export const contentListItemSchema = z.object({
   readingTimeMinutes: z.number().int().nonnegative().nullable(),
   viewCount: z.number().int().nonnegative(),
   publishedAt: z.iso.datetime().nullable(),
+  cover: contentPublicCoverSchema.optional(),
 });
 export type ContentListItem = z.infer<typeof contentListItemSchema>;
 

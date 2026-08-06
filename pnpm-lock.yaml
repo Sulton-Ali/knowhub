@@ -318,6 +318,9 @@ importers:
       better-auth:
         specifier: 1.6.25
         version: 1.6.25(drizzle-kit@0.31.10)(drizzle-orm@0.45.2(@types/pg@8.20.3)(kysely@0.29.4)(pg@8.22.0)(postgres@3.4.9))(pg@8.22.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(vitest@4.1.10(@types/node@24.3.0)(jsdom@26.1.0)(vite@8.2.0(@types/node@24.3.0)(esbuild@0.28.1)(jiti@2.7.0)(sass@1.101.0)(terser@5.49.1)(tsx@4.23.5)(yaml@2.9.0)))
+      blurhash:
+        specifier: 2.0.5
+        version: 2.0.5
       express:
         specifier: 5.1.0
         version: 5.1.0

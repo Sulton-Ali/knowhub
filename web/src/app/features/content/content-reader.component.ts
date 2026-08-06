@@ -21,6 +21,7 @@ import { buildContentDetailPageSeo } from '../../seo/build-content-page-seo';
 import { localeFromLangQuery } from '../../seo/locale-from-query';
 import { PageSeoService } from '../../seo/page-seo.service';
 import { KNOWHUB_PUBLIC_ORIGIN } from '../../seo/public-origin';
+import { ContentCoverPictureComponent } from './content-cover-picture.component';
 import { TranslationFallbackBannerComponent } from './translation-fallback-banner.component';
 import { buildPrivacyVideoEmbedUrl } from './video-embed-url';
 import { recoverLoadError } from './load-stream';
@@ -34,6 +35,7 @@ import { recoverLoadError } from './load-stream';
     DatePipe,
     TranslationFallbackBannerComponent,
     LangQueryParamsPipe,
+    ContentCoverPictureComponent,
   ],
   template: `
     <nav class="mb-6 text-sm">
@@ -55,6 +57,12 @@ import { recoverLoadError } from './load-stream';
     } @else if (item()) {
       <article class="space-y-6">
         <app-translation-fallback-banner [translationFallback]="item()!.translationFallback" />
+
+        @if (item()!.cover) {
+          <div class="aspect-[2/1] max-h-96 w-full shadow-sm">
+            <app-content-cover-picture [cover]="item()!.cover!" [alt]="item()!.title" />
+          </div>
+        }
 
         <header class="space-y-2">
           <p class="text-sm font-medium uppercase tracking-wide text-slate-500">
@@ -94,7 +102,7 @@ import { recoverLoadError } from './load-stream';
           </div>
         }
 
-        @if (item()!.type === 'photo_gallery') {
+        @if (item()!.type === 'photo_gallery' && !item()!.cover) {
           <div
             class="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-300 bg-slate-100 px-6 py-16 text-center"
           >

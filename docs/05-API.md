@@ -193,6 +193,27 @@ Redis-backed, per user when authenticated and per IP otherwise.
 | `GET`  | `/tags`                 | public | Ordered by `usage_count`                                                          |
 | `GET`  | `/search`               | public | Across content + library via Meilisearch `multiSearch` — see below                |
 
+#### Public cover (`cover`)
+
+Optional on **`GET /content`** list items, **`GET /content/{slug}`** detail, and
+**`GET /content/{id}/related`** list items (same list-item shape). Teacher profile
+**`GET /teachers/{id}`** embeds the same list pagination and therefore the same optional
+`cover` on each content row.
+
+| Field      | Type     | Notes                                                                 |
+| ---------- | -------- | --------------------------------------------------------------------- |
+| `cover`    | object   | Omitted unless `coverMediaId` points at a **`ready`** asset with at least one **sm**, **md**, or **lg** variant |
+| `blurhash` | string?  | Placeholder hash from processing; `null` when not computed              |
+| `variants` | array    | `{ label, format, url }` — **sm** / **md** / **lg** only (no **thumb**) |
+
+**Omission rules:** no `coverMediaId`; asset still **`pending`** or **`failed`**; or no
+qualifying variant rows after processing. Clients keep using existing placeholders when
+`cover` is absent; `coverMediaId` may still be present.
+
+**URLs:** each `url` is a **public CDN variant URL** only —
+`{S3_PUBLIC_BASE_URL}/objects/variants/{mediaId}/{label}.{format}`. Never the originals
+bucket, never presigned upload URLs, never `GET /media/{id}` object keys.
+
 ### Content — authoring
 
 | Method   | Path                                  | Auth                                                |

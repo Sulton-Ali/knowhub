@@ -28,6 +28,8 @@ import {
 } from '../db/schema/content.schema';
 import { teacher_profiles, user_profiles } from '../db/schema/identity.schema';
 import { tags } from '../db/schema/taxonomy.schema';
+import { media_assets, media_variants } from '../db/schema/media.schema';
+import { PUBLIC_CONTENT_COVER_LABELS } from './content-public-cover';
 
 export type ContentItemRow = typeof content_items.$inferSelect;
 export type ContentTranslationRow = typeof content_translations.$inferSelect;
@@ -550,5 +552,35 @@ export class ContentRepository {
       .where(and(eq(teacher_profiles.userId, userId), eq(teacher_profiles.status, 'verified')))
       .limit(1);
     return row;
+  }
+
+  /** Ready cover assets with variant rows — pending/failed ids are omitted. */
+  async listReadyCoverVariantsForMediaIds(mediaIds: string[]): Promise<
+    Array<{
+      mediaId: string;
+      blurhash: string | null;
+      label: string;
+      format: string;
+    }>
+  > {
+    if (mediaIds.length === 0) {
+      return [];
+    }
+    return this.dbClient.db
+      .select({
+        mediaId: media_assets.id,
+        blurhash: media_assets.blurhash,
+        label: media_variants.label,
+        format: media_variants.format,
+      })
+      .from(media_assets)
+      .innerJoin(media_variants, eq(media_variants.mediaId, media_assets.id))
+      .where(
+        and(
+          inArray(media_assets.id, mediaIds),
+          eq(media_assets.status, 'ready'),
+          inArray(media_variants.label, [...PUBLIC_CONTENT_COVER_LABELS]),
+        ),
+      );
   }
 }

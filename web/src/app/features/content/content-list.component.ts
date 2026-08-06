@@ -20,13 +20,21 @@ import { buildPathHreflangAlternates, buildPublicPathUrl } from '../../seo/build
 import { localeFromLangQuery } from '../../seo/locale-from-query';
 import { PageSeoService } from '../../seo/page-seo.service';
 import { KNOWHUB_PUBLIC_ORIGIN } from '../../seo/public-origin';
+import { ContentCoverPictureComponent } from './content-cover-picture.component';
 import { TranslationFallbackBannerComponent } from './translation-fallback-banner.component';
 import { recoverLoadError } from './load-stream';
 
 @Component({
   selector: 'app-content-list',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, TranslocoPipe, DatePipe, TranslationFallbackBannerComponent, LangQueryParamsPipe],
+  imports: [
+    RouterLink,
+    TranslocoPipe,
+    DatePipe,
+    TranslationFallbackBannerComponent,
+    LangQueryParamsPipe,
+    ContentCoverPictureComponent,
+  ],
   template: `
     <header class="mb-8 space-y-2">
       <h1 class="text-3xl font-semibold tracking-tight">{{ 'content.feedTitle' | transloco }}</h1>
@@ -51,8 +59,13 @@ import { recoverLoadError } from './load-stream';
             <a
               [routerLink]="['/content', row.slug]"
               [queryParams]="null | langQueryParams"
-              class="group block space-y-1"
+              class="group block space-y-2"
             >
+              @if (row.cover) {
+                <div class="aspect-[2/1] max-h-48 w-full overflow-hidden rounded-lg">
+                  <app-content-cover-picture [cover]="row.cover" [alt]="row.title" />
+                </div>
+              }
               <h2 class="text-lg font-semibold text-slate-900 group-hover:underline">
                 {{ row.title }}
               </h2>

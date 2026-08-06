@@ -1,15 +1,19 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 
 import {
   ErrorCode,
   type ContentDetailResponse,
   type ContentListItem,
   type ContentListQuery,
+  type ContentPublicCover,
   type LocaleCode,
   type TeacherPublicProfile,
   type TeacherPublicSummary,
   type TeachersPublicListQuery,
 } from '@knowhub/contracts';
+
+import type { Env } from '../config/env.schema';
 
 import {
   buildCursorPage,
@@ -25,6 +29,10 @@ import {
   type ContentTranslationRow,
 } from './content.repository';
 import type { ContentPublicListQuery } from './content.dto';
+import {
+  buildPublicCoverMap,
+  indexReadyCoverBundles,
+} from './content-public-cover';
 
 function toIso(value: Date | null): string | null {
   return value === null ? null : value.toISOString();
@@ -41,6 +49,7 @@ function assertAuthorIdUuid(authorId: string): string {
 function mapListItem(
   row: ContentItemRow,
   resolved: NonNullable<ReturnType<typeof resolveContentTranslation>>,
+  cover: ContentPublicCover | undefined,
 ): ContentListItem {
   return {
     id: row.id,
@@ -58,12 +67,14 @@ function mapListItem(
     readingTimeMinutes: row.readingTimeMinutes,
     viewCount: row.viewCount,
     publishedAt: toIso(row.publishedAt),
+    ...(cover !== undefined ? { cover } : {}),
   };
 }
 
 function mapDetail(
   row: ContentItemRow,
   resolved: NonNullable<ReturnType<typeof resolveContentTranslation>>,
+  cover: ContentPublicCover | undefined,
 ): ContentDetailResponse {
   const bodyHtml = resolved.translation.bodyHtml ?? '';
   return {
@@ -88,6 +99,7 @@ function mapDetail(
     readingTimeMinutes: row.readingTimeMinutes,
     viewCount: row.viewCount,
     publishedAt: toIso(row.publishedAt),
+    ...(cover !== undefined ? { cover } : {}),
   };
 }
 
@@ -95,7 +107,35 @@ function mapDetail(
 export class ContentPublicService {
   private readonly logger = new Logger(ContentPublicService.name);
 
-  constructor(private readonly repository: ContentRepository) {}
+  constructor(
+    private readonly repository: ContentRepository,
+    private readonly config: ConfigService<Env, true>,
+  ) {}
+
+  private async loadCoverByMediaId(
+    coverMediaId: string | null,
+  ): Promise<ContentPublicCover | undefined> {
+    if (coverMediaId === null) {
+      return undefined;
+    }
+    const map = await this.loadCoversByMediaIds([coverMediaId]);
+    return map.get(coverMediaId);
+  }
+
+  private async loadCoversByMediaIds(
+    mediaIds: readonly (string | null | undefined)[],
+  ): Promise<Map<string, ContentPublicCover>> {
+    const unique = [
+      ...new Set(mediaIds.filter((id): id is string => typeof id === 'string' && id.length > 0)),
+    ];
+    if (unique.length === 0) {
+      return new Map();
+    }
+    const rows = await this.repository.listReadyCoverVariantsForMediaIds(unique);
+    const bundles = indexReadyCoverBundles(rows);
+    const baseUrl = this.config.get('S3_PUBLIC_BASE_URL', { infer: true });
+    return buildPublicCoverMap(bundles.values(), baseUrl);
+  }
 
   private decodePublishedCursor(cursor: string): { publishedAt: Date; id: string } {
     const payload = decodeCursor(cursor);
@@ -125,6 +165,7 @@ export class ContentPublicService {
     rows: ContentItemRow[],
     translationsByContentId: Map<string, ContentTranslationRow[]>,
     requestedLocale: LocaleCode,
+    coversByMediaId: Map<string, ContentPublicCover>,
   ): ContentListItem[] {
     const items: ContentListItem[] = [];
     for (const row of rows) {
@@ -133,7 +174,9 @@ export class ContentPublicService {
       if (resolved === undefined) {
         continue;
       }
-      items.push(mapListItem(row, resolved));
+      const cover =
+        row.coverMediaId !== null ? coversByMediaId.get(row.coverMediaId) : undefined;
+      items.push(mapListItem(row, resolved, cover));
     }
     return items;
   }
@@ -171,7 +214,14 @@ export class ContentPublicService {
       translationsByContentId.set(tr.contentId, list);
     }
 
-    const mapped = this.mapRowsToListItems(rows, translationsByContentId, requestedLocale);
+    const coversByMediaId = await this.loadCoversByMediaIds(rows.map((row) => row.coverMediaId));
+
+    const mapped = this.mapRowsToListItems(
+      rows,
+      translationsByContentId,
+      requestedLocale,
+      coversByMediaId,
+    );
 
     return buildCursorPage({
       items: mapped,
@@ -208,7 +258,8 @@ export class ContentPublicService {
       throwContentDomainError(ErrorCode.NOT_FOUND);
     }
 
-    const detail = mapDetail(match.item, resolved);
+    const cover = await this.loadCoverByMediaId(match.item.coverMediaId);
+    const detail = mapDetail(match.item, resolved, cover);
 
     setImmediate(() => {
       void this.repository.incrementViewCount(match.item.id).catch((error: unknown) => {
@@ -289,7 +340,14 @@ export class ContentPublicService {
       translationsByContentId.set(tr.contentId, list);
     }
 
-    return this.mapRowsToListItems(scored, translationsByContentId, requestedLocale);
+    const coversByMediaId = await this.loadCoversByMediaIds(scored.map((row) => row.coverMediaId));
+
+    return this.mapRowsToListItems(
+      scored,
+      translationsByContentId,
+      requestedLocale,
+      coversByMediaId,
+    );
   }
 
   async getTeacherProfile(
