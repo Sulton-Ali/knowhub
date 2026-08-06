@@ -9,6 +9,7 @@ import { HttpModule } from './http/http.module';
 import { RateLimitModule } from './rate-limit/rate-limit.module';
 import { UsersModule } from './users/users.module';
 import { ContentModule } from './content/content.module';
+import { LibraryModule } from './library/library.module';
 import { MediaModule } from './media/media.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { TaxonomyModule } from './taxonomy/taxonomy.module';
@@ -27,6 +28,7 @@ import { TaxonomyModule } from './taxonomy/taxonomy.module';
     MediaModule,
     ContentModule,
     TaxonomyModule,
+    LibraryModule,
   ],
 })
 export class AppModule {}
