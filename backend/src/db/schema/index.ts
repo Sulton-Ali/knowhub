@@ -6,3 +6,5 @@ export * from './taxonomy.schema';
 export * from './content.schema';
 export * from './library.schema';
 export * from './search.schema';
+export * from './certificates.schema';
+export * from './assessment.schema';
