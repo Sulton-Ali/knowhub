@@ -1,0 +1,26 @@
+import { z } from 'zod';
+
+import { libraryListQuerySchema, localeCodeSchema } from '@knowhub/contracts';
+
+export {
+  createLibraryItemRequestSchema,
+  patchLibraryItemRequestSchema,
+  libraryListQuerySchema,
+  libraryListResponseSchema,
+  libraryDetailResponseSchema,
+  libraryListItemSchema,
+  type CreateLibraryItemRequest,
+  type PatchLibraryItemRequest,
+  type LibraryListQuery,
+  type LibraryListResponse,
+  type LibraryDetailResponse,
+  type LibraryListItem,
+} from '@knowhub/contracts';
+
+export const libraryPublicListQuerySchema = libraryListQuerySchema.extend({
+  limit: z.coerce.number().int().optional(),
+  cursor: z.string().optional(),
+  locale: localeCodeSchema.optional(),
+});
+
+export type LibraryPublicListQuery = z.infer<typeof libraryPublicListQuerySchema>;
