@@ -65,6 +65,8 @@ export {
   contentListItemSchema,
   contentListQuerySchema,
   contentListResponseSchema,
+  contentMineQuerySchema,
+  contentMineResponseSchema,
   contentPublicCoverSchema,
   contentPublicCoverVariantSchema,
   type ContentType,
@@ -83,6 +85,8 @@ export {
   type ContentListItem,
   type ContentListQuery,
   type ContentListResponse,
+  type ContentMineQuery,
+  type ContentMineResponse,
   type ContentPublicCover,
   type ContentPublicCoverVariant,
 } from './content.js';

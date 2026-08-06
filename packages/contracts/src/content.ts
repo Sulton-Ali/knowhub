@@ -241,3 +241,17 @@ export const contentListResponseSchema = z.object({
   meta: cursorPaginationMetaSchema,
 });
 export type ContentListResponse = z.infer<typeof contentListResponseSchema>;
+
+/** `GET /content/mine` query (docs/05-API.md § Content — authoring). */
+export const contentMineQuerySchema = z.object({
+  limit: z.coerce.number().int().optional(),
+  cursor: z.string().optional(),
+});
+export type ContentMineQuery = z.infer<typeof contentMineQuerySchema>;
+
+/** `GET /content/mine` — own items for the authenticated teacher. */
+export const contentMineResponseSchema = z.object({
+  data: z.array(contentAuthoringItemSchema),
+  meta: cursorPaginationMetaSchema,
+});
+export type ContentMineResponse = z.infer<typeof contentMineResponseSchema>;
