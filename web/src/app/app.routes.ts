@@ -93,4 +93,60 @@ export const routes: Routes = [
         (m) => m.ContentEditorComponent,
       ),
   },
+  {
+    path: 'author/assessment/banks',
+    canActivate: [teacherSessionGuard],
+    loadComponent: () =>
+      import('./features/assessment/assessment-banks-mine.component').then(
+        (m) => m.AssessmentBanksMineComponent,
+      ),
+  },
+  {
+    path: 'author/assessment/banks/:id',
+    canActivate: [teacherSessionGuard],
+    loadComponent: () =>
+      import('./features/assessment/assessment-bank-detail.component').then(
+        (m) => m.AssessmentBankDetailComponent,
+      ),
+  },
+  {
+    path: 'author/assessment/banks/:bankId/questions/new',
+    canActivate: [teacherSessionGuard],
+    loadComponent: () =>
+      import('./features/assessment/assessment-question-editor.component').then(
+        (m) => m.AssessmentQuestionEditorComponent,
+      ),
+  },
+  {
+    path: 'author/assessment/questions/:questionId/edit',
+    canActivate: [teacherSessionGuard],
+    loadComponent: () =>
+      import('./features/assessment/assessment-question-editor.component').then(
+        (m) => m.AssessmentQuestionEditorComponent,
+      ),
+  },
+  {
+    path: 'author/assessment/tests',
+    canActivate: [teacherSessionGuard],
+    loadComponent: () =>
+      import('./features/assessment/assessment-tests-mine.component').then(
+        (m) => m.AssessmentTestsMineComponent,
+      ),
+  },
+  {
+    path: 'author/assessment/tests/new',
+    canActivate: [teacherSessionGuard],
+    loadComponent: () =>
+      import('./features/assessment/assessment-test-editor.component').then(
+        (m) => m.AssessmentTestEditorComponent,
+      ),
+  },
+  {
+    path: 'author/assessment/tests/:id/edit',
+    canActivate: [teacherSessionGuard],
+    loadComponent: () =>
+      import('./features/assessment/assessment-test-editor.component').then(
+        (m) => m.AssessmentTestEditorComponent,
+      ),
+  },
 ];
