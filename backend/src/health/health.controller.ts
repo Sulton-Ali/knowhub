@@ -53,6 +53,11 @@ export class HealthController {
     // Started concurrently with the critical checks below — Meilisearch never adds its
     // probe deadline on top of theirs, it only ever races them.
     const meilisearchPromise = this.meilisearch.ping();
+    // A rejection handler goes on unconditionally, right away — independent of which exit
+    // path below runs. Only two of three paths await this promise; without this, the third
+    // (a non-ServiceUnavailableException rethrow) would leave it unhandled. The awaits below
+    // still observe and use the real resolution/rejection; this only prevents the leak.
+    meilisearchPromise.catch(() => {});
 
     try {
       const result = await this.health.check([

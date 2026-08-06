@@ -5,10 +5,14 @@ import { HEALTH_PROBE_DEADLINE_MS } from './health-probe-deadline';
 import { MeilisearchHealthIndicator } from './meilisearch.health-indicator';
 
 const health = vi.fn<() => Promise<unknown>>();
+const construct = vi.fn<(...args: unknown[]) => void>();
 
 vi.mock('meilisearch', () => ({
   Meilisearch: class MockMeilisearch {
     health = health;
+    constructor(...args: unknown[]) {
+      construct(...args);
+    }
   },
 }));
 
@@ -17,6 +21,7 @@ describe('MeilisearchHealthIndicator', () => {
 
   beforeEach(() => {
     health.mockReset();
+    construct.mockReset();
     const healthIndicatorService = new HealthIndicatorService();
     const config = {
       get: (key: string) => {
@@ -47,6 +52,19 @@ describe('MeilisearchHealthIndicator', () => {
 
     expect(elapsed).toBeLessThan(HEALTH_PROBE_DEADLINE_MS + 500);
     expect(result).toEqual({
+      meilisearch: { status: 'down', message: 'meilisearch_unreachable' },
+    });
+  });
+
+  it('resolves to down, never rejects, when the client constructor throws (e.g. a malformed MEILI_URL)', async () => {
+    // `new Meilisearch(...)` does a synchronous `new URL(host)` internally and throws for a
+    // malformed host. `ping()`'s contract is "always resolves to up/down" — that must hold
+    // regardless of what else validates `MEILI_URL`'s shape.
+    construct.mockImplementation(() => {
+      throw new TypeError('Invalid URL');
+    });
+
+    await expect(indicator.ping()).resolves.toEqual({
       meilisearch: { status: 'down', message: 'meilisearch_unreachable' },
     });
   });

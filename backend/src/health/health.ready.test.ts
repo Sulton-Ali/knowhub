@@ -1,10 +1,16 @@
 import { type INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import type { HealthCheckService } from '@nestjs/terminus';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { validEnvFixture } from '../config/env.schema';
 import { routesOutsideV1Prefix } from '../http-routes-outside-v1';
+import { HealthController } from './health.controller';
+import type { MeilisearchHealthIndicator } from './meilisearch.health-indicator';
+import type { MinioHealthIndicator } from './minio.health-indicator';
+import type { PostgresHealthIndicator } from './postgres.health-indicator';
+import type { RedisHealthIndicator } from './redis.health-indicator';
 
 describe('GET /v1/health/ready', () => {
   let app: INestApplication;
@@ -68,5 +74,46 @@ describe('GET /v1/health/ready', () => {
 
     expect(response.status).toBe(200);
     expect(response.body.status).toBe('ok');
+  });
+});
+
+describe('HealthController#ready — Meilisearch probe promise safety', () => {
+  it('never surfaces the probe promise as an unhandled rejection, even on the exit path that does not await it', async () => {
+    // Reproduces: `MeilisearchHealthIndicator.ping()` rejects (e.g. the client constructor
+    // throws synchronously for a malformed host, before its own try/catch) at the same time
+    // `HealthCheckService.check()` throws something other than a `ServiceUnavailableException`
+    // — the one exit path in `ready()` that never awaits the probe promise.
+    const unhandledReasons: unknown[] = [];
+    const onUnhandledRejection = (reason: unknown): void => {
+      unhandledReasons.push(reason);
+    };
+    process.on('unhandledRejection', onUnhandledRejection);
+
+    try {
+      const meilisearch = {
+        ping: () => Promise.reject(new Error('meilisearch client construction failed')),
+      } as unknown as MeilisearchHealthIndicator;
+      const health = {
+        check: () => Promise.reject(new TypeError('unexpected, non-503 failure')),
+      } as unknown as HealthCheckService;
+
+      const controller = new HealthController(
+        health,
+        {} as PostgresHealthIndicator,
+        {} as RedisHealthIndicator,
+        {} as MinioHealthIndicator,
+        meilisearch,
+      );
+
+      await expect(controller.ready()).rejects.toThrow('unexpected, non-503 failure');
+
+      // Give Node's rejection tracker a turn: an unhandled rejection on the probe promise
+      // would have fired `unhandledRejection` on the process by now.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    } finally {
+      process.off('unhandledRejection', onUnhandledRejection);
+    }
+
+    expect(unhandledReasons).toHaveLength(0);
   });
 });
