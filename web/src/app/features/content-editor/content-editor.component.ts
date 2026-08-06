@@ -1,0 +1,387 @@
+import { ChangeDetectionStrategy, Component, DestroyRef, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { TranslocoPipe } from '@jsverse/transloco';
+import {
+  createContentRequestSchema,
+  type ContentAuthoringDetailResponse,
+  type ProseMirrorJson,
+} from '@knowhub/contracts';
+import { I18N_LOCALES, type I18nLocale } from '@knowhub/i18n';
+import { firstValueFrom } from 'rxjs';
+
+import { ContentAuthoringApiService } from '../../api/content-authoring-api.service';
+import { knowhubApiErrorCode } from '../../api/knowhub-api-error';
+import { createDebouncedAutosave } from './debounced-autosave';
+import { resolveLocaleEditorState } from './content-editor-locale-state';
+import { KnowhubRichTextEditorComponent } from './knowhub-rich-text-editor.component';
+import { stripRichTextJsonForAllowList } from './strip-rich-text-json';
+import {
+  emptyBodyJson,
+  readTranslationDraft,
+  writeTranslationDraft,
+  type TranslationDraftSnapshot,
+} from './translation-draft-cache';
+
+type SaveState = 'idle' | 'pending' | 'saving' | 'saved' | 'error';
+
+@Component({
+  selector: 'app-content-editor',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [RouterLink, ReactiveFormsModule, TranslocoPipe, KnowhubRichTextEditorComponent],
+  template: `
+    <header class="mb-6 flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <a routerLink="/author/content" class="text-sm text-slate-600 hover:underline">
+          {{ 'contentEditor.backToMine' | transloco }}
+        </a>
+        <h1 class="text-2xl font-semibold">{{ 'contentEditor.editTitle' | transloco }}</h1>
+      </div>
+      <div class="flex items-center gap-2">
+        <span class="text-sm text-slate-600">{{ saveStateLabel() | transloco }}</span>
+        <button
+          type="button"
+          class="rounded bg-slate-900 px-3 py-2 text-sm text-white disabled:opacity-50"
+          [disabled]="submitting() || detail()?.status !== 'draft'"
+          (click)="submitForReview()"
+        >
+          {{ 'contentEditor.submit' | transloco }}
+        </button>
+      </div>
+    </header>
+
+    @if (loadErrorKey()) {
+      <p class="rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900">
+        {{ loadErrorKey()! | transloco }}
+      </p>
+    } @else if (detail()) {
+      <div class="mb-4 flex gap-2 border-b border-slate-200">
+        @for (loc of locales; track loc) {
+          <button
+            type="button"
+            class="border-b-2 px-3 py-2 text-sm font-medium"
+            [class.border-slate-900]="activeLocale() === loc"
+            [class.border-transparent]="activeLocale() !== loc"
+            (click)="switchLocale(loc)"
+          >
+            {{ 'common.languageSwitcher.' + loc | transloco }}
+          </button>
+        }
+      </div>
+
+      <form class="space-y-4" [formGroup]="form">
+        <label class="block space-y-1">
+          <span class="text-sm font-medium">{{ 'contentEditor.fields.title' | transloco }}</span>
+          <input
+            type="text"
+            class="w-full rounded border border-slate-300 px-3 py-2"
+            formControlName="title"
+          />
+        </label>
+        <label class="block space-y-1">
+          <span class="text-sm font-medium">{{ 'contentEditor.fields.slug' | transloco }}</span>
+          <input
+            type="text"
+            class="w-full rounded border border-slate-300 px-3 py-2"
+            formControlName="slug"
+          />
+        </label>
+        <label class="block space-y-1">
+          <span class="text-sm font-medium">{{ 'contentEditor.fields.summary' | transloco }}</span>
+          <textarea
+            rows="2"
+            class="w-full rounded border border-slate-300 px-3 py-2"
+            formControlName="summary"
+          ></textarea>
+        </label>
+      </form>
+
+      <section class="mt-6 space-y-2">
+        <h2 class="text-lg font-medium">{{ 'contentEditor.bodyHeading' | transloco }}</h2>
+        <app-knowhub-rich-text-editor
+          [initialJson]="bodyJson()"
+          (bodyJsonChange)="onBodyChange($event)"
+        />
+      </section>
+    } @else {
+      <p class="text-slate-600">{{ 'content.loading' | transloco }}</p>
+    }
+  `,
+})
+export class ContentEditorComponent {
+  private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly api = inject(ContentAuthoringApiService);
+
+  readonly locales = I18N_LOCALES;
+
+  readonly detail = signal<ContentAuthoringDetailResponse | null>(null);
+  readonly activeLocale = signal<I18nLocale>('uz');
+  readonly bodyJson = signal<ProseMirrorJson>(emptyBodyJson());
+  readonly canPersist = signal(false);
+  readonly saveState = signal<SaveState>('idle');
+  readonly loadErrorKey = signal<string | null>(null);
+  readonly submitting = signal(false);
+
+  readonly form = new FormGroup({
+    title: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
+    slug: new FormControl('', { nonNullable: true }),
+    summary: new FormControl('', { nonNullable: true }),
+  });
+
+  private contentId = '';
+  private dirty = false;
+  private autosave = createDebouncedAutosave(1500, () => this.persistActiveLocale());
+
+  constructor() {
+    this.form.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
+      this.markDirty();
+    });
+
+    void this.bootstrap();
+  }
+
+  saveStateLabel(): string {
+    switch (this.saveState()) {
+      case 'pending':
+        return 'contentEditor.saveState.pending';
+      case 'saving':
+        return 'contentEditor.saveState.saving';
+      case 'saved':
+        return 'contentEditor.saveState.saved';
+      case 'error':
+        return 'contentEditor.saveState.error';
+      default:
+        return 'contentEditor.saveState.idle';
+    }
+  }
+
+  onBodyChange(json: ProseMirrorJson): void {
+    this.bodyJson.set(stripRichTextJsonForAllowList(json));
+    this.markDirty();
+  }
+
+  async switchLocale(next: I18nLocale): Promise<void> {
+    if (next === this.activeLocale()) {
+      return;
+    }
+    await this.autosave.flush();
+    this.flushDraftToCache();
+    this.activeLocale.set(next);
+    this.applyLocaleEditorState();
+  }
+
+  async submitForReview(): Promise<void> {
+    if (!this.contentId) {
+      return;
+    }
+    await this.autosave.flush();
+    this.submitting.set(true);
+    try {
+      const updated = await firstValueFrom(this.api.submit(this.contentId));
+      const refreshed = await firstValueFrom(this.api.getById(this.contentId));
+      this.detail.set(refreshed);
+      this.canPersist.set(true);
+      void updated;
+      this.saveState.set('saved');
+    } catch (error) {
+      this.loadErrorKey.set(`errors.${knowhubApiErrorCode(error)}`);
+    } finally {
+      this.submitting.set(false);
+    }
+  }
+
+  private markDirty(): void {
+    if (this.detail()?.status !== 'draft' || !this.canPersist()) {
+      return;
+    }
+    this.dirty = true;
+    this.saveState.set('pending');
+    this.autosave.schedule();
+  }
+
+  private flushDraftToCache(): void {
+    if (!this.contentId || typeof sessionStorage === 'undefined') {
+      return;
+    }
+    writeTranslationDraft(sessionStorage, this.contentId, this.activeLocale(), this.snapshot());
+  }
+
+  private snapshot(): TranslationDraftSnapshot {
+    return {
+      title: this.form.controls.title.value,
+      slug: this.form.controls.slug.value,
+      summary: this.form.controls.summary.value,
+      bodyJson: this.bodyJson(),
+    };
+  }
+
+  private applyLocaleEditorState(): void {
+    const locale = this.activeLocale();
+    const cached =
+      typeof sessionStorage !== 'undefined'
+        ? readTranslationDraft(sessionStorage, this.contentId, locale)
+        : null;
+    const state = resolveLocaleEditorState({
+      detail: this.detail(),
+      locale,
+      sessionCache: cached,
+    });
+    this.form.setValue(
+      { title: state.title, slug: state.slug, summary: state.summary },
+      { emitEvent: false },
+    );
+    this.bodyJson.set(state.bodyJson);
+    this.canPersist.set(state.canPersist);
+    this.dirty = false;
+    this.saveState.set('idle');
+  }
+
+  private async persistActiveLocale(): Promise<void> {
+    if (!this.dirty || !this.contentId || this.detail()?.status !== 'draft' || !this.canPersist()) {
+      return;
+    }
+    const title = this.form.controls.title.value.trim();
+    if (!title) {
+      return;
+    }
+
+    this.saveState.set('saving');
+    const locale = this.activeLocale();
+    const body: TranslationDraftSnapshot = {
+      ...this.snapshot(),
+      bodyJson: stripRichTextJsonForAllowList(this.snapshot().bodyJson),
+    };
+
+    try {
+      await firstValueFrom(
+        this.api.upsertTranslation(this.contentId, locale, {
+          title,
+          slug: body.slug.trim() || undefined,
+          summary: body.summary.trim() || undefined,
+          bodyJson: body.bodyJson,
+        }),
+      );
+      const refreshed = await firstValueFrom(this.api.getById(this.contentId));
+      this.detail.set(refreshed);
+      this.dirty = false;
+      this.saveState.set('saved');
+      if (typeof sessionStorage !== 'undefined') {
+        writeTranslationDraft(sessionStorage, this.contentId, locale, body);
+      }
+    } catch (error) {
+      this.saveState.set('error');
+      this.loadErrorKey.set(`errors.${knowhubApiErrorCode(error)}`);
+    }
+  }
+
+  private async bootstrap(): Promise<void> {
+    const id = this.route.snapshot.paramMap.get('id');
+    if (!id) {
+      await this.router.navigate(['/author/content']);
+      return;
+    }
+    this.contentId = id;
+
+    try {
+      const detail = await firstValueFrom(this.api.getById(id));
+      if (detail.status !== 'draft') {
+        this.loadErrorKey.set('contentEditor.errors.notDraft');
+        return;
+      }
+      this.detail.set(detail);
+      this.activeLocale.set(detail.originalLocale);
+      this.applyLocaleEditorState();
+    } catch (error) {
+      this.loadErrorKey.set(`errors.${knowhubApiErrorCode(error)}`);
+    }
+  }
+}
+
+@Component({
+  selector: 'app-content-editor-new',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [RouterLink, ReactiveFormsModule, TranslocoPipe],
+  template: `
+    <header class="mb-6">
+      <a routerLink="/author/content" class="text-sm text-slate-600 hover:underline">
+        {{ 'contentEditor.backToMine' | transloco }}
+      </a>
+      <h1 class="text-2xl font-semibold">{{ 'contentEditor.newTitle' | transloco }}</h1>
+    </header>
+
+    @if (errorKey()) {
+      <p class="mb-4 rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900">
+        {{ errorKey()! | transloco }}
+      </p>
+    }
+
+    <form class="max-w-lg space-y-4" [formGroup]="form" (ngSubmit)="createDraft()">
+      <label class="block space-y-1">
+        <span class="text-sm font-medium">{{ 'contentEditor.fields.categoryId' | transloco }}</span>
+        <input
+          type="text"
+          class="w-full rounded border border-slate-300 px-3 py-2 font-mono text-sm"
+          formControlName="categoryId"
+        />
+        <span class="text-xs text-slate-500">{{ 'contentEditor.categoryHint' | transloco }}</span>
+      </label>
+      <label class="block space-y-1">
+        <span class="text-sm font-medium">{{
+          'contentEditor.fields.originalLocale' | transloco
+        }}</span>
+        <select
+          class="w-full rounded border border-slate-300 px-3 py-2"
+          formControlName="originalLocale"
+        >
+          @for (loc of locales; track loc) {
+            <option [value]="loc">{{ 'common.languageSwitcher.' + loc | transloco }}</option>
+          }
+        </select>
+      </label>
+      <button
+        type="submit"
+        class="rounded bg-slate-900 px-4 py-2 text-white disabled:opacity-50"
+        [disabled]="creating()"
+      >
+        {{ 'contentEditor.createDraft' | transloco }}
+      </button>
+    </form>
+  `,
+})
+export class ContentEditorNewComponent {
+  private readonly router = inject(Router);
+  private readonly api = inject(ContentAuthoringApiService);
+
+  readonly locales = I18N_LOCALES;
+  readonly creating = signal(false);
+  readonly errorKey = signal<string | null>(null);
+
+  readonly form = new FormGroup({
+    categoryId: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
+    originalLocale: new FormControl<I18nLocale>('uz', { nonNullable: true }),
+  });
+
+  async createDraft(): Promise<void> {
+    if (this.form.invalid) {
+      return;
+    }
+    this.creating.set(true);
+    this.errorKey.set(null);
+    try {
+      const payload = createContentRequestSchema.parse({
+        type: 'post',
+        categoryId: this.form.controls.categoryId.value.trim(),
+        originalLocale: this.form.controls.originalLocale.value,
+      });
+      const item = await firstValueFrom(this.api.create(payload));
+      await this.router.navigate(['/author/content', item.id, 'edit']);
+    } catch (error) {
+      this.errorKey.set(`errors.${knowhubApiErrorCode(error)}`);
+    } finally {
+      this.creating.set(false);
+    }
+  }
+}

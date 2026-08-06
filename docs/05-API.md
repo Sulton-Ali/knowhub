@@ -195,17 +195,18 @@ Redis-backed, per user when authenticated and per IP otherwise.
 
 ### Content — authoring
 
-| Method   | Path                                  | Auth                                            |
-| -------- | ------------------------------------- | ----------------------------------------------- |
-| `POST`   | `/content`                            | teacher — creates a `draft`                     |
-| `GET`    | `/content/mine`                       | teacher — own items, any status                 |
-| `PATCH`  | `/content/{id}`                       | teacher + owner                                 |
-| `PUT`    | `/content/{id}/translations/{locale}` | teacher + owner                                 |
-| `DELETE` | `/content/{id}/translations/{locale}` | teacher + owner — blocked for `original_locale` |
-| `POST`   | `/content/{id}/submit`                | teacher + owner — `draft` → `in_review`         |
-| `POST`   | `/content/{id}/publish`               | moderator — `in_review` → `published`           |
-| `POST`   | `/content/{id}/archive`               | teacher + owner                                 |
-| `DELETE` | `/content/{id}`                       | teacher + owner — soft delete                   |
+| Method   | Path                                  | Auth                                                |
+| -------- | ------------------------------------- | --------------------------------------------------- |
+| `POST`   | `/content`                            | teacher — creates a `draft`                         |
+| `GET`    | `/content/mine`                       | teacher — own items, any status                     |
+| `GET`    | `/content/mine/{id}`                  | teacher + owner — item + translations w/ `bodyJson` |
+| `PATCH`  | `/content/{id}`                       | teacher + owner                                     |
+| `PUT`    | `/content/{id}/translations/{locale}` | teacher + owner                                     |
+| `DELETE` | `/content/{id}/translations/{locale}` | teacher + owner — blocked for `original_locale`     |
+| `POST`   | `/content/{id}/submit`                | teacher + owner — `draft` → `in_review`             |
+| `POST`   | `/content/{id}/publish`               | moderator — `in_review` → `published`               |
+| `POST`   | `/content/{id}/archive`               | teacher + owner                                     |
+| `DELETE` | `/content/{id}`                       | teacher + owner — soft delete                       |
 
 Body accepts `bodyJson` (ProseMirror) only. A request carrying `bodyHtml` is a `400`;
 HTML is rendered server-side and is never an input (ADR-005).

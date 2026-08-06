@@ -20,6 +20,7 @@ import { Auth } from '../auth/decorators/auth.decorator';
 import { throwContentDomainError } from './content-domain.error';
 import { zodErrorToValidationFields } from './content-validation';
 import {
+  contentAuthoringDetailResponseSchema,
   contentAuthoringItemSchema,
   contentMineQuerySchema,
   contentMineResponseSchema,
@@ -62,6 +63,13 @@ export class ContentController {
     }
     const page = await this.content.listMine(req.knowHubUserId!, parsedQuery.data);
     return contentMineResponseSchema.parse(page);
+  }
+
+  @Auth('teacher')
+  @Get('mine/:id')
+  async getAuthoringDetail(@Req() req: Request, @Param('id', ParseUUIDPipe) contentId: string) {
+    const item = await this.content.getAuthoringDetail(req.knowHubUserId!, contentId);
+    return contentAuthoringDetailResponseSchema.parse(item);
   }
 
   @Auth('teacher')

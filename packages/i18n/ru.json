@@ -23,6 +23,60 @@
     "galleryPlaceholderTitle": "Галерея скоро появится",
     "galleryPlaceholderBody": "Полные фотогалереи и обложки появятся в следующих версиях. Медиа выдаётся по подписанным URL."
   },
+  "contentEditor": {
+    "mineTitle": "Мой контент",
+    "mineSubtitle": "Черновики и материалы в работе.",
+    "mineEmpty": "У вас пока нет контента.",
+    "newDraft": "Новый черновик",
+    "newTitle": "Новый черновик статьи",
+    "editTitle": "Редактирование черновика",
+    "editLink": "Редактировать",
+    "backToMine": "К моему контенту",
+    "createDraft": "Создать черновик",
+    "submit": "Отправить на проверку",
+    "bodyHeading": "Текст",
+    "categoryHint": "UUID категории из вашего окружения (API категорий — фаза 3).",
+    "imageUploading": "Загрузка изображения…",
+    "fields": {
+      "title": "Заголовок",
+      "slug": "Slug (необязательно)",
+      "summary": "Краткое описание (необязательно)",
+      "categoryId": "ID категории",
+      "originalLocale": "Исходный язык"
+    },
+    "toolbar": {
+      "bold": "Жирный",
+      "italic": "Курсив",
+      "underline": "Подчёркивание",
+      "strike": "Зачёркнутый",
+      "code": "Код",
+      "list": "Маркированный список",
+      "numberedList": "Нумерованный список",
+      "quote": "Цитата",
+      "codeBlock": "Блок кода",
+      "link": "Ссылка",
+      "image": "Изображение"
+    },
+    "saveState": {
+      "idle": "Сохранено",
+      "pending": "Есть несохранённые изменения…",
+      "saving": "Сохранение…",
+      "saved": "Сохранено",
+      "error": "Ошибка сохранения"
+    },
+    "status": {
+      "draft": "Черновик",
+      "in_review": "На проверке",
+      "published": "Опубликован",
+      "rejected": "Отклонён",
+      "archived": "В архиве"
+    },
+    "errors": {
+      "notFound": "Контент не найден.",
+      "notDraft": "Здесь можно редактировать только черновики.",
+      "imageUploadFailed": "Не удалось загрузить изображение."
+    }
+  },
   "teachers": {
     "followerCount": "{{count}} подписчиков",
     "publishedContent": "Опубликованный контент",
@@ -73,7 +127,8 @@
     "status": {
       "signedInAs": "Вы вошли как {{email}}",
       "signIn": "Войти",
-      "signUp": "Регистрация"
+      "signUp": "Регистрация",
+      "authorLink": "Мои черновики"
     }
   },
   "authErrors": {

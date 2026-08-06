@@ -1,5 +1,7 @@
 import { Routes } from '@angular/router';
 
+import { teacherSessionGuard } from './features/content-editor/teacher-session.guard';
+
 export const routes: Routes = [
   {
     path: '',
@@ -44,5 +46,29 @@ export const routes: Routes = [
     path: 'auth/reset-password',
     loadComponent: () =>
       import('./auth/reset-password.component').then((m) => m.ResetPasswordComponent),
+  },
+  {
+    path: 'author/content',
+    canActivate: [teacherSessionGuard],
+    loadComponent: () =>
+      import('./features/content-editor/content-mine.component').then(
+        (m) => m.ContentMineComponent,
+      ),
+  },
+  {
+    path: 'author/content/new',
+    canActivate: [teacherSessionGuard],
+    loadComponent: () =>
+      import('./features/content-editor/content-editor.component').then(
+        (m) => m.ContentEditorNewComponent,
+      ),
+  },
+  {
+    path: 'author/content/:id/edit',
+    canActivate: [teacherSessionGuard],
+    loadComponent: () =>
+      import('./features/content-editor/content-editor.component').then(
+        (m) => m.ContentEditorComponent,
+      ),
   },
 ];

@@ -94,6 +94,68 @@ export const upsertTranslationRequestSchema = z.strictObject({
 });
 export type UpsertTranslationRequest = z.infer<typeof upsertTranslationRequestSchema>;
 
+/** Translation row on authoring reads — includes stored ProseMirror JSON. */
+export const contentAuthoringTranslationSchema = z.object({
+  locale: localeCodeSchema,
+  title: z.string(),
+  slug: z.string(),
+  summary: z.string().nullable(),
+  bodyJson: proseMirrorJsonSchema,
+});
+
+export type ContentAuthoringTranslation = z.infer<typeof contentAuthoringTranslationSchema>;
+
+/** List/summary translation row (no body) — mine list and mutation responses. */
+export const contentAuthoringTranslationSummarySchema = z.object({
+  locale: localeCodeSchema,
+  title: z.string(),
+  slug: z.string(),
+  summary: z.string().nullable(),
+});
+
+export type ContentAuthoringTranslationSummary = z.infer<
+  typeof contentAuthoringTranslationSummarySchema
+>;
+
+const contentAuthoringItemFields = {
+  id: z.uuid(),
+  type: contentTypeSchema,
+  status: contentStatusSchema,
+  categoryId: z.uuid(),
+  authorId: z.string(),
+  coverMediaId: z.uuid().nullable(),
+  videoProvider: videoProviderSchema.nullable(),
+  videoUrl: z.url().nullable(),
+  videoId: z.string().nullable(),
+  videoDurationSeconds: z.number().int().nonnegative().nullable(),
+  accessLevel: accessLevelSchema,
+  originalLocale: localeCodeSchema,
+  readingTimeMinutes: z.number().int().nonnegative().nullable(),
+  viewCount: z.number().int().nonnegative(),
+  publishedAt: z.iso.datetime().nullable(),
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+};
+
+/** Authoring item returned by create/mine/mutations — translations omit bodyJson. */
+export const contentAuthoringItemSchema = z.object({
+  ...contentAuthoringItemFields,
+  translations: z.array(contentAuthoringTranslationSummarySchema),
+});
+
+export type ContentAuthoringItem = z.infer<typeof contentAuthoringItemSchema>;
+
+/**
+ * `GET /content/mine/{id}` for teacher + owner — full translations including `bodyJson` for
+ * editor hydration (docs/05-API.md § Content — authoring).
+ */
+export const contentAuthoringDetailResponseSchema = z.object({
+  ...contentAuthoringItemFields,
+  translations: z.array(contentAuthoringTranslationSchema),
+});
+
+export type ContentAuthoringDetailResponse = z.infer<typeof contentAuthoringDetailResponseSchema>;
+
 /**
  * `GET /content/{slug}` — the resolved translation plus the three-step locale-fallback
  * outcome (docs/03-ARCHITECTURE.md § Internationalisation). `locale` is the locale

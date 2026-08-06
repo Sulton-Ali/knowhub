@@ -139,4 +139,28 @@ describe('ContentService', () => {
     expect(repository.submitForReview).toHaveBeenCalledTimes(1);
     expect(result.status).toBe('in_review');
   });
+
+  it('getAuthoringDetail includes bodyJson on each translation', async () => {
+    vi.mocked(repository.findItemById).mockResolvedValue(draftRow);
+    vi.mocked(repository.listTranslations).mockResolvedValue([
+      {
+        id: 'tr_1',
+        contentId: draftRow.id,
+        locale: 'uz',
+        title: 'T',
+        slug: 't',
+        summary: null,
+        bodyJson: validBodyJson,
+        bodyHtml: '<p>Hello</p>',
+        bodyText: 'Hello',
+        titleNorm: null,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+    ]);
+
+    const result = await service.getAuthoringDetail('teacher_1', draftRow.id);
+
+    expect(result.translations[0]?.bodyJson).toEqual(validBodyJson);
+  });
 });
