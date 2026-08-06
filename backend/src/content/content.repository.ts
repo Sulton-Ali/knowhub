@@ -131,10 +131,22 @@ export type ListVerifiedTeachersParams = {
 
 @Injectable()
 export class ContentRepository {
+  /** @internal Integration-test seam — runs after outbox enqueue, still inside the repository transaction. */
+  private transactionPostEnqueueHook: (() => void) | undefined;
+
   constructor(
     @Inject(DRIZZLE) private readonly dbClient: DbClient,
     private readonly searchOutbox: SearchOutboxWriter,
   ) {}
+
+  /** @internal */
+  setTransactionPostEnqueueHookForTests(hook: (() => void) | undefined): void {
+    this.transactionPostEnqueueHook = hook;
+  }
+
+  private invokeTransactionPostEnqueueHook(): void {
+    this.transactionPostEnqueueHook?.();
+  }
 
   async insertItem(input: InsertContentItemInput): Promise<ContentItemRow> {
     const [row] = await this.dbClient.db
@@ -232,6 +244,7 @@ export class ContentRepository {
         locale: null,
         op: 'upsert',
       });
+      this.invokeTransactionPostEnqueueHook();
       return row;
     });
   }

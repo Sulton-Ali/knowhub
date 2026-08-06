@@ -219,18 +219,6 @@ export class LibraryRepository {
       .limit(params.limit);
   }
 
-  async updateItem(libraryItemId: string, patch: UpdateLibraryItemPatch): Promise<LibraryItemRow> {
-    const [row] = await this.dbClient.db
-      .update(library_items)
-      .set(patch)
-      .where(and(eq(library_items.id, libraryItemId), isNull(library_items.deletedAt)))
-      .returning();
-    if (!row) {
-      throw new Error('library_items update returned no row');
-    }
-    return row;
-  }
-
   private async enqueueLibraryItemSearchChange(
     tx: DbTransaction,
     libraryItemId: string,
@@ -331,33 +319,6 @@ export class LibraryRepository {
 
       return row;
     });
-  }
-
-  async upsertTranslation(
-    input: LibraryTranslationInput & { libraryItemId: string },
-  ): Promise<void> {
-    await this.dbClient.db
-      .insert(library_item_translations)
-      .values({
-        libraryItemId: input.libraryItemId,
-        locale: input.locale,
-        title: input.title,
-        description: input.description,
-      })
-      .onConflictDoUpdate({
-        target: [library_item_translations.libraryItemId, library_item_translations.locale],
-        set: {
-          title: input.title,
-          description: input.description,
-        },
-      });
-  }
-
-  async softDelete(libraryItemId: string): Promise<void> {
-    await this.dbClient.db
-      .update(library_items)
-      .set({ deletedAt: new Date() })
-      .where(and(eq(library_items.id, libraryItemId), isNull(library_items.deletedAt)));
   }
 
   async softDeleteWithSearchOutbox(prior: LibraryItemRow): Promise<void> {

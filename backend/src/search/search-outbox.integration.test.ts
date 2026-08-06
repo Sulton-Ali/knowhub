@@ -102,28 +102,17 @@ describe('search_outbox write path (Testcontainers)', () => {
     }
 
     const contentId = await insertInReviewContent();
-    const publishedAt = new Date();
-    const searchOutbox = new SearchOutboxWriter();
+    contentRepository.setTransactionPostEnqueueHookForTests(() => {
+      throw new Error('ROLLBACK_TEST');
+    });
 
-    await expect(
-      client.db.transaction(async (tx) => {
-        const [row] = await tx
-          .update(content_items)
-          .set({ status: 'published', publishedAt })
-          .where(eq(content_items.id, contentId))
-          .returning();
-        if (!row) {
-          throw new Error('content_items publish update returned no row');
-        }
-        await searchOutbox.enqueue(tx, {
-          entity: 'content',
-          entityId: contentId,
-          locale: null,
-          op: 'upsert',
-        });
-        throw new Error('ROLLBACK_TEST');
-      }),
-    ).rejects.toThrow('ROLLBACK_TEST');
+    try {
+      await expect(contentRepository.publishItem(contentId, new Date())).rejects.toThrow(
+        'ROLLBACK_TEST',
+      );
+    } finally {
+      contentRepository.setTransactionPostEnqueueHookForTests(undefined);
+    }
 
     const [item] = await client.db
       .select({ status: content_items.status })
@@ -209,6 +198,45 @@ describe('search_outbox write path (Testcontainers)', () => {
     await libraryRepository.softDeleteWithSearchOutbox(published);
 
     outbox = await outboxRowsForEntity(libraryRow.id);
+    expect(outbox.some((row) => row.entity === 'library' && row.op === 'delete')).toBe(true);
+  });
+
+  it('enqueue delete when library leaves published status', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+    }
+
+    const [libraryRow] = await client.db
+      .insert(library_items)
+      .values({
+        submittedBy: authorId,
+        categoryId,
+        itemType: 'article',
+        url: `https://example.com/search-outbox-unpublish-${randomUUID()}`,
+        urlHash: randomUUID().replaceAll('-', ''),
+        status: 'in_review',
+      })
+      .returning();
+    if (!libraryRow) {
+      throw new Error('library insert failed');
+    }
+
+    await client.db.insert(library_item_translations).values({
+      libraryItemId: libraryRow.id,
+      locale: 'uz',
+      title: 'Unpublish test',
+      description: 'Library item',
+    });
+
+    const published = await libraryRepository.patchItemWithSearchOutbox(
+      libraryRow,
+      { status: 'published' },
+      [],
+    );
+
+    await libraryRepository.patchItemWithSearchOutbox(published, { status: 'archived' }, []);
+
+    const outbox = await outboxRowsForEntity(libraryRow.id);
     expect(outbox.some((row) => row.entity === 'library' && row.op === 'delete')).toBe(true);
   });
 });

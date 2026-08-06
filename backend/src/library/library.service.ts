@@ -25,6 +25,7 @@ import {
   LibraryRepository,
   type LibraryItemRow,
   type LibraryTranslationRow,
+  type UpdateLibraryItemPatch,
 } from './library.repository';
 
 function toIso(value: Date | null): string | null {
@@ -262,7 +263,7 @@ export class LibraryService {
       throwLibraryDomainError(ErrorCode.ACCESS_DENIED);
     }
 
-    const patch: Parameters<LibraryRepository['updateItem']>[1] = {};
+    const patch: UpdateLibraryItemPatch = {};
 
     if (body.itemType !== undefined) {
       patch.itemType = body.itemType;
