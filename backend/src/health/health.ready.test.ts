@@ -58,6 +58,9 @@ describe('GET /v1/health/ready', () => {
       redis: { status: 'down', message: 'redis_unreachable' },
       minio: { status: 'down', message: 'minio_unreachable' },
     });
+    // ADR-002 — Meilisearch never joins the pass/fail aggregate, even when down.
+    expect(response.body.error).not.toHaveProperty('meilisearch');
+    expect(response.body.details).toHaveProperty('meilisearch');
   });
 
   it('still returns 200 on /v1/health/live', async () => {
