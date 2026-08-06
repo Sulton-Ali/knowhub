@@ -102,7 +102,26 @@ function groupOptionTranslationsByOptionId(
   return map;
 }
 
+function validateChoiceOptionCount(type: QuestionType, options: unknown[]): void {
+  if (type === 'true_false') {
+    if (options.length !== 2) {
+      throwAssessmentDomainError(ErrorCode.VALIDATION_FAILED, {
+        fields: [{ path: 'options', code: 'INVALID_OPTION_COUNT' }],
+      });
+    }
+    return;
+  }
+  if (type === 'single_choice' || type === 'multi_choice') {
+    if (options.length < 2) {
+      throwAssessmentDomainError(ErrorCode.VALIDATION_FAILED, {
+        fields: [{ path: 'options', code: 'INVALID_OPTION_COUNT' }],
+      });
+    }
+  }
+}
+
 function validateChoiceRules(type: QuestionType, options: { isCorrect: boolean }[]): void {
+  validateChoiceOptionCount(type, options);
   const correctCount = options.filter((opt) => opt.isCorrect).length;
   if (type === 'single_choice' && correctCount !== 1) {
     throwAssessmentDomainError(ErrorCode.VALIDATION_FAILED, {
@@ -115,11 +134,6 @@ function validateChoiceRules(type: QuestionType, options: { isCorrect: boolean }
     });
   }
   if (type === 'true_false') {
-    if (options.length !== 2) {
-      throwAssessmentDomainError(ErrorCode.VALIDATION_FAILED, {
-        fields: [{ path: 'options', code: 'INVALID_OPTION_COUNT' }],
-      });
-    }
     if (correctCount !== 1) {
       throwAssessmentDomainError(ErrorCode.VALIDATION_FAILED, {
         fields: [{ path: 'options', code: 'INVALID_CORRECT_COUNT' }],
@@ -271,6 +285,8 @@ export class AssessmentService {
   ): Promise<QuestionAuthoringResponse> {
     const existing = await this.loadOwnedQuestion(questionId, userId);
 
+    let replacedShortAnswerKeys: ShortAnswerKeyRow[] | undefined;
+
     if (body.options !== undefined && body.shortAnswerKeys !== undefined) {
       throwAssessmentDomainError(ErrorCode.VALIDATION_FAILED, {
         fields: [{ path: 'options', code: 'CONFLICTING_PATCH_FIELDS' }],
@@ -308,7 +324,7 @@ export class AssessmentService {
           fields: [{ path: 'shortAnswerKeys', code: 'INVALID_SHORT_ANSWER' }],
         });
       }
-      await this.repository.replaceShortAnswerKeys(
+      replacedShortAnswerKeys = await this.repository.replaceShortAnswerKeys(
         questionId,
         body.shortAnswerKeys.map((entry) => ({
           matchMode: entry.matchMode,
@@ -337,7 +353,11 @@ export class AssessmentService {
     if (refreshed === undefined) {
       throwAssessmentDomainError(ErrorCode.NOT_FOUND);
     }
-    return this.loadAuthoringResponse(refreshed);
+    const response = await this.loadAuthoringResponse(refreshed);
+    if (body.shortAnswerKeys !== undefined) {
+      return this.echoShortAnswerKeys(response, body.shortAnswerKeys, replacedShortAnswerKeys);
+    }
+    return response;
   }
 
   async deleteQuestion(userId: string, questionId: string): Promise<void> {
@@ -427,7 +447,7 @@ export class AssessmentService {
       shortAnswerKeys: keys.map((entry) => ({
         id: entry.id,
         matchMode: entry.matchMode as QuestionAuthoringResponse['shortAnswerKeys'][number]['matchMode'],
-        key: entry.answerNorm,
+        key: '',
       })),
     };
   }
@@ -438,11 +458,28 @@ export class AssessmentService {
   ): Promise<QuestionAuthoringResponse> {
     const loaded = await this.loadAuthoringResponse(row);
     if (createBody.type === 'short_answer') {
-      loaded.shortAnswerKeys = loaded.shortAnswerKeys.map((entry, index) => ({
-        ...entry,
-        key: createBody.shortAnswerKeys[index]?.key ?? entry.key,
-      }));
+      return this.echoShortAnswerKeys(loaded, createBody.shortAnswerKeys);
     }
     return loaded;
+  }
+
+  private echoShortAnswerKeys(
+    response: QuestionAuthoringResponse,
+    submitted: { matchMode: string; key: string }[],
+    insertedInOrder?: ShortAnswerKeyRow[],
+  ): QuestionAuthoringResponse {
+    const idSource =
+      insertedInOrder !== undefined
+        ? insertedInOrder
+        : response.shortAnswerKeys;
+    return {
+      ...response,
+      shortAnswerKeys: submitted.map((entry, index) => ({
+        id: idSource[index]?.id ?? response.shortAnswerKeys[index]?.id ?? '',
+        matchMode:
+          entry.matchMode as QuestionAuthoringResponse['shortAnswerKeys'][number]['matchMode'],
+        key: entry.key,
+      })),
+    };
   }
 }

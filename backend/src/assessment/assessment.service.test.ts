@@ -123,4 +123,68 @@ describe('AssessmentService', () => {
       }),
     ).rejects.toMatchObject({ code: ErrorCode.VALIDATION_FAILED });
   });
+
+  it('echoes submitted shortAnswerKeys on patch response', async () => {
+    const shortQuestionRow = {
+      ...questionRow,
+      type: 'short_answer' as const,
+    };
+    const submittedKey = '  ParIs  ';
+    vi.mocked(repository.findQuestionById)
+      .mockResolvedValueOnce(shortQuestionRow)
+      .mockResolvedValueOnce(shortQuestionRow);
+    vi.mocked(repository.findBankById).mockResolvedValue(bankRow);
+    vi.mocked(repository.replaceShortAnswerKeys).mockResolvedValue([
+      {
+        id: '44444444-4444-4444-8444-444444444444',
+        questionId: shortQuestionRow.id,
+        matchMode: 'exact',
+        answerNorm: 'paris',
+      },
+    ]);
+    vi.mocked(repository.listAuthoringTranslationsForQuestionIds).mockResolvedValue([
+      {
+        questionId: shortQuestionRow.id,
+        locale: 'uz',
+        prompt: 'Capital?',
+        explanation: null,
+      },
+    ]);
+    vi.mocked(repository.listOptionsForQuestionIds).mockResolvedValue([]);
+    vi.mocked(repository.listOptionTranslationsForOptionIds).mockResolvedValue([]);
+    vi.mocked(repository.listShortAnswerKeysForQuestionIds).mockResolvedValue([
+      {
+        id: '44444444-4444-4444-8444-444444444444',
+        questionId: shortQuestionRow.id,
+        matchMode: 'exact',
+        answerNorm: 'paris',
+      },
+    ]);
+
+    const result = await service.patchQuestion('teacher_1', shortQuestionRow.id, {
+      shortAnswerKeys: [{ matchMode: 'exact', key: submittedKey }],
+    });
+
+    expect(result.shortAnswerKeys[0]?.key).toBe(submittedKey);
+    expect(result.shortAnswerKeys[0]?.key).not.toBe('paris');
+  });
+
+  it('rejects patch option replace with fewer than two options on single_choice', async () => {
+    vi.mocked(repository.findQuestionById).mockResolvedValue(questionRow);
+    vi.mocked(repository.findBankById).mockResolvedValue(bankRow);
+
+    await expect(
+      service.patchQuestion('teacher_1', questionRow.id, {
+        options: [
+          {
+            sortOrder: 0,
+            isCorrect: true,
+            translations: [{ locale: 'uz', text: 'Only' }],
+          },
+        ],
+      }),
+    ).rejects.toMatchObject({ code: ErrorCode.VALIDATION_FAILED });
+
+    expect(repository.replaceQuestionOptions).not.toHaveBeenCalled();
+  });
 });

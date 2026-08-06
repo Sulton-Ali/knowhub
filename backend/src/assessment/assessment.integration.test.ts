@@ -173,6 +173,73 @@ describe('Assessment authoring HTTP (Testcontainers)', () => {
     expect(envelope.data?.error.code).toBe(ErrorCode.NOT_OWNER);
   });
 
+  it('returns NOT_OWNER when a non-owner patches or deletes a question', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+    }
+
+    const owned = await request(app.getHttpServer())
+      .post(`/v1/question-banks/${bankId}/questions`)
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .send({
+        type: 'single_choice',
+        translations: [{ locale: 'uz', prompt: 'Owned?' }],
+        options: choiceOptions(0),
+      });
+    expect(owned.status).toBe(201);
+    const questionId = owned.body.id as string;
+
+    const patchRes = await request(app.getHttpServer())
+      .patch(`/v1/questions/${questionId}`)
+      .set('Authorization', `Bearer ${otherTeacherToken}`)
+      .send({ points: 5 });
+    expect(patchRes.status).toBe(403);
+    expect(apiErrorEnvelopeSchema.safeParse(patchRes.body).data?.error.code).toBe(
+      ErrorCode.NOT_OWNER,
+    );
+
+    const deleteRes = await request(app.getHttpServer())
+      .delete(`/v1/questions/${questionId}`)
+      .set('Authorization', `Bearer ${otherTeacherToken}`);
+    expect(deleteRes.status).toBe(403);
+    expect(apiErrorEnvelopeSchema.safeParse(deleteRes.body).data?.error.code).toBe(
+      ErrorCode.NOT_OWNER,
+    );
+  });
+
+  it('rejects undersized option replace on PATCH', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+    }
+
+    const created = await request(app.getHttpServer())
+      .post(`/v1/question-banks/${bankId}/questions`)
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .send({
+        type: 'single_choice',
+        translations: [{ locale: 'uz', prompt: 'Two opts?' }],
+        options: choiceOptions(0),
+      });
+    expect(created.status).toBe(201);
+
+    const patchRes = await request(app.getHttpServer())
+      .patch(`/v1/questions/${created.body.id}`)
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .send({
+        options: [
+          {
+            sortOrder: 0,
+            isCorrect: true,
+            translations: [{ locale: 'uz', text: 'Only one' }],
+          },
+        ],
+      });
+    expect(patchRes.status).toBe(400);
+    const envelope = apiErrorEnvelopeSchema.safeParse(patchRes.body);
+    expect(envelope.success).toBe(true);
+    expect(envelope.data?.error.code).toBe(ErrorCode.VALIDATION_FAILED);
+  });
+
   it('owner CRUD covers all four question types', async (context) => {
     if (!dockerAvailable) {
       context.skip();
@@ -270,6 +337,35 @@ describe('Assessment authoring HTTP (Testcontainers)', () => {
       .limit(1);
     await closeDbClient(db);
     expect(storedKey?.answerNorm).toBe('paris');
+
+    const patchedShortKey = '  LoNdOn  ';
+    const patchShortKeys = await request(app.getHttpServer())
+      .patch(`/v1/questions/${shortId}`)
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .send({
+        shortAnswerKeys: [{ matchMode: 'contains', key: patchedShortKey }],
+      });
+    expect(patchShortKeys.status).toBe(200);
+    const patchShortParsed = questionAuthoringResponseSchema.safeParse(patchShortKeys.body);
+    expect(patchShortParsed.success).toBe(true);
+    expect(patchShortKeys.body.shortAnswerKeys[0]?.key).toBe(patchedShortKey);
+    expect(patchShortKeys.body.shortAnswerKeys[0]?.matchMode).toBe('contains');
+
+    const dbAfterPatch = createDbClient(process.env['DATABASE_URL']!);
+    const [storedAfterPatch] = await dbAfterPatch.db
+      .select({ answerNorm: short_answer_keys.answerNorm })
+      .from(short_answer_keys)
+      .where(eq(short_answer_keys.questionId, shortId))
+      .limit(1);
+    await closeDbClient(dbAfterPatch);
+    expect(storedAfterPatch?.answerNorm).toBe('london');
+
+    const replaceOptions = await request(app.getHttpServer())
+      .patch(`/v1/questions/${single.body.id}`)
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .send({ options: choiceOptions(1) });
+    expect(replaceOptions.status).toBe(200);
+    expect(replaceOptions.body.options.find((opt: { isCorrect: boolean }) => opt.isCorrect)?.sortOrder).toBe(1);
 
     const list = await request(app.getHttpServer())
       .get(`/v1/question-banks/${bankId}/questions`)

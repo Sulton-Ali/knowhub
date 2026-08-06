@@ -244,7 +244,8 @@ export class AssessmentRepository {
     return this.dbClient.db
       .select()
       .from(short_answer_keys)
-      .where(inArray(short_answer_keys.questionId, questionIds));
+      .where(inArray(short_answer_keys.questionId, questionIds))
+      .orderBy(asc(short_answer_keys.id));
   }
 
   async insertQuestionWithNested(
@@ -416,19 +417,22 @@ export class AssessmentRepository {
     });
   }
 
-  async replaceShortAnswerKeys(questionId: string, keys: ShortAnswerKeyInput[]): Promise<void> {
-    await this.dbClient.db.transaction(async (tx) => {
+  async replaceShortAnswerKeys(
+    questionId: string,
+    keys: ShortAnswerKeyInput[],
+  ): Promise<ShortAnswerKeyRow[]> {
+    return this.dbClient.db.transaction(async (tx) => {
       await tx.delete(short_answer_keys).where(eq(short_answer_keys.questionId, questionId));
       if (keys.length === 0) {
-        return;
+        return [];
       }
-      await tx.insert(short_answer_keys).values(
+      return tx.insert(short_answer_keys).values(
         keys.map((entry) => ({
           questionId,
           matchMode: entry.matchMode,
           answerNorm: answerNormSql(entry.key),
         })),
-      );
+      ).returning();
     });
   }
 
