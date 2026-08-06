@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, desc, eq, exists, ilike, inArray, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, exists, ilike, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 
 import type { ContentStatus, LibraryItemType, LocaleCode } from '@knowhub/contracts';
 
@@ -340,5 +340,29 @@ export class LibraryRepository {
         });
       }
     });
+  }
+
+  /** Non-deleted items due for reachability refresh (oldest / never-checked first). */
+  async listItemsForLinkCheck(limit: number): Promise<{ id: string; url: string }[]> {
+    return this.dbClient.db
+      .select({ id: library_items.id, url: library_items.url })
+      .from(library_items)
+      .where(isNull(library_items.deletedAt))
+      .orderBy(
+        sql`${library_items.lastCheckedAt} asc nulls first`,
+        asc(library_items.id),
+      )
+      .limit(limit);
+  }
+
+  async setLinkCheckResult(
+    libraryItemId: string,
+    isReachable: boolean,
+    lastCheckedAt: Date,
+  ): Promise<void> {
+    await this.dbClient.db
+      .update(library_items)
+      .set({ isReachable, lastCheckedAt })
+      .where(and(eq(library_items.id, libraryItemId), isNull(library_items.deletedAt)));
   }
 }
