@@ -91,7 +91,7 @@ export class CategoriesBrowserComponent {
 
     combineLatest([locale$, langQuery$])
       .pipe(
-        tap(([uiLocale, langQuery]) => {
+        tap(([, langQuery]) => {
           if (langQuery && langQuery !== this.transloco.getActiveLang()) {
             this.transloco.setActiveLang(langQuery);
           }

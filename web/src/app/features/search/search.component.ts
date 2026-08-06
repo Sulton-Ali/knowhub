@@ -274,7 +274,7 @@ export class SearchComponent {
 
     combineLatest([locale$, langQuery$])
       .pipe(
-        tap(([uiLocale, langQuery]) => {
+        tap(([, langQuery]) => {
           if (langQuery && langQuery !== this.transloco.getActiveLang()) {
             this.transloco.setActiveLang(langQuery);
           }
@@ -298,7 +298,7 @@ export class SearchComponent {
 
     combineLatest([locale$, langQuery$, this.route.queryParamMap.pipe(distinctUntilChanged())])
       .pipe(
-        tap(([uiLocale, langQuery, paramMap]) => {
+        tap(([, langQuery, paramMap]) => {
           if (langQuery && langQuery !== this.transloco.getActiveLang()) {
             this.transloco.setActiveLang(langQuery);
           }

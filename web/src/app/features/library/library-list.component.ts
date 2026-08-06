@@ -219,7 +219,7 @@ export class LibraryListComponent {
 
     combineLatest([locale$, langQuery$, this.route.queryParamMap.pipe(distinctUntilChanged())])
       .pipe(
-        tap(([uiLocale, langQuery, paramMap]) => {
+        tap(([, langQuery, paramMap]) => {
           if (langQuery && langQuery !== this.transloco.getActiveLang()) {
             this.transloco.setActiveLang(langQuery);
           }

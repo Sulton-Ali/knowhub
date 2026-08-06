@@ -124,7 +124,7 @@ export class LibraryDetailComponent {
 
     combineLatest([locale$, langQuery$, id$])
       .pipe(
-        tap(([uiLocale, langQuery]) => {
+        tap(([, langQuery]) => {
           if (langQuery && langQuery !== this.transloco.getActiveLang()) {
             this.transloco.setActiveLang(langQuery);
           }
