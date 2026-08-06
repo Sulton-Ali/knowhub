@@ -1,5 +1,6 @@
 import { CdkMenu, CdkMenuItem, CdkMenuTrigger } from '@angular/cdk/menu';
 import { ChangeDetectionStrategy, Component, inject, PLATFORM_ID } from '@angular/core';
+import { Router } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { type I18nLocale } from '@knowhub/i18n';
 
@@ -54,9 +55,14 @@ import { persistLocale } from '../i18n/locale-persistence';
 export class LanguageSwitcher {
   private readonly transloco = inject(TranslocoService);
   private readonly platformId = inject(PLATFORM_ID);
+  private readonly router = inject(Router);
 
   select(locale: I18nLocale): void {
     this.transloco.setActiveLang(locale);
     persistLocale(locale, this.platformId);
+    void this.router.navigate([], {
+      queryParams: { lang: locale },
+      queryParamsHandling: 'merge',
+    });
   }
 }

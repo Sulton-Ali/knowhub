@@ -16,6 +16,11 @@ import { type I18nLocale } from '@knowhub/i18n';
 import { combineLatest, distinctUntilChanged, map, of, startWith, switchMap, tap } from 'rxjs';
 
 import { ContentApiService } from '../../api/content-api.service';
+import { LangQueryParamsPipe } from '../../i18n/lang-query-params.pipe';
+import { buildContentDetailPageSeo } from '../../seo/build-content-page-seo';
+import { localeFromLangQuery } from '../../seo/locale-from-query';
+import { PageSeoService } from '../../seo/page-seo.service';
+import { KNOWHUB_PUBLIC_ORIGIN } from '../../seo/public-origin';
 import { TranslationFallbackBannerComponent } from './translation-fallback-banner.component';
 import { buildPrivacyVideoEmbedUrl } from './video-embed-url';
 import { recoverLoadError } from './load-stream';
@@ -23,10 +28,20 @@ import { recoverLoadError } from './load-stream';
 @Component({
   selector: 'app-content-reader',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, TranslocoPipe, DatePipe, TranslationFallbackBannerComponent],
+  imports: [
+    RouterLink,
+    TranslocoPipe,
+    DatePipe,
+    TranslationFallbackBannerComponent,
+    LangQueryParamsPipe,
+  ],
   template: `
     <nav class="mb-6 text-sm">
-      <a routerLink="/content" class="font-medium text-slate-600 hover:text-slate-900">
+      <a
+        routerLink="/content"
+        [queryParams]="null | langQueryParams"
+        class="font-medium text-slate-600 hover:text-slate-900"
+      >
         {{ 'content.backToFeed' | transloco }}
       </a>
     </nav>
@@ -56,6 +71,7 @@ import { recoverLoadError } from './load-stream';
             }
             <a
               [routerLink]="['/teachers', item()!.authorId]"
+              [queryParams]="null | langQueryParams"
               class="font-medium text-slate-700 hover:text-slate-900"
             >
               {{ 'content.authorLink' | transloco }}
@@ -105,6 +121,8 @@ export class ContentReaderComponent {
   private readonly transloco = inject(TranslocoService);
   private readonly sanitizer = inject(DomSanitizer);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly pageSeo = inject(PageSeoService);
+  private readonly publicOrigin = inject(KNOWHUB_PUBLIC_ORIGIN);
 
   readonly loading = signal(true);
   readonly errorCode = signal<string | null>(null);
@@ -149,31 +167,42 @@ export class ContentReaderComponent {
       map((lang) => lang as I18nLocale),
       distinctUntilChanged(),
     );
+    const langQuery$ = this.route.queryParamMap.pipe(
+      map((params) => localeFromLangQuery(params.get('lang'))),
+      distinctUntilChanged(),
+    );
 
-    combineLatest([slug$, locale$])
+    combineLatest([slug$, locale$, langQuery$])
       .pipe(
         tap(() => {
           this.loading.set(true);
           this.errorCode.set(null);
         }),
-        switchMap(([slug, locale]) => {
+        switchMap(([slug, uiLocale, langQuery]) => {
+          const requestLocale = langQuery ?? uiLocale;
+          if (langQuery && langQuery !== this.transloco.getActiveLang()) {
+            this.transloco.setActiveLang(langQuery);
+          }
           if (!slug) {
             this.loading.set(false);
             this.errorCode.set('NOT_FOUND');
             this.item.set(null);
             return of(null);
           }
-          return recoverLoadError(this.api.getBySlug(slug, locale), (code) => {
+          return recoverLoadError(this.api.getBySlug(slug, requestLocale), (code) => {
             this.item.set(null);
             this.errorCode.set(code);
-          });
+          }).pipe(map((detail) => (detail ? { detail, requestLocale } : null)));
         }),
         takeUntilDestroyed(this.destroyRef),
       )
-      .subscribe((detail) => {
-        if (detail) {
-          this.item.set(detail);
+      .subscribe((result) => {
+        if (result) {
+          this.item.set(result.detail);
           this.errorCode.set(null);
+          this.pageSeo.applyContentPageSeo(
+            buildContentDetailPageSeo(result.detail, this.publicOrigin, result.requestLocale),
+          );
         }
         this.loading.set(false);
       });

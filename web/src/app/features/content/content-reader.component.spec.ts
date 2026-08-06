@@ -55,7 +55,13 @@ describe('ContentReaderComponent', () => {
       providers: [
         provideZonelessChangeDetection(),
         ...provideKnowhubI18n(),
-        { provide: ActivatedRoute, useValue: { paramMap: paramMap$.asObservable() } },
+        {
+          provide: ActivatedRoute,
+          useValue: {
+            paramMap: paramMap$.asObservable(),
+            queryParamMap: of(convertToParamMap({})),
+          },
+        },
         { provide: ContentApiService, useValue: { getBySlug } },
       ],
     }).compileComponents();

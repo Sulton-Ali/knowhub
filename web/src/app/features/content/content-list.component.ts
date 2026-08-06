@@ -8,20 +8,25 @@ import {
   computed,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import type { ContentListItem } from '@knowhub/contracts';
 import { type I18nLocale } from '@knowhub/i18n';
-import { distinctUntilChanged, map, startWith, switchMap, tap } from 'rxjs';
+import { distinctUntilChanged, combineLatest, map, startWith, switchMap, tap } from 'rxjs';
 
 import { ContentApiService } from '../../api/content-api.service';
+import { LangQueryParamsPipe } from '../../i18n/lang-query-params.pipe';
+import { buildPathHreflangAlternates, buildPublicPathUrl } from '../../seo/build-public-path-seo';
+import { localeFromLangQuery } from '../../seo/locale-from-query';
+import { PageSeoService } from '../../seo/page-seo.service';
+import { KNOWHUB_PUBLIC_ORIGIN } from '../../seo/public-origin';
 import { TranslationFallbackBannerComponent } from './translation-fallback-banner.component';
 import { recoverLoadError } from './load-stream';
 
 @Component({
   selector: 'app-content-list',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, TranslocoPipe, DatePipe, TranslationFallbackBannerComponent],
+  imports: [RouterLink, TranslocoPipe, DatePipe, TranslationFallbackBannerComponent, LangQueryParamsPipe],
   template: `
     <header class="mb-8 space-y-2">
       <h1 class="text-3xl font-semibold tracking-tight">{{ 'content.feedTitle' | transloco }}</h1>
@@ -43,7 +48,11 @@ import { recoverLoadError } from './load-stream';
             @if (row.translationFallback) {
               <app-translation-fallback-banner [translationFallback]="true" />
             }
-            <a [routerLink]="['/content', row.slug]" class="group block space-y-1">
+            <a
+              [routerLink]="['/content', row.slug]"
+              [queryParams]="null | langQueryParams"
+              class="group block space-y-1"
+            >
               <h2 class="text-lg font-semibold text-slate-900 group-hover:underline">
                 {{ row.title }}
               </h2>
@@ -64,6 +73,9 @@ export class ContentListComponent {
   private readonly api = inject(ContentApiService);
   private readonly transloco = inject(TranslocoService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly route = inject(ActivatedRoute);
+  private readonly pageSeo = inject(PageSeoService);
+  private readonly publicOrigin = inject(KNOWHUB_PUBLIC_ORIGIN);
 
   readonly loading = signal(true);
   readonly errorCode = signal<string | null>(null);
@@ -75,21 +87,33 @@ export class ContentListComponent {
   });
 
   constructor() {
-    this.transloco.langChanges$
+    const langQuery$ = this.route.queryParamMap.pipe(
+      map((params) => localeFromLangQuery(params.get('lang'))),
+      distinctUntilChanged(),
+    );
+    const locale$ = this.transloco.langChanges$.pipe(
+      startWith(this.transloco.getActiveLang()),
+      map((lang) => lang as I18nLocale),
+      distinctUntilChanged(),
+    );
+
+    combineLatest([locale$, langQuery$])
       .pipe(
-        startWith(this.transloco.getActiveLang()),
-        map((lang) => lang as I18nLocale),
-        distinctUntilChanged(),
-        tap(() => {
+        tap(([, langQuery]) => {
+          if (langQuery && langQuery !== this.transloco.getActiveLang()) {
+            this.transloco.setActiveLang(langQuery);
+          }
           this.loading.set(true);
           this.errorCode.set(null);
         }),
-        switchMap((locale) =>
-          recoverLoadError(this.api.list({}, locale), (code) => {
+        switchMap(([uiLocale, langQuery]) => {
+          const requestLocale = langQuery ?? uiLocale;
+          this.applyFeedSeo(requestLocale);
+          return recoverLoadError(this.api.list({}, requestLocale), (code) => {
             this.items.set([]);
             this.errorCode.set(code);
-          }),
-        ),
+          });
+        }),
         takeUntilDestroyed(this.destroyRef),
       )
       .subscribe((response) => {
@@ -99,5 +123,15 @@ export class ContentListComponent {
         }
         this.loading.set(false);
       });
+  }
+
+  private applyFeedSeo(activeLocale: I18nLocale): void {
+    const path = '/content';
+    this.pageSeo.applyStaticPageSeo({
+      documentTitle: this.transloco.translate('content.feedTitle'),
+      description: this.transloco.translate('content.feedSubtitle'),
+      canonicalUrl: buildPublicPathUrl(this.publicOrigin, path, activeLocale),
+      hreflangAlternates: buildPathHreflangAlternates(this.publicOrigin, path),
+    });
   }
 }
