@@ -8,6 +8,12 @@ import { NotificationsWorkerModule } from './notifications-worker.module';
 
 /** Worker process module graph: shared API modules plus queue consumers. */
 @Module({
-  imports: [AppModule, NotificationsWorkerModule, MediaWorkerModule, SearchWorkerModule, TaxonomyWorkerModule],
+  imports: [
+    AppModule,
+    NotificationsWorkerModule,
+    MediaWorkerModule,
+    SearchWorkerModule,
+    TaxonomyWorkerModule,
+  ],
 })
 export class WorkerAppModule {}
