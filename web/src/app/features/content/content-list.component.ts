@@ -15,13 +15,14 @@ import { type I18nLocale } from '@knowhub/i18n';
 import { distinctUntilChanged, map, startWith, switchMap, tap } from 'rxjs';
 
 import { ContentApiService } from '../../api/content-api.service';
+import { ContentCoverPictureComponent } from './content-cover-picture.component';
 import { TranslationFallbackBannerComponent } from './translation-fallback-banner.component';
 import { recoverLoadError } from './load-stream';
 
 @Component({
   selector: 'app-content-list',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, TranslocoPipe, DatePipe, TranslationFallbackBannerComponent],
+  imports: [RouterLink, TranslocoPipe, DatePipe, TranslationFallbackBannerComponent, ContentCoverPictureComponent],
   template: `
     <header class="mb-8 space-y-2">
       <h1 class="text-3xl font-semibold tracking-tight">{{ 'content.feedTitle' | transloco }}</h1>
@@ -43,7 +44,12 @@ import { recoverLoadError } from './load-stream';
             @if (row.translationFallback) {
               <app-translation-fallback-banner [translationFallback]="true" />
             }
-            <a [routerLink]="['/content', row.slug]" class="group block space-y-1">
+            <a [routerLink]="['/content', row.slug]" class="group block space-y-2">
+              @if (row.cover) {
+                <div class="aspect-[2/1] max-h-48 w-full overflow-hidden rounded-lg">
+                  <app-content-cover-picture [cover]="row.cover" [alt]="row.title" />
+                </div>
+              }
               <h2 class="text-lg font-semibold text-slate-900 group-hover:underline">
                 {{ row.title }}
               </h2>

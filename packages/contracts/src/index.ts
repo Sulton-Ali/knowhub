@@ -65,6 +65,8 @@ export {
   contentListItemSchema,
   contentListQuerySchema,
   contentListResponseSchema,
+  contentPublicCoverSchema,
+  contentPublicCoverVariantSchema,
   type ContentType,
   type ContentStatus,
   type VideoProvider,
@@ -81,6 +83,8 @@ export {
   type ContentListItem,
   type ContentListQuery,
   type ContentListResponse,
+  type ContentPublicCover,
+  type ContentPublicCoverVariant,
 } from './content.js';
 export {
   teacherPublicSummarySchema,

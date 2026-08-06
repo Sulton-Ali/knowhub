@@ -6,6 +6,7 @@ import {
   contentListItemSchema,
   contentListQuerySchema,
   contentListResponseSchema,
+  contentPublicCoverSchema,
   createContentRequestSchema,
   patchContentRequestSchema,
   upsertTranslationRequestSchema,
@@ -216,6 +217,24 @@ describe('contentDetailResponseSchema', () => {
     });
     expect(parsed.success).toBe(true);
     expect(parsed.data?.translationFallback).toBe(true);
+  });
+
+  it('accepts an optional hydrated cover with public variant urls', () => {
+    const parsed = contentDetailResponseSchema.safeParse({
+      ...validContentDetail,
+      cover: {
+        blurhash: 'LKO2?U%2Tw=w]~RBVZRi};RPxuwH',
+        variants: [
+          {
+            label: 'md',
+            format: 'webp',
+            url: 'https://cdn.example/objects/variants/x/md.webp',
+          },
+        ],
+      },
+    });
+    expect(parsed.success).toBe(true);
+    expect(contentPublicCoverSchema.safeParse(parsed.data?.cover).success).toBe(true);
   });
 });
 
