@@ -81,19 +81,19 @@ created and seeded in Phase 2 so content can reference them. Admin CRUD, usage c
 and the rest of the taxonomy/search surface in Phase 3 — Phase 2 is schema + seed only,
 not full taxonomy management.
 
-- [ ] `media_assets`, `media_variants`; presigned upload intent; `/media/{id}/complete`
-- [ ] `media.process` worker: sharp verification, EXIF strip, AVIF/WebP variants, blurhash
-- [ ] `content_items`, `content_translations`, `content_tags`, `content_media`, `content_revisions`
-- [ ] `title_norm` generated column + trigram index (degraded-mode search only — no `tsvector`)
-- [ ] ProseMirror JSON allow-list validator; server-side HTML rendering (ADR-005)
-- [ ] YouTube/Vimeo URL parsing and validation; provider + video ID extraction
-- [ ] Content lifecycle: draft → in_review → published → archived, with revisions
-- [ ] Per-locale slug generation with collision handling (`409 SLUG_TAKEN`)
-- [ ] Public read endpoints with locale fallback and `translationFallback`
-- [ ] `web/`: post reader, video page with privacy-mode embed, photo gallery, teacher profile
-- [ ] `web/`: TipTap editor with image upload, translation tabs, draft autosave
-- [ ] SSR meta tags, Open Graph, `hreflang` alternates per locale
-- [ ] Responsive `<picture>` with AVIF/WebP sources and blurhash placeholders
+- [x] `media_assets`, `media_variants`; presigned upload intent; `/media/{id}/complete`
+- [x] `media.process` worker: sharp verification, EXIF strip, AVIF/WebP variants, blurhash
+- [x] `content_items`, `content_translations`, `content_tags`, `content_media`, `content_revisions`
+- [x] `title_norm` generated column + trigram index (degraded-mode search only — no `tsvector`)
+- [x] ProseMirror JSON allow-list validator; server-side HTML rendering (ADR-005)
+- [x] YouTube/Vimeo URL parsing and validation; provider + video ID extraction
+- [x] Content lifecycle: draft → in_review → published → archived, with revisions
+- [x] Per-locale slug generation with collision handling (`409 SLUG_TAKEN`)
+- [x] Public read endpoints with locale fallback and `translationFallback`
+- [x] `web/`: post reader, video page with privacy-mode embed, teacher profile
+- [x] `web/`: TipTap editor with image upload, translation tabs, draft autosave
+- [x] SSR meta tags, Open Graph, `hreflang` alternates per locale
+- [x] Responsive `<picture>` with AVIF/WebP sources and blurhash placeholders
 
 **Done when:** a teacher writes a post in Uzbek, adds a Russian translation, uploads a
 cover image, attaches a YouTube video, publishes it, and it renders server-side at a
@@ -220,6 +220,8 @@ total exactly.
 - [ ] Platform dashboard: users, content, attempts, pass rates, queue depth
 - [ ] `admin/`: Angular Material shell, queue, tables, filters, detail views
 - [ ] `learning_paths` + items + completions; path builder; computed progress
+- [ ] Photo gallery: `content_media` attach APIs + `web/` gallery display (deferred from
+      Phase 2)
 
 **Done when:** a student applies to teach, a moderator verifies them from the admin
 panel, the new teacher publishes a post through the review queue, a moderator rejects it
@@ -297,3 +299,4 @@ actually exercised, and anything deferred into a later phase. Empty until Phase 
 | -------------------------------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 0 — AI harness & repo foundation | 2026-08-04 | `pnpm dev:infra`: postgres/redis/meilisearch/minio/mailpit healthy (otel Up; no healthcheck defined); `pg_isready`/`PONG`/Meili `/health`/Mailpit 200/MinIO live 200; minio-init exited 0; `pnpm verify` green; commitlint rejected non-conventional and accepted `feat(repo): …`; fresh agent given only `AGENTS.md` named Phase 0 and `pnpm verify`; `rg ':latest' infra/` empty; ci.yml calls `scripts/guards.sh` | Remote + live CI until MVP readiness (owner); postgres MCP → Phase 1; observability profile (prometheus/loki/grafana) not part of default `dev:infra` |
 | 1 — Data foundation, auth, i18n  | 2026-08-05 | Stack up; web register → Mailpit verify email → session; uz/ru/en on web + admin; session survived refresh (web hydrate + admin); `GET /v1/users/me/verified-probe` integration coverage; `pnpm verify` green after auth drizzle schema/`generateId` fix, `/auth` UI proxy bypass, Testcontainers config isolation                                                                                                   | Google + Apple OAuth → Phase 8 (owner B); mobile refresh/JWT → Phase 8 (T11 4A)                                                                       |
+| 2 — Content & media              | 2026-08-06 | Compose up; migrate/seed; teacher cover upload → media.process ready; uz+ru video publish; `Accept-Language: en` → `translationFallback: true`; script node → 400 `INVALID_RICH_TEXT`; prod SSR + `ng serve` hreflang/og/picture/youtube-nocookie; `pnpm verify` green after draft-only cover patch test + Prettier; `zod@4.4.3` on web; `allowedHosts: [localhost]`                                                                                                                                 | Photo gallery attach APIs + web gallery display → Phase 7; deploy host for `allowedHosts` when Netlify domain exists; T7/T8/T11/T12/T15 minors deferred |

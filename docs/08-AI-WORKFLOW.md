@@ -176,6 +176,12 @@ Review catch rate > 0 (auth drizzle schema keys vs `modelName`; `/auth` proxy vs
 UI routes; Testcontainers vs Compose `DATABASE_URL`). Correctness-critical defects = n/a
 (assessment/attempts/scoring/certificates not in scope yet).
 
+**Phase 2 actuals (2026-08-06):** human-written production lines = 0. Escalations non-zero
+(gallery attach → Phase 7; `zod@4.4.3` direct on `web/` for Vite SSR; `allowedHosts`
+localhost only until deploy host exists; published re-edit first-publish path). Review
+catch rate > 0 (cover PATCH on published → NOT_EDITABLE; ng serve missing `zod`; empty
+`allowedHosts` blocked prod SSR). Correctness-critical defects = n/a.
+
 ## Known failure modes
 
 Written down because they _will_ happen, and recognising them fast is most of the skill:
