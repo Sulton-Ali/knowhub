@@ -1,5 +1,13 @@
-import type { ContentDetailResponse } from '@knowhub/contracts';
+import type {
+  ContentDetailResponse,
+  ContentPublicCover,
+  MediaVariantFormat,
+  MediaVariantLabel,
+} from '@knowhub/contracts';
 import { I18N_LOCALES, type I18nLocale } from '@knowhub/i18n';
+
+const OG_COVER_LABEL_ORDER: MediaVariantLabel[] = ['lg', 'md', 'sm'];
+const OG_COVER_FORMAT_ORDER: MediaVariantFormat[] = ['jpeg', 'webp', 'avif'];
 
 export type HreflangAlternate = {
   hreflang: I18nLocale | 'x-default';
@@ -41,7 +49,26 @@ export function buildContentHreflangAlternates(origin: string, slug: string): Hr
   return alternates;
 }
 
-/** SEO payload for `GET /content/{slug}` detail (no cover URL until public media URLs exist). */
+/** Stable public cover URL for Open Graph (largest label, widest-compatible format). */
+export function pickContentCoverOgImageUrl(cover: ContentPublicCover | undefined): string | null {
+  const variants = cover?.variants;
+  if (variants === undefined || variants.length === 0) {
+    return null;
+  }
+
+  for (const label of OG_COVER_LABEL_ORDER) {
+    for (const format of OG_COVER_FORMAT_ORDER) {
+      const match = variants.find((v) => v.label === label && v.format === format);
+      if (match !== undefined) {
+        return match.url;
+      }
+    }
+  }
+
+  return null;
+}
+
+/** SEO payload for `GET /content/{slug}` detail reader route. */
 export function buildContentDetailPageSeo(
   detail: ContentDetailResponse,
   origin: string,
@@ -60,7 +87,7 @@ export function buildContentDetailPageSeo(
       description,
       type: 'article',
       url: canonicalUrl,
-      imageUrl: null,
+      imageUrl: pickContentCoverOgImageUrl(detail.cover),
     },
     hreflangAlternates: buildContentHreflangAlternates(origin, detail.slug),
   };

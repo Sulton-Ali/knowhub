@@ -5,6 +5,7 @@ import {
   buildContentDetailPageSeo,
   buildContentHreflangAlternates,
   buildContentPublicUrl,
+  pickContentCoverOgImageUrl,
 } from './build-content-page-seo';
 
 const sampleDetail: ContentDetailResponse = {
@@ -88,5 +89,58 @@ describe('buildContentDetailPageSeo', () => {
     );
     expect(seo.description).toBeNull();
     expect(seo.og.description).toBeNull();
+  });
+
+  it('sets og.imageUrl to null when cover is absent', () => {
+    const seo = buildContentDetailPageSeo(sampleDetail, 'https://knowhub.example', 'uz');
+    expect(seo.og.imageUrl).toBeNull();
+  });
+
+  it('sets og.imageUrl from public cover variants when present', () => {
+    const seo = buildContentDetailPageSeo(
+      {
+        ...sampleDetail,
+        cover: {
+          blurhash: 'LEHV6nWB2yk8pyo0adR*.7kCMdnj',
+          variants: [
+            { label: 'sm', format: 'jpeg', url: 'https://cdn.example/cover-sm.jpeg' },
+            { label: 'md', format: 'webp', url: 'https://cdn.example/cover-md.webp' },
+            { label: 'lg', format: 'avif', url: 'https://cdn.example/cover-lg.avif' },
+            { label: 'lg', format: 'jpeg', url: 'https://cdn.example/cover-lg.jpeg' },
+          ],
+        },
+      },
+      'https://knowhub.example',
+      'uz',
+    );
+    expect(seo.og.imageUrl).toBe('https://cdn.example/cover-lg.jpeg');
+  });
+});
+
+describe('pickContentCoverOgImageUrl', () => {
+  it('returns null for missing cover or empty variants', () => {
+    expect(pickContentCoverOgImageUrl(undefined)).toBeNull();
+    expect(pickContentCoverOgImageUrl({ blurhash: null, variants: [] })).toBeNull();
+  });
+
+  it('prefers lg over md and sm, then jpeg over webp and avif within a label', () => {
+    const url = pickContentCoverOgImageUrl({
+      blurhash: null,
+      variants: [
+        { label: 'sm', format: 'jpeg', url: 'https://cdn.example/sm.jpeg' },
+        { label: 'md', format: 'jpeg', url: 'https://cdn.example/md.jpeg' },
+        { label: 'lg', format: 'avif', url: 'https://cdn.example/lg.avif' },
+        { label: 'lg', format: 'webp', url: 'https://cdn.example/lg.webp' },
+      ],
+    });
+    expect(url).toBe('https://cdn.example/lg.webp');
+  });
+
+  it('falls back to smaller labels when larger has no matching format', () => {
+    const url = pickContentCoverOgImageUrl({
+      blurhash: null,
+      variants: [{ label: 'md', format: 'jpeg', url: 'https://cdn.example/md.jpeg' }],
+    });
+    expect(url).toBe('https://cdn.example/md.jpeg');
   });
 });
