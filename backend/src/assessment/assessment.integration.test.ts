@@ -1,5 +1,6 @@
 import path from 'node:path';
 
+import ExcelJS from 'exceljs';
 import { getQueueToken } from '@nestjs/bullmq';
 import { type INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
@@ -12,6 +13,8 @@ import {
   ErrorCode,
   apiErrorEnvelopeSchema,
   questionAuthoringResponseSchema,
+  questionBankImportReportSchema,
+  QUESTION_IMPORT_TEMPLATE_COLUMNS,
   testAuthoringItemSchema,
 } from '@knowhub/contracts';
 
@@ -595,5 +598,167 @@ describe('Assessment authoring HTTP (Testcontainers)', () => {
       .set('Authorization', `Bearer ${teacherToken}`)
       .send({ grantsCertificate: true });
     expect(certRes.status).toBe(400);
+  });
+
+  async function buildImportFixtureXlsx(): Promise<Buffer> {
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet('Questions');
+    sheet.addRow([...QUESTION_IMPORT_TEMPLATE_COLUMNS]);
+
+    const badRows = new Set([12, 25, 40]);
+    for (let dataIndex = 1; dataIndex <= 50; dataIndex++) {
+      const spreadsheetRow = dataIndex + 1;
+      if (badRows.has(spreadsheetRow)) {
+        if (spreadsheetRow === 12) {
+          sheet.addRow([
+            '',
+            'medium',
+            '1',
+            'en',
+            'No type row',
+            '',
+            'A',
+            'B',
+            '',
+            '',
+            'a',
+            '',
+            '',
+          ]);
+          continue;
+        }
+        if (spreadsheetRow === 25) {
+          sheet.addRow([
+            'single_choice',
+            'medium',
+            '1',
+            'en',
+            'No correct row',
+            '',
+            'A',
+            'B',
+            '',
+            '',
+            '',
+            '',
+            '',
+          ]);
+          continue;
+        }
+        sheet.addRow([
+          'single_choice',
+          'medium',
+          '1',
+          'en',
+          '',
+          '',
+          'A',
+          'B',
+          '',
+          '',
+          'a',
+          '',
+          '',
+        ]);
+        continue;
+      }
+
+      sheet.addRow([
+        'single_choice',
+        'easy',
+        '1',
+        'en',
+        `Import prompt ${dataIndex}`,
+        '',
+        `Option A ${dataIndex}`,
+        `Option B ${dataIndex}`,
+        '',
+        '',
+        'a',
+        '',
+        '',
+      ]);
+    }
+
+    return Buffer.from(await workbook.xlsx.writeBuffer());
+  }
+
+  it('downloads import template for bank owner', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+
+    const res = await request(app.getHttpServer())
+      .get(`/v1/question-banks/${bankId}/import/template`)
+      .set('Authorization', `Bearer ${teacherToken}`);
+
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toContain(
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    );
+    expect(res.headers['content-disposition']).toContain('question-import-template.xlsx');
+    expect(res.body.length).toBeGreaterThan(100);
+  });
+
+  it('returns NOT_OWNER when a non-owner imports into the bank', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+
+    const xlsx = await buildImportFixtureXlsx();
+    const res = await request(app.getHttpServer())
+      .post(`/v1/question-banks/${bankId}/import`)
+      .set('Authorization', `Bearer ${otherTeacherToken}`)
+      .attach('file', xlsx, 'questions.xlsx');
+
+    expect(res.status).toBe(403);
+    expect(apiErrorEnvelopeSchema.parse(res.body).error.code).toBe(ErrorCode.NOT_OWNER);
+  });
+
+  it('imports 47 of 50 XLSX rows with per-row error report', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+
+    const bankRes = await request(app.getHttpServer())
+      .post('/v1/question-banks')
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .send({ categoryId, name: 'Import fixture bank' });
+    expect(bankRes.status).toBe(201);
+    const importBankId = bankRes.body.id as string;
+
+    const listBefore = await request(app.getHttpServer())
+      .get(`/v1/question-banks/${importBankId}/questions?limit=100`)
+      .set('Authorization', `Bearer ${teacherToken}`);
+    expect(listBefore.status).toBe(200);
+    const countBefore = (listBefore.body.data as unknown[]).length;
+
+    const xlsx = await buildImportFixtureXlsx();
+    const importRes = await request(app.getHttpServer())
+      .post(`/v1/question-banks/${importBankId}/import`)
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .attach('file', xlsx, 'questions.xlsx');
+
+    expect(importRes.status).toBe(200);
+    const report = questionBankImportReportSchema.parse(importRes.body);
+    expect(report.imported).toBe(47);
+    expect(report.failed).toBe(3);
+    expect(report.errors).toEqual(
+      expect.arrayContaining([
+        { row: 12, code: 'MISSING_TYPE' },
+        { row: 25, code: 'NO_CORRECT_OPTION' },
+        { row: 40, code: 'MISSING_PROMPT' },
+      ]),
+    );
+    expect(report.errors).toHaveLength(3);
+
+    const listAfter = await request(app.getHttpServer())
+      .get(`/v1/question-banks/${importBankId}/questions?limit=100`)
+      .set('Authorization', `Bearer ${teacherToken}`);
+    expect(listAfter.status).toBe(200);
+    expect((listAfter.body.data as unknown[]).length).toBe(countBefore + 47);
   });
 });

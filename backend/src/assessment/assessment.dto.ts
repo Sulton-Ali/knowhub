@@ -10,6 +10,7 @@ export {
   questionBankSchema,
   questionBanksListQuerySchema,
   questionBanksListResponseSchema,
+  questionBankImportReportSchema,
   replaceTestPoolRequestSchema,
   submitTestRequestSchema,
   testAuthoringDetailResponseSchema,

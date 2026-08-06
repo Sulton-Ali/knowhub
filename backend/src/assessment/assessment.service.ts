@@ -289,6 +289,10 @@ export class AssessmentService {
     return bank;
   }
 
+  async ensureBankOwner(userId: string, bankId: string): Promise<void> {
+    await this.loadOwnedBank(bankId, userId);
+  }
+
   private async loadOwnedQuestion(questionId: string, userId: string): Promise<QuestionRow> {
     const question = await this.repository.findQuestionById(questionId);
     if (question === undefined) {

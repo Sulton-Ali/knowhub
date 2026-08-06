@@ -8,8 +8,13 @@ import {
   Post,
   Query,
   Req,
+  Res,
+  StreamableFile,
+  UploadedFile,
+  UseInterceptors,
 } from '@nestjs/common';
-import type { Request } from 'express';
+import { FileInterceptor } from '@nestjs/platform-express';
+import type { Request, Response } from 'express';
 
 import { ErrorCode } from '@knowhub/contracts';
 
@@ -25,14 +30,19 @@ import {
   questionBanksListResponseSchema,
   bankQuestionsListQuerySchema,
   bankQuestionsListResponseSchema,
+  questionBankImportReportSchema,
   type CreateQuestionBankRequest,
   type CreateQuestionRequest,
 } from './assessment.dto';
 import { AssessmentService } from './assessment.service';
+import { QuestionBankImportService } from './question-bank-import.service';
 
 @Controller('question-banks')
 export class QuestionBanksController {
-  constructor(private readonly assessment: AssessmentService) {}
+  constructor(
+    private readonly assessment: AssessmentService,
+    private readonly questionImport: QuestionBankImportService,
+  ) {}
 
   @Auth('teacher')
   @Post()
@@ -102,5 +112,48 @@ export class QuestionBanksController {
       parsedQuery.data,
     );
     return bankQuestionsListResponseSchema.parse(page);
+  }
+
+  @Auth('teacher')
+  @Get(':id/import/template')
+  async importTemplate(
+    @Req() req: Request,
+    @Param('id', ParseUUIDPipe) bankId: string,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    await this.assessment.ensureBankOwner(req.knowHubUserId!, bankId);
+    const buffer = await this.questionImport.buildTemplateXlsx();
+    const { filename, mimeType } = this.questionImport.templateContentDisposition();
+    res.set({
+      'Content-Type': mimeType,
+      'Content-Disposition': `attachment; filename="${filename}"`,
+    });
+    return new StreamableFile(buffer);
+  }
+
+  @Auth('teacher')
+  @Post(':id/import')
+  @HttpCode(200)
+  @UseInterceptors(FileInterceptor('file'))
+  async importQuestions(
+    @Req() req: Request,
+    @Param('id', ParseUUIDPipe) bankId: string,
+    @UploadedFile()
+    file:
+      | { buffer: Buffer; originalname: string; mimetype: string }
+      | undefined,
+  ) {
+    const report = await this.questionImport.importQuestions(
+      req.knowHubUserId!,
+      bankId,
+      file === undefined
+        ? undefined
+        : {
+            buffer: file.buffer,
+            originalname: file.originalname,
+            mimetype: file.mimetype,
+          },
+    );
+    return questionBankImportReportSchema.parse(report);
   }
 }
