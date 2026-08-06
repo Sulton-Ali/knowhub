@@ -1,4 +1,4 @@
-import { ErrorCode, type ErrorCode as ErrorCodeType } from '@knowhub/contracts';
+import { type ErrorCode as ErrorCodeType } from '@knowhub/contracts';
 
 export function throwTaxonomyDomainError(
   code: ErrorCodeType,
