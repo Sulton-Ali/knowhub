@@ -15,6 +15,7 @@ import { type I18nLocale } from '@knowhub/i18n';
 import { combineLatest, distinctUntilChanged, map, of, startWith, switchMap, tap } from 'rxjs';
 
 import { TeacherApiService } from '../../api/teacher-api.service';
+import { LangQueryParamsPipe } from '../../i18n/lang-query-params.pipe';
 import { buildPathHreflangAlternates, buildPublicPathUrl } from '../../seo/build-public-path-seo';
 import { localeFromLangQuery } from '../../seo/locale-from-query';
 import { PageSeoService } from '../../seo/page-seo.service';
@@ -25,10 +26,14 @@ import { recoverLoadError } from '../content/load-stream';
 @Component({
   selector: 'app-teacher-profile',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, TranslocoPipe, DatePipe, TranslationFallbackBannerComponent],
+  imports: [RouterLink, TranslocoPipe, DatePipe, TranslationFallbackBannerComponent, LangQueryParamsPipe],
   template: `
     <nav class="mb-6 text-sm">
-      <a routerLink="/content" class="font-medium text-slate-600 hover:text-slate-900">
+      <a
+        routerLink="/content"
+        [queryParams]="null | langQueryParams"
+        class="font-medium text-slate-600 hover:text-slate-900"
+      >
         {{ 'content.backToFeed' | transloco }}
       </a>
     </nav>
@@ -65,7 +70,11 @@ import { recoverLoadError } from '../content/load-stream';
                 @if (row.translationFallback) {
                   <app-translation-fallback-banner [translationFallback]="true" />
                 }
-                <a [routerLink]="['/content', row.slug]" class="group block space-y-1">
+                <a
+                  [routerLink]="['/content', row.slug]"
+                  [queryParams]="null | langQueryParams"
+                  class="group block space-y-1"
+                >
                   <h3 class="text-lg font-semibold text-slate-900 group-hover:underline">
                     {{ row.title }}
                   </h3>

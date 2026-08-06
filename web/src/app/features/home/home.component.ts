@@ -6,6 +6,7 @@ import { type I18nLocale } from '@knowhub/i18n';
 import { combineLatest, distinctUntilChanged, map, startWith, tap } from 'rxjs';
 
 import { buildPathHreflangAlternates, buildPublicPathUrl } from '../../seo/build-public-path-seo';
+import { LangQueryParamsPipe } from '../../i18n/lang-query-params.pipe';
 import { localeFromLangQuery } from '../../seo/locale-from-query';
 import { PageSeoService } from '../../seo/page-seo.service';
 import { KNOWHUB_PUBLIC_ORIGIN } from '../../seo/public-origin';
@@ -13,12 +14,13 @@ import { KNOWHUB_PUBLIC_ORIGIN } from '../../seo/public-origin';
 @Component({
   selector: 'app-home',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslocoPipe, RouterLink],
+  imports: [TranslocoPipe, RouterLink, LangQueryParamsPipe],
   template: `
     <h1 class="text-3xl font-semibold tracking-tight">{{ 'common.appName' | transloco }}</h1>
     <p class="mt-4">
       <a
         routerLink="/content"
+        [queryParams]="null | langQueryParams"
         class="text-base font-medium text-slate-800 underline decoration-slate-300 underline-offset-4 hover:decoration-slate-600"
       >
         {{ 'content.feedLink' | transloco }}

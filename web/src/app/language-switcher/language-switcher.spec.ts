@@ -1,7 +1,9 @@
 import { ApplicationInitStatus, provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { Router } from '@angular/router';
 import { TranslocoService } from '@jsverse/transloco';
 import { I18N_LOCALES } from '@knowhub/i18n';
+import { describe, expect, it, vi } from 'vitest';
 
 import { provideKnowhubI18n } from '../i18n/provide-knowhub-i18n';
 import { LanguageSwitcher } from './language-switcher';
@@ -10,7 +12,11 @@ describe('LanguageSwitcher', () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [LanguageSwitcher],
-      providers: [provideZonelessChangeDetection(), ...provideKnowhubI18n()],
+      providers: [
+        provideZonelessChangeDetection(),
+        ...provideKnowhubI18n(),
+        { provide: Router, useValue: { navigate: vi.fn().mockResolvedValue(true) } },
+      ],
     }).compileComponents();
     await TestBed.inject(ApplicationInitStatus).donePromise;
   });
@@ -29,5 +35,17 @@ describe('LanguageSwitcher', () => {
     fixture.componentInstance.select('en');
     expect(transloco.getActiveLang()).toBe('en');
     expect(transloco.translate('common.languageSwitcher.label')).toBe('Language');
+  });
+
+  it('merges lang into the router query params on select', () => {
+    const fixture = TestBed.createComponent(LanguageSwitcher);
+    const router = TestBed.inject(Router);
+
+    fixture.componentInstance.select('ru');
+
+    expect(router.navigate).toHaveBeenCalledWith([], {
+      queryParams: { lang: 'ru' },
+      queryParamsHandling: 'merge',
+    });
   });
 });

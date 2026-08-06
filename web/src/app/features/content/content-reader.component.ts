@@ -16,6 +16,7 @@ import { type I18nLocale } from '@knowhub/i18n';
 import { combineLatest, distinctUntilChanged, map, of, startWith, switchMap, tap } from 'rxjs';
 
 import { ContentApiService } from '../../api/content-api.service';
+import { LangQueryParamsPipe } from '../../i18n/lang-query-params.pipe';
 import { buildContentDetailPageSeo } from '../../seo/build-content-page-seo';
 import { localeFromLangQuery } from '../../seo/locale-from-query';
 import { PageSeoService } from '../../seo/page-seo.service';
@@ -27,10 +28,20 @@ import { recoverLoadError } from './load-stream';
 @Component({
   selector: 'app-content-reader',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, TranslocoPipe, DatePipe, TranslationFallbackBannerComponent],
+  imports: [
+    RouterLink,
+    TranslocoPipe,
+    DatePipe,
+    TranslationFallbackBannerComponent,
+    LangQueryParamsPipe,
+  ],
   template: `
     <nav class="mb-6 text-sm">
-      <a routerLink="/content" class="font-medium text-slate-600 hover:text-slate-900">
+      <a
+        routerLink="/content"
+        [queryParams]="null | langQueryParams"
+        class="font-medium text-slate-600 hover:text-slate-900"
+      >
         {{ 'content.backToFeed' | transloco }}
       </a>
     </nav>
@@ -60,6 +71,7 @@ import { recoverLoadError } from './load-stream';
             }
             <a
               [routerLink]="['/teachers', item()!.authorId]"
+              [queryParams]="null | langQueryParams"
               class="font-medium text-slate-700 hover:text-slate-900"
             >
               {{ 'content.authorLink' | transloco }}
