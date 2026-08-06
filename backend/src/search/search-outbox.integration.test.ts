@@ -185,11 +185,7 @@ describe('search_outbox write path (Testcontainers)', () => {
     });
 
     const prior = libraryRow;
-    await libraryRepository.patchItemWithSearchOutbox(
-      prior,
-      { status: 'published' },
-      [],
-    );
+    await libraryRepository.patchItemWithSearchOutbox(prior, { status: 'published' }, []);
 
     let outbox = await outboxRowsForEntity(libraryRow.id);
     expect(outbox.some((row) => row.entity === 'library' && row.op === 'upsert')).toBe(true);
