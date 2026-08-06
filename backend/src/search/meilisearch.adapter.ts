@@ -73,8 +73,7 @@ export class MeilisearchAdapter implements SearchPort {
     }
 
     const includeLibrary =
-      query.type === 'library' ||
-      (query.type === undefined && query.tagId === undefined);
+      query.type === 'library' || (query.type === undefined && query.tagId === undefined);
 
     const fetchCount = query.offset + query.limit;
 

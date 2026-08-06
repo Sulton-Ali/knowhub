@@ -28,10 +28,7 @@ describe('SearchService degraded pagination', () => {
       degraded: true,
     };
 
-    const search = vi
-      .fn()
-      .mockResolvedValueOnce(degradedBatch)
-      .mockResolvedValueOnce(paged);
+    const search = vi.fn().mockResolvedValueOnce(degradedBatch).mockResolvedValueOnce(paged);
 
     const searchPort: SearchPort = { search };
     const repository = {

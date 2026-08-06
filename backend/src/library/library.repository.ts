@@ -348,10 +348,7 @@ export class LibraryRepository {
       .select({ id: library_items.id, url: library_items.url })
       .from(library_items)
       .where(isNull(library_items.deletedAt))
-      .orderBy(
-        sql`${library_items.lastCheckedAt} asc nulls first`,
-        asc(library_items.id),
-      )
+      .orderBy(sql`${library_items.lastCheckedAt} asc nulls first`, asc(library_items.id))
       .limit(limit);
   }
 

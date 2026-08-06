@@ -1,14 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import {
-  and,
-  desc,
-  eq,
-  exists,
-  inArray,
-  isNull,
-  sql,
-  type SQL,
-} from 'drizzle-orm';
+import { and, desc, eq, exists, inArray, isNull, sql, type SQL } from 'drizzle-orm';
 
 import type { LocaleCode, SearchKind } from '@knowhub/contracts';
 
@@ -266,7 +257,9 @@ export class SearchRepository {
     }));
   }
 
-  async countContentFallback(params: Omit<FallbackSearchParams, 'limit' | 'offset'>): Promise<number> {
+  async countContentFallback(
+    params: Omit<FallbackSearchParams, 'limit' | 'offset'>,
+  ): Promise<number> {
     const term = this.normalizeQueryTerm(params.q);
     if (term.length === 0) {
       return 0;
@@ -308,7 +301,9 @@ export class SearchRepository {
     return row?.count ?? 0;
   }
 
-  async countLibraryFallback(params: Omit<FallbackSearchParams, 'limit' | 'offset'>): Promise<number> {
+  async countLibraryFallback(
+    params: Omit<FallbackSearchParams, 'limit' | 'offset'>,
+  ): Promise<number> {
     const term = this.normalizeQueryTerm(params.q);
     if (term.length === 0) {
       return 0;

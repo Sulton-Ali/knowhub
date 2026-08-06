@@ -63,7 +63,9 @@ export function mapHydratedSearchResults(options: {
   return results;
 }
 
-export function collectContentKeys(hits: SearchPortHit[]): { contentId: string; locale: LocaleCode }[] {
+export function collectContentKeys(
+  hits: SearchPortHit[],
+): { contentId: string; locale: LocaleCode }[] {
   const keys: { contentId: string; locale: LocaleCode }[] = [];
   for (const hit of hits) {
     if (hit.kind === 'content') {

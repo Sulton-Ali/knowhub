@@ -20,8 +20,7 @@ export class PostgresFallbackAdapter implements SearchPort {
     };
 
     const includeLibrary =
-      query.type === 'library' ||
-      (query.type === undefined && query.tagId === undefined);
+      query.type === 'library' || (query.type === undefined && query.tagId === undefined);
 
     const fallbackShared = {
       ...shared,
@@ -42,9 +41,7 @@ export class PostgresFallbackAdapter implements SearchPort {
       query.type === undefined || query.type === 'content'
         ? this.repository.countContentFallback(fallbackShared)
         : Promise.resolve(0),
-      includeLibrary
-        ? this.repository.countLibraryFallback(fallbackShared)
-        : Promise.resolve(0),
+      includeLibrary ? this.repository.countLibraryFallback(fallbackShared) : Promise.resolve(0),
     ]);
 
     const merged = mergeFallbackHits(contentHits, libraryHits, query.limit, query.offset);
