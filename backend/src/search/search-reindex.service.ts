@@ -1,6 +1,6 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import type { Task } from 'meilisearch';
+import { ErrorStatusCode, MeilisearchApiError, type Task } from 'meilisearch';
 
 import type { Env } from '../config/env.schema';
 import {
@@ -16,6 +16,16 @@ import { MEILI_REINDEX_TASK_TIMEOUT_MS } from './search-reindex.constants';
 
 function taskFailed(task: Task): boolean {
   return task.status === 'failed' || task.status === 'canceled';
+}
+
+function isIndexNotFound(error: unknown): boolean {
+  return (
+    error instanceof MeilisearchApiError && error.cause?.code === ErrorStatusCode.INDEX_NOT_FOUND
+  );
+}
+
+function taskErrorIsIndexNotFound(task: Task): boolean {
+  return task.error?.code === ErrorStatusCode.INDEX_NOT_FOUND;
 }
 
 function reindexTempIndexUid(liveUid: string): string {
@@ -93,8 +103,32 @@ export class SearchReindexService {
 
       this.logger.log(`search_reindex_done logical=${logicalName} live=${liveUid}`);
     } catch (error) {
-      await this.meili.deleteIndexIfExists(tempUid);
+      await this.deleteTempIndexConfirmed(tempUid);
       throw error;
+    }
+  }
+
+  /** Failure-path cleanup: wait for Meili delete; tolerate missing temp index. */
+  private async deleteTempIndexConfirmed(tempUid: string): Promise<void> {
+    try {
+      const deleteTask = await this.meili
+        .deleteIndex(tempUid)
+        .waitTask({ timeout: MEILI_REINDEX_TASK_TIMEOUT_MS });
+      if (taskFailed(deleteTask)) {
+        if (taskErrorIsIndexNotFound(deleteTask)) {
+          return;
+        }
+        this.logger.warn(
+          `search_reindex_temp_delete_task_failed uid=${tempUid} task=${deleteTask.uid} error=${deleteTask.error?.message ?? 'unknown'}`,
+        );
+      }
+    } catch (cleanupError: unknown) {
+      if (isIndexNotFound(cleanupError)) {
+        return;
+      }
+      this.logger.warn(
+        `search_reindex_temp_delete_failed uid=${tempUid} error=${cleanupError instanceof Error ? cleanupError.message : String(cleanupError)}`,
+      );
     }
   }
 
