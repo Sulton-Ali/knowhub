@@ -11,6 +11,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ErrorCode, apiErrorEnvelopeSchema } from '@knowhub/contracts';
 
 import { contentMineResponseSchema } from './content.dto';
+import { contentAuthoringDetailResponseSchema } from '@knowhub/contracts';
 
 import { AppModule } from '../app.module';
 import { BETTER_AUTH } from '../auth/auth.constants';
@@ -189,6 +190,31 @@ describe('Content authoring HTTP (Testcontainers)', () => {
     expect(publishRes.status).toBe(200);
     expect(publishRes.body.status).toBe('published');
     expect(publishRes.body.publishedAt).toBeTruthy();
+  });
+
+  it('GET /content/{id} returns translations with bodyJson for owner', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+    }
+
+    const createRes = await request(app.getHttpServer())
+      .post('/v1/content')
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .send({ type: 'post', categoryId, originalLocale: 'uz' });
+    const contentId = createRes.body.id as string;
+
+    await request(app.getHttpServer())
+      .put(`/v1/content/${contentId}/translations/uz`)
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .send({ title: 'Hydrate me', bodyJson: VALID_DOC });
+
+    const detailRes = await request(app.getHttpServer())
+      .get(`/v1/content/mine/${contentId}`)
+      .set('Authorization', `Bearer ${teacherToken}`);
+
+    expect(detailRes.status).toBe(200);
+    const parsed = contentAuthoringDetailResponseSchema.parse(detailRes.body);
+    expect(parsed.translations[0]?.bodyJson).toEqual(VALID_DOC);
   });
 
   it('returns 400 INVALID_RICH_TEXT for disallowed ProseMirror', async (context) => {

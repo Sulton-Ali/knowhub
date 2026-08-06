@@ -24,7 +24,7 @@ import {
   type ContentItemRow,
   type ContentTranslationRow,
 } from './content.repository';
-import type { ContentAuthoringItem, ContentMineQuery } from './content.dto';
+import type { ContentAuthoringDetail, ContentAuthoringItem, ContentMineQuery } from './content.dto';
 
 function computeReadingTimeMinutes(bodyText: string): number | null {
   const trimmed = bodyText.trim();
@@ -78,6 +78,38 @@ function mapItemRow(
       title: tr.title,
       slug: tr.slug,
       summary: tr.summary,
+    })),
+  };
+}
+
+function mapAuthoringDetailRow(
+  row: ContentItemRow,
+  translations: ContentTranslationRow[],
+): ContentAuthoringDetail {
+  return {
+    id: row.id,
+    type: row.type,
+    status: row.status,
+    categoryId: row.categoryId,
+    authorId: row.authorId,
+    coverMediaId: row.coverMediaId,
+    videoProvider: row.videoProvider,
+    videoUrl: row.videoUrl as ContentAuthoringDetail['videoUrl'],
+    videoId: row.videoId,
+    videoDurationSeconds: row.videoDurationSeconds,
+    accessLevel: row.accessLevel as ContentAuthoringDetail['accessLevel'],
+    originalLocale: row.originalLocale,
+    readingTimeMinutes: row.readingTimeMinutes,
+    viewCount: row.viewCount,
+    publishedAt: toIso(row.publishedAt),
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+    translations: translations.map((tr) => ({
+      locale: tr.locale,
+      title: tr.title,
+      slug: tr.slug,
+      summary: tr.summary,
+      bodyJson: tr.bodyJson as ContentAuthoringDetail['translations'][number]['bodyJson'],
     })),
   };
 }
@@ -174,6 +206,12 @@ export class ContentService {
       limit,
       toCursorPayload: (item) => ({ updatedAt: item.updatedAt, id: item.id }),
     });
+  }
+
+  async getAuthoringDetail(userId: string, contentId: string): Promise<ContentAuthoringDetail> {
+    const row = await this.loadOwnedItem(contentId, userId);
+    const translations = await this.repository.listTranslations(contentId);
+    return mapAuthoringDetailRow(row, translations);
   }
 
   async patchContent(
