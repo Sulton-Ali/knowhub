@@ -178,6 +178,7 @@
     "saveConfig": "Save settings",
     "poolHeading": "Question pool",
     "poolHint": "Pool size {{pool}} — test samples {{sample}} questions.",
+    "poolColdOpenWarning": "The current question pool could not be loaded. Select at least one question before saving, or reload this page after saving a pool in this browser tab.",
     "pickBank": "Questions from bank",
     "savePool": "Save pool",
     "sampleCount": "{{count}} questions per attempt",

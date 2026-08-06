@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
@@ -9,6 +9,11 @@ import { firstValueFrom } from 'rxjs';
 import { AssessmentAuthoringApiService } from '../../api/assessment-authoring-api.service';
 import { knowhubApiErrorCode } from '../../api/knowhub-api-error';
 import { TaxonomyApiService } from '../../api/taxonomy-api.service';
+
+import {
+  canReplaceTestPoolWithSelection,
+  readPoolCacheFromStorage,
+} from './assessment-test-editor-pool-guard';
 
 const POOL_CACHE_PREFIX = 'knowhub:assessment-pool:';
 
@@ -99,6 +104,11 @@ const POOL_CACHE_PREFIX = 'knowhub:assessment-pool:';
               | transloco: { pool: selectedPoolIds().length, sample: test()!.questionCount }
           }}
         </p>
+        @if (!poolHydratedKnown()) {
+          <p class="mb-3 rounded border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">
+            {{ 'assessmentEditor.poolColdOpenWarning' | transloco }}
+          </p>
+        }
         <label class="mb-3 block space-y-1">
           <span class="text-sm font-medium">{{ 'assessmentEditor.pickBank' | transloco }}</span>
           <select
@@ -133,7 +143,7 @@ const POOL_CACHE_PREFIX = 'knowhub:assessment-pool:';
         <button
           type="button"
           class="mt-4 rounded bg-slate-900 px-4 py-2 text-sm text-white disabled:opacity-50"
-          [disabled]="poolSaving() || test()?.status !== 'draft'"
+          [disabled]="poolSaving() || test()?.status !== 'draft' || !canSavePool()"
           (click)="savePool()"
         >
           {{ 'assessmentEditor.savePool' | transloco }}
@@ -158,6 +168,17 @@ export class AssessmentTestEditorComponent {
   readonly bankQuestions = signal<{ id: string; prompt: string }[]>([]);
   readonly activeBankId = signal('');
   readonly selectedPoolIds = signal<string[]>([]);
+  /** True when pool IDs came from session cache or a successful save this tab session. */
+  readonly poolHydratedKnown = signal(false);
+  /** True after hydration or edits if the pool was non-empty (allows intentional clear save). */
+  readonly poolEverNonEmptySinceHydrated = signal(false);
+  readonly canSavePool = computed(() =>
+    canReplaceTestPoolWithSelection({
+      poolHydratedKnown: this.poolHydratedKnown(),
+      poolEverNonEmptySinceHydrated: this.poolEverNonEmptySinceHydrated(),
+      selectedCount: this.selectedPoolIds().length,
+    }),
+  );
   readonly loading = signal(true);
   readonly poolLoading = signal(false);
   readonly creating = signal(false);
@@ -228,7 +249,8 @@ export class AssessmentTestEditorComponent {
         timeLimitMinutes: found.timeLimitSeconds ? Math.round(found.timeLimitSeconds / 60) : 30,
         passScorePercent: Number(found.passScorePercent),
       });
-      this.selectedPoolIds.set(this.readPoolCache(testId));
+      // Full pool restore should use GET /tests/{id} when a detail endpoint is available.
+      this.applyPoolCache(testId);
     } catch (error: unknown) {
       this.errorKey.set(`errors.${knowhubApiErrorCode(error)}`);
     } finally {
@@ -236,19 +258,17 @@ export class AssessmentTestEditorComponent {
     }
   }
 
-  private readPoolCache(testId: string): string[] {
+  private applyPoolCache(testId: string): void {
     if (typeof sessionStorage === 'undefined') {
-      return [];
+      this.poolHydratedKnown.set(false);
+      this.selectedPoolIds.set([]);
+      return;
     }
-    const raw = sessionStorage.getItem(`${POOL_CACHE_PREFIX}${testId}`);
-    if (!raw) {
-      return [];
-    }
-    try {
-      const parsed = JSON.parse(raw) as unknown;
-      return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : [];
-    } catch {
-      return [];
+    const cache = readPoolCacheFromStorage(sessionStorage, testId, POOL_CACHE_PREFIX);
+    this.selectedPoolIds.set(cache.ids);
+    this.poolHydratedKnown.set(cache.hasEntry);
+    if (cache.hasEntry && cache.ids.length > 0) {
+      this.poolEverNonEmptySinceHydrated.set(true);
     }
   }
 
@@ -355,7 +375,7 @@ export class AssessmentTestEditorComponent {
 
   async savePool(): Promise<void> {
     const current = this.test();
-    if (!current || current.status !== 'draft') {
+    if (!current || current.status !== 'draft' || !this.canSavePool()) {
       return;
     }
     this.poolSaving.set(true);
@@ -366,6 +386,10 @@ export class AssessmentTestEditorComponent {
       );
       const ids = detail.pool.map((entry) => entry.questionId);
       this.selectedPoolIds.set(ids);
+      this.poolHydratedKnown.set(true);
+      if (ids.length > 0) {
+        this.poolEverNonEmptySinceHydrated.set(true);
+      }
       this.writePoolCache(current.id, ids);
     } catch (error: unknown) {
       this.errorKey.set(`errors.${knowhubApiErrorCode(error)}`);

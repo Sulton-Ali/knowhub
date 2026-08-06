@@ -178,6 +178,7 @@
     "saveConfig": "Sozlamalarni saqlash",
     "poolHeading": "Savollar puli",
     "poolHint": "Pulda {{pool}} ta — testda {{sample}} tasi tanlanadi.",
+    "poolColdOpenWarning": "Joriy savollar puli yuklanmadi. Saqlashdan oldin kamida bitta savol tanlang yoki shu brauzer yorlig‘ida pul saqlangandan keyin sahifani yangilang.",
     "pickBank": "Bankdan savollar",
     "savePool": "Pulni saqlash",
     "sampleCount": "Urinishda {{count}} ta savol",
