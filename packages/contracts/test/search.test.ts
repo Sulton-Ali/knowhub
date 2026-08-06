@@ -12,13 +12,23 @@ describe('searchQuerySchema', () => {
   it('accepts every documented filter plus cursor and limit', () => {
     const parsed = searchQuerySchema.safeParse({
       q: 'kitob',
-      type: 'law',
+      type: 'library',
       categoryId: '01927e1a-0000-7000-8000-000000000040',
       tag: 'labour-law',
       limit: 20,
       cursor: 'eyJvIjo0MH0',
     });
     expect(parsed.success).toBe(true);
+  });
+
+  it('accepts an omitted type — search spans both kinds by default', () => {
+    const parsed = searchQuerySchema.safeParse({ q: 'kitob' });
+    expect(parsed.success).toBe(true);
+  });
+
+  it('rejects a type outside content|library — it filters by entity kind, not content type', () => {
+    const parsed = searchQuerySchema.safeParse({ q: 'kitob', type: 'law' });
+    expect(parsed.success).toBe(false);
   });
 
   it('rejects an empty q — search always needs a query', () => {

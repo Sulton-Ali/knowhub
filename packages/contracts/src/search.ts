@@ -16,14 +16,18 @@ import { localeCodeSchema } from './locale.js';
  */
 
 /**
- * `type` narrows within a `kind`, not across the two source enums (`content_type` vs
- * `library_item_type`) — those are separate, independently-owned value spaces (only
- * `post`/`video` happen to collide). Left as an opaque string rather than a union of the
- * two, so this contract does not silently pick a semantic the API has not documented.
+ * `type` filters by entity kind — the same `kind` discriminator the result union uses
+ * below, defined once here so neither side redeclares the literals. `?type=content`
+ * returns posts/videos/galleries only, `?type=library` returns library links only, and
+ * an absent `type` searches both.
  */
+export const SEARCH_KINDS = ['content', 'library'] as const;
+export const searchKindSchema = z.enum(SEARCH_KINDS);
+export type SearchKind = z.infer<typeof searchKindSchema>;
+
 export const searchQuerySchema = z.object({
   q: z.string().min(1),
-  type: z.string().min(1).optional(),
+  type: searchKindSchema.optional(),
   categoryId: z.uuid().optional(),
   tag: z.string().optional(),
   limit: z.coerce.number().int().optional(),
@@ -36,7 +40,7 @@ export type SearchQuery = z.infer<typeof searchQuerySchema>;
  * § Search: "`highlight` is present only in non-degraded responses").
  */
 export const searchContentResultSchema = z.object({
-  kind: z.literal('content'),
+  kind: z.literal(SEARCH_KINDS[0]),
   id: z.uuid(),
   type: contentTypeSchema,
   title: z.string(),
@@ -48,7 +52,7 @@ export const searchContentResultSchema = z.object({
 export type SearchContentResult = z.infer<typeof searchContentResultSchema>;
 
 export const searchLibraryResultSchema = z.object({
-  kind: z.literal('library'),
+  kind: z.literal(SEARCH_KINDS[1]),
   id: z.uuid(),
   itemType: libraryItemTypeSchema,
   title: z.string(),

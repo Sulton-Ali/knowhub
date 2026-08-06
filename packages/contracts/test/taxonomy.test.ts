@@ -52,13 +52,16 @@ describe('categoryTreeNodeSchema', () => {
 });
 
 describe('categoriesResponseSchema', () => {
-  it('parses the top-level array returned by GET /categories', () => {
-    const parsed = categoriesResponseSchema.safeParse([validCategoryNode]);
+  it('parses the standard { data, meta } collection envelope, never-paginated', () => {
+    const parsed = categoriesResponseSchema.safeParse({
+      data: [validCategoryNode],
+      meta: { hasMore: false },
+    });
     expect(parsed.success).toBe(true);
   });
 
-  it('rejects a non-array payload', () => {
-    const parsed = categoriesResponseSchema.safeParse({ data: [validCategoryNode] });
+  it('rejects a bare array — every collection uses the same envelope', () => {
+    const parsed = categoriesResponseSchema.safeParse([validCategoryNode]);
     expect(parsed.success).toBe(false);
   });
 });
@@ -110,7 +113,23 @@ describe('tagSchema and tagsResponseSchema', () => {
     expect(parsed.success).toBe(true);
   });
 
-  it('parses GET /tags as a flat array ordered by usageCount', () => {
+  it('parses GET /tags in the standard collection envelope, ordered by usageCount', () => {
+    const parsed = tagsResponseSchema.safeParse({
+      data: [
+        {
+          id: '01927e1a-0000-7000-8000-000000000020',
+          slug: 'labour-law',
+          usageCount: 42,
+          name: 'Labour law',
+        },
+        { id: '01927e1a-0000-7000-8000-000000000021', slug: 'tax', usageCount: 10, name: 'Tax' },
+      ],
+      meta: { hasMore: false },
+    });
+    expect(parsed.success).toBe(true);
+  });
+
+  it('rejects a bare array — every collection uses the same envelope', () => {
     const parsed = tagsResponseSchema.safeParse([
       {
         id: '01927e1a-0000-7000-8000-000000000020',
@@ -118,9 +137,8 @@ describe('tagSchema and tagsResponseSchema', () => {
         usageCount: 42,
         name: 'Labour law',
       },
-      { id: '01927e1a-0000-7000-8000-000000000021', slug: 'tax', usageCount: 10, name: 'Tax' },
     ]);
-    expect(parsed.success).toBe(true);
+    expect(parsed.success).toBe(false);
   });
 });
 

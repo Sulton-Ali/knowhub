@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { cursorPaginationMetaSchema } from './cursor-pagination.js';
 import { localeCodeSchema } from './locale.js';
 
 /**
@@ -58,8 +59,16 @@ export const categoryTreeNodeSchema: z.ZodType<CategoryTreeNode> = z.object({
   children: z.lazy(() => z.array(categoryTreeNodeSchema)),
 });
 
-/** `GET /categories` — the full tree, top level only (each node nests its own children). */
-export const categoriesResponseSchema = z.array(categoryTreeNodeSchema);
+/**
+ * `GET /categories` — the standard collection envelope (docs/05-API.md § Success —
+ * collections), even though the tree never actually paginates: `data` holds the
+ * top-level nodes (each nesting its own `children`), and `meta.hasMore` is always
+ * `false`. One response shape for every collection, so clients never special-case.
+ */
+export const categoriesResponseSchema = z.object({
+  data: z.array(categoryTreeNodeSchema),
+  meta: cursorPaginationMetaSchema,
+});
 export type CategoriesResponse = z.infer<typeof categoriesResponseSchema>;
 
 export const createCategoryRequestSchema = z.strictObject({
@@ -102,8 +111,15 @@ export const tagSchema = z.object({
 });
 export type Tag = z.infer<typeof tagSchema>;
 
-/** `GET /tags` — ordered by `usage_count`, most-used first. */
-export const tagsResponseSchema = z.array(tagSchema);
+/**
+ * `GET /tags` — ordered by `usage_count`, most-used first. Same standard collection
+ * envelope as every other list (docs/05-API.md § Success — collections); it never
+ * actually paginates, so `meta.hasMore` is always `false`.
+ */
+export const tagsResponseSchema = z.object({
+  data: z.array(tagSchema),
+  meta: cursorPaginationMetaSchema,
+});
 export type TagsResponse = z.infer<typeof tagsResponseSchema>;
 
 export const createTagRequestSchema = z.strictObject({

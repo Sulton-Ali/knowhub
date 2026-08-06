@@ -144,11 +144,14 @@ export {
   type PatchLibraryItemRequest,
 } from './library.js';
 export {
+  SEARCH_KINDS,
+  searchKindSchema,
   searchQuerySchema,
   searchContentResultSchema,
   searchLibraryResultSchema,
   searchResultSchema,
   searchResponseSchema,
+  type SearchKind,
   type SearchQuery,
   type SearchContentResult,
   type SearchLibraryResult,
