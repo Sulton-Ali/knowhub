@@ -106,30 +106,30 @@ rejected with `400`, not sanitised.
 
 ## Phase 3 — Taxonomy, library, search
 
-**Current phase (as of 2026-08-06).** Phases 0–2 are closed — see the phase log.
+Phases 0–3 are closed — see the phase log. **Current phase is Phase 4.**
 
-- [ ] `categories` + translations, 3-level depth cap, admin CRUD
-- [ ] `tags` + translations, usage counters
-- [ ] `library_items` + translations; URL normalisation and `url_hash` dedupe
-- [ ] Library submission, moderation entry, per-type metadata
-- [ ] `library.linkcheck` scheduled job; reachability surfaced to moderators
-- [ ] `search_outbox` table; services write outbox rows **inside the data transaction**
-- [ ] `search.drain` worker — `FOR UPDATE SKIP LOCKED`, batched, deletes only after
+- [x] `categories` + translations, 3-level depth cap, admin CRUD
+- [x] `tags` + translations, usage counters
+- [x] `library_items` + translations; URL normalisation and `url_hash` dedupe
+- [x] Library submission, moderation entry, per-type metadata
+- [x] `library.linkcheck` scheduled job; reachability surfaced to moderators
+- [x] `search_outbox` table; services write outbox rows **inside the data transaction**
+- [x] `search.drain` worker — `FOR UPDATE SKIP LOCKED`, batched, deletes only after
       `waitForTask` confirms
-- [ ] Meilisearch index bootstrap: `content` and `library` with `searchableAttributes`,
+- [x] Meilisearch index bootstrap: `content` and `library` with `searchableAttributes`,
       filterable and sortable settings from `03-ARCHITECTURE.md` § Search (`tests`,
       `paths`, `teachers` deferred until those tables exist)
-- [ ] `search.reindex` job — rebuild into a new index, swap atomically
-- [ ] `SearchPort` + `MeilisearchAdapter` + `PostgresFallbackAdapter` (trigram, degraded)
-- [ ] Circuit breaker: Meilisearch unreachable → fallback, response flagged `degraded`
-- [ ] `GET /search` across content and library via `multiSearch`, locale-aware, cursor-paginated
-- [ ] Results hydrated from Postgres with a visibility re-check before responding
-- [ ] Meilisearch added to `docker-compose.yml`, `.env.example`, `/health/ready` and the
+- [x] `search.reindex` job — rebuild into a new index, swap atomically
+- [x] `SearchPort` + `MeilisearchAdapter` + `PostgresFallbackAdapter` (trigram, degraded)
+- [x] Circuit breaker: Meilisearch unreachable → fallback, response flagged `degraded`
+- [x] `GET /search` across content and library via `multiSearch`, locale-aware, cursor-paginated
+- [x] Results hydrated from Postgres with a visibility re-check before responding
+- [x] Meilisearch added to `docker-compose.yml`, `.env.example`, `/health/ready` and the
       Testcontainers harness
-- [ ] `web/`: search page with facets, category browser, library browser
-- [ ] **Integration test: an unpublished item present in the index is never returned**
-- [ ] **Integration test: a rolled-back transaction leaves no outbox row**
-- [ ] **Integration test: killing the drain mid-batch loses no documents (rows survive, retry succeeds)**
+- [x] `web/`: search page with facets, category browser, library browser
+- [x] **Integration test: an unpublished item present in the index is never returned**
+- [x] **Integration test: a rolled-back transaction leaves no outbox row**
+- [x] **Integration test: killing the drain mid-batch loses no documents (rows survive, retry succeeds)**
 
 **Done when:** an Uzbek query with a typo returns the right post — the thing Postgres FTS
 could not do and the reason Meilisearch is here (ADR-002). Russian and English queries
@@ -143,6 +143,8 @@ handler. Search response time on the seeded dataset is measured and recorded in
 ---
 
 ## Phase 4 — Assessment authoring
+
+**Current phase (as of 2026-08-06).** Phases 0–3 are closed — see the phase log.
 
 - [ ] `question_banks`, `questions` + translations, `question_options` + translations
 - [ ] `short_answer_keys` with `exact` / `contains` / `regex` modes
@@ -297,8 +299,9 @@ Ordered by expected value, not by interest. Nothing here starts before Phase 8 i
 Appended by `/phase-done` when a phase closes: date, what the Done-when verification
 actually exercised, and anything deferred into a later phase.
 
-| Phase                            | Closed     | Verified by                                                                                                                                                                                                                                                                                                                                                                                                          | Deferred                                                                                                                                                |
-| -------------------------------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0 — AI harness & repo foundation | 2026-08-04 | `pnpm dev:infra`: postgres/redis/meilisearch/minio/mailpit healthy (otel Up; no healthcheck defined); `pg_isready`/`PONG`/Meili `/health`/Mailpit 200/MinIO live 200; minio-init exited 0; `pnpm verify` green; commitlint rejected non-conventional and accepted `feat(repo): …`; fresh agent given only `AGENTS.md` named Phase 0 and `pnpm verify`; `rg ':latest' infra/` empty; ci.yml calls `scripts/guards.sh` | Remote + live CI until MVP readiness (owner); postgres MCP → Phase 1; observability profile (prometheus/loki/grafana) not part of default `dev:infra`   |
-| 1 — Data foundation, auth, i18n  | 2026-08-05 | Stack up; web register → Mailpit verify email → session; uz/ru/en on web + admin; session survived refresh (web hydrate + admin); `GET /v1/users/me/verified-probe` integration coverage; `pnpm verify` green after auth drizzle schema/`generateId` fix, `/auth` UI proxy bypass, Testcontainers config isolation                                                                                                   | Google + Apple OAuth → Phase 8 (owner B); mobile refresh/JWT → Phase 8 (T11 4A)                                                                         |
-| 2 — Content & media              | 2026-08-06 | Compose up; migrate/seed; teacher cover upload → media.process ready; uz+ru video publish; `Accept-Language: en` → `translationFallback: true`; script node → 400 `INVALID_RICH_TEXT`; prod SSR + `ng serve` hreflang/og/picture/youtube-nocookie; `pnpm verify` green after draft-only cover patch test + Prettier; `zod@4.4.3` on web; `allowedHosts: [localhost]`                                                 | Photo gallery attach APIs + web gallery display → Phase 7; deploy host for `allowedHosts` when Netlify domain exists; T7/T8/T11/T12/T15 minors deferred |
+| Phase                            | Closed     | Verified by                                                                                                                                                                                                                                                                                                                                                                                                                        | Deferred                                                                                                                                                |
+| -------------------------------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0 — AI harness & repo foundation | 2026-08-04 | `pnpm dev:infra`: postgres/redis/meilisearch/minio/mailpit healthy (otel Up; no healthcheck defined); `pg_isready`/`PONG`/Meili `/health`/Mailpit 200/MinIO live 200; minio-init exited 0; `pnpm verify` green; commitlint rejected non-conventional and accepted `feat(repo): …`; fresh agent given only `AGENTS.md` named Phase 0 and `pnpm verify`; `rg ':latest' infra/` empty; ci.yml calls `scripts/guards.sh`               | Remote + live CI until MVP readiness (owner); postgres MCP → Phase 1; observability profile (prometheus/loki/grafana) not part of default `dev:infra`   |
+| 1 — Data foundation, auth, i18n  | 2026-08-05 | Stack up; web register → Mailpit verify email → session; uz/ru/en on web + admin; session survived refresh (web hydrate + admin); `GET /v1/users/me/verified-probe` integration coverage; `pnpm verify` green after auth drizzle schema/`generateId` fix, `/auth` UI proxy bypass, Testcontainers config isolation                                                                                                                 | Google + Apple OAuth → Phase 8 (owner B); mobile refresh/JWT → Phase 8 (T11 4A)                                                                         |
+| 2 — Content & media              | 2026-08-06 | Compose up; migrate/seed; teacher cover upload → media.process ready; uz+ru video publish; `Accept-Language: en` → `translationFallback: true`; script node → 400 `INVALID_RICH_TEXT`; prod SSR + `ng serve` hreflang/og/picture/youtube-nocookie; `pnpm verify` green after draft-only cover patch test + Prettier; `zod@4.4.3` on web; `allowedHosts: [localhost]`                                                               | Photo gallery attach APIs + web gallery display → Phase 7; deploy host for `allowedHosts` when Netlify domain exists; T7/T8/T11/T12/T15 minors deferred |
+| 3 — Taxonomy, library, search    | 2026-08-06 | Live: `q=matematik` + `Accept-Language: uz` hit Matematika posts; ru `Пост`/`фазы` and en typo `algebr` after outbox reindex; stop Meili → search 200 `degraded:true` (trigram), ready stays ok; outbox drain cleared 21 rows in ~2s; `409 DUPLICATE_LIBRARY_URL` via library.integration; latency p50/p95 in `07-DEVOPS.md`; bolded tests green; `pnpm verify` green after seed-author UUID + drain outbox clear + seed CLI guard | Meilisearch indexes `tests`/`paths`/`teachers` until those tables exist; T21 authoring response schemas landed in Phase 3 (owner)                       |

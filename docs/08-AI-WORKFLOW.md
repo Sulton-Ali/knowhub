@@ -182,6 +182,14 @@ localhost only until deploy host exists; published re-edit first-publish path). 
 catch rate > 0 (cover PATCH on published → NOT_EDITABLE; ng serve missing `zod`; empty
 `allowedHosts` blocked prod SSR). Correctness-critical defects = n/a.
 
+**Phase 3 actuals (2026-08-06):** human-written production lines = 0. Escalations non-zero
+(`meilisearch@0.60` approved; library moderation = `in_review` + moderator PATCH;
+`usage_count` transactional + rebuild job; Meili bootstrap only `content`+`library` for
+Phase 3; T21 authoring contracts pulled into Phase 3). Review catch rate > 0 (seed corpus
+non-UUID author broke public content list; drain concurrent test polluted by
+`seedSearchCorpus` outbox; seed CLI `main()` ran under Vitest import). Correctness-critical
+defects = n/a (assessment/attempts not in scope yet).
+
 ## Known failure modes
 
 Written down because they _will_ happen, and recognising them fast is most of the skill:

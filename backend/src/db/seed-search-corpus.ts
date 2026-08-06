@@ -3,15 +3,15 @@ import { eq } from 'drizzle-orm';
 import { ContentRepository } from '../content/content.repository';
 import type { DbClient } from './client';
 import { auth_user } from './schema/auth.schema';
-import { content_items } from './schema/content.schema';
+import { content_translations } from './schema/content.schema';
 import { library_items, library_item_translations } from './schema/library.schema';
 import { categories } from './schema/taxonomy.schema';
 import { hashLibraryUrl } from '../library/library-url';
 import { LibraryRepository } from '../library/library.repository';
 import { SearchOutboxWriter } from '../search/search-outbox.writer';
 
-/** Stable dev author for Phase 3 search latency corpus (insert-only; better-auth tables). */
-export const SEED_SEARCH_CORPUS_AUTHOR_ID = 'seed-search-corpus-author';
+/** Stable UUID author for Phase 3 search latency corpus (insert-only; better-auth tables). */
+export const SEED_SEARCH_CORPUS_AUTHOR_ID = 'a0000000-0000-4000-8000-0000000000c1';
 const SEED_SEARCH_CORPUS_AUTHOR_EMAIL = 'seed-search-corpus@knowhub.local';
 
 const EMPTY_DOC = { type: 'doc', content: [] } as const;
@@ -135,10 +135,11 @@ async function ensureSeedAuthor(client: DbClient): Promise<void> {
 }
 
 async function corpusAlreadySeeded(client: DbClient): Promise<boolean> {
+  // Detect by stable slug so older non-UUID seed authors still count as seeded.
   const [row] = await client.db
-    .select({ id: content_items.id })
-    .from(content_items)
-    .where(eq(content_items.authorId, SEED_SEARCH_CORPUS_AUTHOR_ID))
+    .select({ contentId: content_translations.contentId })
+    .from(content_translations)
+    .where(eq(content_translations.slug, 'matematika-asoslari-algebra-geometriya'))
     .limit(1);
   return row !== undefined;
 }

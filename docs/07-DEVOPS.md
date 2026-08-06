@@ -53,17 +53,17 @@ pnpm --filter mobile start           # Expo — later phase; shell only until Ph
 Baseline wall-clock for `GET /v1/search` on the **local Compose** stack. Recorded so Phase 3
 Done-when can cite real numbers (not estimates).
 
-| Field | Value |
-| ----- | ----- |
-| **Measured** | 2026-08-06 (UTC+5), single developer laptop, Docker Compose via `pnpm dev:infra` |
-| **API** | `http://127.0.0.1:3000/v1/search` |
-| **Dataset** | `pnpm --filter backend db:seed` — **12** published `content` posts + **8** published `library` links (`seed-search-corpus` author). After `search.drain`, Meilisearch held **12** content + **8** library documents (`knowhub_content` / `knowhub_library` index UIDs with default prefix). |
-| **Query** | `q=matematik` (intentional typo; `Accept-Language: uz`) — normal mode returned **4** hits (Meilisearch fuzzy); degraded mode **1** hit (Postgres `pg_trgm` fallback). |
-| **Method** | **5** warmup requests (discarded), then **80** timed requests. **2.1 s** pause between requests to stay under the **`search` throttler (30/min**, `docs/05-API.md`). Each sample is full request wall time (client `fetch` → response body). **p50 / p95**: linear interpolation on sorted millisecond samples (`scripts/measure-search-latency.mjs`). |
+| Field        | Value                                                                                                                                                                                                                                                                                                                                                  |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Measured** | 2026-08-06 (UTC+5), single developer laptop, Docker Compose via `pnpm dev:infra`                                                                                                                                                                                                                                                                       |
+| **API**      | `http://127.0.0.1:3000/v1/search`                                                                                                                                                                                                                                                                                                                      |
+| **Dataset**  | `pnpm --filter backend db:seed` — **12** published `content` posts + **8** published `library` links (`seed-search-corpus` author). After `search.drain`, Meilisearch held **12** content + **8** library documents (`knowhub_content` / `knowhub_library` index UIDs with default prefix).                                                            |
+| **Query**    | `q=matematik` (intentional typo; `Accept-Language: uz`) — normal mode returned **4** hits (Meilisearch fuzzy); degraded mode **1** hit (Postgres `pg_trgm` fallback).                                                                                                                                                                                  |
+| **Method**   | **5** warmup requests (discarded), then **80** timed requests. **2.1 s** pause between requests to stay under the **`search` throttler (30/min**, `docs/05-API.md`). Each sample is full request wall time (client `fetch` → response body). **p50 / p95**: linear interpolation on sorted millisecond samples (`scripts/measure-search-latency.mjs`). |
 
-| Mode | p50 | p95 | Notes |
-| ---- | --- | --- | ----- |
-| **Normal** (Meilisearch up) | **20.4 ms** | **25.2 ms** | `meta.degraded: false`; highlights present |
+| Mode                               | p50         | p95         | Notes                                                                              |
+| ---------------------------------- | ----------- | ----------- | ---------------------------------------------------------------------------------- |
+| **Normal** (Meilisearch up)        | **20.4 ms** | **25.2 ms** | `meta.degraded: false`; highlights present                                         |
 | **Degraded** (Meilisearch stopped) | **14.4 ms** | **17.6 ms** | `meta.degraded: true` confirmed before timing; `docker stop knowhub-meilisearch-1` |
 
 Degraded latency on this tiny corpus can be **lower** than Meilisearch — multi-index `multiSearch`

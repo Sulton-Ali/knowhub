@@ -78,6 +78,8 @@ describe('search.drain (Testcontainers Postgres + Meilisearch)', () => {
     client = createDbClient(process.env['DATABASE_URL']!);
     await migrate(client.db, { migrationsFolder: path.join(__dirname, '../../drizzle') });
     await seedDatabase(client);
+    // seedSearchCorpus enqueues outbox rows for the latency corpus; drain tests need an empty outbox.
+    await client.db.delete(search_outbox);
 
     meili = createMeilisearchClient(
       infra.env.MEILI_URL,
@@ -150,8 +152,11 @@ describe('search.drain (Testcontainers Postgres + Meilisearch)', () => {
       context.skip();
     }
 
+    await client.db.delete(search_outbox);
+
     const contentId = await insertDraftContent('Exclusive drain row');
     await contentRepository.publishItem(contentId, new Date());
+    expect(await outboxCountForEntity(contentId)).toBe(1);
 
     const peer = createDrainService();
     const [first, second] = await Promise.all([drainService.drainOnce(), peer.drainOnce()]);

@@ -207,7 +207,7 @@ pnpm typecheck
 pnpm test
 ```
 
-Current roadmap phase: first unchecked box in `docs/06-ROADMAP.md` (**Phase 3** as of
+Current roadmap phase: first unchecked box in `docs/06-ROADMAP.md` (**Phase 4** as of
 2026-08-06).
 
 ## MCP
