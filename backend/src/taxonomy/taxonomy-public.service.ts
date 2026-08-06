@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 
-import type { CategoriesResponse, CategoryTreeNode, LocaleCode } from '@knowhub/contracts';
+import type { CategoriesResponse, CategoryTreeNode, LocaleCode, TagsResponse } from '@knowhub/contracts';
 
 import { TaxonomyRepository, type CategoryRow } from './taxonomy.repository';
 import { TaxonomyService } from './taxonomy.service';
@@ -55,6 +55,26 @@ export class TaxonomyPublicService {
     const translationsByCategory = groupTranslationsByCategory(translationRows);
 
     const data = buildTree(rows, null, requestedLocale, translationsByCategory, this.taxonomy);
+    return {
+      data,
+      meta: { hasMore: false },
+    };
+  }
+
+  async listTags(requestedLocale: LocaleCode): Promise<TagsResponse> {
+    const rows = await this.repository.listTagsByUsageDesc();
+    const ids = rows.map((row) => row.id);
+    const translationRows = await this.repository.listTranslationsForTags(ids);
+    const byTag = new Map<string, typeof translationRows>();
+    for (const row of translationRows) {
+      const list = byTag.get(row.tagId) ?? [];
+      list.push(row);
+      byTag.set(row.tagId, list);
+    }
+
+    const data = rows.map((row) =>
+      this.taxonomy.toTagPublicItem(row, requestedLocale, byTag.get(row.id) ?? []),
+    );
     return {
       data,
       meta: { hasMore: false },

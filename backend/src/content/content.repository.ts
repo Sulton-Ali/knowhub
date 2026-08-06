@@ -28,6 +28,12 @@ import {
 } from '../db/schema/content.schema';
 import { teacher_profiles, user_profiles } from '../db/schema/identity.schema';
 import { tags } from '../db/schema/taxonomy.schema';
+import {
+  adjustTagUsageCounts,
+  countsTowardTagUsage,
+  listTagIdsForContentInTx,
+  loadContentItemForTagCount,
+} from '../taxonomy/tag-usage';
 import { media_assets, media_variants } from '../db/schema/media.schema';
 import { PUBLIC_CONTENT_COVER_LABELS } from './content-public-cover';
 
@@ -582,5 +588,113 @@ export class ContentRepository {
           inArray(media_variants.label, [...PUBLIC_CONTENT_COVER_LABELS]),
         ),
       );
+  }
+
+  async attachContentTag(contentId: string, tagId: string): Promise<void> {
+    await this.dbClient.db.transaction(async (tx) => {
+      const item = await loadContentItemForTagCount(tx, contentId);
+      if (item === undefined) {
+        throw new Error('content_items attach tag: not found');
+      }
+
+      const inserted = await tx
+        .insert(content_tags)
+        .values({ contentId, tagId })
+        .onConflictDoNothing()
+        .returning({ tagId: content_tags.tagId });
+
+      if (
+        inserted.length > 0 &&
+        countsTowardTagUsage(item.status, item.deletedAt)
+      ) {
+        await adjustTagUsageCounts(tx, [tagId], 1);
+      }
+    });
+  }
+
+  async detachContentTag(contentId: string, tagId: string): Promise<void> {
+    await this.dbClient.db.transaction(async (tx) => {
+      const item = await loadContentItemForTagCount(tx, contentId);
+      if (item === undefined) {
+        throw new Error('content_items detach tag: not found');
+      }
+
+      const deleted = await tx
+        .delete(content_tags)
+        .where(and(eq(content_tags.contentId, contentId), eq(content_tags.tagId, tagId)))
+        .returning({ tagId: content_tags.tagId });
+
+      if (deleted.length > 0 && countsTowardTagUsage(item.status, item.deletedAt)) {
+        await adjustTagUsageCounts(tx, [tagId], -1);
+      }
+    });
+  }
+
+  async publishItem(contentId: string, publishedAt: Date): Promise<ContentItemRow> {
+    return this.dbClient.db.transaction(async (tx) => {
+      const before = await loadContentItemForTagCount(tx, contentId);
+      if (before === undefined) {
+        throw new Error('content_items publish: not found');
+      }
+      const wasCounted = countsTowardTagUsage(before.status, before.deletedAt);
+
+      const [row] = await tx
+        .update(content_items)
+        .set({ status: 'published', publishedAt })
+        .where(and(eq(content_items.id, contentId), isNull(content_items.deletedAt)))
+        .returning();
+      if (!row) {
+        throw new Error('content_items publish returned no row');
+      }
+
+      if (!wasCounted) {
+        const tagIds = await listTagIdsForContentInTx(tx, contentId);
+        await adjustTagUsageCounts(tx, tagIds, 1);
+      }
+      return row;
+    });
+  }
+
+  async archiveItem(contentId: string): Promise<ContentItemRow> {
+    return this.dbClient.db.transaction(async (tx) => {
+      const item = await loadContentItemForTagCount(tx, contentId);
+      if (item === undefined) {
+        throw new Error('content_items archive: not found');
+      }
+
+      if (countsTowardTagUsage(item.status, item.deletedAt)) {
+        const tagIds = await listTagIdsForContentInTx(tx, contentId);
+        await adjustTagUsageCounts(tx, tagIds, -1);
+      }
+
+      const [row] = await tx
+        .update(content_items)
+        .set({ status: 'archived' })
+        .where(and(eq(content_items.id, contentId), isNull(content_items.deletedAt)))
+        .returning();
+      if (!row) {
+        throw new Error('content_items archive returned no row');
+      }
+      return row;
+    });
+  }
+
+  async softDeleteItem(contentId: string): Promise<void> {
+    await this.dbClient.db.transaction(async (tx) => {
+      const item = await loadContentItemForTagCount(tx, contentId);
+      if (item === undefined) {
+        throw new Error('content_items soft delete: not found');
+      }
+
+      if (countsTowardTagUsage(item.status, item.deletedAt)) {
+        const tagIds = await listTagIdsForContentInTx(tx, contentId);
+        await adjustTagUsageCounts(tx, tagIds, -1);
+      }
+
+      await tx
+        .update(content_items)
+        .set({ deletedAt: new Date() })
+        .where(eq(content_items.id, contentId));
+    });
   }
 }
