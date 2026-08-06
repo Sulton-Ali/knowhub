@@ -94,11 +94,7 @@ export class TestsController {
         fields: zodErrorToValidationFields(parsed.error),
       });
     }
-    const detail = await this.assessment.replaceTestPool(
-      req.knowHubUserId!,
-      testId,
-      parsed.data,
-    );
+    const detail = await this.assessment.replaceTestPool(req.knowHubUserId!, testId, parsed.data);
     return testAuthoringDetailResponseSchema.parse(detail);
   }
 

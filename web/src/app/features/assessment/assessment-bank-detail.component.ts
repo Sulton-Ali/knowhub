@@ -36,7 +36,12 @@ import { knowhubApiErrorCode } from '../../api/knowhub-api-error';
           {{ 'assessmentEditor.downloadTemplate' | transloco }}
         </button>
         <label class="inline-flex cursor-pointer items-center gap-2 text-sm">
-          <input type="file" accept=".csv,.xlsx,.xls" class="text-sm" (change)="onFileSelected($event)" />
+          <input
+            type="file"
+            accept=".csv,.xlsx,.xls"
+            class="text-sm"
+            (change)="onFileSelected($event)"
+          />
           {{ 'assessmentEditor.uploadImport' | transloco }}
         </label>
       </div>

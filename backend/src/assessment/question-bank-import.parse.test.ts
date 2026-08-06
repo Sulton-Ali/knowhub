@@ -2,10 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { importRows, validateAndBuildRow, type ImportSheetRow } from './question-bank-import.parse';
 
-function row(
-  spreadsheetRow: number,
-  overrides: Partial<ImportSheetRow['cells']>,
-): ImportSheetRow {
+function row(spreadsheetRow: number, overrides: Partial<ImportSheetRow['cells']>): ImportSheetRow {
   const cells = {
     type: 'single_choice',
     difficulty: 'medium',
@@ -74,11 +71,7 @@ describe('importRows', () => {
   it('imports valid rows and collects row errors without rolling back successes', async () => {
     const imported: number[] = [];
     const report = await importRows(
-      [
-        row(2, { prompt: 'Q1' }),
-        row(3, { type: '' }),
-        row(4, { prompt: 'Q2' }),
-      ],
+      [row(2, { prompt: 'Q1' }), row(3, { type: '' }), row(4, { prompt: 'Q2' })],
       async () => {
         imported.push(1);
       },

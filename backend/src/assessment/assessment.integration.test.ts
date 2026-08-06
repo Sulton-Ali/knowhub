@@ -391,7 +391,9 @@ describe('Assessment authoring HTTP (Testcontainers)', () => {
       .set('Authorization', `Bearer ${teacherToken}`)
       .send({ options: choiceOptions(1) });
     expect(replaceOptions.status).toBe(200);
-    expect(replaceOptions.body.options.find((opt: { isCorrect: boolean }) => opt.isCorrect)?.sortOrder).toBe(1);
+    expect(
+      replaceOptions.body.options.find((opt: { isCorrect: boolean }) => opt.isCorrect)?.sortOrder,
+    ).toBe(1);
 
     const list = await request(app.getHttpServer())
       .get(`/v1/question-banks/${bankId}/questions`)
@@ -610,21 +612,7 @@ describe('Assessment authoring HTTP (Testcontainers)', () => {
       const spreadsheetRow = dataIndex + 1;
       if (badRows.has(spreadsheetRow)) {
         if (spreadsheetRow === 12) {
-          sheet.addRow([
-            '',
-            'medium',
-            '1',
-            'en',
-            'No type row',
-            '',
-            'A',
-            'B',
-            '',
-            '',
-            'a',
-            '',
-            '',
-          ]);
+          sheet.addRow(['', 'medium', '1', 'en', 'No type row', '', 'A', 'B', '', '', 'a', '', '']);
           continue;
         }
         if (spreadsheetRow === 25) {
@@ -645,21 +633,7 @@ describe('Assessment authoring HTTP (Testcontainers)', () => {
           ]);
           continue;
         }
-        sheet.addRow([
-          'single_choice',
-          'medium',
-          '1',
-          'en',
-          '',
-          '',
-          'A',
-          'B',
-          '',
-          '',
-          'a',
-          '',
-          '',
-        ]);
+        sheet.addRow(['single_choice', 'medium', '1', 'en', '', '', 'A', 'B', '', '', 'a', '', '']);
         continue;
       }
 
@@ -691,14 +665,22 @@ describe('Assessment authoring HTTP (Testcontainers)', () => {
 
     const res = await request(app.getHttpServer())
       .get(`/v1/question-banks/${bankId}/import/template`)
-      .set('Authorization', `Bearer ${teacherToken}`);
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .buffer(true)
+      .parse((response, callback) => {
+        const chunks: Buffer[] = [];
+        response.on('data', (chunk: Buffer) => chunks.push(chunk));
+        response.on('end', () => callback(null, Buffer.concat(chunks)));
+      });
 
     expect(res.status).toBe(200);
     expect(res.headers['content-type']).toContain(
       'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     );
     expect(res.headers['content-disposition']).toContain('question-import-template.xlsx');
-    expect(res.body.length).toBeGreaterThan(100);
+    const body = res.body as Buffer;
+    expect(Buffer.isBuffer(body)).toBe(true);
+    expect(body.length).toBeGreaterThan(100);
   });
 
   it('returns NOT_OWNER when a non-owner imports into the bank', async (context) => {

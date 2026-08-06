@@ -29,7 +29,8 @@ const POOL_CACHE_PREFIX = 'knowhub:assessment-pool:';
         </a>
         <h1 class="text-2xl font-semibold">
           {{
-            (isCreate() ? 'assessmentEditor.newTestTitle' : 'assessmentEditor.editTestTitle') | transloco
+            (isCreate() ? 'assessmentEditor.newTestTitle' : 'assessmentEditor.editTestTitle')
+              | transloco
           }}
         </h1>
       </div>
@@ -55,11 +56,18 @@ const POOL_CACHE_PREFIX = 'knowhub:assessment-pool:';
       <form class="max-w-lg space-y-4" [formGroup]="createForm" (ngSubmit)="createTest()">
         <label class="block space-y-1">
           <span class="text-sm font-medium">{{ 'assessmentEditor.fields.title' | transloco }}</span>
-          <input type="text" class="w-full rounded border border-slate-300 px-3 py-2" formControlName="title" />
+          <input
+            type="text"
+            class="w-full rounded border border-slate-300 px-3 py-2"
+            formControlName="title"
+          />
         </label>
         <label class="block space-y-1">
           <span class="text-sm font-medium">{{ 'assessmentEditor.category' | transloco }}</span>
-          <select class="w-full rounded border border-slate-300 px-3 py-2" formControlName="categoryId">
+          <select
+            class="w-full rounded border border-slate-300 px-3 py-2"
+            formControlName="categoryId"
+          >
             @for (cat of categories(); track cat.id) {
               <option [value]="cat.id">{{ cat.name }}</option>
             }
@@ -76,16 +84,38 @@ const POOL_CACHE_PREFIX = 'knowhub:assessment-pool:';
     } @else if (test()) {
       <form class="mb-8 max-w-lg space-y-4" [formGroup]="configForm" (ngSubmit)="saveConfig()">
         <label class="block space-y-1">
-          <span class="text-sm font-medium">{{ 'assessmentEditor.fields.sampleCount' | transloco }}</span>
-          <input type="number" min="1" class="w-full rounded border border-slate-300 px-3 py-2" formControlName="questionCount" />
+          <span class="text-sm font-medium">{{
+            'assessmentEditor.fields.sampleCount' | transloco
+          }}</span>
+          <input
+            type="number"
+            min="1"
+            class="w-full rounded border border-slate-300 px-3 py-2"
+            formControlName="questionCount"
+          />
         </label>
         <label class="block space-y-1">
-          <span class="text-sm font-medium">{{ 'assessmentEditor.fields.timeLimitMinutes' | transloco }}</span>
-          <input type="number" min="1" class="w-full rounded border border-slate-300 px-3 py-2" formControlName="timeLimitMinutes" />
+          <span class="text-sm font-medium">{{
+            'assessmentEditor.fields.timeLimitMinutes' | transloco
+          }}</span>
+          <input
+            type="number"
+            min="1"
+            class="w-full rounded border border-slate-300 px-3 py-2"
+            formControlName="timeLimitMinutes"
+          />
         </label>
         <label class="block space-y-1">
-          <span class="text-sm font-medium">{{ 'assessmentEditor.fields.passScorePercent' | transloco }}</span>
-          <input type="number" min="1" max="100" class="w-full rounded border border-slate-300 px-3 py-2" formControlName="passScorePercent" />
+          <span class="text-sm font-medium">{{
+            'assessmentEditor.fields.passScorePercent' | transloco
+          }}</span>
+          <input
+            type="number"
+            min="1"
+            max="100"
+            class="w-full rounded border border-slate-300 px-3 py-2"
+            formControlName="passScorePercent"
+          />
         </label>
         <button
           type="submit"
@@ -105,7 +135,9 @@ const POOL_CACHE_PREFIX = 'knowhub:assessment-pool:';
           }}
         </p>
         @if (!poolHydratedKnown()) {
-          <p class="mb-3 rounded border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">
+          <p
+            class="mb-3 rounded border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950"
+          >
             {{ 'assessmentEditor.poolColdOpenWarning' | transloco }}
           </p>
         }

@@ -60,8 +60,7 @@ describe('readPoolCacheFromStorage', () => {
 
   it('parses cached ids when key exists', () => {
     const storage = {
-      getItem: (key: string) =>
-        key === `${prefix}t1` ? JSON.stringify(['a', 'b']) : null,
+      getItem: (key: string) => (key === `${prefix}t1` ? JSON.stringify(['a', 'b']) : null),
     };
     expect(readPoolCacheFromStorage(storage, 't1', prefix)).toEqual({
       ids: ['a', 'b'],

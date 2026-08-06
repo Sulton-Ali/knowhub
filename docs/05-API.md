@@ -302,18 +302,18 @@ API process.
 
 ### Assessment — authoring
 
-| Method             | Path                                   | Auth                                                                                                      |
-| ------------------ | -------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| `POST` / `GET`     | `/question-banks`                      | teacher                                                                                                   |
-| `POST` / `GET`     | `/question-banks/{id}/questions`       | teacher + owner                                                                                           |
-| `PATCH` / `DELETE` | `/questions/{id}`                      | teacher + owner                                                                                           |
-| `POST`             | `/question-banks/{id}/import`          | teacher + owner — CSV/XLSX, `multipart/form-data`                                                         |
-| `GET`              | `/question-banks/{id}/import/template` | teacher + owner — downloads the XLSX template                                                             |
-| `POST` / `GET`     | `/tests`                               | teacher                                                                                                   |
-| `PATCH`            | `/tests/{id}`                          | teacher + owner                                                                                           |
-| `PUT`              | `/tests/{id}/questions`                | teacher + owner — sets the pool                                                                           |
-| `POST`             | `/tests/{id}/submit`                   | teacher + owner — `draft` → `in_review`                                                                   |
-| `POST`             | `/tests/{id}/publish`                  | moderator — `in_review` → `published`                                                                     |
+| Method             | Path                                   | Auth                                              |
+| ------------------ | -------------------------------------- | ------------------------------------------------- |
+| `POST` / `GET`     | `/question-banks`                      | teacher                                           |
+| `POST` / `GET`     | `/question-banks/{id}/questions`       | teacher + owner                                   |
+| `PATCH` / `DELETE` | `/questions/{id}`                      | teacher + owner                                   |
+| `POST`             | `/question-banks/{id}/import`          | teacher + owner — CSV/XLSX, `multipart/form-data` |
+| `GET`              | `/question-banks/{id}/import/template` | teacher + owner — downloads the XLSX template     |
+| `POST` / `GET`     | `/tests`                               | teacher                                           |
+| `PATCH`            | `/tests/{id}`                          | teacher + owner                                   |
+| `PUT`              | `/tests/{id}/questions`                | teacher + owner — sets the pool                   |
+| `POST`             | `/tests/{id}/submit`                   | teacher + owner — `draft` → `in_review`           |
+| `POST`             | `/tests/{id}/publish`                  | moderator — `in_review` → `published`             |
 
 Test lifecycle mirrors content: the teacher **submit**s a `draft` into `in_review`; a
 moderator **publish**es `in_review` → `published`. Pool size (`422 POOL_TOO_SMALL`) and
@@ -333,11 +333,11 @@ per row (v1). Columns: `type`, `difficulty`, `points`, `locale`, `prompt`, `expl
 `option_a` … `option_d`, `correct`, `short_answer`, `match_mode`. The template ships with
 2–3 example rows.
 
-| Column         | Values / notes                                                                 |
-| -------------- | ------------------------------------------------------------------------------ |
-| `type`         | `single_choice` \| `multi_choice` \| `true_false` \| `short_answer`            |
-| `correct`      | Letter(s) for choices, e.g. `a` or `a,c`; for `true_false`, `true` or `false` |
-| `match_mode`   | `exact` \| `contains` \| `regex` — used when `type` is `short_answer`        |
+| Column       | Values / notes                                                                |
+| ------------ | ----------------------------------------------------------------------------- |
+| `type`       | `single_choice` \| `multi_choice` \| `true_false` \| `short_answer`           |
+| `correct`    | Letter(s) for choices, e.g. `a` or `a,c`; for `true_false`, `true` or `false` |
+| `match_mode` | `exact` \| `contains` \| `regex` — used when `type` is `short_answer`         |
 
 Import returns a per-row report rather than failing the whole file. Row-level `code`
 values appear **only** in that report body — they are not part of the HTTP `ErrorCode`

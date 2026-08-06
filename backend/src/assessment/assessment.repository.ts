@@ -1,12 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { and, asc, desc, eq, inArray, lt, ne, or, sql } from 'drizzle-orm';
 
-import type {
-  Difficulty,
-  LocaleCode,
-  MatchMode,
-  QuestionType,
-} from '@knowhub/contracts';
+import type { Difficulty, LocaleCode, MatchMode, QuestionType } from '@knowhub/contracts';
 
 import type { DbClient } from '../db/client';
 import { DRIZZLE } from '../db/db.constants';
@@ -258,9 +253,7 @@ export class AssessmentRepository {
       .limit(params.limit);
   }
 
-  async listTranslationsForQuestionIds(
-    questionIds: string[],
-  ): Promise<QuestionTranslationRow[]> {
+  async listTranslationsForQuestionIds(questionIds: string[]): Promise<QuestionTranslationRow[]> {
     if (questionIds.length === 0) {
       return [];
     }
@@ -488,13 +481,16 @@ export class AssessmentRepository {
       if (keys.length === 0) {
         return [];
       }
-      return tx.insert(short_answer_keys).values(
-        keys.map((entry) => ({
-          questionId,
-          matchMode: entry.matchMode,
-          answerNorm: answerNormSql(entry.key),
-        })),
-      ).returning();
+      return tx
+        .insert(short_answer_keys)
+        .values(
+          keys.map((entry) => ({
+            questionId,
+            matchMode: entry.matchMode,
+            answerNorm: answerNormSql(entry.key),
+          })),
+        )
+        .returning();
     });
   }
 
@@ -606,11 +602,12 @@ export class AssessmentRepository {
     return row;
   }
 
-  async isTestSlugTaken(locale: LocaleCode, slug: string, excludeTestId?: string): Promise<boolean> {
-    const conditions = [
-      eq(test_translations.locale, locale),
-      eq(test_translations.slug, slug),
-    ];
+  async isTestSlugTaken(
+    locale: LocaleCode,
+    slug: string,
+    excludeTestId?: string,
+  ): Promise<boolean> {
+    const conditions = [eq(test_translations.locale, locale), eq(test_translations.slug, slug)];
     if (excludeTestId !== undefined) {
       conditions.push(ne(test_translations.testId, excludeTestId));
     }
@@ -622,7 +619,10 @@ export class AssessmentRepository {
     return row !== undefined;
   }
 
-  async updateTestFields(testId: string, patch: UpdateTestFieldsPatch): Promise<TestRow | undefined> {
+  async updateTestFields(
+    testId: string,
+    patch: UpdateTestFieldsPatch,
+  ): Promise<TestRow | undefined> {
     const set: Record<string, unknown> = {};
     if (patch.categoryId !== undefined) {
       set['categoryId'] = patch.categoryId;
@@ -767,10 +767,7 @@ export class AssessmentRepository {
   /**
    * Returns question IDs from the list that exist and belong to a bank owned by `ownerId`.
    */
-  async filterQuestionIdsOwnedByUser(
-    questionIds: string[],
-    ownerId: string,
-  ): Promise<Set<string>> {
+  async filterQuestionIdsOwnedByUser(questionIds: string[], ownerId: string): Promise<Set<string>> {
     if (questionIds.length === 0) {
       return new Set();
     }
@@ -786,9 +783,7 @@ export class AssessmentRepository {
     const [row] = await this.dbClient.db
       .update(tests)
       .set({ status: 'in_review' })
-      .where(
-        and(eq(tests.id, testId), eq(tests.status, 'draft'), sql`${tests.deletedAt} IS NULL`),
-      )
+      .where(and(eq(tests.id, testId), eq(tests.status, 'draft'), sql`${tests.deletedAt} IS NULL`))
       .returning();
     if (!row) {
       throw new Error('tests submit update returned no row');

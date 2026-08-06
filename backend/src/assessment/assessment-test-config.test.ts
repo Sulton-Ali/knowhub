@@ -2,10 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { ErrorCode } from '@knowhub/contracts';
 
-import {
-  assertPoolLargeEnough,
-  assertSaneTestConfig,
-} from './assessment-test-config';
+import { assertPoolLargeEnough, assertSaneTestConfig } from './assessment-test-config';
 import { throwAssessmentDomainError } from './assessment-domain.error';
 
 describe('assertSaneTestConfig', () => {
@@ -37,9 +34,9 @@ describe('assertSaneTestConfig', () => {
   it('rejects inverted availability window', () => {
     const from = new Date('2026-06-01T00:00:00.000Z');
     const to = new Date('2026-05-01T00:00:00.000Z');
-    expect(() =>
-      assertSaneTestConfig({ ...base, availableFrom: from, availableTo: to }),
-    ).toThrow(expect.objectContaining({ code: ErrorCode.VALIDATION_FAILED }));
+    expect(() => assertSaneTestConfig({ ...base, availableFrom: from, availableTo: to })).toThrow(
+      expect.objectContaining({ code: ErrorCode.VALIDATION_FAILED }),
+    );
   });
 
   it('rejects grantsCertificate without template id', () => {

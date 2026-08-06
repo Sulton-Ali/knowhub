@@ -42,7 +42,9 @@ function normalizeHeader(value: string): string {
   return value.trim().toLowerCase();
 }
 
-export function mapHeaderRow(values: string[]): Record<number, (typeof QUESTION_IMPORT_TEMPLATE_COLUMNS)[number]> {
+export function mapHeaderRow(
+  values: string[],
+): Record<number, (typeof QUESTION_IMPORT_TEMPLATE_COLUMNS)[number]> {
   const mapping: Record<number, (typeof QUESTION_IMPORT_TEMPLATE_COLUMNS)[number]> = {};
   for (let i = 0; i < values.length; i++) {
     const key = normalizeHeader(values[i] ?? '');
@@ -91,8 +93,7 @@ export function buildRowFromValues(
 }
 
 type RowOutcome =
-  | { ok: true; request: CreateQuestionRequest }
-  | { ok: false; code: ImportRowErrorCode };
+  { ok: true; request: CreateQuestionRequest } | { ok: false; code: ImportRowErrorCode };
 
 function parseLocale(raw: string): LocaleCode | undefined {
   const lower = raw.trim().toLowerCase();
