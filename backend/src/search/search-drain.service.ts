@@ -1,6 +1,6 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { and, inArray, lt, sql } from 'drizzle-orm';
+import { and, inArray, isNull, lt, notLike, or, sql } from 'drizzle-orm';
 import type { Task } from 'meilisearch';
 
 import type { Env } from '../config/env.schema';
@@ -9,6 +9,10 @@ import type { DbClient } from '../db/client';
 import { search_outbox } from '../db/schema/search.schema';
 import { MEILISEARCH_CLIENT, type MeilisearchClient } from './meilisearch.client';
 import { SearchDrainDocumentBuilder } from './search-drain-document.builder';
+import {
+  OUTBOX_CLAIM_LEASE_MS,
+  OUTBOX_CLAIM_PREFIX,
+} from './search-drain.constants';
 import type { SearchOutboxRow } from './search-drain.types';
 
 const PHASE_3_ENTITIES = ['content', 'library'] as const;
@@ -26,11 +30,15 @@ function errorMessage(error: unknown): string {
   return String(error).slice(0, 2000);
 }
 
+function outboxClaimMarker(nowMs = Date.now()): string {
+  return `${OUTBOX_CLAIM_PREFIX}${nowMs}`;
+}
+
 @Injectable()
 export class SearchDrainService {
   private readonly logger = new Logger(SearchDrainService.name);
 
-  /** @internal Integration-test seam — skip outbox DELETE after Meili success (simulates mid-batch kill). */
+  /** @internal Vitest-only seam — simulates crash after Meili accept, before outbox DELETE. */
   private skipOutboxDeleteForTests = false;
 
   constructor(
@@ -40,8 +48,11 @@ export class SearchDrainService {
     private readonly documentBuilder: SearchDrainDocumentBuilder,
   ) {}
 
-  /** @internal */
+  /** @internal Integration tests only (requires `VITEST=true`). */
   setSkipOutboxDeleteForTests(skip: boolean): void {
+    if (skip && process.env['VITEST'] !== 'true') {
+      throw new Error('setSkipOutboxDeleteForTests is only available under Vitest');
+    }
     this.skipOutboxDeleteForTests = skip;
   }
 
@@ -59,6 +70,7 @@ export class SearchDrainService {
       const plans = await this.documentBuilder.planForRows(claimed, indexPrefix);
       await this.applyPlansToMeili(plans);
       if (this.skipOutboxDeleteForTests) {
+        await this.releaseClaimMarkers(claimed.map((row) => row.id));
         return { claimed: claimed.length, deleted: 0 };
       }
       await this.deleteOutboxRows(claimed.map((row) => row.id));
@@ -69,21 +81,62 @@ export class SearchDrainService {
     }
   }
 
+  private outboxEligibleForClaim(maxAttempts: number, staleClaimBeforeMs: number) {
+    const claimPattern = `${OUTBOX_CLAIM_PREFIX}%`;
+    const claimTsStart = OUTBOX_CLAIM_PREFIX.length + 1;
+    return and(
+      inArray(search_outbox.entity, [...PHASE_3_ENTITIES]),
+      lt(search_outbox.attempts, maxAttempts),
+      or(
+        isNull(search_outbox.lastError),
+        notLike(search_outbox.lastError, claimPattern),
+        sql`(
+          ${search_outbox.lastError} LIKE ${claimPattern}
+          AND substring(${search_outbox.lastError} from ${claimTsStart})::bigint < ${staleClaimBeforeMs}
+        )`,
+      ),
+    );
+  }
+
   private async claimBatch(batchSize: number, maxAttempts: number): Promise<SearchOutboxRow[]> {
+    const staleClaimBeforeMs = Date.now() - OUTBOX_CLAIM_LEASE_MS;
+
     return this.dbClient.db.transaction(async (tx) => {
-      return tx
+      const rows = await tx
         .select()
         .from(search_outbox)
-        .where(
-          and(
-            inArray(search_outbox.entity, [...PHASE_3_ENTITIES]),
-            lt(search_outbox.attempts, maxAttempts),
-          ),
-        )
+        .where(this.outboxEligibleForClaim(maxAttempts, staleClaimBeforeMs))
         .orderBy(search_outbox.id)
         .limit(batchSize)
         .for('update', { skipLocked: true });
+
+      if (rows.length === 0) {
+        return [];
+      }
+
+      const marker = outboxClaimMarker();
+      await tx
+        .update(search_outbox)
+        .set({ lastError: marker })
+        .where(inArray(search_outbox.id, rows.map((row) => row.id)));
+
+      return rows.map((row) => ({ ...row, lastError: marker }));
     });
+  }
+
+  private async releaseClaimMarkers(ids: number[]): Promise<void> {
+    if (ids.length === 0) {
+      return;
+    }
+    await this.dbClient.db
+      .update(search_outbox)
+      .set({ lastError: null })
+      .where(
+        and(
+          inArray(search_outbox.id, ids),
+          sql`${search_outbox.lastError} LIKE ${`${OUTBOX_CLAIM_PREFIX}%`}`,
+        ),
+      );
   }
 
   private async applyPlansToMeili(
