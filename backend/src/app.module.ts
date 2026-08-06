@@ -14,6 +14,7 @@ import { MediaModule } from './media/media.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { TaxonomyModule } from './taxonomy/taxonomy.module';
 import { SearchModule } from './search/search.module';
+import { AssessmentModule } from './assessment/assessment.module';
 
 @Module({
   imports: [
@@ -31,6 +32,7 @@ import { SearchModule } from './search/search.module';
     TaxonomyModule,
     LibraryModule,
     SearchModule,
+    AssessmentModule,
   ],
 })
 export class AppModule {}
