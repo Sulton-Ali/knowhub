@@ -6,6 +6,9 @@ import {
   contentListItemSchema,
   contentListQuerySchema,
   contentListResponseSchema,
+  contentMineQuerySchema,
+  contentMineResponseSchema,
+  contentAuthoringItemSchema,
   contentPublicCoverSchema,
   createContentRequestSchema,
   patchContentRequestSchema,
@@ -281,6 +284,52 @@ describe('contentListItemSchema and contentListQuerySchema', () => {
     const parsed = contentListResponseSchema.safeParse({
       data: [],
       meta: { hasMore: false },
+    });
+    expect(parsed.success).toBe(true);
+  });
+});
+
+describe('contentMineQuerySchema and contentMineResponseSchema', () => {
+  it('accepts limit and cursor query params', () => {
+    const parsed = contentMineQuerySchema.safeParse({ limit: '20', cursor: 'eyJvIjoxMH0' });
+    expect(parsed.success).toBe(true);
+    expect(parsed.data?.limit).toBe(20);
+  });
+
+  it('accepts an empty mine query', () => {
+    const parsed = contentMineQuerySchema.safeParse({});
+    expect(parsed.success).toBe(true);
+  });
+
+  it('wraps authoring items with cursor pagination meta', () => {
+    const parsed = contentMineResponseSchema.safeParse({
+      data: [],
+      meta: { hasMore: false },
+    });
+    expect(parsed.success).toBe(true);
+    expect(parsed.data?.meta.nextCursor).toBeUndefined();
+  });
+
+  it('parses a mine page item using contentAuthoringItemSchema', () => {
+    const parsed = contentAuthoringItemSchema.safeParse({
+      id: '01927e1a-0000-7000-8000-000000000001',
+      type: 'post',
+      status: 'draft',
+      categoryId: '01927e1a-0000-7000-8000-000000000002',
+      authorId: '01927e1a-0000-7000-8000-000000000003',
+      coverMediaId: null,
+      videoProvider: null,
+      videoUrl: null,
+      videoId: null,
+      videoDurationSeconds: null,
+      accessLevel: 'public',
+      originalLocale: 'uz',
+      readingTimeMinutes: null,
+      viewCount: 0,
+      publishedAt: null,
+      createdAt: '2026-08-04T10:00:00Z',
+      updatedAt: '2026-08-04T10:00:00Z',
+      translations: [],
     });
     expect(parsed.success).toBe(true);
   });
