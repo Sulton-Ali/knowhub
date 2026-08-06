@@ -50,7 +50,9 @@ export class HealthController {
   @Get('ready')
   @HealthCheck()
   async ready() {
-    const meilisearch = await this.meilisearch.ping();
+    // Started concurrently with the critical checks below — Meilisearch never adds its
+    // probe deadline on top of theirs, it only ever races them.
+    const meilisearchPromise = this.meilisearch.ping();
 
     try {
       const result = await this.health.check([
@@ -58,11 +60,11 @@ export class HealthController {
         () => this.redis.ping(),
         () => this.minio.ping(),
       ]);
-      return withMeilisearch(result, meilisearch);
+      return withMeilisearch(result, await meilisearchPromise);
     } catch (error) {
       if (error instanceof ServiceUnavailableException) {
         throw new ServiceUnavailableException(
-          withMeilisearch(error.getResponse() as HealthCheckResult, meilisearch),
+          withMeilisearch(error.getResponse() as HealthCheckResult, await meilisearchPromise),
         );
       }
       throw error;
