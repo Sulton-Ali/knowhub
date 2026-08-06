@@ -1,11 +1,71 @@
 {
   "common": {
     "appName": "KnowHub",
+    "backHome": "Back to home",
     "languageSwitcher": {
       "label": "Language",
       "uz": "Oʻzbekcha",
       "ru": "Русский",
       "en": "English"
+    }
+  },
+  "nav": {
+    "content": "Content",
+    "search": "Search",
+    "categories": "Categories",
+    "library": "Library"
+  },
+  "search": {
+    "title": "Search",
+    "subtitle": "Find published content and curated library links.",
+    "queryLabel": "Search query",
+    "queryPlaceholder": "Search by title…",
+    "facetsLegend": "Filters",
+    "facetType": "Result type",
+    "facetTypeAll": "Content and library",
+    "facetCategory": "Category",
+    "facetTag": "Tag",
+    "facetAny": "Any",
+    "submit": "Search",
+    "prompt": "Enter a query to search.",
+    "empty": "No results match your search.",
+    "resultCount": "{{count}} results",
+    "loadMore": "Load more",
+    "degradedBanner": "Search is running in a limited mode. Results may be incomplete and ranking is less accurate.",
+    "kindContent": "Content only",
+    "kindLibrary": "Library only",
+    "libraryResult": "Library link"
+  },
+  "categories": {
+    "title": "Categories",
+    "subtitle": "Browse topics and jump to library or search filters.",
+    "empty": "No categories are available yet.",
+    "browseLibrary": "Library in this category",
+    "searchInCategory": "Search in this category"
+  },
+  "library": {
+    "listTitle": "Library",
+    "listSubtitle": "Curated external books, laws, articles, and other resources.",
+    "filterQuery": "Search in library",
+    "filterQueryPlaceholder": "Filter by title…",
+    "filterType": "Resource type",
+    "filterCategory": "Category",
+    "applyFilters": "Apply filters",
+    "empty": "No library items match your filters.",
+    "backToList": "Back to library",
+    "openExternal": "Open original link",
+    "sourceName": "Source",
+    "authorName": "Author",
+    "publishedYear": "Year",
+    "itemType": {
+      "book": "Book",
+      "article": "Article",
+      "law": "Law",
+      "norm": "Norm",
+      "post": "Post",
+      "video": "Video",
+      "course": "Course",
+      "other": "Other"
     }
   },
   "content": {

@@ -1,5 +1,6 @@
 import { ApplicationInitStatus, provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
 import { TranslocoService } from '@jsverse/transloco';
 
 import { provideKnowhubI18n } from './i18n/provide-knowhub-i18n';
@@ -9,7 +10,11 @@ describe('App', () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [App],
-      providers: [provideZonelessChangeDetection(), ...provideKnowhubI18n()],
+      providers: [
+        provideZonelessChangeDetection(),
+        provideRouter([]),
+        ...provideKnowhubI18n(),
+      ],
     }).compileComponents();
     await TestBed.inject(ApplicationInitStatus).donePromise;
   });
