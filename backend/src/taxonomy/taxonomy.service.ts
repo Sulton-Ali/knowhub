@@ -5,19 +5,21 @@ import {
   LOCALE_CODES,
   type CategoryTreeNode,
   type CreateCategoryRequest,
+  type CreateTagRequest,
   type LocaleCode,
   type PatchCategoryRequest,
+  type PatchTagRequest,
 } from '@knowhub/contracts';
 
 import { throwTaxonomyDomainError } from './taxonomy-domain.error';
-import { resolveCategoryTranslation } from './taxonomy-locale';
+import { resolveCategoryTranslation, resolveTagTranslation } from './taxonomy-locale';
 import {
   assertActivationTranslations,
   assertCategoryDepthAllowed,
   assertSubtreeFitsMaxDepth,
   mergeTranslationMaps,
 } from './taxonomy-rules';
-import { TaxonomyRepository, type CategoryRow, type CategoryTranslationRow } from './taxonomy.repository';
+import { TaxonomyRepository, type CategoryRow, type CategoryTranslationRow, type TagRow } from './taxonomy.repository';
 
 function translationMapFromRows(
   rows: Awaited<ReturnType<TaxonomyRepository['listTranslations']>>,
@@ -294,6 +296,92 @@ export class TaxonomyService {
       name,
       description,
       children,
+    };
+  }
+
+  async createTag(input: CreateTagRequest): Promise<TagRow> {
+    try {
+      const row = await this.repository.insertTag({ slug: input.slug });
+      for (const locale of LOCALE_CODES) {
+        const tr = input.translations[locale];
+        if (tr !== undefined) {
+          await this.repository.upsertTagTranslation({
+            tagId: row.id,
+            locale,
+            name: tr.name,
+          });
+        }
+      }
+      return row;
+    } catch (error) {
+      if (this.repository.isUniqueViolation(error)) {
+        throwTaxonomyDomainError(ErrorCode.SLUG_TAKEN);
+      }
+      throw error;
+    }
+  }
+
+  async patchTag(tagId: string, input: PatchTagRequest): Promise<TagRow> {
+    const existing = await this.repository.findTagById(tagId);
+    if (existing === undefined) {
+      throwTaxonomyDomainError(ErrorCode.NOT_FOUND);
+    }
+
+    try {
+      const row =
+        input.slug !== undefined
+          ? await this.repository.updateTag(tagId, { slug: input.slug })
+          : existing;
+
+      if (input.translations !== undefined) {
+        for (const locale of LOCALE_CODES) {
+          const tr = input.translations[locale];
+          if (tr !== undefined) {
+            await this.repository.upsertTagTranslation({
+              tagId,
+              locale,
+              name: tr.name,
+            });
+          }
+        }
+      }
+
+      return row;
+    } catch (error) {
+      if (this.repository.isUniqueViolation(error)) {
+        throwTaxonomyDomainError(ErrorCode.SLUG_TAKEN);
+      }
+      throw error;
+    }
+  }
+
+  async deleteTag(tagId: string): Promise<void> {
+    const existing = await this.repository.findTagById(tagId);
+    if (existing === undefined) {
+      throwTaxonomyDomainError(ErrorCode.NOT_FOUND);
+    }
+
+    const linkCount = await this.repository.countContentTagLinks(tagId);
+    if (linkCount > 0) {
+      throwTaxonomyDomainError(ErrorCode.VALIDATION_FAILED, {
+        fields: [{ path: 'id', code: 'TAG_IN_USE' }],
+      });
+    }
+
+    await this.repository.deleteTag(tagId);
+  }
+
+  toTagPublicItem(
+    row: TagRow,
+    requestedLocale: LocaleCode,
+    translations: Awaited<ReturnType<TaxonomyRepository['listTagTranslations']>>,
+  ): { id: string; slug: string; usageCount: number; name: string } {
+    const resolved = resolveTagTranslation(translations, requestedLocale);
+    return {
+      id: row.id,
+      slug: row.slug,
+      usageCount: row.usageCount,
+      name: resolved?.translation.name ?? row.slug,
     };
   }
 }
