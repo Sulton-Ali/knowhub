@@ -13,6 +13,7 @@ import { LibraryModule } from './library/library.module';
 import { MediaModule } from './media/media.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { TaxonomyModule } from './taxonomy/taxonomy.module';
+import { SearchModule } from './search/search.module';
 
 @Module({
   imports: [
@@ -29,6 +30,7 @@ import { TaxonomyModule } from './taxonomy/taxonomy.module';
     ContentModule,
     TaxonomyModule,
     LibraryModule,
+    SearchModule,
   ],
 })
 export class AppModule {}
