@@ -389,10 +389,7 @@ export class ContentService {
     }
 
     const publishedAt = new Date();
-    const updated = await this.repository.updateItem(contentId, {
-      status: 'published',
-      publishedAt,
-    });
+    const updated = await this.repository.publishItem(contentId, publishedAt);
     const translations = await this.repository.listTranslations(contentId);
     return mapItemRow(updated, translations);
   }
@@ -405,13 +402,13 @@ export class ContentService {
       });
     }
 
-    const updated = await this.repository.updateItem(contentId, { status: 'archived' });
+    const updated = await this.repository.archiveItem(contentId);
     const translations = await this.repository.listTranslations(contentId);
     return mapItemRow(updated, translations);
   }
 
   async softDelete(userId: string, contentId: string): Promise<void> {
     await this.loadOwnedItem(contentId, userId);
-    await this.repository.updateItem(contentId, { deletedAt: new Date() });
+    await this.repository.softDeleteItem(contentId, new Date());
   }
 }

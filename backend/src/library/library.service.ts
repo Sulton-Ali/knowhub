@@ -291,29 +291,29 @@ export class LibraryService {
       patch.status = body.status;
     }
 
-    let updated = row;
-    if (Object.keys(patch).length > 0) {
-      try {
-        updated = await this.repository.updateItem(libraryItemId, patch);
-      } catch (error) {
-        if (this.repository.isUrlHashUniqueViolation(error)) {
-          throwLibraryDomainError(ErrorCode.DUPLICATE_LIBRARY_URL);
-        }
-        throw error;
-      }
-    }
-
+    const translationUpdates: { locale: LocaleCode; title: string; description: string }[] = [];
     if (body.translations !== undefined) {
       for (const [locale, value] of Object.entries(body.translations)) {
         if (value === undefined) {
           continue;
         }
-        await this.repository.upsertTranslation({
-          libraryItemId,
+        translationUpdates.push({
           locale: locale as LocaleCode,
           title: value.title,
           description: value.description,
         });
+      }
+    }
+
+    let updated = row;
+    if (Object.keys(patch).length > 0 || translationUpdates.length > 0) {
+      try {
+        updated = await this.repository.patchItemWithSearchOutbox(row, patch, translationUpdates);
+      } catch (error) {
+        if (this.repository.isUrlHashUniqueViolation(error)) {
+          throwLibraryDomainError(ErrorCode.DUPLICATE_LIBRARY_URL);
+        }
+        throw error;
       }
     }
 
@@ -335,6 +335,6 @@ export class LibraryService {
       throwLibraryDomainError(ErrorCode.NOT_FOUND);
     }
     await this.assertCanMutate(userId, row);
-    await this.repository.softDelete(libraryItemId);
+    await this.repository.softDeleteWithSearchOutbox(row);
   }
 }

@@ -29,6 +29,7 @@ import {
 import { teacher_profiles, user_profiles } from '../db/schema/identity.schema';
 import { tags } from '../db/schema/taxonomy.schema';
 import { media_assets, media_variants } from '../db/schema/media.schema';
+import { SearchOutboxWriter } from '../search/search-outbox.writer';
 import { PUBLIC_CONTENT_COVER_LABELS } from './content-public-cover';
 
 export type ContentItemRow = typeof content_items.$inferSelect;
@@ -130,7 +131,10 @@ export type ListVerifiedTeachersParams = {
 
 @Injectable()
 export class ContentRepository {
-  constructor(@Inject(DRIZZLE) private readonly dbClient: DbClient) {}
+  constructor(
+    @Inject(DRIZZLE) private readonly dbClient: DbClient,
+    private readonly searchOutbox: SearchOutboxWriter,
+  ) {}
 
   async insertItem(input: InsertContentItemInput): Promise<ContentItemRow> {
     const [row] = await this.dbClient.db
@@ -210,6 +214,78 @@ export class ContentRepository {
       throw new Error('content_items update returned no row');
     }
     return row;
+  }
+
+  async publishItem(contentId: string, publishedAt: Date): Promise<ContentItemRow> {
+    return this.dbClient.db.transaction(async (tx) => {
+      const [row] = await tx
+        .update(content_items)
+        .set({ status: 'published', publishedAt })
+        .where(and(eq(content_items.id, contentId), isNull(content_items.deletedAt)))
+        .returning();
+      if (!row) {
+        throw new Error('content_items publish update returned no row');
+      }
+      await this.searchOutbox.enqueue(tx, {
+        entity: 'content',
+        entityId: contentId,
+        locale: null,
+        op: 'upsert',
+      });
+      return row;
+    });
+  }
+
+  async archiveItem(contentId: string): Promise<ContentItemRow> {
+    return this.dbClient.db.transaction(async (tx) => {
+      const [prior] = await tx
+        .select({ status: content_items.status })
+        .from(content_items)
+        .where(and(eq(content_items.id, contentId), isNull(content_items.deletedAt)))
+        .limit(1);
+      if (prior === undefined) {
+        throw new Error('content_items archive select returned no row');
+      }
+
+      const [row] = await tx
+        .update(content_items)
+        .set({ status: 'archived' })
+        .where(and(eq(content_items.id, contentId), isNull(content_items.deletedAt)))
+        .returning();
+      if (!row) {
+        throw new Error('content_items archive update returned no row');
+      }
+      if (prior.status === 'published') {
+        await this.searchOutbox.enqueue(tx, {
+          entity: 'content',
+          entityId: contentId,
+          locale: null,
+          op: 'delete',
+        });
+      }
+      return row;
+    });
+  }
+
+  async softDeleteItem(contentId: string, deletedAt: Date): Promise<void> {
+    await this.dbClient.db.transaction(async (tx) => {
+      const [row] = await tx
+        .update(content_items)
+        .set({ deletedAt })
+        .where(and(eq(content_items.id, contentId), isNull(content_items.deletedAt)))
+        .returning();
+      if (!row) {
+        throw new Error('content_items soft-delete update returned no row');
+      }
+      if (row.status === 'published') {
+        await this.searchOutbox.enqueue(tx, {
+          entity: 'content',
+          entityId: contentId,
+          locale: null,
+          op: 'delete',
+        });
+      }
+    });
   }
 
   async listTranslations(contentId: string): Promise<ContentTranslationRow[]> {
