@@ -321,11 +321,12 @@ translation completeness (`422 MISSING_TRANSLATION`) are enforced on **submit** 
 re-checked on **publish** when the same rules still apply.
 
 **Question create and update** — `POST /question-banks/{id}/questions` and
-`PATCH /questions/{id}` carry all locales in one body via nested `translations[]` (no
-per-locale translation routes). Each entry includes `locale`, `prompt`, optional
-`explanation`, and type-specific fields: for choice types, `options[]` with `text` and
-`isCorrect`; for `short_answer`, `shortAnswerKeys[]` with `matchMode` (`exact` |
-`contains` | `regex`) and `key`.
+`PATCH /questions/{id}` carry all locales in one request (Option A): no per-locale
+translation routes. **`translations[]`** holds question copy only — each entry has
+`locale`, `prompt`, and optional `explanation`. Type-specific fields sit at the **question
+level**, not inside each translation: for choice types, **`options[]`** with `isCorrect`
+and nested **`translations[]`** (`locale`, `text`) per option; for `short_answer`,
+**`shortAnswerKeys[]`** with `matchMode` (`exact` | `contains` | `regex`) and `key`.
 
 **Bulk import** — the downloadable XLSX template defines one row per question, one locale
 per row (v1). Columns: `type`, `difficulty`, `points`, `locale`, `prompt`, `explanation`,
