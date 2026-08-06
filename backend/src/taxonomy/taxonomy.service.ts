@@ -17,7 +17,11 @@ import {
   assertSubtreeFitsMaxDepth,
   mergeTranslationMaps,
 } from './taxonomy-rules';
-import { TaxonomyRepository, type CategoryRow, type CategoryTranslationRow } from './taxonomy.repository';
+import {
+  TaxonomyRepository,
+  type CategoryRow,
+  type CategoryTranslationRow,
+} from './taxonomy.repository';
 
 function translationMapFromRows(
   rows: Awaited<ReturnType<TaxonomyRepository['listTranslations']>>,
@@ -29,10 +33,7 @@ function translationMapFromRows(
   return map;
 }
 
-function buildSubtreeRelativeDepth(
-  rootId: string,
-  rows: CategoryRow[],
-): number {
+function buildSubtreeRelativeDepth(rootId: string, rows: CategoryRow[]): number {
   const byParent = new Map<string | null, CategoryRow[]>();
   for (const row of rows) {
     const key = row.parentId;

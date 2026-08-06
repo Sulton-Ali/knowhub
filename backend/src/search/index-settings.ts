@@ -10,10 +10,7 @@ export type Phase3SearchIndexLogicalName = (typeof PHASE_3_SEARCH_INDEX_LOGICAL_
  * Logical names match `docs/03-ARCHITECTURE.md` § Index layout; the prefix isolates envs
  * on a shared Meilisearch instance (`MEILI_INDEX_PREFIX` in env).
  */
-export function meiliIndexUid(
-  prefix: string,
-  logicalName: Phase3SearchIndexLogicalName,
-): string {
+export function meiliIndexUid(prefix: string, logicalName: Phase3SearchIndexLogicalName): string {
   return `${prefix}_${logicalName}`;
 }
 
@@ -122,10 +119,7 @@ export function bootstrappedSettingsEqual(
   );
 }
 
-export function bootstrappedSettingsMatch(
-  expected: Settings,
-  actual: Settings,
-): boolean {
+export function bootstrappedSettingsMatch(expected: Settings, actual: Settings): boolean {
   return bootstrappedSettingsEqual(
     extractBootstrappedSettings(expected),
     extractBootstrappedSettings(actual),

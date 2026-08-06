@@ -1,16 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import {
-  and,
-  desc,
-  eq,
-  exists,
-  ilike,
-  inArray,
-  isNull,
-  lt,
-  or,
-  sql,
-} from 'drizzle-orm';
+import { and, desc, eq, exists, ilike, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 
 import type { ContentStatus, LibraryItemType, LocaleCode } from '@knowhub/contracts';
 
@@ -173,10 +162,7 @@ export class LibraryRepository {
   }
 
   async listPublishedPublic(params: ListPublishedLibraryParams): Promise<LibraryItemRow[]> {
-    const whereParts = [
-      eq(library_items.status, 'published'),
-      isNull(library_items.deletedAt),
-    ];
+    const whereParts = [eq(library_items.status, 'published'), isNull(library_items.deletedAt)];
 
     if (params.itemType !== undefined) {
       whereParts.push(eq(library_items.itemType, params.itemType));
@@ -240,7 +226,9 @@ export class LibraryRepository {
     return row;
   }
 
-  async upsertTranslation(input: LibraryTranslationInput & { libraryItemId: string }): Promise<void> {
+  async upsertTranslation(
+    input: LibraryTranslationInput & { libraryItemId: string },
+  ): Promise<void> {
     await this.dbClient.db
       .insert(library_item_translations)
       .values({

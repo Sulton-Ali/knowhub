@@ -292,13 +292,13 @@ API process.
 
 ### Library
 
-| Method   | Path            | Auth                                                                   |
-| -------- | --------------- | ---------------------------------------------------------------------- |
-| `GET`    | `/library`      | public — filter by `itemType`, `categoryId`, `contentLocale`, `q`      |
-| `GET`    | `/library/{id}` | public                                                                 |
-| `POST`   | `/library`      | teacher — enters `in_review`; `409 DUPLICATE_LIBRARY_URL` on collision |
+| Method   | Path            | Auth                                                                    |
+| -------- | --------------- | ----------------------------------------------------------------------- |
+| `GET`    | `/library`      | public — filter by `itemType`, `categoryId`, `contentLocale`, `q`       |
+| `GET`    | `/library/{id}` | public                                                                  |
+| `POST`   | `/library`      | teacher — enters `in_review`; `409 DUPLICATE_LIBRARY_URL` on collision  |
 | `PATCH`  | `/library/{id}` | teacher + owner, or moderator — moderators may set `status` in the body |
-| `DELETE` | `/library/{id}` | teacher + owner, or moderator                                          |
+| `DELETE` | `/library/{id}` | teacher + owner, or moderator                                           |
 
 ### Assessment — authoring
 

@@ -191,9 +191,7 @@ describe('Library HTTP (Testcontainers)', () => {
     expect(publishRes.status).toBe(200);
 
     const listPublished = await request(app.getHttpServer()).get('/v1/library');
-    expect(listPublished.body.data.some((row: { id: string }) => row.id === inReviewId)).toBe(
-      true,
-    );
+    expect(listPublished.body.data.some((row: { id: string }) => row.id === inReviewId)).toBe(true);
 
     await request(app.getHttpServer())
       .delete(`/v1/library/${inReviewId}`)

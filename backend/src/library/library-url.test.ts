@@ -44,9 +44,12 @@ describe('normalizeLibraryUrl', () => {
       input: 'https://lex.uz/docs/1?utm_source=telegram',
       expected: 'https://lex.uz/docs/1',
     },
-  ] satisfies { name: string; input: string; expected: string }[])('$name', ({ input, expected }) => {
-    expect(normalizeLibraryUrl(input)).toBe(expected);
-  });
+  ] satisfies { name: string; input: string; expected: string }[])(
+    '$name',
+    ({ input, expected }) => {
+      expect(normalizeLibraryUrl(input)).toBe(expected);
+    },
+  );
 });
 
 describe('hashLibraryUrl', () => {

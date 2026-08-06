@@ -140,10 +140,7 @@ describe('bootstrapPhase3SearchIndexes', () => {
 
     await bootstrapPhase3SearchIndexes(client, prefix);
 
-    expect(touched).toEqual([
-      meiliIndexUid(prefix, 'content'),
-      meiliIndexUid(prefix, 'library'),
-    ]);
+    expect(touched).toEqual([meiliIndexUid(prefix, 'content'), meiliIndexUid(prefix, 'library')]);
     expect(updateCalls).toEqual([]);
   });
 

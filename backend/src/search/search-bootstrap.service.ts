@@ -10,12 +10,15 @@ import {
   PHASE_3_SEARCH_INDEX_LOGICAL_NAMES,
   settingsForLogicalIndex,
 } from './index-settings';
-import { createMeilisearchClient, MEILISEARCH_CLIENT, type MeilisearchClient } from './meilisearch.client';
+import {
+  createMeilisearchClient,
+  MEILISEARCH_CLIENT,
+  type MeilisearchClient,
+} from './meilisearch.client';
 
 function isIndexNotFound(error: unknown): boolean {
   return (
-    error instanceof MeilisearchApiError &&
-    error.cause?.code === ErrorStatusCode.INDEX_NOT_FOUND
+    error instanceof MeilisearchApiError && error.cause?.code === ErrorStatusCode.INDEX_NOT_FOUND
   );
 }
 

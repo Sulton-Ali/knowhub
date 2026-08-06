@@ -51,19 +51,14 @@ describe('search bootstrap (Testcontainers Meilisearch)', () => {
     const { results } = await client.getRawIndexes();
     const uids = results.map((index) => index.uid).sort();
 
-    expect(uids).toEqual([
-      meiliIndexUid(prefix, 'content'),
-      meiliIndexUid(prefix, 'library'),
-    ]);
+    expect(uids).toEqual([meiliIndexUid(prefix, 'content'), meiliIndexUid(prefix, 'library')]);
 
     for (const logicalName of PHASE_3_SEARCH_INDEX_LOGICAL_NAMES) {
       const uid = meiliIndexUid(prefix, logicalName);
       const expected = settingsForLogicalIndex(logicalName);
       const actual = await client.index(uid).getSettings();
       expect(bootstrappedSettingsMatch(expected, actual)).toBe(true);
-      expect(extractBootstrappedSettings(actual)).toEqual(
-        extractBootstrappedSettings(expected),
-      );
+      expect(extractBootstrappedSettings(actual)).toEqual(extractBootstrappedSettings(expected));
     }
   });
 

@@ -21,7 +21,10 @@ function buildTree(
   rows: CategoryRow[],
   parentId: string | null,
   requestedLocale: LocaleCode,
-  translationsByCategory: Map<string, Awaited<ReturnType<TaxonomyRepository['listTranslationsForCategories']>>>,
+  translationsByCategory: Map<
+    string,
+    Awaited<ReturnType<TaxonomyRepository['listTranslationsForCategories']>>
+  >,
   taxonomy: TaxonomyService,
 ): CategoryTreeNode[] {
   const siblings = rows
