@@ -149,4 +149,45 @@ describe('LibraryLinkcheckService (Testcontainers)', () => {
     expect(row?.isReachable).toBeNull();
     expect(row?.lastCheckedAt).toBeNull();
   });
+
+  it('prefers never-checked items over already-checked when batch is full', async (context) => {
+    if (!dockerAvailable || !client || !repository) {
+      context.skip();
+      return;
+    }
+
+    const staleCheckedAt = new Date('2020-01-01T00:00:00.000Z');
+    const neverCheckedUrl = 'https://example.com/linkcheck-never-checked';
+
+    const [neverCheckedItem] = await client.db
+      .insert(library_items)
+      .values({
+        submittedBy,
+        categoryId,
+        itemType: 'article',
+        url: neverCheckedUrl,
+        urlHash: `hash-${crypto.randomUUID()}`,
+        status: 'published',
+        lastCheckedAt: null,
+      })
+      .returning({ id: library_items.id });
+    if (!neverCheckedItem) {
+      throw new Error('insert failed');
+    }
+
+    const fillerRows = Array.from({ length: 200 }, (_, index) => ({
+      submittedBy,
+      categoryId,
+      itemType: 'article' as const,
+      url: `https://example.com/linkcheck-filler-${index}`,
+      urlHash: `hash-filler-${crypto.randomUUID()}-${index}`,
+      status: 'published' as const,
+      lastCheckedAt: staleCheckedAt,
+    }));
+    await client.db.insert(library_items).values(fillerRows);
+
+    const batch = await repository.listItemsForLinkCheck(200);
+
+    expect(batch[0]?.id).toBe(neverCheckedItem.id);
+  });
 });

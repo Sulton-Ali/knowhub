@@ -37,9 +37,7 @@ export async function probeLibraryUrl(
       }
       return false;
     } catch {
-      if (method === 'GET') {
-        return false;
-      }
+      return false;
     }
   }
 

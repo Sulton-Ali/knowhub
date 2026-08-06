@@ -30,6 +30,7 @@ describe('probeLibraryUrl', () => {
     });
     await expect(probeLibraryUrl('https://example.com/missing', { fetchFn, timeoutMs: 1000 }))
       .resolves.toBe(false);
+    expect(fetchFn).toHaveBeenCalledTimes(1);
   });
 
   it('returns false for 404', async () => {

@@ -19,16 +19,11 @@ export class LibraryLinkcheckProcessor extends WorkerHost {
 
   async process(job: Job<LibraryLinkcheckJobPayload>): Promise<void> {
     libraryLinkcheckJobPayloadSchema.parse(job.data);
-    try {
-      const result = await this.linkcheckService.runSweep();
-      if (result.checked > 0) {
-        this.logger.log(
-          `Checked library URLs checked=${result.checked} (jobId=${job.id ?? 'unknown'})`,
-        );
-      }
-    } catch (error: unknown) {
-      const reason = error instanceof Error ? error.name : 'unknown';
-      this.logger.error(`library_linkcheck_sweep_failed reason=${reason}`);
+    const result = await this.linkcheckService.runSweep();
+    if (result.checked > 0) {
+      this.logger.log(
+        `Checked library URLs checked=${result.checked} (jobId=${job.id ?? 'unknown'})`,
+      );
     }
   }
 }
