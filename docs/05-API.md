@@ -312,14 +312,45 @@ API process.
 | `POST` / `GET`     | `/tests`                               | teacher                                                                                                   |
 | `PATCH`            | `/tests/{id}`                          | teacher + owner                                                                                           |
 | `PUT`              | `/tests/{id}/questions`                | teacher + owner — sets the pool                                                                           |
-| `POST`             | `/tests/{id}/submit`                   | teacher + owner — `draft` → `in_review`; `422 POOL_TOO_SMALL` if the pool is smaller than `questionCount` |
-| `GET`              | `/tests/{id}/analytics`                | teacher + owner — attempts, pass rate, per-question difficulty                                            |
+| `POST`             | `/tests/{id}/submit`                   | teacher + owner — `draft` → `in_review`                                                                   |
+| `POST`             | `/tests/{id}/publish`                  | moderator — `in_review` → `published`                                                                     |
 
-Import returns a per-row report rather than failing the whole file:
+Test lifecycle mirrors content: the teacher **submit**s a `draft` into `in_review`; a
+moderator **publish**es `in_review` → `published`. Pool size (`422 POOL_TOO_SMALL`) and
+translation completeness (`422 MISSING_TRANSLATION`) are enforced on **submit** and
+re-checked on **publish** when the same rules still apply.
+
+**Question create and update** — `POST /question-banks/{id}/questions` and
+`PATCH /questions/{id}` carry all locales in one body via nested `translations[]` (no
+per-locale translation routes). Each entry includes `locale`, `prompt`, optional
+`explanation`, and type-specific fields: for choice types, `options[]` with `text` and
+`isCorrect`; for `short_answer`, `shortAnswerKeys[]` with `matchMode` (`exact` |
+`contains` | `regex`) and `key`.
+
+**Bulk import** — the downloadable XLSX template defines one row per question, one locale
+per row (v1). Columns: `type`, `difficulty`, `points`, `locale`, `prompt`, `explanation`,
+`option_a` … `option_d`, `correct`, `short_answer`, `match_mode`. The template ships with
+2–3 example rows.
+
+| Column         | Values / notes                                                                 |
+| -------------- | ------------------------------------------------------------------------------ |
+| `type`         | `single_choice` \| `multi_choice` \| `true_false` \| `short_answer`            |
+| `correct`      | Letter(s) for choices, e.g. `a` or `a,c`; for `true_false`, `true` or `false` |
+| `match_mode`   | `exact` \| `contains` \| `regex` — used when `type` is `short_answer`        |
+
+Import returns a per-row report rather than failing the whole file. Row-level `code`
+values appear **only** in that report body — they are not part of the HTTP `ErrorCode`
+catalogue above.
+
+Report row codes: `MISSING_TYPE`, `INVALID_TYPE`, `MISSING_PROMPT`, `NO_CORRECT_OPTION`,
+`TOO_MANY_CORRECT`, `MISSING_OPTIONS`, `INVALID_SHORT_ANSWER`, `INVALID_MATCH_MODE`,
+`INVALID_DIFFICULTY`, `INVALID_POINTS`, `INVALID_LOCALE`.
 
 ```json
 { "imported": 47, "failed": 3, "errors": [{ "row": 12, "code": "NO_CORRECT_OPTION" }] }
 ```
+
+`GET /tests/{id}/analytics` is deferred to Phase 5 (requires attempt data).
 
 ### Assessment — taking a test
 
