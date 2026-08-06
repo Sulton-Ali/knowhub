@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { LocaleCode } from '@knowhub/contracts';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, gt, inArray, isNull } from 'drizzle-orm';
 
 import { content_items, content_tags, content_translations } from '../db/schema/content.schema';
 import { library_items, library_item_translations } from '../db/schema/library.schema';
@@ -17,6 +17,100 @@ type DbLike = DbClient['db'] | DbTransaction;
 @Injectable()
 export class SearchDrainDocumentBuilder {
   constructor(@Inject(DRIZZLE) private readonly dbClient: DbClient) {}
+
+  /**
+   * Full reindex: published rows only, same document shape as outbox drain upserts.
+   * Invokes `consume` once per batch of parent entities (not per Meili batch size).
+   */
+  async forEachPublishedDocumentBatch(
+    logicalName: Phase3SearchIndexLogicalName,
+    entityBatchSize: number,
+    consume: (documents: Array<Record<string, unknown>>) => Promise<void>,
+  ): Promise<void> {
+    if (logicalName === 'content') {
+      await this.forEachPublishedContentEntityBatch(entityBatchSize, consume);
+      return;
+    }
+    await this.forEachPublishedLibraryEntityBatch(entityBatchSize, consume);
+  }
+
+  private async forEachPublishedContentEntityBatch(
+    entityBatchSize: number,
+    consume: (documents: Array<Record<string, unknown>>) => Promise<void>,
+  ): Promise<void> {
+    const db = this.dbClient.db;
+    let lastId: string | undefined;
+
+    for (;;) {
+      const conditions = [eq(content_items.status, 'published'), isNull(content_items.deletedAt)];
+      if (lastId !== undefined) {
+        conditions.push(gt(content_items.id, lastId));
+      }
+
+      const rows = await db
+        .select({ id: content_items.id })
+        .from(content_items)
+        .where(and(...conditions))
+        .orderBy(content_items.id)
+        .limit(entityBatchSize);
+
+      if (rows.length === 0) {
+        return;
+      }
+
+      const documents: Array<Record<string, unknown>> = [];
+      for (const row of rows) {
+        const plan: MeiliBatchPlan = { indexUid: '', upserts: [], deleteIds: [] };
+        await this.planContentUpsert(plan, row.id, null);
+        documents.push(...plan.upserts);
+      }
+      await consume(documents);
+
+      lastId = rows[rows.length - 1]!.id;
+      if (rows.length < entityBatchSize) {
+        return;
+      }
+    }
+  }
+
+  private async forEachPublishedLibraryEntityBatch(
+    entityBatchSize: number,
+    consume: (documents: Array<Record<string, unknown>>) => Promise<void>,
+  ): Promise<void> {
+    const db = this.dbClient.db;
+    let lastId: string | undefined;
+
+    for (;;) {
+      const conditions = [eq(library_items.status, 'published'), isNull(library_items.deletedAt)];
+      if (lastId !== undefined) {
+        conditions.push(gt(library_items.id, lastId));
+      }
+
+      const rows = await db
+        .select({ id: library_items.id })
+        .from(library_items)
+        .where(and(...conditions))
+        .orderBy(library_items.id)
+        .limit(entityBatchSize);
+
+      if (rows.length === 0) {
+        return;
+      }
+
+      const documents: Array<Record<string, unknown>> = [];
+      for (const row of rows) {
+        const plan: MeiliBatchPlan = { indexUid: '', upserts: [], deleteIds: [] };
+        await this.planLibraryUpsert(plan, row.id, null);
+        documents.push(...plan.upserts);
+      }
+      await consume(documents);
+
+      lastId = rows[rows.length - 1]!.id;
+      if (rows.length < entityBatchSize) {
+        return;
+      }
+    }
+  }
 
   async planForRows(
     rows: SearchOutboxRow[],
