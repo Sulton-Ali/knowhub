@@ -9,10 +9,7 @@ import type { DbClient } from '../db/client';
 import { search_outbox } from '../db/schema/search.schema';
 import { MEILISEARCH_CLIENT, type MeilisearchClient } from './meilisearch.client';
 import { SearchDrainDocumentBuilder } from './search-drain-document.builder';
-import {
-  OUTBOX_CLAIM_LEASE_MS,
-  OUTBOX_CLAIM_PREFIX,
-} from './search-drain.constants';
+import { OUTBOX_CLAIM_LEASE_MS, OUTBOX_CLAIM_PREFIX } from './search-drain.constants';
 import type { SearchOutboxRow } from './search-drain.types';
 
 const PHASE_3_ENTITIES = ['content', 'library'] as const;
@@ -118,7 +115,12 @@ export class SearchDrainService {
       await tx
         .update(search_outbox)
         .set({ lastError: marker })
-        .where(inArray(search_outbox.id, rows.map((row) => row.id)));
+        .where(
+          inArray(
+            search_outbox.id,
+            rows.map((row) => row.id),
+          ),
+        );
 
       return rows.map((row) => ({ ...row, lastError: marker }));
     });
