@@ -308,7 +308,7 @@ API process.
 | `POST` / `GET`     | `/question-banks/{id}/questions`       | teacher + owner                                                                                           |
 | `PATCH` / `DELETE` | `/questions/{id}`                      | teacher + owner                                                                                           |
 | `POST`             | `/question-banks/{id}/import`          | teacher + owner — CSV/XLSX, `multipart/form-data`                                                         |
-| `GET`              | `/question-banks/{id}/import/template` | teacher — downloads the XLSX template                                                                     |
+| `GET`              | `/question-banks/{id}/import/template` | teacher + owner — downloads the XLSX template                                                             |
 | `POST` / `GET`     | `/tests`                               | teacher                                                                                                   |
 | `PATCH`            | `/tests/{id}`                          | teacher + owner                                                                                           |
 | `PUT`              | `/tests/{id}/questions`                | teacher + owner — sets the pool                                                                           |
