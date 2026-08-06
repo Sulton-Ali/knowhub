@@ -23,9 +23,11 @@ export class MeilisearchHealthIndicator {
     const host = this.config.get('MEILI_URL', { infer: true });
     const apiKey = this.config.get('MEILI_MASTER_KEY', { infer: true });
 
-    const client = new Meilisearch({ host, apiKey });
-
     try {
+      // `new Meilisearch(...)` itself can throw synchronously (e.g. a malformed host) —
+      // it stays inside this try/catch so `ping()` always resolves to up/down and never
+      // rejects, regardless of what enforces `MEILI_URL`'s shape elsewhere.
+      const client = new Meilisearch({ host, apiKey });
       await withHealthProbeDeadline(client.health());
       return check.up();
     } catch {
