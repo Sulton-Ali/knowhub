@@ -486,7 +486,7 @@ issue time (`04-DATA-MODEL.md` § 8).
 | Method | Path            | Auth                                                    |
 | ------ | --------------- | ------------------------------------------------------- |
 | `GET`  | `/health/live`  | public — process is up                                  |
-| `GET`  | `/health/ready` | public — Postgres, Redis, MinIO reachable               |
+| `GET`  | `/health/ready` | public — Postgres, Redis and MinIO must be reachable (`503` if any are down); Meilisearch is probed and reported in `details` only — a Meilisearch outage does not fail readiness (ADR-002 degraded mode) |
 | `GET`  | `/metrics`      | internal only — Prometheus, never exposed through Caddy |
 
 ## Rules for agents adding an endpoint
