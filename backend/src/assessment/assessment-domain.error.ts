@@ -20,3 +20,9 @@ export function assertBankOwner(ownerId: string, userId: string): void {
     throwAssessmentDomainError(ErrorCode.NOT_OWNER);
   }
 }
+
+export function assertTestOwner(authorId: string, userId: string): void {
+  if (authorId !== userId) {
+    throwAssessmentDomainError(ErrorCode.NOT_OWNER);
+  }
+}

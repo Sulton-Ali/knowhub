@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, desc, eq, inArray, lt, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, lt, ne, or, sql } from 'drizzle-orm';
 
 import type {
   Difficulty,
@@ -17,6 +17,9 @@ import {
   question_translations,
   questions,
   short_answer_keys,
+  test_questions,
+  test_translations,
+  tests,
 } from '../db/schema/assessment.schema';
 
 export type QuestionBankRow = typeof question_banks.$inferSelect;
@@ -25,6 +28,10 @@ export type QuestionTranslationRow = typeof question_translations.$inferSelect;
 export type QuestionOptionRow = typeof question_options.$inferSelect;
 export type QuestionOptionTranslationRow = typeof question_option_translations.$inferSelect;
 export type ShortAnswerKeyRow = typeof short_answer_keys.$inferSelect;
+
+export type TestRow = typeof tests.$inferSelect;
+export type TestTranslationRow = typeof test_translations.$inferSelect;
+export type TestQuestionRow = typeof test_questions.$inferSelect;
 
 export type InsertQuestionBankInput = {
   ownerId: string;
@@ -77,6 +84,61 @@ export type ListBankQuestionsParams = {
   bankId: string;
   limit: number;
   after?: ListBankQuestionsCursor;
+};
+
+export type ListTestsCursor = {
+  updatedAt: Date;
+  id: string;
+};
+
+export type ListTestsParams = {
+  authorId: string;
+  limit: number;
+  after?: ListTestsCursor;
+};
+
+export type InsertTestInput = {
+  authorId: string;
+  categoryId: string;
+  originalLocale: LocaleCode;
+  timeLimitSeconds: number | null;
+  questionCount: number;
+  passScorePercent: number;
+  maxAttempts: number | null;
+  shuffleQuestions: boolean;
+  shuffleOptions: boolean;
+  revealAnswers: 'never' | 'after_submit' | 'after_test_closes';
+  pointsReward: number;
+  grantsCertificate: boolean;
+  certificateTemplateId: string | null;
+  availableFrom: Date | null;
+  availableTo: Date | null;
+  accessLevel: 'public' | 'registered';
+};
+
+export type TestTranslationInput = {
+  locale: LocaleCode;
+  title: string;
+  slug: string;
+  description?: string | null;
+  instructions?: string | null;
+};
+
+export type UpdateTestFieldsPatch = {
+  categoryId?: string;
+  accessLevel?: 'public' | 'registered';
+  timeLimitSeconds?: number | null;
+  questionCount?: number;
+  passScorePercent?: number;
+  maxAttempts?: number | null;
+  shuffleQuestions?: boolean;
+  shuffleOptions?: boolean;
+  revealAnswers?: 'never' | 'after_submit' | 'after_test_closes';
+  pointsReward?: number;
+  grantsCertificate?: boolean;
+  certificateTemplateId?: string | null;
+  availableFrom?: Date | null;
+  availableTo?: Date | null;
 };
 
 /** In-progress attempt reads — no answer keys or explanations (ADR-007). */
@@ -438,6 +500,323 @@ export class AssessmentRepository {
 
   async deleteQuestion(questionId: string): Promise<void> {
     await this.dbClient.db.delete(questions).where(eq(questions.id, questionId));
+  }
+
+  async insertTestWithTranslations(
+    input: InsertTestInput,
+    translations: TestTranslationInput[],
+  ): Promise<TestRow> {
+    return this.dbClient.db.transaction(async (tx) => {
+      const [row] = await tx
+        .insert(tests)
+        .values({
+          authorId: input.authorId,
+          categoryId: input.categoryId,
+          originalLocale: input.originalLocale,
+          timeLimitSeconds: input.timeLimitSeconds,
+          questionCount: input.questionCount,
+          passScorePercent: String(input.passScorePercent),
+          maxAttempts: input.maxAttempts,
+          shuffleQuestions: input.shuffleQuestions,
+          shuffleOptions: input.shuffleOptions,
+          revealAnswers: input.revealAnswers,
+          pointsReward: input.pointsReward,
+          grantsCertificate: input.grantsCertificate,
+          certificateTemplateId: input.certificateTemplateId,
+          availableFrom: input.availableFrom,
+          availableTo: input.availableTo,
+          accessLevel: input.accessLevel,
+        })
+        .returning();
+      if (!row) {
+        throw new Error('tests insert returned no row');
+      }
+
+      if (translations.length > 0) {
+        await tx.insert(test_translations).values(
+          translations.map((tr) => ({
+            testId: row.id,
+            locale: tr.locale,
+            title: tr.title,
+            slug: tr.slug,
+            description: tr.description ?? null,
+            instructions: tr.instructions ?? null,
+          })),
+        );
+      }
+
+      return row;
+    });
+  }
+
+  async findTestById(testId: string): Promise<TestRow | undefined> {
+    const [row] = await this.dbClient.db
+      .select()
+      .from(tests)
+      .where(and(eq(tests.id, testId), sql`${tests.deletedAt} IS NULL`))
+      .limit(1);
+    return row;
+  }
+
+  async listTestsPaginated(params: ListTestsParams): Promise<TestRow[]> {
+    const conditions = [eq(tests.authorId, params.authorId), sql`${tests.deletedAt} IS NULL`];
+    if (params.after !== undefined) {
+      conditions.push(
+        or(
+          lt(tests.updatedAt, params.after.updatedAt),
+          and(eq(tests.updatedAt, params.after.updatedAt), lt(tests.id, params.after.id)),
+        )!,
+      );
+    }
+
+    return this.dbClient.db
+      .select()
+      .from(tests)
+      .where(and(...conditions))
+      .orderBy(desc(tests.updatedAt), desc(tests.id))
+      .limit(params.limit);
+  }
+
+  async listTestTranslationsForTestIds(testIds: string[]): Promise<TestTranslationRow[]> {
+    if (testIds.length === 0) {
+      return [];
+    }
+    return this.dbClient.db
+      .select()
+      .from(test_translations)
+      .where(inArray(test_translations.testId, testIds));
+  }
+
+  async listTestTranslations(testId: string): Promise<TestTranslationRow[]> {
+    return this.dbClient.db
+      .select()
+      .from(test_translations)
+      .where(eq(test_translations.testId, testId));
+  }
+
+  async findTestTranslation(
+    testId: string,
+    locale: LocaleCode,
+  ): Promise<TestTranslationRow | undefined> {
+    const [row] = await this.dbClient.db
+      .select()
+      .from(test_translations)
+      .where(and(eq(test_translations.testId, testId), eq(test_translations.locale, locale)))
+      .limit(1);
+    return row;
+  }
+
+  async isTestSlugTaken(locale: LocaleCode, slug: string, excludeTestId?: string): Promise<boolean> {
+    const conditions = [
+      eq(test_translations.locale, locale),
+      eq(test_translations.slug, slug),
+    ];
+    if (excludeTestId !== undefined) {
+      conditions.push(ne(test_translations.testId, excludeTestId));
+    }
+    const [row] = await this.dbClient.db
+      .select({ testId: test_translations.testId })
+      .from(test_translations)
+      .where(and(...conditions))
+      .limit(1);
+    return row !== undefined;
+  }
+
+  async updateTestFields(testId: string, patch: UpdateTestFieldsPatch): Promise<TestRow | undefined> {
+    const set: Record<string, unknown> = {};
+    if (patch.categoryId !== undefined) {
+      set['categoryId'] = patch.categoryId;
+    }
+    if (patch.accessLevel !== undefined) {
+      set['accessLevel'] = patch.accessLevel;
+    }
+    if (patch.timeLimitSeconds !== undefined) {
+      set['timeLimitSeconds'] = patch.timeLimitSeconds;
+    }
+    if (patch.questionCount !== undefined) {
+      set['questionCount'] = patch.questionCount;
+    }
+    if (patch.passScorePercent !== undefined) {
+      set['passScorePercent'] = String(patch.passScorePercent);
+    }
+    if (patch.maxAttempts !== undefined) {
+      set['maxAttempts'] = patch.maxAttempts;
+    }
+    if (patch.shuffleQuestions !== undefined) {
+      set['shuffleQuestions'] = patch.shuffleQuestions;
+    }
+    if (patch.shuffleOptions !== undefined) {
+      set['shuffleOptions'] = patch.shuffleOptions;
+    }
+    if (patch.revealAnswers !== undefined) {
+      set['revealAnswers'] = patch.revealAnswers;
+    }
+    if (patch.pointsReward !== undefined) {
+      set['pointsReward'] = patch.pointsReward;
+    }
+    if (patch.grantsCertificate !== undefined) {
+      set['grantsCertificate'] = patch.grantsCertificate;
+    }
+    if (patch.certificateTemplateId !== undefined) {
+      set['certificateTemplateId'] = patch.certificateTemplateId;
+    }
+    if (patch.availableFrom !== undefined) {
+      set['availableFrom'] = patch.availableFrom;
+    }
+    if (patch.availableTo !== undefined) {
+      set['availableTo'] = patch.availableTo;
+    }
+
+    if (Object.keys(set).length === 0) {
+      return this.findTestById(testId);
+    }
+
+    const [row] = await this.dbClient.db
+      .update(tests)
+      .set(set)
+      .where(and(eq(tests.id, testId), sql`${tests.deletedAt} IS NULL`))
+      .returning();
+    return row;
+  }
+
+  async upsertTestTranslationPatches(
+    testId: string,
+    patches: {
+      locale: LocaleCode;
+      title?: string;
+      slug?: string;
+      description?: string | null;
+      instructions?: string | null;
+    }[],
+  ): Promise<void> {
+    if (patches.length === 0) {
+      return;
+    }
+    await this.dbClient.db.transaction(async (tx) => {
+      for (const patch of patches) {
+        const [existing] = await tx
+          .select()
+          .from(test_translations)
+          .where(
+            and(eq(test_translations.testId, testId), eq(test_translations.locale, patch.locale)),
+          )
+          .limit(1);
+
+        if (existing === undefined) {
+          if (patch.title === undefined || patch.slug === undefined) {
+            continue;
+          }
+          await tx.insert(test_translations).values({
+            testId,
+            locale: patch.locale,
+            title: patch.title,
+            slug: patch.slug,
+            description: patch.description ?? null,
+            instructions: patch.instructions ?? null,
+          });
+          continue;
+        }
+
+        await tx
+          .update(test_translations)
+          .set({
+            ...(patch.title !== undefined ? { title: patch.title } : {}),
+            ...(patch.slug !== undefined ? { slug: patch.slug } : {}),
+            ...(patch.description !== undefined ? { description: patch.description } : {}),
+            ...(patch.instructions !== undefined ? { instructions: patch.instructions } : {}),
+          })
+          .where(
+            and(eq(test_translations.testId, testId), eq(test_translations.locale, patch.locale)),
+          );
+      }
+    });
+  }
+
+  async countPoolQuestions(testId: string): Promise<number> {
+    const [row] = await this.dbClient.db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(test_questions)
+      .where(eq(test_questions.testId, testId));
+    return row?.count ?? 0;
+  }
+
+  async listPoolEntries(testId: string): Promise<TestQuestionRow[]> {
+    return this.dbClient.db
+      .select()
+      .from(test_questions)
+      .where(eq(test_questions.testId, testId))
+      .orderBy(asc(test_questions.sortOrder));
+  }
+
+  async replaceTestPool(testId: string, questionIds: string[]): Promise<void> {
+    await this.dbClient.db.transaction(async (tx) => {
+      await tx.delete(test_questions).where(eq(test_questions.testId, testId));
+      if (questionIds.length === 0) {
+        return;
+      }
+      await tx.insert(test_questions).values(
+        questionIds.map((questionId, index) => ({
+          testId,
+          questionId,
+          sortOrder: index,
+        })),
+      );
+    });
+  }
+
+  /**
+   * Returns question IDs from the list that exist and belong to a bank owned by `ownerId`.
+   */
+  async filterQuestionIdsOwnedByUser(
+    questionIds: string[],
+    ownerId: string,
+  ): Promise<Set<string>> {
+    if (questionIds.length === 0) {
+      return new Set();
+    }
+    const rows = await this.dbClient.db
+      .select({ questionId: questions.id })
+      .from(questions)
+      .innerJoin(question_banks, eq(questions.bankId, question_banks.id))
+      .where(and(inArray(questions.id, questionIds), eq(question_banks.ownerId, ownerId)));
+    return new Set(rows.map((row) => row.questionId));
+  }
+
+  async submitTestForReview(testId: string): Promise<TestRow> {
+    const [row] = await this.dbClient.db
+      .update(tests)
+      .set({ status: 'in_review' })
+      .where(
+        and(eq(tests.id, testId), eq(tests.status, 'draft'), sql`${tests.deletedAt} IS NULL`),
+      )
+      .returning();
+    if (!row) {
+      throw new Error('tests submit update returned no row');
+    }
+    return row;
+  }
+
+  async publishTest(testId: string, publishedAt: Date): Promise<TestRow> {
+    const [row] = await this.dbClient.db
+      .update(tests)
+      .set({ status: 'published', publishedAt })
+      .where(
+        and(eq(tests.id, testId), eq(tests.status, 'in_review'), sql`${tests.deletedAt} IS NULL`),
+      )
+      .returning();
+    if (!row) {
+      throw new Error('tests publish update returned no row');
+    }
+    return row;
+  }
+
+  isUniqueViolation(error: unknown): boolean {
+    return (
+      typeof error === 'object' &&
+      error !== null &&
+      'code' in error &&
+      (error as { code: string }).code === '23505'
+    );
   }
 
   /**

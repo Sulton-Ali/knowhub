@@ -12,6 +12,7 @@ import {
   ErrorCode,
   apiErrorEnvelopeSchema,
   questionAuthoringResponseSchema,
+  testAuthoringItemSchema,
 } from '@knowhub/contracts';
 
 import { AppModule } from '../app.module';
@@ -23,7 +24,7 @@ import { validEnvFixture } from '../config/env.schema';
 import { closeDbClient, createDbClient } from '../db/client';
 import { seedDatabase } from '../db/seed';
 import { short_answer_keys } from '../db/schema/assessment.schema';
-import { teacher_profiles } from '../db/schema/identity.schema';
+import { teacher_profiles, user_roles } from '../db/schema/identity.schema';
 import { categories } from '../db/schema/taxonomy.schema';
 import { routesOutsideV1Prefix } from '../http-routes-outside-v1';
 import { ApiExceptionFilter } from '../http/api-exception.filter';
@@ -64,6 +65,7 @@ describe('Assessment authoring HTTP (Testcontainers)', () => {
   let assessmentRepository: AssessmentRepository;
   let teacherToken: string;
   let otherTeacherToken: string;
+  let moderatorToken: string;
   let categoryId: string;
   let bankId: string;
 
@@ -139,6 +141,27 @@ describe('Assessment authoring HTTP (Testcontainers)', () => {
       'assessment-other@example.com',
       'Other Assessment Teacher',
     );
+
+    await auth.api.signUpEmail({
+      body: {
+        name: 'Assessment Mod',
+        email: 'assessment-mod@example.com',
+        password: 'ValidPass123!',
+      } as never,
+      headers: new Headers(),
+    });
+    const modSignIn = await auth.api.signInEmail({
+      body: { email: 'assessment-mod@example.com', password: 'ValidPass123!' },
+      headers: new Headers(),
+    });
+    moderatorToken = modSignIn.token;
+    const modSession = await auth.api.getSession({
+      headers: new Headers({ authorization: `Bearer ${moderatorToken}` }),
+    });
+    const modUserId = modSession!.user!.id;
+    const modDb = createDbClient(process.env['DATABASE_URL']!);
+    await modDb.db.insert(user_roles).values({ userId: modUserId, role: 'moderator' });
+    await closeDbClient(modDb);
 
     const bankRes = await request(app.getHttpServer())
       .post('/v1/question-banks')
@@ -399,5 +422,178 @@ describe('Assessment authoring HTTP (Testcontainers)', () => {
       .delete(`/v1/questions/${multi.body.id}`)
       .set('Authorization', `Bearer ${teacherToken}`);
     expect(del.status).toBe(204);
+  });
+
+  async function createBankQuestion(prompt: string): Promise<string> {
+    const res = await request(app.getHttpServer())
+      .post(`/v1/question-banks/${bankId}/questions`)
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .send({
+        type: 'single_choice',
+        translations: [{ locale: 'uz', prompt }],
+        options: choiceOptions(0),
+      });
+    expect(res.status).toBe(201);
+    return res.body.id as string;
+  }
+
+  async function createDraftTest(questionCount: number) {
+    return request(app.getHttpServer())
+      .post('/v1/tests')
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .send({
+        categoryId,
+        originalLocale: 'uz',
+        questionCount,
+        timeLimitSeconds: 1800,
+        passScorePercent: 70,
+        translations: [{ locale: 'uz', title: 'Pool test', slug: `test-${Date.now()}` }],
+      });
+  }
+
+  it('returns POOL_TOO_SMALL when submit with pool smaller than questionCount', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+    }
+
+    const createRes = await createDraftTest(20);
+    expect(createRes.status).toBe(201);
+    const testId = createRes.body.id as string;
+
+    const q1 = await createBankQuestion('Pool q1');
+    await request(app.getHttpServer())
+      .put(`/v1/tests/${testId}/questions`)
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .send({ questionIds: [q1] });
+
+    const submitRes = await request(app.getHttpServer())
+      .post(`/v1/tests/${testId}/submit`)
+      .set('Authorization', `Bearer ${teacherToken}`);
+
+    expect(submitRes.status).toBe(422);
+    expect(apiErrorEnvelopeSchema.parse(submitRes.body).error.code).toBe(ErrorCode.POOL_TOO_SMALL);
+  });
+
+  it('returns MISSING_TRANSLATION when submit without original locale translation', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+    }
+
+    const createRes = await request(app.getHttpServer())
+      .post('/v1/tests')
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .send({
+        categoryId,
+        originalLocale: 'uz',
+        questionCount: 1,
+        translations: [{ locale: 'en', title: 'English only', slug: `en-only-${Date.now()}` }],
+      });
+    expect(createRes.status).toBe(201);
+    const testId = createRes.body.id as string;
+
+    const q1 = await createBankQuestion('Lonely q');
+    await request(app.getHttpServer())
+      .put(`/v1/tests/${testId}/questions`)
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .send({ questionIds: [q1] });
+
+    const submitRes = await request(app.getHttpServer())
+      .post(`/v1/tests/${testId}/submit`)
+      .set('Authorization', `Bearer ${teacherToken}`);
+
+    expect(submitRes.status).toBe(422);
+    expect(apiErrorEnvelopeSchema.parse(submitRes.body).error.code).toBe(
+      ErrorCode.MISSING_TRANSLATION,
+    );
+  });
+
+  it('draft → submit → publish when pool and translations are valid', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+    }
+
+    const createRes = await createDraftTest(20);
+    expect(createRes.status).toBe(201);
+    const testId = createRes.body.id as string;
+
+    const questionIds: string[] = [];
+    for (let i = 0; i < 20; i += 1) {
+      questionIds.push(await createBankQuestion(`Valid pool ${i}`));
+    }
+
+    const poolRes = await request(app.getHttpServer())
+      .put(`/v1/tests/${testId}/questions`)
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .send({ questionIds });
+    expect(poolRes.status).toBe(200);
+    expect(poolRes.body.pool).toHaveLength(20);
+
+    const submitRes = await request(app.getHttpServer())
+      .post(`/v1/tests/${testId}/submit`)
+      .set('Authorization', `Bearer ${teacherToken}`);
+    expect(submitRes.status).toBe(200);
+    expect(submitRes.body.status).toBe('in_review');
+
+    const publishRes = await request(app.getHttpServer())
+      .post(`/v1/tests/${testId}/publish`)
+      .set('Authorization', `Bearer ${moderatorToken}`);
+    expect(publishRes.status).toBe(200);
+    const published = testAuthoringItemSchema.parse(publishRes.body);
+    expect(published.status).toBe('published');
+    expect(published.publishedAt).toBeTruthy();
+  });
+
+  it('returns NOT_OWNER when a non-owner patches a test', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+    }
+
+    const createRes = await createDraftTest(5);
+    const testId = createRes.body.id as string;
+
+    const patchRes = await request(app.getHttpServer())
+      .patch(`/v1/tests/${testId}`)
+      .set('Authorization', `Bearer ${otherTeacherToken}`)
+      .send({ questionCount: 10 });
+
+    expect(patchRes.status).toBe(403);
+    expect(apiErrorEnvelopeSchema.parse(patchRes.body).error.code).toBe(ErrorCode.NOT_OWNER);
+  });
+
+  it('rejects insane merged config on patch', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+    }
+
+    const createRes = await createDraftTest(5);
+    const testId = createRes.body.id as string;
+
+    const timeRes = await request(app.getHttpServer())
+      .patch(`/v1/tests/${testId}`)
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .send({ timeLimitSeconds: 10 });
+    expect(timeRes.status).toBe(400);
+    expect(apiErrorEnvelopeSchema.parse(timeRes.body).error.code).toBe(ErrorCode.VALIDATION_FAILED);
+
+    const passRes = await request(app.getHttpServer())
+      .patch(`/v1/tests/${testId}`)
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .send({ passScorePercent: 150 });
+    expect(passRes.status).toBe(400);
+
+    const windowRes = await request(app.getHttpServer())
+      .patch(`/v1/tests/${testId}`)
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .send({
+        availableFrom: '2026-12-01T00:00:00.000Z',
+        availableTo: '2026-06-01T00:00:00.000Z',
+      });
+    expect(windowRes.status).toBe(400);
+
+    const certRes = await request(app.getHttpServer())
+      .patch(`/v1/tests/${testId}`)
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .send({ grantsCertificate: true });
+    expect(certRes.status).toBe(400);
   });
 });

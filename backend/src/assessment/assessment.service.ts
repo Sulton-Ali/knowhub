@@ -4,12 +4,19 @@ import {
   ErrorCode,
   type CreateQuestionBankRequest,
   type CreateQuestionRequest,
+  type CreateTestRequest,
   type PatchQuestionRequest,
+  type PatchTestRequest,
   type QuestionAuthoringListItem,
   type QuestionAuthoringResponse,
   type QuestionBank,
   type QuestionType,
+  type ReplaceTestPoolRequest,
+  type TestAuthoringDetailResponse,
+  type TestAuthoringItem,
 } from '@knowhub/contracts';
+
+import { generateSlug } from '../content/slug';
 
 import {
   buildCursorPage,
@@ -19,12 +26,19 @@ import {
 } from '../http/cursor-pagination';
 import {
   assertBankOwner,
+  assertTestOwner,
   throwAssessmentDomainError,
 } from './assessment-domain.error';
 import type {
   BankQuestionsListQuery,
   QuestionBanksListQuery,
+  TestsListQuery,
 } from './assessment.dto';
+import {
+  assertPoolLargeEnough,
+  assertSaneTestConfig,
+  parsePassScorePercent,
+} from './assessment-test-config';
 import {
   AssessmentRepository,
   type QuestionBankRow,
@@ -33,6 +47,8 @@ import {
   type QuestionRow,
   type QuestionTranslationRow,
   type ShortAnswerKeyRow,
+  type TestRow,
+  type TestTranslationRow,
 } from './assessment.repository';
 
 function toIso(value: Date): string {
@@ -70,6 +86,114 @@ function decodeListCursor(
   return { createdAt, id: idRaw };
 }
 
+function decodeTestsListCursor(
+  cursor: string | undefined,
+): { updatedAt: Date; id: string } | undefined {
+  if (cursor === undefined || cursor.trim().length === 0) {
+    return undefined;
+  }
+  let payload: Record<string, unknown>;
+  try {
+    payload = decodeCursor(cursor);
+  } catch {
+    throwAssessmentDomainError(ErrorCode.VALIDATION_FAILED, {
+      fields: [{ path: 'cursor', code: 'INVALID_CURSOR' }],
+    });
+  }
+  const updatedAtRaw = payload['updatedAt'];
+  const idRaw = payload['id'];
+  if (typeof updatedAtRaw !== 'string' || typeof idRaw !== 'string') {
+    throwAssessmentDomainError(ErrorCode.VALIDATION_FAILED, {
+      fields: [{ path: 'cursor', code: 'INVALID_CURSOR' }],
+    });
+  }
+  const updatedAt = new Date(updatedAtRaw);
+  if (Number.isNaN(updatedAt.getTime())) {
+    throwAssessmentDomainError(ErrorCode.VALIDATION_FAILED, {
+      fields: [{ path: 'cursor', code: 'INVALID_CURSOR' }],
+    });
+  }
+  return { updatedAt, id: idRaw };
+}
+
+function toIsoNullable(value: Date | null): string | null {
+  return value === null ? null : value.toISOString();
+}
+
+function mapTestTranslations(translations: TestTranslationRow[]) {
+  return translations.map((tr) => ({
+    locale: tr.locale,
+    title: tr.title,
+    slug: tr.slug,
+    description: tr.description,
+    instructions: tr.instructions,
+  }));
+}
+
+function mapTestItem(row: TestRow, translations: TestTranslationRow[]): TestAuthoringItem {
+  return {
+    id: row.id,
+    authorId: row.authorId,
+    categoryId: row.categoryId,
+    status: row.status,
+    originalLocale: row.originalLocale,
+    timeLimitSeconds: row.timeLimitSeconds,
+    questionCount: row.questionCount,
+    passScorePercent: parsePassScorePercent(row.passScorePercent),
+    maxAttempts: row.maxAttempts,
+    shuffleQuestions: row.shuffleQuestions,
+    shuffleOptions: row.shuffleOptions,
+    revealAnswers: row.revealAnswers,
+    pointsReward: row.pointsReward,
+    grantsCertificate: row.grantsCertificate,
+    certificateTemplateId: row.certificateTemplateId,
+    availableFrom: toIsoNullable(row.availableFrom),
+    availableTo: toIsoNullable(row.availableTo),
+    accessLevel: row.accessLevel as TestAuthoringItem['accessLevel'],
+    publishedAt: toIsoNullable(row.publishedAt),
+    createdAt: toIso(row.createdAt),
+    updatedAt: toIso(row.updatedAt),
+    translations: mapTestTranslations(translations),
+  };
+}
+
+function mergedTestConfig(
+  row: TestRow,
+  patch: PatchTestRequest,
+): {
+  passScorePercent: number;
+  timeLimitSeconds: number | null;
+  availableFrom: Date | null;
+  availableTo: Date | null;
+  grantsCertificate: boolean;
+  certificateTemplateId: string | null;
+} {
+  return {
+    passScorePercent:
+      patch.passScorePercent ?? parsePassScorePercent(row.passScorePercent),
+    timeLimitSeconds:
+      patch.timeLimitSeconds !== undefined ? patch.timeLimitSeconds : row.timeLimitSeconds,
+    availableFrom:
+      patch.availableFrom !== undefined
+        ? patch.availableFrom === null
+          ? null
+          : new Date(patch.availableFrom)
+        : row.availableFrom,
+    availableTo:
+      patch.availableTo !== undefined
+        ? patch.availableTo === null
+          ? null
+          : new Date(patch.availableTo)
+        : row.availableTo,
+    grantsCertificate:
+      patch.grantsCertificate !== undefined ? patch.grantsCertificate : row.grantsCertificate,
+    certificateTemplateId:
+      patch.certificateTemplateId !== undefined
+        ? patch.certificateTemplateId
+        : row.certificateTemplateId,
+  };
+}
+
 function mapBankRow(row: QuestionBankRow): QuestionBank {
   return {
     id: row.id,
@@ -86,6 +210,16 @@ function groupByQuestionId<T extends { questionId: string }>(rows: T[]): Map<str
     const list = map.get(row.questionId) ?? [];
     list.push(row);
     map.set(row.questionId, list);
+  }
+  return map;
+}
+
+function groupByTestId<T extends { testId: string }>(rows: T[]): Map<string, T[]> {
+  const map = new Map<string, T[]>();
+  for (const row of rows) {
+    const list = map.get(row.testId) ?? [];
+    list.push(row);
+    map.set(row.testId, list);
   }
   return map;
 }
@@ -363,6 +497,300 @@ export class AssessmentService {
   async deleteQuestion(userId: string, questionId: string): Promise<void> {
     await this.loadOwnedQuestion(questionId, userId);
     await this.repository.deleteQuestion(questionId);
+  }
+
+  private async loadOwnedTest(testId: string, userId: string): Promise<TestRow> {
+    const row = await this.repository.findTestById(testId);
+    if (row === undefined) {
+      throwAssessmentDomainError(ErrorCode.NOT_FOUND);
+    }
+    assertTestOwner(row.authorId, userId);
+    return row;
+  }
+
+  private assertDraftTestEditable(row: TestRow): void {
+    if (row.status !== 'draft') {
+      throwAssessmentDomainError(ErrorCode.VALIDATION_FAILED, {
+        fields: [{ path: 'status', code: 'NOT_EDITABLE' }],
+      });
+    }
+  }
+
+  private async assertTestReadyForReview(row: TestRow): Promise<void> {
+    const originalTranslation = await this.repository.findTestTranslation(
+      row.id,
+      row.originalLocale,
+    );
+    if (originalTranslation === undefined) {
+      throwAssessmentDomainError(ErrorCode.MISSING_TRANSLATION);
+    }
+
+    const poolSize = await this.repository.countPoolQuestions(row.id);
+    assertPoolLargeEnough(poolSize, row.questionCount);
+  }
+
+  private async resolveTranslationSlugs(
+    entries: { locale: string; title: string; slug?: string }[],
+    excludeTestId?: string,
+  ): Promise<{ locale: string; title: string; slug: string }[]> {
+    const resolved: { locale: string; title: string; slug: string }[] = [];
+    for (const entry of entries) {
+      const slug = entry.slug ?? generateSlug(entry.title);
+      if (
+        await this.repository.isTestSlugTaken(
+          entry.locale as TestAuthoringItem['originalLocale'],
+          slug,
+          excludeTestId,
+        )
+      ) {
+        throwAssessmentDomainError(ErrorCode.SLUG_TAKEN);
+      }
+      resolved.push({ locale: entry.locale, title: entry.title, slug });
+    }
+    return resolved;
+  }
+
+  async createTest(authorId: string, body: CreateTestRequest): Promise<TestAuthoringItem> {
+    assertSaneTestConfig({
+      passScorePercent: body.passScorePercent,
+      timeLimitSeconds: body.timeLimitSeconds ?? null,
+      availableFrom: body.availableFrom ? new Date(body.availableFrom) : null,
+      availableTo: body.availableTo ? new Date(body.availableTo) : null,
+      grantsCertificate: body.grantsCertificate,
+      certificateTemplateId: body.certificateTemplateId ?? null,
+    });
+
+    const slugsResolved = await this.resolveTranslationSlugs(body.translations);
+
+    let row: TestRow;
+    try {
+      row = await this.repository.insertTestWithTranslations(
+        {
+          authorId,
+          categoryId: body.categoryId,
+          originalLocale: body.originalLocale,
+          timeLimitSeconds: body.timeLimitSeconds ?? null,
+          questionCount: body.questionCount,
+          passScorePercent: body.passScorePercent,
+          maxAttempts: body.maxAttempts ?? null,
+          shuffleQuestions: body.shuffleQuestions,
+          shuffleOptions: body.shuffleOptions,
+          revealAnswers: body.revealAnswers,
+          pointsReward: body.pointsReward,
+          grantsCertificate: body.grantsCertificate,
+          certificateTemplateId: body.certificateTemplateId ?? null,
+          availableFrom: body.availableFrom ? new Date(body.availableFrom) : null,
+          availableTo: body.availableTo ? new Date(body.availableTo) : null,
+          accessLevel: body.accessLevel,
+        },
+        slugsResolved.map((tr, index) => ({
+          locale: body.translations[index]!.locale,
+          title: tr.title,
+          slug: tr.slug,
+          description: body.translations[index]!.description ?? null,
+          instructions: body.translations[index]!.instructions ?? null,
+        })),
+      );
+    } catch (error) {
+      if (this.repository.isUniqueViolation(error)) {
+        throwAssessmentDomainError(ErrorCode.SLUG_TAKEN);
+      }
+      throw error;
+    }
+
+    const translations = await this.repository.listTestTranslations(row.id);
+    return mapTestItem(row, translations);
+  }
+
+  async listTests(
+    authorId: string,
+    query: TestsListQuery,
+  ): Promise<CursorPageResult<TestAuthoringItem>> {
+    const limit = clampCursorLimit(query.limit);
+    const after = decodeTestsListCursor(query.cursor);
+
+    const rows = await this.repository.listTestsPaginated({
+      authorId,
+      limit: limit + 1,
+      after,
+    });
+
+    const testIds = rows.map((row) => row.id);
+    const translationRows = await this.repository.listTestTranslationsForTestIds(testIds);
+    const translationsByTest = groupByTestId(translationRows);
+
+    const items = rows.map((row) =>
+      mapTestItem(row, translationsByTest.get(row.id) ?? []),
+    );
+
+    return buildCursorPage({
+      items,
+      limit,
+      toCursorPayload: (item) => ({ updatedAt: item.updatedAt, id: item.id }),
+    });
+  }
+
+  async patchTest(
+    userId: string,
+    testId: string,
+    body: PatchTestRequest,
+  ): Promise<TestAuthoringItem> {
+    const existing = await this.loadOwnedTest(testId, userId);
+    this.assertDraftTestEditable(existing);
+
+    assertSaneTestConfig(mergedTestConfig(existing, body));
+
+    if (body.translations !== undefined) {
+      for (const patch of body.translations) {
+        if (patch.slug !== undefined) {
+          if (
+            await this.repository.isTestSlugTaken(patch.locale, patch.slug, testId)
+          ) {
+            throwAssessmentDomainError(ErrorCode.SLUG_TAKEN);
+          }
+        }
+        if (patch.title !== undefined && patch.slug === undefined) {
+          const generated = generateSlug(patch.title);
+          if (await this.repository.isTestSlugTaken(patch.locale, generated, testId)) {
+            throwAssessmentDomainError(ErrorCode.SLUG_TAKEN);
+          }
+        }
+      }
+    }
+
+    let row: TestRow | undefined;
+    try {
+      row = await this.repository.updateTestFields(testId, {
+        categoryId: body.categoryId,
+        accessLevel: body.accessLevel,
+        timeLimitSeconds: body.timeLimitSeconds,
+        questionCount: body.questionCount,
+        passScorePercent: body.passScorePercent,
+        maxAttempts: body.maxAttempts,
+        shuffleQuestions: body.shuffleQuestions,
+        shuffleOptions: body.shuffleOptions,
+        revealAnswers: body.revealAnswers,
+        pointsReward: body.pointsReward,
+        grantsCertificate: body.grantsCertificate,
+        certificateTemplateId: body.certificateTemplateId,
+        availableFrom:
+          body.availableFrom !== undefined
+            ? body.availableFrom === null
+              ? null
+              : new Date(body.availableFrom)
+            : undefined,
+        availableTo:
+          body.availableTo !== undefined
+            ? body.availableTo === null
+              ? null
+              : new Date(body.availableTo)
+            : undefined,
+      });
+
+      if (body.translations !== undefined && body.translations.length > 0) {
+        await this.repository.upsertTestTranslationPatches(
+          testId,
+          body.translations.map((patch) => ({
+            locale: patch.locale,
+            title: patch.title,
+            slug:
+              patch.slug ??
+              (patch.title !== undefined ? generateSlug(patch.title) : undefined),
+            description: patch.description,
+            instructions: patch.instructions,
+          })),
+        );
+      }
+    } catch (error) {
+      if (this.repository.isUniqueViolation(error)) {
+        throwAssessmentDomainError(ErrorCode.SLUG_TAKEN);
+      }
+      throw error;
+    }
+
+    const refreshed = row ?? (await this.repository.findTestById(testId));
+    if (refreshed === undefined) {
+      throwAssessmentDomainError(ErrorCode.NOT_FOUND);
+    }
+    const translations = await this.repository.listTestTranslations(testId);
+    return mapTestItem(refreshed, translations);
+  }
+
+  async replaceTestPool(
+    userId: string,
+    testId: string,
+    body: ReplaceTestPoolRequest,
+  ): Promise<TestAuthoringDetailResponse> {
+    const row = await this.loadOwnedTest(testId, userId);
+    this.assertDraftTestEditable(row);
+
+    const uniqueIds = body.questionIds;
+    const seen = new Set<string>();
+    for (const id of uniqueIds) {
+      if (seen.has(id)) {
+        throwAssessmentDomainError(ErrorCode.VALIDATION_FAILED, {
+          fields: [{ path: 'questionIds', code: 'DUPLICATE_QUESTION_ID' }],
+        });
+      }
+      seen.add(id);
+    }
+
+    if (uniqueIds.length > 0) {
+      const owned = await this.repository.filterQuestionIdsOwnedByUser(uniqueIds, userId);
+      if (owned.size !== uniqueIds.length) {
+        throwAssessmentDomainError(ErrorCode.VALIDATION_FAILED, {
+          fields: [{ path: 'questionIds', code: 'INVALID_QUESTION_ID' }],
+        });
+      }
+    }
+
+    await this.repository.replaceTestPool(testId, uniqueIds);
+
+    const poolRows = await this.repository.listPoolEntries(testId);
+    const translations = await this.repository.listTestTranslations(testId);
+    return {
+      ...mapTestItem(row, translations),
+      pool: poolRows.map((entry) => ({
+        questionId: entry.questionId,
+        sortOrder: entry.sortOrder,
+        pointsOverride: entry.pointsOverride,
+      })),
+    };
+  }
+
+  async submitTest(userId: string, testId: string): Promise<TestAuthoringItem> {
+    const row = await this.loadOwnedTest(testId, userId);
+    if (row.status !== 'draft') {
+      throwAssessmentDomainError(ErrorCode.VALIDATION_FAILED, {
+        fields: [{ path: 'status', code: 'INVALID_TRANSITION' }],
+      });
+    }
+
+    await this.assertTestReadyForReview(row);
+
+    const updated = await this.repository.submitTestForReview(testId);
+    const translations = await this.repository.listTestTranslations(testId);
+    return mapTestItem(updated, translations);
+  }
+
+  async publishTest(_moderatorUserId: string, testId: string): Promise<TestAuthoringItem> {
+    const row = await this.repository.findTestById(testId);
+    if (row === undefined) {
+      throwAssessmentDomainError(ErrorCode.NOT_FOUND);
+    }
+
+    if (row.status !== 'in_review') {
+      throwAssessmentDomainError(ErrorCode.VALIDATION_FAILED, {
+        fields: [{ path: 'status', code: 'INVALID_TRANSITION' }],
+      });
+    }
+
+    await this.assertTestReadyForReview(row);
+
+    const publishedAt = new Date();
+    const updated = await this.repository.publishTest(testId, publishedAt);
+    const translations = await this.repository.listTestTranslations(testId);
+    return mapTestItem(updated, translations);
   }
 
   private mapListItem(

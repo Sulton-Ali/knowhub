@@ -1,0 +1,126 @@
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Put,
+  Query,
+  Req,
+} from '@nestjs/common';
+import type { Request } from 'express';
+
+import { ErrorCode } from '@knowhub/contracts';
+
+import { Auth } from '../auth/decorators/auth.decorator';
+import { throwAssessmentDomainError } from './assessment-domain.error';
+import { zodErrorToValidationFields } from './assessment-validation';
+import {
+  createTestRequestSchema,
+  patchTestRequestSchema,
+  replaceTestPoolRequestSchema,
+  submitTestRequestSchema,
+  testAuthoringDetailResponseSchema,
+  testAuthoringItemSchema,
+  testsListQuerySchema,
+  testsListResponseSchema,
+  type CreateTestRequest,
+  type PatchTestRequest,
+  type ReplaceTestPoolRequest,
+} from './assessment.dto';
+import { AssessmentService } from './assessment.service';
+
+@Controller('tests')
+export class TestsController {
+  constructor(private readonly assessment: AssessmentService) {}
+
+  @Auth('teacher')
+  @Post()
+  @HttpCode(201)
+  async create(@Req() req: Request, @Body() body: CreateTestRequest) {
+    const parsed = createTestRequestSchema.safeParse(body);
+    if (!parsed.success) {
+      throwAssessmentDomainError(ErrorCode.VALIDATION_FAILED, {
+        fields: zodErrorToValidationFields(parsed.error),
+      });
+    }
+    const item = await this.assessment.createTest(req.knowHubUserId!, parsed.data);
+    return testAuthoringItemSchema.parse(item);
+  }
+
+  @Auth('teacher')
+  @Get()
+  async list(@Req() req: Request, @Query() queryRaw: Record<string, unknown>) {
+    const parsedQuery = testsListQuerySchema.safeParse(queryRaw);
+    if (!parsedQuery.success) {
+      throwAssessmentDomainError(ErrorCode.VALIDATION_FAILED, {
+        fields: zodErrorToValidationFields(parsedQuery.error),
+      });
+    }
+    const page = await this.assessment.listTests(req.knowHubUserId!, parsedQuery.data);
+    return testsListResponseSchema.parse(page);
+  }
+
+  @Auth('teacher')
+  @Patch(':id')
+  async patch(
+    @Req() req: Request,
+    @Param('id', ParseUUIDPipe) testId: string,
+    @Body() body: PatchTestRequest,
+  ) {
+    const parsed = patchTestRequestSchema.safeParse(body);
+    if (!parsed.success) {
+      throwAssessmentDomainError(ErrorCode.VALIDATION_FAILED, {
+        fields: zodErrorToValidationFields(parsed.error),
+      });
+    }
+    const item = await this.assessment.patchTest(req.knowHubUserId!, testId, parsed.data);
+    return testAuthoringItemSchema.parse(item);
+  }
+
+  @Auth('teacher')
+  @Put(':id/questions')
+  async replacePool(
+    @Req() req: Request,
+    @Param('id', ParseUUIDPipe) testId: string,
+    @Body() body: ReplaceTestPoolRequest,
+  ) {
+    const parsed = replaceTestPoolRequestSchema.safeParse(body);
+    if (!parsed.success) {
+      throwAssessmentDomainError(ErrorCode.VALIDATION_FAILED, {
+        fields: zodErrorToValidationFields(parsed.error),
+      });
+    }
+    const detail = await this.assessment.replaceTestPool(
+      req.knowHubUserId!,
+      testId,
+      parsed.data,
+    );
+    return testAuthoringDetailResponseSchema.parse(detail);
+  }
+
+  @Auth('teacher')
+  @Post(':id/submit')
+  @HttpCode(200)
+  async submit(@Req() req: Request, @Param('id', ParseUUIDPipe) testId: string) {
+    const parsed = submitTestRequestSchema.safeParse({});
+    if (!parsed.success) {
+      throwAssessmentDomainError(ErrorCode.VALIDATION_FAILED, {
+        fields: zodErrorToValidationFields(parsed.error),
+      });
+    }
+    const item = await this.assessment.submitTest(req.knowHubUserId!, testId);
+    return testAuthoringItemSchema.parse(item);
+  }
+
+  @Auth('moderator')
+  @Post(':id/publish')
+  @HttpCode(200)
+  async publish(@Req() req: Request, @Param('id', ParseUUIDPipe) testId: string) {
+    const item = await this.assessment.publishTest(req.knowHubUserId!, testId);
+    return testAuthoringItemSchema.parse(item);
+  }
+}
