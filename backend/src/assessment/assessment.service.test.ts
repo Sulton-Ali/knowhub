@@ -49,6 +49,22 @@ describe('AssessmentService', () => {
       replaceShortAnswerKeys: vi.fn(),
       deleteQuestion: vi.fn(),
       findQuestionsForAttemptByIds: vi.fn(),
+      findTestById: vi.fn(),
+      insertTestWithTranslations: vi.fn(),
+      listTestsPaginated: vi.fn(),
+      listTestTranslations: vi.fn(),
+      listTestTranslationsForTestIds: vi.fn(),
+      findTestTranslation: vi.fn(),
+      isTestSlugTaken: vi.fn(),
+      updateTestFields: vi.fn(),
+      upsertTestTranslationPatches: vi.fn(),
+      countPoolQuestions: vi.fn(),
+      listPoolEntries: vi.fn(),
+      replaceTestPool: vi.fn(),
+      filterQuestionIdsOwnedByUser: vi.fn(),
+      submitTestForReview: vi.fn(),
+      publishTest: vi.fn(),
+      isUniqueViolation: vi.fn(),
     } as unknown as AssessmentRepository;
 
     service = new AssessmentService(repository);
@@ -186,5 +202,57 @@ describe('AssessmentService', () => {
     ).rejects.toMatchObject({ code: ErrorCode.VALIDATION_FAILED });
 
     expect(repository.replaceQuestionOptions).not.toHaveBeenCalled();
+  });
+
+  const testRow = {
+    id: '55555555-5555-4555-8555-555555555555',
+    authorId: 'teacher_1',
+    categoryId: '22222222-2222-4222-8222-222222222222',
+    status: 'draft' as const,
+    originalLocale: 'uz' as const,
+    timeLimitSeconds: 1800,
+    questionCount: 20,
+    passScorePercent: '70',
+    maxAttempts: null,
+    shuffleQuestions: true,
+    shuffleOptions: true,
+    revealAnswers: 'after_submit' as const,
+    pointsReward: 10,
+    grantsCertificate: false,
+    certificateTemplateId: null,
+    availableFrom: null,
+    availableTo: null,
+    accessLevel: 'registered' as const,
+    publishedAt: null,
+    createdAt: new Date('2026-01-03T00:00:00.000Z'),
+    updatedAt: new Date('2026-01-03T00:00:00.000Z'),
+    deletedAt: null,
+  };
+
+  it('throws POOL_TOO_SMALL on submit when pool is too small', async () => {
+    vi.mocked(repository.findTestById).mockResolvedValue(testRow);
+    vi.mocked(repository.findTestTranslation).mockResolvedValue({
+      testId: testRow.id,
+      locale: 'uz',
+      title: 'T',
+      slug: 't',
+      description: null,
+      instructions: null,
+    });
+    vi.mocked(repository.countPoolQuestions).mockResolvedValue(5);
+
+    await expect(service.submitTest('teacher_1', testRow.id)).rejects.toMatchObject({
+      code: ErrorCode.POOL_TOO_SMALL,
+    });
+    expect(repository.submitTestForReview).not.toHaveBeenCalled();
+  });
+
+  it('throws MISSING_TRANSLATION on submit without original locale row', async () => {
+    vi.mocked(repository.findTestById).mockResolvedValue(testRow);
+    vi.mocked(repository.findTestTranslation).mockResolvedValue(undefined);
+
+    await expect(service.submitTest('teacher_1', testRow.id)).rejects.toMatchObject({
+      code: ErrorCode.MISSING_TRANSLATION,
+    });
   });
 });
