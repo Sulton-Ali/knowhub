@@ -106,7 +106,7 @@ rejected with `400`, not sanitised.
 
 ## Phase 3 — Taxonomy, library, search
 
-Phases 0–3 are closed — see the phase log. **Current phase is Phase 4.**
+Phases 0–4 are closed — see the phase log. **Current phase is Phase 5.**
 
 - [x] `categories` + translations, 3-level depth cap, admin CRUD
 - [x] `tags` + translations, usage counters
@@ -144,20 +144,20 @@ handler. Search response time on the seeded dataset is measured and recorded in
 
 ## Phase 4 — Assessment authoring
 
-**Current phase (as of 2026-08-06).** Phases 0–3 are closed — see the phase log.
+Phases 0–4 are closed — see the phase log.
 
-- [ ] `question_banks`, `questions` + translations, `question_options` + translations
-- [ ] `short_answer_keys` with `exact` / `contains` / `regex` modes
-- [ ] `tests` + translations, `test_questions` pool
-- [ ] `certificate_templates` stub — minimal table + system default seed so
+- [x] `question_banks`, `questions` + translations, `question_options` + translations
+- [x] `short_answer_keys` with `exact` / `contains` / `regex` modes
+- [x] `tests` + translations, `test_questions` pool
+- [x] `certificate_templates` stub — minimal table + system default seed so
       `tests.certificate_template_id` and the `cert_needs_template` check can ship (PDF
       layout and template admin stay Phase 6)
-- [ ] All test-config constraints enforced: pass score, time limit, window, attempts, certificate template
-- [ ] Test workflow — `POST /tests/{id}/submit` (`draft` → `in_review`) and
+- [x] All test-config constraints enforced: pass score, time limit, window, attempts, certificate template
+- [x] Test workflow — `POST /tests/{id}/submit` (`draft` → `in_review`) and
       `POST /tests/{id}/publish` (`in_review` → `published`), mirroring content
-- [ ] Publish validation — `422 POOL_TOO_SMALL`, `422 MISSING_TRANSLATION` (on submit; re-check on publish)
-- [ ] CSV/XLSX bulk import with a per-row error report; downloadable template
-- [ ] `web/`: question bank manager, test builder, per-locale question editing
+- [x] Publish validation — `422 POOL_TOO_SMALL`, `422 MISSING_TRANSLATION` (on submit; re-check on publish)
+- [x] CSV/XLSX bulk import with a per-row error report; downloadable template
+- [x] `web/`: question bank manager, test builder, per-locale question editing
 
 Meilisearch `tests` index: still deferred — no `search_outbox` wiring for tests in Phase
 4; add the index in a later batch once tables exist and public browse needs it.
@@ -170,6 +170,8 @@ API refusing to publish when `questionCount` exceeds the pool.
 ---
 
 ## Phase 5 — Attempts & grading ⚠ correctness-critical
+
+**Current phase (as of 2026-08-06).** Phases 0–4 are closed — see the phase log.
 
 The phase where a bug is not a bug but a broken promise to a student. Treat every item
 here as non-negotiable.
@@ -314,3 +316,4 @@ actually exercised, and anything deferred into a later phase.
 | 1 — Data foundation, auth, i18n  | 2026-08-05 | Stack up; web register → Mailpit verify email → session; uz/ru/en on web + admin; session survived refresh (web hydrate + admin); `GET /v1/users/me/verified-probe` integration coverage; `pnpm verify` green after auth drizzle schema/`generateId` fix, `/auth` UI proxy bypass, Testcontainers config isolation                                                                                                                 | Google + Apple OAuth → Phase 8 (owner B); mobile refresh/JWT → Phase 8 (T11 4A)                                                                         |
 | 2 — Content & media              | 2026-08-06 | Compose up; migrate/seed; teacher cover upload → media.process ready; uz+ru video publish; `Accept-Language: en` → `translationFallback: true`; script node → 400 `INVALID_RICH_TEXT`; prod SSR + `ng serve` hreflang/og/picture/youtube-nocookie; `pnpm verify` green after draft-only cover patch test + Prettier; `zod@4.4.3` on web; `allowedHosts: [localhost]`                                                               | Photo gallery attach APIs + web gallery display → Phase 7; deploy host for `allowedHosts` when Netlify domain exists; T7/T8/T11/T12/T15 minors deferred |
 | 3 — Taxonomy, library, search    | 2026-08-06 | Live: `q=matematik` + `Accept-Language: uz` hit Matematika posts; ru `Пост`/`фазы` and en typo `algebr` after outbox reindex; stop Meili → search 200 `degraded:true` (trigram), ready stays ok; outbox drain cleared 21 rows in ~2s; `409 DUPLICATE_LIBRARY_URL` via library.integration; latency p50/p95 in `07-DEVOPS.md`; bolded tests green; `pnpm verify` green after seed-author UUID + drain outbox clear + seed CLI guard | Meilisearch indexes `tests`/`paths`/`teachers` until those tables exist; T21 authoring response schemas landed in Phase 3 (owner)                       |
+| 4 — Assessment authoring         | 2026-08-06 | `pnpm verify` green; Testcontainers assessment integration: XLSX import 47/50 with per-row errors on 3 bad rows; all four question types; draft → submit → publish with `questionCount` 20, `timeLimitSeconds` 1800, `passScorePercent` 70; `422 POOL_TOO_SMALL` on submit when pool too small; `422 MISSING_TRANSLATION`; bulk-import template download exercised | Meilisearch `tests` index (no outbox wiring in Phase 4); GET `/tests/{id}` authoring detail for web cold-open (sessionStorage workaround); publish-time `POOL_TOO_SMALL` not asserted in integration (service re-checks on publish) |

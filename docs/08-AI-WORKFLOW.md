@@ -190,6 +190,13 @@ non-UUID author broke public content list; drain concurrent test polluted by
 `seedSearchCorpus` outbox; seed CLI `main()` ran under Vitest import). Correctness-critical
 defects = n/a (assessment/attempts not in scope yet).
 
+**Phase 4 actuals (2026-08-06):** human-written production lines = 0 (AI-native; owner
+production input = architecture, decompose, review and accept only). Escalations non-zero
+(Meilisearch `tests` index deferred; GET `/tests/{id}` for web cold-open deferred;
+certificate PDF layout and template admin stay Phase 6). Review catch rate > 0 (bulk-import
+template download). Correctness-critical defects = n/a (attempts/scoring not in scope yet;
+authoring only).
+
 ## Known failure modes
 
 Written down because they _will_ happen, and recognising them fast is most of the skill:
