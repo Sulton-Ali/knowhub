@@ -1,10 +1,15 @@
-import type {
-  ContentPublicCover,
-  MediaVariantFormat,
-  MediaVariantLabel,
+import {
+  mediaVariantFormatSchema,
+  mediaVariantLabelSchema,
+  type ContentPublicCover,
+  type MediaVariantFormat,
+  type MediaVariantLabel,
 } from '@knowhub/contracts';
 
 import { mediaVariantObjectKey } from '../media/media.constants';
+
+/** Responsive cover labels exposed on public content reads (excludes thumb). */
+export const PUBLIC_CONTENT_COVER_LABELS = ['sm', 'md', 'lg'] as const satisfies readonly MediaVariantLabel[];
 
 export function joinPublicObjectUrl(baseUrl: string, objectKey: string): string {
   const base = baseUrl.endsWith('/') ? baseUrl.slice(0, -1) : baseUrl;
@@ -26,26 +31,42 @@ export type ReadyCoverVariantRow = {
   format: string;
 };
 
+export function parsePublicCoverVariantRow(
+  row: ReadyCoverVariantRow,
+): { label: MediaVariantLabel; format: MediaVariantFormat } | undefined {
+  if (!(PUBLIC_CONTENT_COVER_LABELS as readonly string[]).includes(row.label)) {
+    return undefined;
+  }
+  const labelParsed = mediaVariantLabelSchema.safeParse(row.label);
+  const formatParsed = mediaVariantFormatSchema.safeParse(row.format);
+  if (!labelParsed.success || !formatParsed.success) {
+    return undefined;
+  }
+  return { label: labelParsed.data, format: formatParsed.data };
+}
+
 export function mapReadyCoverToPublic(
   mediaId: string,
   blurhash: string | null,
   variantRows: ReadyCoverVariantRow[],
   baseUrl: string,
 ): ContentPublicCover | undefined {
-  if (variantRows.length === 0) {
-    return undefined;
+  const variants: ContentPublicCover['variants'] = [];
+  for (const row of variantRows) {
+    const parsed = parsePublicCoverVariantRow(row);
+    if (parsed === undefined) {
+      continue;
+    }
+    variants.push({
+      label: parsed.label,
+      format: parsed.format,
+      url: buildPublicVariantUrl(baseUrl, mediaId, parsed.label, parsed.format),
+    });
   }
 
-  const variants = variantRows.map((row) => ({
-    label: row.label as MediaVariantLabel,
-    format: row.format as MediaVariantFormat,
-    url: buildPublicVariantUrl(
-      baseUrl,
-      mediaId,
-      row.label as MediaVariantLabel,
-      row.format as MediaVariantFormat,
-    ),
-  }));
+  if (variants.length === 0) {
+    return undefined;
+  }
 
   return { blurhash, variants };
 }

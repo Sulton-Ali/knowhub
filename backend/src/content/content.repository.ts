@@ -29,6 +29,7 @@ import {
 import { teacher_profiles, user_profiles } from '../db/schema/identity.schema';
 import { tags } from '../db/schema/taxonomy.schema';
 import { media_assets, media_variants } from '../db/schema/media.schema';
+import { PUBLIC_CONTENT_COVER_LABELS } from './content-public-cover';
 
 export type ContentItemRow = typeof content_items.$inferSelect;
 export type ContentTranslationRow = typeof content_translations.$inferSelect;
@@ -574,6 +575,12 @@ export class ContentRepository {
       })
       .from(media_assets)
       .innerJoin(media_variants, eq(media_variants.mediaId, media_assets.id))
-      .where(and(inArray(media_assets.id, mediaIds), eq(media_assets.status, 'ready')));
+      .where(
+        and(
+          inArray(media_assets.id, mediaIds),
+          eq(media_assets.status, 'ready'),
+          inArray(media_variants.label, [...PUBLIC_CONTENT_COVER_LABELS]),
+        ),
+      );
   }
 }

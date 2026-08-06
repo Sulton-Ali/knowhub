@@ -55,6 +55,27 @@ describe('content-public-cover', () => {
     expect(mapReadyCoverToPublic(MEDIA_ID, null, [], BASE)).toBeUndefined();
   });
 
+  it('skips thumb labels and invalid label/format rows', () => {
+    const cover = mapReadyCoverToPublic(
+      MEDIA_ID,
+      null,
+      [
+        { label: 'thumb', format: 'jpeg' },
+        { label: 'sm', format: 'jpeg' },
+        { label: 'sm', format: 'gif' },
+        { label: 'not-a-label', format: 'jpeg' },
+      ],
+      BASE,
+    );
+    expect(cover?.variants).toEqual([
+      {
+        label: 'sm',
+        format: 'jpeg',
+        url: `${BASE}/objects/variants/${MEDIA_ID}/sm.jpeg`,
+      },
+    ]);
+  });
+
   it('indexReadyCoverBundles groups variant rows by media id', () => {
     const bundles = indexReadyCoverBundles([
       {

@@ -77,6 +77,11 @@ export class ContentCoverPictureComponent {
   );
 
   constructor() {
+    effect(() => {
+      this.cover();
+      this.imageLoaded.set(false);
+    });
+
     afterNextRender(() => {
       effect(() => {
         if (!isPlatformBrowser(this.platformId)) {

@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { randomUUID } from 'node:crypto';
 
 import { getQueueToken } from '@nestjs/bullmq';
 import { type INestApplication } from '@nestjs/common';
@@ -25,11 +26,13 @@ import { validEnvFixture } from '../config/env.schema';
 import { closeDbClient, createDbClient } from '../db/client';
 import { seedDatabase } from '../db/seed';
 import { content_items } from '../db/schema/content.schema';
+import { media_assets, media_variants } from '../db/schema/media.schema';
 import { teacher_profiles, user_roles } from '../db/schema/identity.schema';
 import { categories } from '../db/schema/taxonomy.schema';
 import { routesOutsideV1Prefix } from '../http-routes-outside-v1';
 import { ApiExceptionFilter } from '../http/api-exception.filter';
 import { MEDIA_PROCESS_QUEUE } from '../media/media-process.constants';
+import { mediaVariantObjectKey } from '../media/media.constants';
 import {
   isContainerRuntimeAvailable,
   startInfraTestContainers,
@@ -100,6 +103,45 @@ describe('Content public reads HTTP (Testcontainers)', () => {
       .set('Authorization', `Bearer ${moderatorToken}`);
 
     return contentId;
+  }
+
+  async function insertCoverMediaAsset(options: {
+    ownerId: string;
+    status: 'ready' | 'pending';
+    includeThumbVariant?: boolean;
+  }): Promise<string> {
+    const mediaId = randomUUID();
+    const db = createDbClient(process.env['DATABASE_URL']!);
+    await db.db.insert(media_assets).values({
+      id: mediaId,
+      ownerId: options.ownerId,
+      objectKey: `objects/original/${mediaId}`,
+      mimeType: 'image/jpeg',
+      byteSize: 2048,
+      status: options.status,
+      width: options.status === 'ready' ? 640 : null,
+      height: options.status === 'ready' ? 480 : null,
+      blurhash: options.status === 'ready' ? 'LKO2?U%2Tw=w]~RBVZRi};RPxuwH' : null,
+      checksum: options.status === 'ready' ? 'a'.repeat(64) : null,
+    });
+
+    if (options.status === 'ready') {
+      const labels = options.includeThumbVariant ? (['thumb', 'sm'] as const) : (['sm'] as const);
+      for (const label of labels) {
+        await db.db.insert(media_variants).values({
+          mediaId,
+          label,
+          format: 'jpeg',
+          objectKey: mediaVariantObjectKey(mediaId, label, 'jpeg'),
+          width: 320,
+          height: 240,
+          byteSize: 1024,
+        });
+      }
+    }
+
+    await closeDbClient(db);
+    return mediaId;
   }
 
   beforeAll(async () => {
@@ -246,6 +288,64 @@ describe('Content public reads HTTP (Testcontainers)', () => {
     expect(fallbackBody.translationFallback).toBe(true);
     expect(fallbackBody.locale).toBe('en');
     expect(fallbackBody.bodyHtml).toContain('Public body');
+  });
+
+  it('includes cover on slug detail when cover media is ready; omits when pending', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+    }
+
+    const publicBase = validEnvFixture.S3_PUBLIC_BASE_URL;
+
+    const readyMediaId = await insertCoverMediaAsset({
+      ownerId: teacherId,
+      status: 'ready',
+      includeThumbVariant: true,
+    });
+    const readyContentId = await publishPost({ title: 'Ready cover', slug: 'ready-cover-post' });
+    const patchReady = await request(app.getHttpServer())
+      .patch(`/v1/content/${readyContentId}`)
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .send({ coverMediaId: readyMediaId });
+    expect(patchReady.status).toBe(200);
+
+    const readyDetail = await request(app.getHttpServer()).get('/v1/content/ready-cover-post');
+    expect(readyDetail.status).toBe(200);
+    const readyBody = contentDetailResponseSchema.parse(readyDetail.body);
+    expect(readyBody.coverMediaId).toBe(readyMediaId);
+    expect(readyBody.cover).toBeDefined();
+    expect(readyBody.cover?.blurhash).toBeTruthy();
+    expect(readyBody.cover?.variants.some((v) => v.label === 'thumb')).toBe(false);
+    expect(readyBody.cover?.variants).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          label: 'sm',
+          format: 'jpeg',
+          url: `${publicBase}/objects/variants/${readyMediaId}/sm.jpeg`,
+        }),
+      ]),
+    );
+
+    const pendingMediaId = await insertCoverMediaAsset({
+      ownerId: teacherId,
+      status: 'pending',
+    });
+    const pendingContentId = await publishPost({
+      title: 'Pending cover',
+      slug: 'pending-cover-post',
+    });
+    const linkDb = createDbClient(process.env['DATABASE_URL']!);
+    await linkDb.db
+      .update(content_items)
+      .set({ coverMediaId: pendingMediaId })
+      .where(eq(content_items.id, pendingContentId));
+    await closeDbClient(linkDb);
+
+    const pendingDetail = await request(app.getHttpServer()).get('/v1/content/pending-cover-post');
+    expect(pendingDetail.status).toBe(200);
+    const pendingBody = contentDetailResponseSchema.parse(pendingDetail.body);
+    expect(pendingBody.coverMediaId).toBe(pendingMediaId);
+    expect(pendingBody.cover).toBeUndefined();
   });
 
   it('increments view_count asynchronously', async (context) => {

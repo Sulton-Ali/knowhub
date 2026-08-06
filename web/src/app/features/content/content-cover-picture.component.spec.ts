@@ -47,4 +47,26 @@ describe('ContentCoverPictureComponent', () => {
     const img = fixture.nativeElement.querySelector('img');
     expect(img?.getAttribute('src')).toBe('https://cdn.example/sm.jpeg');
   });
+
+  it('resets loaded state when the cover input changes', async () => {
+    await TestBed.configureTestingModule({
+      imports: [ContentCoverPictureComponent],
+      providers: [provideZonelessChangeDetection()],
+    }).compileComponents();
+    await TestBed.inject(ApplicationInitStatus).donePromise;
+
+    const fixture = TestBed.createComponent(ContentCoverPictureComponent);
+    fixture.componentRef.setInput('cover', cover);
+    fixture.detectChanges();
+    fixture.componentInstance.onImageLoad();
+    expect(fixture.componentInstance.imageLoaded()).toBe(true);
+
+    const otherCover: ContentPublicCover = {
+      ...cover,
+      variants: [{ label: 'md', format: 'jpeg', url: 'https://cdn.example/md.jpeg' }],
+    };
+    fixture.componentRef.setInput('cover', otherCover);
+    fixture.detectChanges();
+    expect(fixture.componentInstance.imageLoaded()).toBe(false);
+  });
 });
