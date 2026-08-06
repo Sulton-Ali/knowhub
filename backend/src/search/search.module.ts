@@ -11,6 +11,7 @@ import { SearchCircuitBreaker } from './search-circuit-breaker';
 import { SearchController } from './search.controller';
 import { SearchOutboxModule } from './search-outbox.module';
 import { SearchRepository } from './search.repository';
+import { SEARCH_PORT } from './search.port';
 import { SearchService } from './search.service';
 
 @Module({
@@ -26,6 +27,10 @@ import { SearchService } from './search.service';
     MeilisearchAdapter,
     PostgresFallbackAdapter,
     SearchCircuitBreaker,
+    {
+      provide: SEARCH_PORT,
+      useExisting: SearchCircuitBreaker,
+    },
     SearchService,
   ],
   exports: [MEILISEARCH_CLIENT, SearchOutboxModule],

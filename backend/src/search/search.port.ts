@@ -9,6 +9,8 @@ export type SearchPortQuery = {
   limit: number;
   offset: number;
   highlight: boolean;
+  /** Drives Postgres fallback access rules (public vs registered content). */
+  authenticated: boolean;
 };
 
 export type SearchPortHit = {

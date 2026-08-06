@@ -19,23 +19,31 @@ export class PostgresFallbackAdapter implements SearchPort {
       offset: 0,
     };
 
+    const includeLibrary =
+      query.type === 'library' ||
+      (query.type === undefined && query.tagId === undefined);
+
+    const fallbackShared = {
+      ...shared,
+      authenticated: query.authenticated,
+    };
+
     const contentPromise =
       query.type === undefined || query.type === 'content'
-        ? this.repository.searchContentFallback(shared)
+        ? this.repository.searchContentFallback(fallbackShared)
         : Promise.resolve([]);
-    const libraryPromise =
-      query.type === undefined || query.type === 'library'
-        ? this.repository.searchLibraryFallback(shared)
-        : Promise.resolve([]);
+    const libraryPromise = includeLibrary
+      ? this.repository.searchLibraryFallback(fallbackShared)
+      : Promise.resolve([]);
 
     const [contentHits, libraryHits, contentCount, libraryCount] = await Promise.all([
       contentPromise,
       libraryPromise,
       query.type === undefined || query.type === 'content'
-        ? this.repository.countContentFallback(shared)
+        ? this.repository.countContentFallback(fallbackShared)
         : Promise.resolve(0),
-      query.type === undefined || query.type === 'library'
-        ? this.repository.countLibraryFallback(shared)
+      includeLibrary
+        ? this.repository.countLibraryFallback(fallbackShared)
         : Promise.resolve(0),
     ]);
 

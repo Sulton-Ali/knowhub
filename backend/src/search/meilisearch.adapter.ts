@@ -19,6 +19,10 @@ function buildTagFilter(tagId: string): string {
   return `tagIds = "${escapeMeiliFilterValue(tagId)}"`;
 }
 
+function buildLocaleFilter(locale: string): string {
+  return `locale = "${escapeMeiliFilterValue(locale)}"`;
+}
+
 function combineFilters(parts: string[]): string | undefined {
   const filtered = parts.filter((part) => part.length > 0);
   if (filtered.length === 0) {
@@ -60,12 +64,17 @@ export class MeilisearchAdapter implements SearchPort {
       offset: number;
       filter?: string;
       attributesToHighlight?: string[];
+      showRankingScore: boolean;
     }[] = [];
 
-    const sharedFilters: string[] = [];
+    const sharedFilters: string[] = [buildLocaleFilter(query.locale)];
     if (query.categoryId !== undefined) {
       sharedFilters.push(buildCategoryFilter(query.categoryId));
     }
+
+    const includeLibrary =
+      query.type === 'library' ||
+      (query.type === undefined && query.tagId === undefined);
 
     const fetchCount = query.offset + query.limit;
 
@@ -80,17 +89,19 @@ export class MeilisearchAdapter implements SearchPort {
         limit: fetchCount,
         offset: 0,
         filter: combineFilters(contentFilters),
+        showRankingScore: true,
         ...(query.highlight ? { attributesToHighlight: ['title', 'summary'] } : {}),
       });
     }
 
-    if (query.type === undefined || query.type === 'library') {
+    if (includeLibrary) {
       queries.push({
         indexUid: meiliIndexUid(prefix, 'library'),
         q: query.q,
         limit: fetchCount,
         offset: 0,
         filter: combineFilters(sharedFilters),
+        showRankingScore: true,
         ...(query.highlight ? { attributesToHighlight: ['title'] } : {}),
       });
     }

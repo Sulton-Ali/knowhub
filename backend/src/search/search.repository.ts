@@ -42,6 +42,7 @@ export type FallbackSearchParams = {
   tagId?: string;
   limit: number;
   offset: number;
+  authenticated: boolean;
 };
 
 export type FallbackHit = {
@@ -178,7 +179,7 @@ export class SearchRepository {
     const filters: SQL[] = [
       eq(content_items.status, 'published'),
       isNull(content_items.deletedAt),
-      eq(content_items.accessLevel, 'public'),
+      this.contentAccessWhere(params.authenticated),
       eq(content_translations.locale, params.locale),
       sql`${content_translations.titleNorm} % ${term}`,
     ];
@@ -274,7 +275,7 @@ export class SearchRepository {
     const filters: SQL[] = [
       eq(content_items.status, 'published'),
       isNull(content_items.deletedAt),
-      eq(content_items.accessLevel, 'public'),
+      this.contentAccessWhere(params.authenticated),
       eq(content_translations.locale, params.locale),
       sql`${content_translations.titleNorm} % ${term}`,
     ];

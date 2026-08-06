@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 
 import {
   searchPaginationMetaSchema,
@@ -9,14 +9,18 @@ import {
 
 import { clampCursorLimit } from '../http/cursor-pagination';
 import { decodeSearchOffsetCursor, encodeSearchOffsetCursor } from './search-cursor';
-import { SearchCircuitBreaker } from './search-circuit-breaker';
+import {
+  SEARCH_PORT,
+  type SearchPort,
+  type SearchPortHit,
+  type SearchPortQuery,
+} from './search.port';
 import {
   collectContentKeys,
   collectLibraryKeys,
   isSearchHitVisible,
   mapHydratedSearchResults,
 } from './search-hydration';
-import type { SearchPortHit, SearchPortQuery } from './search.port';
 import { SearchRepository } from './search.repository';
 
 const MEILI_OVERFETCH_BATCH = 40;
@@ -25,7 +29,7 @@ const MEILI_OVERFETCH_MAX_ROUNDS = 8;
 @Injectable()
 export class SearchService {
   constructor(
-    private readonly searchPort: SearchCircuitBreaker,
+    @Inject(SEARCH_PORT) private readonly searchPort: SearchPort,
     private readonly repository: SearchRepository,
   ) {}
 
@@ -52,15 +56,17 @@ export class SearchService {
       }
     }
 
+    const authenticated = viewerUserId !== undefined;
+
     const baseQuery: Omit<SearchPortQuery, 'limit' | 'offset' | 'highlight'> = {
       q: query.q,
       locale,
       type: query.type,
       categoryId: query.categoryId,
       tagId,
+      authenticated,
     };
 
-    const authenticated = viewerUserId !== undefined;
     const { visibleHits, totalHits, degraded } = await this.collectVisibleHits({
       baseQuery,
       limit,
@@ -122,6 +128,20 @@ export class SearchService {
       totalHits = portResult.totalHits;
       degraded = portResult.degraded;
 
+      if (portResult.degraded) {
+        const paged = await this.searchPort.search({
+          ...options.baseQuery,
+          limit: options.limit + 1,
+          offset: options.offset,
+          highlight: false,
+        });
+        return {
+          visibleHits: paged.hits,
+          totalHits: paged.totalHits,
+          degraded: true,
+        };
+      }
+
       if (portResult.hits.length === 0) {
         break;
       }
@@ -143,7 +163,7 @@ export class SearchService {
 
       meiliOffset += portResult.hits.length;
 
-      if (portResult.degraded || portResult.hits.length < MEILI_OVERFETCH_BATCH) {
+      if (portResult.hits.length < MEILI_OVERFETCH_BATCH) {
         break;
       }
     }

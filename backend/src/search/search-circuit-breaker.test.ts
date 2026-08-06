@@ -14,6 +14,7 @@ function baseQuery(): SearchPortQuery {
     limit: 10,
     offset: 0,
     highlight: true,
+    authenticated: false,
   };
 }
 
