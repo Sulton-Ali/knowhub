@@ -12,6 +12,10 @@ export default tseslint.config(
       '**/.angular/**',
       '**/coverage/**',
       'pnpm-lock.yaml',
+      // Parallel agent worktrees (also in .gitignore). Without these, `eslint .`
+      // on main sees every worktree as another TSConfig root and fails parse.
+      '.worktrees/**',
+      '.claude/worktrees/**',
     ],
   },
   eslint.configs.recommended,
