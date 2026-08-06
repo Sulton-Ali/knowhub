@@ -1,3 +1,5 @@
+import { Readable } from 'node:stream';
+
 import { Injectable } from '@nestjs/common';
 import ExcelJS from 'exceljs';
 
@@ -162,93 +164,76 @@ export class QuestionBankImportService {
   private async parseUpload(file: UploadedImportFile): Promise<ImportSheetRow[]> {
     const name = file.originalname.toLowerCase();
     if (name.endsWith('.csv')) {
-      return this.parseCsv(file.buffer);
+      return loadImportRowsFromCsvBuffer(file.buffer);
     }
-    return this.parseXlsx(file.buffer);
-  }
-
-  private async parseXlsx(buffer: Buffer): Promise<ImportSheetRow[]> {
-    const workbook = new ExcelJS.Workbook();
-    try {
-      await workbook.xlsx.load(buffer as unknown as ExcelJS.Buffer);
-    } catch {
-      throwAssessmentDomainError(ErrorCode.VALIDATION_FAILED, {
-        fields: [{ path: 'file', code: 'INVALID_FORMAT' }],
-      });
-    }
-    const sheet = workbook.worksheets[0];
-    if (sheet === undefined) {
-      return [];
-    }
-    const headerRow = sheet.getRow(1);
-    const headerValues: string[] = [];
-    headerRow.eachCell({ includeEmpty: true }, (cell, colNumber) => {
-      headerValues[colNumber - 1] = cell.text ?? '';
-    });
-    const headerMapping = mapHeaderRow(headerValues);
-    const rows: ImportSheetRow[] = [];
-    sheet.eachRow({ includeEmpty: false }, (row, rowNumber) => {
-      if (rowNumber === 1) {
-        return;
-      }
-      const values: string[] = [];
-      row.eachCell({ includeEmpty: true }, (cell, colNumber) => {
-        values[colNumber - 1] = cell.text ?? '';
-      });
-      const built = buildRowFromValues(rowNumber, values, headerMapping);
-      if (built !== undefined) {
-        rows.push(built);
-      }
-    });
-    return rows;
-  }
-
-  private parseCsv(buffer: Buffer): ImportSheetRow[] {
-    const text = buffer.toString('utf8').replace(/^\uFEFF/, '');
-    const lines = splitCsvLines(text);
-    if (lines.length === 0) {
-      return [];
-    }
-    const headerFields = parseCsvRecord(lines[0] ?? '');
-    const headerMapping = mapHeaderRow(headerFields);
-    const rows: ImportSheetRow[] = [];
-    for (let i = 1; i < lines.length; i++) {
-      const fields = parseCsvRecord(lines[i] ?? '');
-      const built = buildRowFromValues(i + 1, fields, headerMapping);
-      if (built !== undefined) {
-        rows.push(built);
-      }
-    }
-    return rows;
+    return loadImportRowsFromXlsxBuffer(file.buffer);
   }
 }
 
-function splitCsvLines(text: string): string[] {
-  return text.split(/\r?\n/).filter((line) => line.trim().length > 0);
+function trimCsvCell(value: unknown): string {
+  if (value === null || value === undefined || value === '') {
+    return '';
+  }
+  return String(value).trim();
 }
 
-function parseCsvRecord(line: string): string[] {
-  const fields: string[] = [];
-  let current = '';
-  let inQuotes = false;
-  for (let i = 0; i < line.length; i++) {
-    const char = line[i]!;
-    if (char === '"') {
-      if (inQuotes && line[i + 1] === '"') {
-        current += '"';
-        i += 1;
-      } else {
-        inQuotes = !inQuotes;
-      }
-      continue;
+export function loadImportRowsFromWorksheet(sheet: ExcelJS.Worksheet): ImportSheetRow[] {
+  const headerRow = sheet.getRow(1);
+  const headerValues: string[] = [];
+  headerRow.eachCell({ includeEmpty: true }, (cell, colNumber) => {
+    headerValues[colNumber - 1] = cell.text ?? '';
+  });
+  const headerMapping = mapHeaderRow(headerValues);
+  const rows: ImportSheetRow[] = [];
+  sheet.eachRow({ includeEmpty: false }, (row, rowNumber) => {
+    if (rowNumber === 1) {
+      return;
     }
-    if (char === ',' && !inQuotes) {
-      fields.push(current);
-      current = '';
-      continue;
+    const values: string[] = [];
+    row.eachCell({ includeEmpty: true }, (cell, colNumber) => {
+      values[colNumber - 1] = cell.text ?? '';
+    });
+    const built = buildRowFromValues(rowNumber, values, headerMapping);
+    if (built !== undefined) {
+      rows.push(built);
     }
-    current += char;
+  });
+  return rows;
+}
+
+export async function loadImportRowsFromXlsxBuffer(buffer: Buffer): Promise<ImportSheetRow[]> {
+  const workbook = new ExcelJS.Workbook();
+  try {
+    await workbook.xlsx.load(buffer as unknown as ExcelJS.Buffer);
+  } catch {
+    throwAssessmentDomainError(ErrorCode.VALIDATION_FAILED, {
+      fields: [{ path: 'file', code: 'INVALID_FORMAT' }],
+    });
   }
-  fields.push(current);
-  return fields.map((field) => field.trim());
+  const sheet = workbook.worksheets[0];
+  if (sheet === undefined) {
+    return [];
+  }
+  return loadImportRowsFromWorksheet(sheet);
+}
+
+export async function loadImportRowsFromCsvBuffer(buffer: Buffer): Promise<ImportSheetRow[]> {
+  const text = buffer.toString('utf8').replace(/^\uFEFF/, '');
+  if (text.trim().length === 0) {
+    return [];
+  }
+  const workbook = new ExcelJS.Workbook();
+  const stream = Readable.from([text]);
+  let sheet: ExcelJS.Worksheet;
+  try {
+    sheet = await workbook.csv.read(stream, {
+      parserOptions: { headers: false },
+      map: trimCsvCell,
+    });
+  } catch {
+    throwAssessmentDomainError(ErrorCode.VALIDATION_FAILED, {
+      fields: [{ path: 'file', code: 'INVALID_FORMAT' }],
+    });
+  }
+  return loadImportRowsFromWorksheet(sheet);
 }

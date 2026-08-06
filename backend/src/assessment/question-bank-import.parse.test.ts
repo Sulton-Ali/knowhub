@@ -55,6 +55,19 @@ describe('validateAndBuildRow', () => {
     );
     expect(outcome).toEqual({ ok: false, code: 'INVALID_SHORT_ANSWER' });
   });
+
+  it('returns MISSING_OPTIONS when true_false has more than two options', () => {
+    const outcome = validateAndBuildRow(
+      row(7, {
+        type: 'true_false',
+        option_a: 'Yes',
+        option_b: 'No',
+        option_c: 'Maybe',
+        correct: 'true',
+      }),
+    );
+    expect(outcome).toEqual({ ok: false, code: 'MISSING_OPTIONS' });
+  });
 });
 
 describe('importRows', () => {

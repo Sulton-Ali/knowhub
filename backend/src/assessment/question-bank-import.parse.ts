@@ -1,4 +1,5 @@
 import {
+  createQuestionRequestSchema,
   DIFFICULTIES,
   LOCALE_CODES,
   MATCH_MODES,
@@ -225,7 +226,7 @@ function validateAndBuildRow(row: ImportSheetRow): RowOutcome {
   }
 
   if (type === 'true_false') {
-    if (optionTexts.length < 2) {
+    if (optionTexts.length !== 2) {
       return { ok: false, code: 'MISSING_OPTIONS' };
     }
     const correctRaw = cells.correct.trim().toLowerCase();
@@ -233,7 +234,7 @@ function validateAndBuildRow(row: ImportSheetRow): RowOutcome {
       return { ok: false, code: 'NO_CORRECT_OPTION' };
     }
     const correctIndex = correctRaw === 'true' ? 0 : 1;
-    const options = optionTexts.slice(0, 2).map((opt, index) => ({
+    const options = optionTexts.map((opt, index) => ({
       sortOrder: opt.sortOrder,
       isCorrect: index === correctIndex,
       translations: [{ locale, text: opt.text }],
@@ -313,8 +314,13 @@ export async function importRows(
       errors.push({ row: row.spreadsheetRow, code: outcome.code });
       continue;
     }
+    const parsed = createQuestionRequestSchema.safeParse(outcome.request);
+    if (!parsed.success) {
+      errors.push({ row: row.spreadsheetRow, code: 'MISSING_OPTIONS' });
+      continue;
+    }
     try {
-      await importRow(outcome.request);
+      await importRow(parsed.data);
       imported += 1;
     } catch {
       errors.push({ row: row.spreadsheetRow, code: 'INSERT_FAILED' });
