@@ -1,0 +1,393 @@
+import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
+import type { TestAuthoringItem } from '@knowhub/contracts';
+import { type I18nLocale } from '@knowhub/i18n';
+import { firstValueFrom } from 'rxjs';
+
+import { AssessmentAuthoringApiService } from '../../api/assessment-authoring-api.service';
+import { knowhubApiErrorCode } from '../../api/knowhub-api-error';
+import { TaxonomyApiService } from '../../api/taxonomy-api.service';
+
+const POOL_CACHE_PREFIX = 'knowhub:assessment-pool:';
+
+@Component({
+  selector: 'app-assessment-test-editor',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [RouterLink, ReactiveFormsModule, TranslocoPipe],
+  template: `
+    <header class="mb-6 flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <a routerLink="/author/assessment/tests" class="text-sm text-slate-600 hover:underline">
+          {{ 'assessmentEditor.backToTests' | transloco }}
+        </a>
+        <h1 class="text-2xl font-semibold">
+          {{
+            (isCreate() ? 'assessmentEditor.newTestTitle' : 'assessmentEditor.editTestTitle') | transloco
+          }}
+        </h1>
+      </div>
+      @if (!isCreate() && test()?.status === 'draft') {
+        <button
+          type="button"
+          class="rounded bg-slate-900 px-3 py-2 text-sm text-white disabled:opacity-50"
+          [disabled]="submitting()"
+          (click)="submitForReview()"
+        >
+          {{ 'assessmentEditor.submitTest' | transloco }}
+        </button>
+      }
+    </header>
+
+    @if (errorKey()) {
+      <p class="mb-4 rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900">
+        {{ errorKey()! | transloco }}
+      </p>
+    }
+
+    @if (isCreate()) {
+      <form class="max-w-lg space-y-4" [formGroup]="createForm" (ngSubmit)="createTest()">
+        <label class="block space-y-1">
+          <span class="text-sm font-medium">{{ 'assessmentEditor.fields.title' | transloco }}</span>
+          <input type="text" class="w-full rounded border border-slate-300 px-3 py-2" formControlName="title" />
+        </label>
+        <label class="block space-y-1">
+          <span class="text-sm font-medium">{{ 'assessmentEditor.category' | transloco }}</span>
+          <select class="w-full rounded border border-slate-300 px-3 py-2" formControlName="categoryId">
+            @for (cat of categories(); track cat.id) {
+              <option [value]="cat.id">{{ cat.name }}</option>
+            }
+          </select>
+        </label>
+        <button
+          type="submit"
+          class="rounded bg-slate-900 px-4 py-2 text-sm text-white disabled:opacity-50"
+          [disabled]="createForm.invalid || creating()"
+        >
+          {{ 'assessmentEditor.createTest' | transloco }}
+        </button>
+      </form>
+    } @else if (test()) {
+      <form class="mb-8 max-w-lg space-y-4" [formGroup]="configForm" (ngSubmit)="saveConfig()">
+        <label class="block space-y-1">
+          <span class="text-sm font-medium">{{ 'assessmentEditor.fields.sampleCount' | transloco }}</span>
+          <input type="number" min="1" class="w-full rounded border border-slate-300 px-3 py-2" formControlName="questionCount" />
+        </label>
+        <label class="block space-y-1">
+          <span class="text-sm font-medium">{{ 'assessmentEditor.fields.timeLimitMinutes' | transloco }}</span>
+          <input type="number" min="1" class="w-full rounded border border-slate-300 px-3 py-2" formControlName="timeLimitMinutes" />
+        </label>
+        <label class="block space-y-1">
+          <span class="text-sm font-medium">{{ 'assessmentEditor.fields.passScorePercent' | transloco }}</span>
+          <input type="number" min="1" max="100" class="w-full rounded border border-slate-300 px-3 py-2" formControlName="passScorePercent" />
+        </label>
+        <button
+          type="submit"
+          class="rounded border border-slate-300 px-4 py-2 text-sm disabled:opacity-50"
+          [disabled]="configSaving() || test()?.status !== 'draft'"
+        >
+          {{ 'assessmentEditor.saveConfig' | transloco }}
+        </button>
+      </form>
+
+      <section class="rounded-xl border border-slate-200 bg-white p-4">
+        <h2 class="mb-3 text-lg font-medium">{{ 'assessmentEditor.poolHeading' | transloco }}</h2>
+        <p class="mb-3 text-sm text-slate-600">
+          {{
+            'assessmentEditor.poolHint'
+              | transloco: { pool: selectedPoolIds().length, sample: test()!.questionCount }
+          }}
+        </p>
+        <label class="mb-3 block space-y-1">
+          <span class="text-sm font-medium">{{ 'assessmentEditor.pickBank' | transloco }}</span>
+          <select
+            class="w-full max-w-md rounded border border-slate-300 px-3 py-2"
+            [value]="activeBankId()"
+            (change)="onBankChange($event)"
+          >
+            @for (bank of banks(); track bank.id) {
+              <option [value]="bank.id">{{ bank.name }}</option>
+            }
+          </select>
+        </label>
+        @if (poolLoading()) {
+          <p class="text-slate-600">{{ 'content.loading' | transloco }}</p>
+        } @else {
+          <ul class="max-h-64 space-y-2 overflow-y-auto">
+            @for (q of bankQuestions(); track q.id) {
+              <li>
+                <label class="flex items-start gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    [checked]="selectedPoolIds().includes(q.id)"
+                    [disabled]="test()?.status !== 'draft'"
+                    (change)="togglePoolQuestion(q.id, $event)"
+                  />
+                  <span>{{ q.prompt }}</span>
+                </label>
+              </li>
+            }
+          </ul>
+        }
+        <button
+          type="button"
+          class="mt-4 rounded bg-slate-900 px-4 py-2 text-sm text-white disabled:opacity-50"
+          [disabled]="poolSaving() || test()?.status !== 'draft'"
+          (click)="savePool()"
+        >
+          {{ 'assessmentEditor.savePool' | transloco }}
+        </button>
+      </section>
+    } @else {
+      <p class="text-slate-600">{{ 'content.loading' | transloco }}</p>
+    }
+  `,
+})
+export class AssessmentTestEditorComponent {
+  private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
+  private readonly api = inject(AssessmentAuthoringApiService);
+  private readonly taxonomy = inject(TaxonomyApiService);
+  private readonly transloco = inject(TranslocoService);
+
+  readonly isCreate = signal(false);
+  readonly test = signal<TestAuthoringItem | null>(null);
+  readonly categories = signal<{ id: string; name: string }[]>([]);
+  readonly banks = signal<{ id: string; name: string }[]>([]);
+  readonly bankQuestions = signal<{ id: string; prompt: string }[]>([]);
+  readonly activeBankId = signal('');
+  readonly selectedPoolIds = signal<string[]>([]);
+  readonly loading = signal(true);
+  readonly poolLoading = signal(false);
+  readonly creating = signal(false);
+  readonly configSaving = signal(false);
+  readonly poolSaving = signal(false);
+  readonly submitting = signal(false);
+  readonly errorKey = signal<string | null>(null);
+
+  readonly createForm = new FormGroup({
+    title: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
+    categoryId: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
+  });
+
+  readonly configForm = new FormGroup({
+    questionCount: new FormControl(20, { nonNullable: true, validators: [Validators.min(1)] }),
+    timeLimitMinutes: new FormControl(30, { nonNullable: true, validators: [Validators.min(1)] }),
+    passScorePercent: new FormControl(70, {
+      nonNullable: true,
+      validators: [Validators.min(1), Validators.max(100)],
+    }),
+  });
+
+  constructor() {
+    void this.bootstrap();
+  }
+
+  private async bootstrap(): Promise<void> {
+    const testId = this.route.snapshot.paramMap.get('id');
+    this.isCreate.set(testId === null);
+
+    const locale = this.transloco.getActiveLang() as I18nLocale;
+    try {
+      const [cats, banksPage] = await Promise.all([
+        firstValueFrom(this.taxonomy.listCategories(locale)),
+        firstValueFrom(this.api.listBanks({ limit: 50 })),
+      ]);
+      this.categories.set(cats.data.map((row) => ({ id: row.id, name: row.name })));
+      this.banks.set(banksPage.data.map((row) => ({ id: row.id, name: row.name })));
+      if (cats.data[0]) {
+        this.createForm.controls.categoryId.setValue(cats.data[0].id);
+      }
+      if (banksPage.data[0]) {
+        this.activeBankId.set(banksPage.data[0].id);
+        await this.loadBankQuestions(banksPage.data[0].id);
+      }
+
+      if (this.isCreate()) {
+        this.loading.set(false);
+        return;
+      }
+
+      if (!testId) {
+        this.errorKey.set('errors.NOT_FOUND');
+        this.loading.set(false);
+        return;
+      }
+
+      const page = await firstValueFrom(this.api.listTests({ limit: 100 }));
+      const found = page.data.find((row) => row.id === testId);
+      if (!found) {
+        this.errorKey.set('errors.NOT_FOUND');
+        this.loading.set(false);
+        return;
+      }
+      this.test.set(found);
+      this.configForm.patchValue({
+        questionCount: found.questionCount,
+        timeLimitMinutes: found.timeLimitSeconds ? Math.round(found.timeLimitSeconds / 60) : 30,
+        passScorePercent: Number(found.passScorePercent),
+      });
+      this.selectedPoolIds.set(this.readPoolCache(testId));
+    } catch (error: unknown) {
+      this.errorKey.set(`errors.${knowhubApiErrorCode(error)}`);
+    } finally {
+      this.loading.set(false);
+    }
+  }
+
+  private readPoolCache(testId: string): string[] {
+    if (typeof sessionStorage === 'undefined') {
+      return [];
+    }
+    const raw = sessionStorage.getItem(`${POOL_CACHE_PREFIX}${testId}`);
+    if (!raw) {
+      return [];
+    }
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : [];
+    } catch {
+      return [];
+    }
+  }
+
+  private writePoolCache(testId: string, ids: string[]): void {
+    if (typeof sessionStorage === 'undefined') {
+      return;
+    }
+    sessionStorage.setItem(`${POOL_CACHE_PREFIX}${testId}`, JSON.stringify(ids));
+  }
+
+  async createTest(): Promise<void> {
+    if (this.createForm.invalid) {
+      return;
+    }
+    this.creating.set(true);
+    this.errorKey.set(null);
+    const value = this.createForm.getRawValue();
+    const slug = value.title
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '');
+    try {
+      const item = await firstValueFrom(
+        this.api.createTest({
+          categoryId: value.categoryId,
+          originalLocale: 'uz',
+          accessLevel: 'registered',
+          timeLimitSeconds: 30 * 60,
+          questionCount: 20,
+          passScorePercent: 70,
+          shuffleQuestions: true,
+          shuffleOptions: true,
+          revealAnswers: 'after_submit',
+          pointsReward: 10,
+          grantsCertificate: false,
+          translations: [{ locale: 'uz', title: value.title, slug: slug || 'test' }],
+        }),
+      );
+      await this.router.navigate(['/author/assessment/tests', item.id, 'edit']);
+    } catch (error: unknown) {
+      this.errorKey.set(`errors.${knowhubApiErrorCode(error)}`);
+    } finally {
+      this.creating.set(false);
+    }
+  }
+
+  async saveConfig(): Promise<void> {
+    const current = this.test();
+    if (!current || current.status !== 'draft') {
+      return;
+    }
+    this.configSaving.set(true);
+    this.errorKey.set(null);
+    const value = this.configForm.getRawValue();
+    try {
+      const updated = await firstValueFrom(
+        this.api.patchTest(current.id, {
+          questionCount: value.questionCount,
+          timeLimitSeconds: value.timeLimitMinutes * 60,
+          passScorePercent: value.passScorePercent,
+        }),
+      );
+      this.test.set(updated);
+    } catch (error: unknown) {
+      this.errorKey.set(`errors.${knowhubApiErrorCode(error)}`);
+    } finally {
+      this.configSaving.set(false);
+    }
+  }
+
+  async onBankChange(event: Event): Promise<void> {
+    const select = event.target as HTMLSelectElement;
+    const bankId = select.value;
+    this.activeBankId.set(bankId);
+    await this.loadBankQuestions(bankId);
+  }
+
+  private async loadBankQuestions(bankId: string): Promise<void> {
+    this.poolLoading.set(true);
+    try {
+      const page = await firstValueFrom(this.api.listBankQuestions(bankId, { limit: 200 }));
+      this.bankQuestions.set(
+        page.data.map((row) => ({
+          id: row.id,
+          prompt: row.translations[0]?.prompt ?? row.id,
+        })),
+      );
+    } catch (error: unknown) {
+      this.errorKey.set(`errors.${knowhubApiErrorCode(error)}`);
+    } finally {
+      this.poolLoading.set(false);
+    }
+  }
+
+  togglePoolQuestion(questionId: string, event: Event): void {
+    const checked = (event.target as HTMLInputElement).checked;
+    this.selectedPoolIds.update((ids) => {
+      if (checked) {
+        return ids.includes(questionId) ? ids : [...ids, questionId];
+      }
+      return ids.filter((id) => id !== questionId);
+    });
+  }
+
+  async savePool(): Promise<void> {
+    const current = this.test();
+    if (!current || current.status !== 'draft') {
+      return;
+    }
+    this.poolSaving.set(true);
+    this.errorKey.set(null);
+    try {
+      const detail = await firstValueFrom(
+        this.api.replaceTestPool(current.id, { questionIds: this.selectedPoolIds() }),
+      );
+      const ids = detail.pool.map((entry) => entry.questionId);
+      this.selectedPoolIds.set(ids);
+      this.writePoolCache(current.id, ids);
+    } catch (error: unknown) {
+      this.errorKey.set(`errors.${knowhubApiErrorCode(error)}`);
+    } finally {
+      this.poolSaving.set(false);
+    }
+  }
+
+  async submitForReview(): Promise<void> {
+    const current = this.test();
+    if (!current || current.status !== 'draft') {
+      return;
+    }
+    this.submitting.set(true);
+    this.errorKey.set(null);
+    try {
+      const updated = await firstValueFrom(this.api.submitTest(current.id));
+      this.test.set(updated);
+    } catch (error: unknown) {
+      this.errorKey.set(`errors.${knowhubApiErrorCode(error)}`);
+    } finally {
+      this.submitting.set(false);
+    }
+  }
+}
