@@ -1,5 +1,6 @@
 import { loadInfraEnvFiles } from '../config/infra-env';
 import { closeDbClient, createDbClient, type DbClient } from './client';
+import { seedSearchCorpus } from './seed-search-corpus';
 import { categories, category_translations } from './schema';
 
 /**
@@ -42,6 +43,7 @@ async function seedDefaultCategory(client: DbClient): Promise<void> {
 
 export async function seedDatabase(client: DbClient): Promise<void> {
   await seedDefaultCategory(client);
+  await seedSearchCorpus(client);
 }
 
 async function main(): Promise<void> {

@@ -48,6 +48,55 @@ pnpm --filter mobile start           # Expo — later phase; shell only until Ph
 | http://localhost:8025 | Mailpit — catch verify / reset email (no real mail in dev) |
 | http://localhost:9001 | MinIO console                                              |
 
+### Phase 3 search latency (seeded)
+
+Baseline wall-clock for `GET /v1/search` on the **local Compose** stack. Recorded so Phase 3
+Done-when can cite real numbers (not estimates).
+
+| Field | Value |
+| ----- | ----- |
+| **Measured** | 2026-08-06 (UTC+5), single developer laptop, Docker Compose via `pnpm dev:infra` |
+| **API** | `http://127.0.0.1:3000/v1/search` |
+| **Dataset** | `pnpm --filter backend db:seed` — **12** published `content` posts + **8** published `library` links (`seed-search-corpus` author). After `search.drain`, Meilisearch held **12** content + **8** library documents (`knowhub_content` / `knowhub_library` index UIDs with default prefix). |
+| **Query** | `q=matematik` (intentional typo; `Accept-Language: uz`) — normal mode returned **4** hits (Meilisearch fuzzy); degraded mode **1** hit (Postgres `pg_trgm` fallback). |
+| **Method** | **5** warmup requests (discarded), then **80** timed requests. **2.1 s** pause between requests to stay under the **`search` throttler (30/min**, `docs/05-API.md`). Each sample is full request wall time (client `fetch` → response body). **p50 / p95**: linear interpolation on sorted millisecond samples (`scripts/measure-search-latency.mjs`). |
+
+| Mode | p50 | p95 | Notes |
+| ---- | --- | --- | ----- |
+| **Normal** (Meilisearch up) | **20.4 ms** | **25.2 ms** | `meta.degraded: false`; highlights present |
+| **Degraded** (Meilisearch stopped) | **14.4 ms** | **17.6 ms** | `meta.degraded: true` confirmed before timing; `docker stop knowhub-meilisearch-1` |
+
+Degraded latency on this tiny corpus can be **lower** than Meilisearch — multi-index `multiSearch`
+plus hydration still dominates normal mode; trigram fallback on ~20 rows is cheap locally. Re-run
+after the corpus grows.
+
+**Reproduce**
+
+```bash
+pnpm dev:infra
+pnpm --filter backend db:migrate
+pnpm --filter backend db:seed
+pnpm --filter backend dev          # :3000 — bootstraps Meilisearch indexes
+pnpm --filter backend dev:worker   # drains search_outbox (wait until empty)
+
+# Confirm index ready (outbox depth 0, non-degraded hit)
+docker exec knowhub-postgres-1 psql -U knowhub -d knowhub -t -c 'SELECT count(*) FROM search_outbox;'
+curl -s 'http://127.0.0.1:3000/v1/search?q=matematik' -H 'Accept-Language: uz' | jq '.meta.degraded, (.data | length)'
+
+# Normal mode timing
+node scripts/measure-search-latency.mjs --q matematik
+
+# Degraded mode — stop Meili, do not restart API
+docker stop knowhub-meilisearch-1
+curl -s 'http://127.0.0.1:3000/v1/search?q=matematik' -H 'Accept-Language: uz' | jq '.meta.degraded'
+node scripts/measure-search-latency.mjs --q matematik --expect-degraded
+docker start knowhub-meilisearch-1
+```
+
+Optional: `--samples 50 --warmup 3 --delay-ms 2100` on slower hosts. The helper exits non-zero
+if `meta.degraded` does not match `--expect-degraded` or if HTTP ≠ 200 (including **429** when
+requests are too fast).
+
 ### What you can exercise after Phase 2
 
 - **Auth:** register → Mailpit verify → sign in; uz/ru/en switch; session survives refresh
