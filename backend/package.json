@@ -34,6 +34,7 @@
     "drizzle-orm": "0.45.2",
     "helmet": "8.3.0",
     "ioredis": "6.0.0",
+    "meilisearch": "0.60.0",
     "minio": "8.0.7",
     "nodemailer": "9.0.4",
     "pg": "8.22.0",

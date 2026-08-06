@@ -1,10 +1,28 @@
-import { Controller, Get } from '@nestjs/common';
-import { HealthCheck, HealthCheckService } from '@nestjs/terminus';
+import { Controller, Get, ServiceUnavailableException } from '@nestjs/common';
+import {
+  HealthCheck,
+  type HealthCheckResult,
+  HealthCheckService,
+  type HealthIndicatorResult,
+} from '@nestjs/terminus';
 
 import { Public } from '../auth/decorators/public.decorator';
+import { MeilisearchHealthIndicator } from './meilisearch.health-indicator';
 import { MinioHealthIndicator } from './minio.health-indicator';
 import { PostgresHealthIndicator } from './postgres.health-indicator';
 import { RedisHealthIndicator } from './redis.health-indicator';
+
+/**
+ * Folds the Meilisearch probe into `details` without letting it affect `status`,
+ * `info` or `error` — a Meilisearch outage degrades search, it never fails readiness
+ * (ADR-002, `03-ARCHITECTURE.md` § Degraded mode).
+ */
+function withMeilisearch(
+  result: HealthCheckResult,
+  meilisearch: HealthIndicatorResult,
+): HealthCheckResult {
+  return { ...result, details: { ...result.details, ...meilisearch } };
+}
 
 @Controller('health')
 export class HealthController {
@@ -13,6 +31,7 @@ export class HealthController {
     private readonly postgres: PostgresHealthIndicator,
     private readonly redis: RedisHealthIndicator,
     private readonly minio: MinioHealthIndicator,
+    private readonly meilisearch: MeilisearchHealthIndicator,
   ) {}
 
   @Public()
@@ -30,11 +49,23 @@ export class HealthController {
   @Public()
   @Get('ready')
   @HealthCheck()
-  ready() {
-    return this.health.check([
-      () => this.postgres.ping(),
-      () => this.redis.ping(),
-      () => this.minio.ping(),
-    ]);
+  async ready() {
+    const meilisearch = await this.meilisearch.ping();
+
+    try {
+      const result = await this.health.check([
+        () => this.postgres.ping(),
+        () => this.redis.ping(),
+        () => this.minio.ping(),
+      ]);
+      return withMeilisearch(result, meilisearch);
+    } catch (error) {
+      if (error instanceof ServiceUnavailableException) {
+        throw new ServiceUnavailableException(
+          withMeilisearch(error.getResponse() as HealthCheckResult, meilisearch),
+        );
+      }
+      throw error;
+    }
   }
 }

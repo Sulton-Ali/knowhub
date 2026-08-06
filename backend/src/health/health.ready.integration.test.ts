@@ -12,6 +12,7 @@ import {
   startInfraTestContainers,
   type StartedInfraTestContainers,
 } from '../testing/infra-containers';
+import { MeilisearchHealthIndicator } from './meilisearch.health-indicator';
 
 describe('GET /v1/health/ready (Testcontainers)', () => {
   let app: INestApplication | undefined;
@@ -59,5 +60,51 @@ describe('GET /v1/health/ready (Testcontainers)', () => {
       redis: { status: 'up' },
       minio: { status: 'up' },
     });
+    // `startInfraTestContainers()` also boots a real Meilisearch — confirms MEILI_URL works.
+    expect(response.body.details).toMatchObject({
+      meilisearch: { status: 'up' },
+    });
+  });
+
+  it('returns 200 with Meilisearch reported down (ADR-002 degraded mode)', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+
+    const { AppModule } = await import('../app.module');
+    const degradedModuleRef = await Test.createTestingModule({
+      imports: [AppModule],
+    })
+      .overrideModule(AppConfigModule)
+      .useModule(IntegrationConfigModule.register())
+      .overrideProvider(MeilisearchHealthIndicator)
+      .useValue({
+        ping: async () => ({
+          meilisearch: { status: 'down', message: 'meilisearch_unreachable' },
+        }),
+      })
+      .compile();
+
+    const degradedApp = degradedModuleRef.createNestApplication();
+    degradedApp.setGlobalPrefix('v1', { exclude: [...routesOutsideV1Prefix] });
+    await degradedApp.init();
+
+    try {
+      const response = await request(degradedApp.getHttpServer()).get('/v1/health/ready');
+
+      expect(response.status).toBe(200);
+      expect(response.body.status).toBe('ok');
+      expect(response.body.info).toMatchObject({
+        postgres: { status: 'up' },
+        redis: { status: 'up' },
+        minio: { status: 'up' },
+      });
+      expect(response.body.details).toMatchObject({
+        meilisearch: { status: 'down', message: 'meilisearch_unreachable' },
+      });
+    } finally {
+      await degradedApp.close();
+    }
   });
 });

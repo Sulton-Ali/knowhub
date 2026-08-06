@@ -11,6 +11,7 @@ import {
 export const infraContainerImages = {
   postgres: 'postgres:18.4-alpine',
   redis: 'redis:8.10-alpine',
+  meilisearch: 'getmeili/meilisearch:v1.52.0',
   minio: 'minio/minio:RELEASE.2025-09-07T16-13-09Z',
 } as const;
 
@@ -32,9 +33,15 @@ const minioCredentials = {
   password: 'knowhub-dev-secret',
 } as const;
 
+/** Matches `validEnvFixture.MEILI_MASTER_KEY` — no override needed, only the port is dynamic. */
+const meilisearchCredentials = {
+  masterKey: 'knowhub-dev-master-key-min-16-bytes',
+} as const;
+
 export type InfraContainerEnv = {
   DATABASE_URL: string;
   REDIS_URL: string;
+  MEILI_URL: string;
   S3_ENDPOINT: string;
   S3_ACCESS_KEY: string;
   S3_SECRET_KEY: string;
@@ -49,7 +56,7 @@ export type StartedInfraTestContainers = {
 };
 
 /**
- * Boots ephemeral Postgres, Redis and MinIO for integration tests.
+ * Boots ephemeral Postgres, Redis, Meilisearch and MinIO for integration tests.
  *
  * ```ts
  * import { validEnvFixture } from '../config/env.schema';
@@ -83,6 +90,15 @@ export async function startInfraTestContainers(): Promise<StartedInfraTestContai
     .withWaitStrategy(Wait.forListeningPorts())
     .start();
 
+  const meilisearchContainer = await new GenericContainer(infraContainerImages.meilisearch)
+    .withEnvironment({
+      MEILI_MASTER_KEY: meilisearchCredentials.masterKey,
+      MEILI_NO_ANALYTICS: 'true',
+    })
+    .withExposedPorts(7700)
+    .withWaitStrategy(Wait.forHttp('/health', 7700))
+    .start();
+
   const minioContainer = await new GenericContainer(infraContainerImages.minio)
     .withCommand(['server', '/data'])
     .withEnvironment({
@@ -93,16 +109,23 @@ export async function startInfraTestContainers(): Promise<StartedInfraTestContai
     .withWaitStrategy(Wait.forHttp('/minio/health/live', 9000))
     .start();
 
-  const containers: StartedTestContainer[] = [postgresContainer, redisContainer, minioContainer];
+  const containers: StartedTestContainer[] = [
+    postgresContainer,
+    redisContainer,
+    meilisearchContainer,
+    minioContainer,
+  ];
 
   const host = postgresContainer.getHost();
   const postgresPort = postgresContainer.getMappedPort(5432);
   const redisPort = redisContainer.getMappedPort(6379);
+  const meilisearchPort = meilisearchContainer.getMappedPort(7700);
   const minioPort = minioContainer.getMappedPort(9000);
 
   const env: InfraContainerEnv = {
     DATABASE_URL: `postgresql://${postgresCredentials.user}:${postgresCredentials.password}@${host}:${postgresPort}/${postgresCredentials.database}`,
     REDIS_URL: `redis://${host}:${redisPort}`,
+    MEILI_URL: `http://${host}:${meilisearchPort}`,
     S3_ENDPOINT: `http://${host}:${minioPort}`,
     S3_ACCESS_KEY: minioCredentials.user,
     S3_SECRET_KEY: minioCredentials.password,
