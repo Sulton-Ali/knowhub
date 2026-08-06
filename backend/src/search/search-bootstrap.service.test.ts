@@ -94,7 +94,7 @@ describe('ensureIndexWithSettings', () => {
       contentIndexSettings(),
     );
 
-    expect(client.createIndex).toHaveBeenCalledWith('knowhub_content');
+    expect(client.createIndex).toHaveBeenCalledWith('knowhub_content', { primaryKey: 'id' });
     expect(updated).toBe(true);
     expect(waitTask).toHaveBeenCalled();
   });

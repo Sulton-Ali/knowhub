@@ -1,0 +1,22 @@
+import { BullModule } from '@nestjs/bullmq';
+import { Module } from '@nestjs/common';
+
+import { SEARCH_DRAIN_QUEUE } from './search-drain.constants';
+import { SearchDrainModule } from './search-drain.module';
+import { SearchDrainProcessor } from './search-drain.processor';
+import { SearchDrainSchedulerService } from './search-drain-scheduler.service';
+import { SearchBootstrapService } from './search-bootstrap.service';
+import { SearchModule } from './search.module';
+
+/** Worker entrypoint only — bootstraps Meilisearch indexes and drains the search outbox. */
+@Module({
+  imports: [
+    SearchModule,
+    SearchDrainModule,
+    BullModule.registerQueue({
+      name: SEARCH_DRAIN_QUEUE,
+    }),
+  ],
+  providers: [SearchBootstrapService, SearchDrainProcessor, SearchDrainSchedulerService],
+})
+export class SearchWorkerModule {}

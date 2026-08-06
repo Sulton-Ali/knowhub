@@ -43,7 +43,7 @@ export async function ensureIndexWithSettings(
   } catch (error: unknown) {
     if (isIndexNotFound(error)) {
       try {
-        await client.createIndex(indexUid).waitTask();
+        await client.createIndex(indexUid, { primaryKey: 'id' }).waitTask();
       } catch (createError: unknown) {
         if (!isIndexAlreadyExists(createError)) {
           throw createError;
