@@ -85,11 +85,7 @@ export class QuestionBanksController {
         fields: zodErrorToValidationFields(parsed.error),
       });
     }
-    const question = await this.assessment.createQuestion(
-      req.knowHubUserId!,
-      bankId,
-      parsed.data,
-    );
+    const question = await this.assessment.createQuestion(req.knowHubUserId!, bankId, parsed.data);
     return questionAuthoringResponseSchema.parse(question);
   }
 
@@ -139,9 +135,7 @@ export class QuestionBanksController {
     @Req() req: Request,
     @Param('id', ParseUUIDPipe) bankId: string,
     @UploadedFile()
-    file:
-      | { buffer: Buffer; originalname: string; mimetype: string }
-      | undefined,
+    file: { buffer: Buffer; originalname: string; mimetype: string } | undefined,
   ) {
     const report = await this.questionImport.importQuestions(
       req.knowHubUserId!,

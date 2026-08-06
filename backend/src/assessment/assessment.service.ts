@@ -169,8 +169,7 @@ function mergedTestConfig(
   certificateTemplateId: string | null;
 } {
   return {
-    passScorePercent:
-      patch.passScorePercent ?? parsePassScorePercent(row.passScorePercent),
+    passScorePercent: patch.passScorePercent ?? parsePassScorePercent(row.passScorePercent),
     timeLimitSeconds:
       patch.timeLimitSeconds !== undefined ? patch.timeLimitSeconds : row.timeLimitSeconds,
     availableFrom:
@@ -471,11 +470,7 @@ export class AssessmentService {
       );
     }
 
-    if (
-      body.difficulty !== undefined ||
-      body.points !== undefined ||
-      body.isActive !== undefined
-    ) {
+    if (body.difficulty !== undefined || body.points !== undefined || body.isActive !== undefined) {
       await this.repository.updateQuestionFields(questionId, {
         difficulty: body.difficulty,
         points: body.points,
@@ -623,9 +618,7 @@ export class AssessmentService {
     const translationRows = await this.repository.listTestTranslationsForTestIds(testIds);
     const translationsByTest = groupByTestId(translationRows);
 
-    const items = rows.map((row) =>
-      mapTestItem(row, translationsByTest.get(row.id) ?? []),
-    );
+    const items = rows.map((row) => mapTestItem(row, translationsByTest.get(row.id) ?? []));
 
     return buildCursorPage({
       items,
@@ -647,9 +640,7 @@ export class AssessmentService {
     if (body.translations !== undefined) {
       for (const patch of body.translations) {
         if (patch.slug !== undefined) {
-          if (
-            await this.repository.isTestSlugTaken(patch.locale, patch.slug, testId)
-          ) {
+          if (await this.repository.isTestSlugTaken(patch.locale, patch.slug, testId)) {
             throwAssessmentDomainError(ErrorCode.SLUG_TAKEN);
           }
         }
@@ -697,9 +688,7 @@ export class AssessmentService {
           body.translations.map((patch) => ({
             locale: patch.locale,
             title: patch.title,
-            slug:
-              patch.slug ??
-              (patch.title !== undefined ? generateSlug(patch.title) : undefined),
+            slug: patch.slug ?? (patch.title !== undefined ? generateSlug(patch.title) : undefined),
             description: patch.description,
             instructions: patch.instructions,
           })),
@@ -821,9 +810,7 @@ export class AssessmentService {
   }
 
   private async loadAuthoringResponse(row: QuestionRow): Promise<QuestionAuthoringResponse> {
-    const translationRows = await this.repository.listAuthoringTranslationsForQuestionIds([
-      row.id,
-    ]);
+    const translationRows = await this.repository.listAuthoringTranslationsForQuestionIds([row.id]);
     const optionRows = await this.repository.listOptionsForQuestionIds([row.id]);
     const optionIds = optionRows.map((opt) => opt.id);
     const optionTranslationRows =
@@ -878,7 +865,8 @@ export class AssessmentService {
         })),
       shortAnswerKeys: keys.map((entry) => ({
         id: entry.id,
-        matchMode: entry.matchMode as QuestionAuthoringResponse['shortAnswerKeys'][number]['matchMode'],
+        matchMode:
+          entry.matchMode as QuestionAuthoringResponse['shortAnswerKeys'][number]['matchMode'],
         key: '',
       })),
     };
@@ -900,10 +888,7 @@ export class AssessmentService {
     submitted: { matchMode: string; key: string }[],
     insertedInOrder?: ShortAnswerKeyRow[],
   ): QuestionAuthoringResponse {
-    const idSource =
-      insertedInOrder !== undefined
-        ? insertedInOrder
-        : response.shortAnswerKeys;
+    const idSource = insertedInOrder !== undefined ? insertedInOrder : response.shortAnswerKeys;
     return {
       ...response,
       shortAnswerKeys: submitted.map((entry, index) => ({

@@ -16,57 +16,55 @@ import {
 } from './question-bank-import.parse';
 
 const TEMPLATE_FILENAME = 'question-import-template.xlsx';
-const XLSX_MIME =
-  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
-const TEMPLATE_EXAMPLE_ROWS: Record<(typeof QUESTION_IMPORT_TEMPLATE_COLUMNS)[number], string>[] =
-  [
-    {
-      type: 'single_choice',
-      difficulty: 'easy',
-      points: '1',
-      locale: 'en',
-      prompt: 'What is 2 + 2?',
-      explanation: 'Basic arithmetic',
-      option_a: '3',
-      option_b: '4',
-      option_c: '5',
-      option_d: '',
-      correct: 'b',
-      short_answer: '',
-      match_mode: '',
-    },
-    {
-      type: 'true_false',
-      difficulty: 'medium',
-      points: '2',
-      locale: 'uz',
-      prompt: 'Yer yumaloq',
-      explanation: '',
-      option_a: 'Ha',
-      option_b: "Yo'q",
-      option_c: '',
-      option_d: '',
-      correct: 'true',
-      short_answer: '',
-      match_mode: '',
-    },
-    {
-      type: 'short_answer',
-      difficulty: 'hard',
-      points: '3',
-      locale: 'ru',
-      prompt: 'Столица Узбекистана',
-      explanation: '',
-      option_a: '',
-      option_b: '',
-      option_c: '',
-      option_d: '',
-      correct: '',
-      short_answer: 'Tashkent',
-      match_mode: 'contains',
-    },
-  ];
+const TEMPLATE_EXAMPLE_ROWS: Record<(typeof QUESTION_IMPORT_TEMPLATE_COLUMNS)[number], string>[] = [
+  {
+    type: 'single_choice',
+    difficulty: 'easy',
+    points: '1',
+    locale: 'en',
+    prompt: 'What is 2 + 2?',
+    explanation: 'Basic arithmetic',
+    option_a: '3',
+    option_b: '4',
+    option_c: '5',
+    option_d: '',
+    correct: 'b',
+    short_answer: '',
+    match_mode: '',
+  },
+  {
+    type: 'true_false',
+    difficulty: 'medium',
+    points: '2',
+    locale: 'uz',
+    prompt: 'Yer yumaloq',
+    explanation: '',
+    option_a: 'Ha',
+    option_b: "Yo'q",
+    option_c: '',
+    option_d: '',
+    correct: 'true',
+    short_answer: '',
+    match_mode: '',
+  },
+  {
+    type: 'short_answer',
+    difficulty: 'hard',
+    points: '3',
+    locale: 'ru',
+    prompt: 'Столица Узбекистана',
+    explanation: '',
+    option_a: '',
+    option_b: '',
+    option_c: '',
+    option_d: '',
+    correct: '',
+    short_answer: 'Tashkent',
+    match_mode: 'contains',
+  },
+];
 
 function assertUploadFile(file: UploadedImportFile | undefined): UploadedImportFile {
   if (file === undefined) {

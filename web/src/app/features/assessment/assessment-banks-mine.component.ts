@@ -31,14 +31,25 @@ import { TaxonomyApiService } from '../../api/taxonomy-api.service';
           {{ createErrorKey()! | transloco }}
         </p>
       }
-      <form class="flex flex-wrap items-end gap-3" [formGroup]="createForm" (ngSubmit)="createBank()">
+      <form
+        class="flex flex-wrap items-end gap-3"
+        [formGroup]="createForm"
+        (ngSubmit)="createBank()"
+      >
         <label class="block min-w-[12rem] flex-1 space-y-1">
           <span class="text-sm font-medium">{{ 'assessmentEditor.bankName' | transloco }}</span>
-          <input type="text" class="w-full rounded border border-slate-300 px-3 py-2" formControlName="name" />
+          <input
+            type="text"
+            class="w-full rounded border border-slate-300 px-3 py-2"
+            formControlName="name"
+          />
         </label>
         <label class="block min-w-[12rem] space-y-1">
           <span class="text-sm font-medium">{{ 'assessmentEditor.category' | transloco }}</span>
-          <select class="w-full rounded border border-slate-300 px-3 py-2" formControlName="categoryId">
+          <select
+            class="w-full rounded border border-slate-300 px-3 py-2"
+            formControlName="categoryId"
+          >
             @for (cat of categories(); track cat.id) {
               <option [value]="cat.id">{{ cat.name }}</option>
             }

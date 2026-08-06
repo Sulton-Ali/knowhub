@@ -42,7 +42,9 @@ export class AssessmentAuthoringApiService {
   private readonly http = inject(HttpClient);
   private readonly apiBase = inject(KNOWHUB_API_BASE_URL);
 
-  listBanks(query: QuestionBanksListQuery = {}): Observable<ReturnType<typeof parseQuestionBanksListResponse>> {
+  listBanks(
+    query: QuestionBanksListQuery = {},
+  ): Observable<ReturnType<typeof parseQuestionBanksListResponse>> {
     let params = new HttpParams();
     if (query.limit !== undefined) {
       params = params.set('limit', String(query.limit));
@@ -76,7 +78,10 @@ export class AssessmentAuthoringApiService {
       .pipe(map((raw) => parseBankQuestionsListResponse(raw)));
   }
 
-  createQuestion(bankId: string, body: CreateQuestionRequest): Observable<QuestionAuthoringResponse> {
+  createQuestion(
+    bankId: string,
+    body: CreateQuestionRequest,
+  ): Observable<QuestionAuthoringResponse> {
     const parsed = createQuestionRequestSchema.parse(body);
     const url = `${this.apiBase}/v1/question-banks/${encodeURIComponent(bankId)}/questions`;
     return this.http
@@ -84,7 +89,10 @@ export class AssessmentAuthoringApiService {
       .pipe(map((raw) => parseQuestionAuthoringResponse(raw)));
   }
 
-  patchQuestion(questionId: string, body: PatchQuestionRequest): Observable<QuestionAuthoringResponse> {
+  patchQuestion(
+    questionId: string,
+    body: PatchQuestionRequest,
+  ): Observable<QuestionAuthoringResponse> {
     const parsed = patchQuestionRequestSchema.parse(body);
     const url = `${this.apiBase}/v1/questions/${encodeURIComponent(questionId)}`;
     return this.http

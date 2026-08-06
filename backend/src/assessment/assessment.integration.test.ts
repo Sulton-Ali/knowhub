@@ -391,7 +391,9 @@ describe('Assessment authoring HTTP (Testcontainers)', () => {
       .set('Authorization', `Bearer ${teacherToken}`)
       .send({ options: choiceOptions(1) });
     expect(replaceOptions.status).toBe(200);
-    expect(replaceOptions.body.options.find((opt: { isCorrect: boolean }) => opt.isCorrect)?.sortOrder).toBe(1);
+    expect(
+      replaceOptions.body.options.find((opt: { isCorrect: boolean }) => opt.isCorrect)?.sortOrder,
+    ).toBe(1);
 
     const list = await request(app.getHttpServer())
       .get(`/v1/question-banks/${bankId}/questions`)
@@ -610,21 +612,7 @@ describe('Assessment authoring HTTP (Testcontainers)', () => {
       const spreadsheetRow = dataIndex + 1;
       if (badRows.has(spreadsheetRow)) {
         if (spreadsheetRow === 12) {
-          sheet.addRow([
-            '',
-            'medium',
-            '1',
-            'en',
-            'No type row',
-            '',
-            'A',
-            'B',
-            '',
-            '',
-            'a',
-            '',
-            '',
-          ]);
+          sheet.addRow(['', 'medium', '1', 'en', 'No type row', '', 'A', 'B', '', '', 'a', '', '']);
           continue;
         }
         if (spreadsheetRow === 25) {
@@ -645,21 +633,7 @@ describe('Assessment authoring HTTP (Testcontainers)', () => {
           ]);
           continue;
         }
-        sheet.addRow([
-          'single_choice',
-          'medium',
-          '1',
-          'en',
-          '',
-          '',
-          'A',
-          'B',
-          '',
-          '',
-          'a',
-          '',
-          '',
-        ]);
+        sheet.addRow(['single_choice', 'medium', '1', 'en', '', '', 'A', 'B', '', '', 'a', '', '']);
         continue;
       }
 

@@ -20,8 +20,10 @@ import { knowhubApiErrorCode } from '../../api/knowhub-api-error';
       </a>
       <h1 class="text-2xl font-semibold">
         {{
-          (mode() === 'create' ? 'assessmentEditor.newQuestionTitle' : 'assessmentEditor.editQuestionTitle')
-            | transloco
+          (mode() === 'create'
+            ? 'assessmentEditor.newQuestionTitle'
+            : 'assessmentEditor.editQuestionTitle'
+          ) | transloco
         }}
       </h1>
     </header>
@@ -49,10 +51,16 @@ import { knowhubApiErrorCode } from '../../api/knowhub-api-error';
     <form class="max-w-xl space-y-4" [formGroup]="form" (ngSubmit)="save()">
       <label class="block space-y-1">
         <span class="text-sm font-medium">{{ 'assessmentEditor.fields.prompt' | transloco }}</span>
-        <textarea rows="3" class="w-full rounded border border-slate-300 px-3 py-2" formControlName="prompt"></textarea>
+        <textarea
+          rows="3"
+          class="w-full rounded border border-slate-300 px-3 py-2"
+          formControlName="prompt"
+        ></textarea>
       </label>
       <label class="block space-y-1">
-        <span class="text-sm font-medium">{{ 'assessmentEditor.fields.explanation' | transloco }}</span>
+        <span class="text-sm font-medium">{{
+          'assessmentEditor.fields.explanation' | transloco
+        }}</span>
         <textarea
           rows="2"
           class="w-full rounded border border-slate-300 px-3 py-2"
@@ -62,14 +70,24 @@ import { knowhubApiErrorCode } from '../../api/knowhub-api-error';
 
       @if (mode() === 'create') {
         <fieldset class="space-y-2 rounded border border-slate-200 p-3">
-          <legend class="text-sm font-medium">{{ 'assessmentEditor.fields.options' | transloco }}</legend>
+          <legend class="text-sm font-medium">
+            {{ 'assessmentEditor.fields.options' | transloco }}
+          </legend>
           <label class="block space-y-1">
             <span class="text-sm">{{ 'assessmentEditor.optionA' | transloco }}</span>
-            <input type="text" class="w-full rounded border border-slate-300 px-3 py-2" formControlName="optionA" />
+            <input
+              type="text"
+              class="w-full rounded border border-slate-300 px-3 py-2"
+              formControlName="optionA"
+            />
           </label>
           <label class="block space-y-1">
             <span class="text-sm">{{ 'assessmentEditor.optionB' | transloco }}</span>
-            <input type="text" class="w-full rounded border border-slate-300 px-3 py-2" formControlName="optionB" />
+            <input
+              type="text"
+              class="w-full rounded border border-slate-300 px-3 py-2"
+              formControlName="optionB"
+            />
           </label>
           <label class="flex items-center gap-2 text-sm">
             <input type="radio" formControlName="correctOption" [value]="0" />
@@ -118,8 +136,7 @@ export class AssessmentQuestionEditorComponent {
   constructor() {
     const navigation = this.router.currentNavigation();
     const state = navigation?.extras.state as
-      | { questionListItem?: QuestionAuthoringListItem; bankId?: string }
-      | undefined;
+      { questionListItem?: QuestionAuthoringListItem; bankId?: string } | undefined;
 
     const bankFromRoute = this.route.snapshot.paramMap.get('bankId');
     const questionId = this.route.snapshot.paramMap.get('questionId');
