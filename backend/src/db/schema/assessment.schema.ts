@@ -102,9 +102,7 @@ export const short_answer_keys = pgTable(
     matchMode: text('match_mode').notNull().default('exact'),
     answerNorm: text('answer_norm').notNull(),
   },
-  (table) => [
-    check('valid_mode', sql`${table.matchMode} IN ('exact', 'contains', 'regex')`),
-  ],
+  (table) => [check('valid_mode', sql`${table.matchMode} IN ('exact', 'contains', 'regex')`)],
 );
 
 export const tests = pgTable(
