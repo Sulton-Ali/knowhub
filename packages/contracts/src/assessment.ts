@@ -49,6 +49,7 @@ export const IMPORT_ROW_ERROR_CODES = [
   'INVALID_DIFFICULTY',
   'INVALID_POINTS',
   'INVALID_LOCALE',
+  'INSERT_FAILED',
 ] as const;
 export const importRowErrorCodeSchema = z.enum(IMPORT_ROW_ERROR_CODES);
 export type ImportRowErrorCode = z.infer<typeof importRowErrorCodeSchema>;

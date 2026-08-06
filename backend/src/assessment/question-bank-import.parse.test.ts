@@ -77,4 +77,22 @@ describe('importRows', () => {
     });
     expect(imported).toHaveLength(2);
   });
+
+  it('records INSERT_FAILED and continues when persistence throws', async () => {
+    let call = 0;
+    const report = await importRows(
+      [row(2, { prompt: 'Q1' }), row(3, { prompt: 'Q2' }), row(4, { prompt: 'Q3' })],
+      async () => {
+        call += 1;
+        if (call === 2) {
+          throw new Error('db constraint');
+        }
+      },
+    );
+    expect(report).toEqual({
+      imported: 2,
+      failed: 1,
+      errors: [{ row: 3, code: 'INSERT_FAILED' }],
+    });
+  });
 });

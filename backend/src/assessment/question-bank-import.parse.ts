@@ -313,8 +313,12 @@ export async function importRows(
       errors.push({ row: row.spreadsheetRow, code: outcome.code });
       continue;
     }
-    await importRow(outcome.request);
-    imported += 1;
+    try {
+      await importRow(outcome.request);
+      imported += 1;
+    } catch {
+      errors.push({ row: row.spreadsheetRow, code: 'INSERT_FAILED' });
+    }
   }
 
   return {
