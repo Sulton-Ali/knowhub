@@ -1,9 +1,11 @@
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import {
+  contentAuthoringDetailResponseSchema,
   createContentRequestSchema,
   patchContentRequestSchema,
   upsertTranslationRequestSchema,
+  type ContentAuthoringDetailResponse,
   type CreateContentRequest,
   type PatchContentRequest,
   type UpsertTranslationRequest,
@@ -32,6 +34,13 @@ export class ContentAuthoringApiService {
     return this.http
       .post<unknown>(`${this.apiBase}/v1/content`, parsed, AUTH_HTTP)
       .pipe(map((raw) => parseContentAuthoringItem(raw)));
+  }
+
+  getById(contentId: string): Observable<ContentAuthoringDetailResponse> {
+    const url = `${this.apiBase}/v1/content/mine/${encodeURIComponent(contentId)}`;
+    return this.http
+      .get<unknown>(url, AUTH_HTTP)
+      .pipe(map((raw) => contentAuthoringDetailResponseSchema.parse(raw)));
   }
 
   listMine(query: ContentMineQuery = {}): Observable<ContentMineResponse> {

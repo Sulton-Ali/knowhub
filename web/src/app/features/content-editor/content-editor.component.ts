@@ -3,15 +3,20 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { TranslocoPipe } from '@jsverse/transloco';
-import { createContentRequestSchema, type ProseMirrorJson } from '@knowhub/contracts';
+import {
+  createContentRequestSchema,
+  type ContentAuthoringDetailResponse,
+  type ProseMirrorJson,
+} from '@knowhub/contracts';
 import { I18N_LOCALES, type I18nLocale } from '@knowhub/i18n';
 import { firstValueFrom } from 'rxjs';
 
 import { ContentAuthoringApiService } from '../../api/content-authoring-api.service';
-import type { ContentAuthoringItem } from '../../api/content-authoring.schemas';
 import { knowhubApiErrorCode } from '../../api/knowhub-api-error';
 import { createDebouncedAutosave } from './debounced-autosave';
+import { resolveLocaleEditorState } from './content-editor-locale-state';
 import { KnowhubRichTextEditorComponent } from './knowhub-rich-text-editor.component';
+import { stripRichTextJsonForAllowList } from './strip-rich-text-json';
 import {
   emptyBodyJson,
   readTranslationDraft,
@@ -38,7 +43,7 @@ type SaveState = 'idle' | 'pending' | 'saving' | 'saved' | 'error';
         <button
           type="button"
           class="rounded bg-slate-900 px-3 py-2 text-sm text-white disabled:opacity-50"
-          [disabled]="submitting() || item()?.status !== 'draft'"
+          [disabled]="submitting() || detail()?.status !== 'draft'"
           (click)="submitForReview()"
         >
           {{ 'contentEditor.submit' | transloco }}
@@ -50,7 +55,7 @@ type SaveState = 'idle' | 'pending' | 'saving' | 'saved' | 'error';
       <p class="rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900">
         {{ loadErrorKey()! | transloco }}
       </p>
-    } @else if (item()) {
+    } @else if (detail()) {
       <div class="mb-4 flex gap-2 border-b border-slate-200">
         @for (loc of locales; track loc) {
           <button
@@ -112,9 +117,10 @@ export class ContentEditorComponent {
 
   readonly locales = I18N_LOCALES;
 
-  readonly item = signal<ContentAuthoringItem | null>(null);
+  readonly detail = signal<ContentAuthoringDetailResponse | null>(null);
   readonly activeLocale = signal<I18nLocale>('uz');
   readonly bodyJson = signal<ProseMirrorJson>(emptyBodyJson());
+  readonly canPersist = signal(false);
   readonly saveState = signal<SaveState>('idle');
   readonly loadErrorKey = signal<string | null>(null);
   readonly submitting = signal(false);
@@ -127,9 +133,7 @@ export class ContentEditorComponent {
 
   private contentId = '';
   private dirty = false;
-  private autosave = createDebouncedAutosave(1500, () => {
-    void this.persistActiveLocale();
-  });
+  private autosave = createDebouncedAutosave(1500, () => this.persistActiveLocale());
 
   constructor() {
     this.form.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
@@ -155,29 +159,32 @@ export class ContentEditorComponent {
   }
 
   onBodyChange(json: ProseMirrorJson): void {
-    this.bodyJson.set(json);
+    this.bodyJson.set(stripRichTextJsonForAllowList(json));
     this.markDirty();
   }
 
-  switchLocale(next: I18nLocale): void {
+  async switchLocale(next: I18nLocale): Promise<void> {
     if (next === this.activeLocale()) {
       return;
     }
-    this.autosave.flush();
+    await this.autosave.flush();
     this.flushDraftToCache();
     this.activeLocale.set(next);
-    this.loadLocaleFields();
+    this.applyLocaleEditorState();
   }
 
   async submitForReview(): Promise<void> {
     if (!this.contentId) {
       return;
     }
-    this.autosave.flush();
+    await this.autosave.flush();
     this.submitting.set(true);
     try {
       const updated = await firstValueFrom(this.api.submit(this.contentId));
-      this.item.set(updated);
+      const refreshed = await firstValueFrom(this.api.getById(this.contentId));
+      this.detail.set(refreshed);
+      this.canPersist.set(true);
+      void updated;
       this.saveState.set('saved');
     } catch (error) {
       this.loadErrorKey.set(`errors.${knowhubApiErrorCode(error)}`);
@@ -187,7 +194,7 @@ export class ContentEditorComponent {
   }
 
   private markDirty(): void {
-    if (this.item()?.status !== 'draft') {
+    if (this.detail()?.status !== 'draft' || !this.canPersist()) {
       return;
     }
     this.dirty = true;
@@ -211,42 +218,29 @@ export class ContentEditorComponent {
     };
   }
 
-  private loadLocaleFields(): void {
-    const item = this.item();
-    if (!item) {
-      return;
-    }
+  private applyLocaleEditorState(): void {
     const locale = this.activeLocale();
-    const summaryRow = item.translations.find((tr) => tr.locale === locale);
     const cached =
       typeof sessionStorage !== 'undefined'
         ? readTranslationDraft(sessionStorage, this.contentId, locale)
         : null;
-
-    if (cached) {
-      this.form.setValue(
-        { title: cached.title, slug: cached.slug, summary: cached.summary },
-        { emitEvent: false },
-      );
-      this.bodyJson.set(cached.bodyJson);
-      return;
-    }
-
+    const state = resolveLocaleEditorState({
+      detail: this.detail(),
+      locale,
+      sessionCache: cached,
+    });
     this.form.setValue(
-      {
-        title: summaryRow?.title ?? '',
-        slug: summaryRow?.slug ?? '',
-        summary: summaryRow?.summary ?? '',
-      },
+      { title: state.title, slug: state.slug, summary: state.summary },
       { emitEvent: false },
     );
-    this.bodyJson.set(emptyBodyJson());
+    this.bodyJson.set(state.bodyJson);
+    this.canPersist.set(state.canPersist);
     this.dirty = false;
     this.saveState.set('idle');
   }
 
   private async persistActiveLocale(): Promise<void> {
-    if (!this.dirty || !this.contentId || this.item()?.status !== 'draft') {
+    if (!this.dirty || !this.contentId || this.detail()?.status !== 'draft' || !this.canPersist()) {
       return;
     }
     const title = this.form.controls.title.value.trim();
@@ -256,10 +250,13 @@ export class ContentEditorComponent {
 
     this.saveState.set('saving');
     const locale = this.activeLocale();
-    const body: TranslationDraftSnapshot = this.snapshot();
+    const body: TranslationDraftSnapshot = {
+      ...this.snapshot(),
+      bodyJson: stripRichTextJsonForAllowList(this.snapshot().bodyJson),
+    };
 
     try {
-      const updated = await firstValueFrom(
+      await firstValueFrom(
         this.api.upsertTranslation(this.contentId, locale, {
           title,
           slug: body.slug.trim() || undefined,
@@ -267,7 +264,8 @@ export class ContentEditorComponent {
           bodyJson: body.bodyJson,
         }),
       );
-      this.item.set(updated);
+      const refreshed = await firstValueFrom(this.api.getById(this.contentId));
+      this.detail.set(refreshed);
       this.dirty = false;
       this.saveState.set('saved');
       if (typeof sessionStorage !== 'undefined') {
@@ -288,19 +286,14 @@ export class ContentEditorComponent {
     this.contentId = id;
 
     try {
-      const page = await firstValueFrom(this.api.listMine({ limit: 50 }));
-      const found = page.data.find((row) => row.id === id) ?? null;
-      if (!found) {
-        this.loadErrorKey.set('contentEditor.errors.notFound');
-        return;
-      }
-      if (found.status !== 'draft') {
+      const detail = await firstValueFrom(this.api.getById(id));
+      if (detail.status !== 'draft') {
         this.loadErrorKey.set('contentEditor.errors.notDraft');
         return;
       }
-      this.item.set(found);
-      this.activeLocale.set(found.originalLocale);
-      this.loadLocaleFields();
+      this.detail.set(detail);
+      this.activeLocale.set(detail.originalLocale);
+      this.applyLocaleEditorState();
     } catch (error) {
       this.loadErrorKey.set(`errors.${knowhubApiErrorCode(error)}`);
     }

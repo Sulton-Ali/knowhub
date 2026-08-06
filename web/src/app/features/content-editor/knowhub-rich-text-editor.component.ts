@@ -18,6 +18,7 @@ import { firstValueFrom } from 'rxjs';
 
 import { MediaApiService } from '../../api/media-api.service';
 import { assertExtensionsMatchAllowList, buildKnowhubTiptapExtensions } from './allow-list-parity';
+import { stripRichTextJsonForAllowList } from './strip-rich-text-json';
 import { uploadImageAndWaitReady } from './image-upload-orchestrator';
 
 @Component({
@@ -180,7 +181,8 @@ export class KnowhubRichTextEditorComponent {
         extensions,
         content: this.initialJson(),
         onUpdate: ({ editor }) => {
-          this.bodyJsonChange.emit(editor.getJSON() as ProseMirrorJson);
+          const json = editor.getJSON() as ProseMirrorJson;
+          this.bodyJsonChange.emit(stripRichTextJsonForAllowList(json));
         },
       });
       this.editorReady.set(true);
