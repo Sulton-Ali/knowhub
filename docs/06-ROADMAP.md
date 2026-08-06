@@ -149,11 +149,18 @@ handler. Search response time on the seeded dataset is measured and recorded in
 - [ ] `question_banks`, `questions` + translations, `question_options` + translations
 - [ ] `short_answer_keys` with `exact` / `contains` / `regex` modes
 - [ ] `tests` + translations, `test_questions` pool
+- [ ] `certificate_templates` stub — minimal table + system default seed so
+      `tests.certificate_template_id` and the `cert_needs_template` check can ship (PDF
+      layout and template admin stay Phase 6)
 - [ ] All test-config constraints enforced: pass score, time limit, window, attempts, certificate template
-- [ ] Publish validation — `422 POOL_TOO_SMALL`, `422 MISSING_TRANSLATION`
+- [ ] Test workflow — `POST /tests/{id}/submit` (`draft` → `in_review`) and
+      `POST /tests/{id}/publish` (`in_review` → `published`), mirroring content
+- [ ] Publish validation — `422 POOL_TOO_SMALL`, `422 MISSING_TRANSLATION` (on submit; re-check on publish)
 - [ ] CSV/XLSX bulk import with a per-row error report; downloadable template
 - [ ] `web/`: question bank manager, test builder, per-locale question editing
-- [ ] `GET /tests/{id}/analytics` — attempts, pass rate, per-question difficulty
+
+Meilisearch `tests` index: still deferred — no `search_outbox` wiring for tests in Phase
+4; add the index in a later batch once tables exist and public browse needs it.
 
 **Done when:** a teacher imports 50 questions from XLSX (with 3 deliberately malformed
 rows reported individually and the other 47 imported), assembles a test that samples 20
@@ -183,6 +190,7 @@ here as non-negotiable.
 - [ ] **Integration test: a submit past `deadline_at + grace` is rejected regardless of client-sent time**
 - [ ] **Integration test: two concurrent start requests produce exactly one attempt**
 - [ ] **Integration test: a replayed submit awards points exactly once**
+- [ ] `GET /tests/{id}/analytics` — attempts, pass rate, per-question difficulty (needs attempts)
 
 **Done when:** all four bolded tests pass in the gate (`pnpm verify`), a student can take a test end to end and
 see a per-question review, and killing the browser mid-attempt and reopening it restores
@@ -196,7 +204,8 @@ the identical paper with the correct remaining time.
 - [ ] `user_stats` cache + `scoring.rebuild` job that recomputes it from the ledger
 - [ ] `leaderboard_entries` materialisation job (global / category / teacher × 3 periods)
 - [ ] `badges` + translations; automatic rule evaluation; manual award by a teacher
-- [ ] `certificate_templates` with a system default
+- [ ] `certificate_templates` — PDF layout and admin beyond the Phase 4 stub (table +
+      system default seed land in Phase 4)
 - [ ] `certificates` with snapshot columns and Crockford base-32 code generation
 - [ ] `certificate.render` worker — pdf-lib + embedded QR, stored in MinIO
 - [ ] Signed 5-minute download URLs
