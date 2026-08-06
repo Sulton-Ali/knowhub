@@ -95,10 +95,7 @@ describe('content-public-cover', () => {
   });
 
   it('buildPublicCoverMap omits bundles with no variants', () => {
-    const map = buildPublicCoverMap(
-      [{ mediaId: MEDIA_ID, blurhash: null, variants: [] }],
-      BASE,
-    );
+    const map = buildPublicCoverMap([{ mediaId: MEDIA_ID, blurhash: null, variants: [] }], BASE);
     expect(map.size).toBe(0);
   });
 });

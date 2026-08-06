@@ -9,7 +9,11 @@ import {
 import { mediaVariantObjectKey } from '../media/media.constants';
 
 /** Responsive cover labels exposed on public content reads (excludes thumb). */
-export const PUBLIC_CONTENT_COVER_LABELS = ['sm', 'md', 'lg'] as const satisfies readonly MediaVariantLabel[];
+export const PUBLIC_CONTENT_COVER_LABELS = [
+  'sm',
+  'md',
+  'lg',
+] as const satisfies readonly MediaVariantLabel[];
 
 export function joinPublicObjectUrl(baseUrl: string, objectKey: string): string {
   const base = baseUrl.endsWith('/') ? baseUrl.slice(0, -1) : baseUrl;
@@ -103,12 +107,7 @@ export function buildPublicCoverMap(
 ): Map<string, ContentPublicCover> {
   const covers = new Map<string, ContentPublicCover>();
   for (const bundle of bundles) {
-    const cover = mapReadyCoverToPublic(
-      bundle.mediaId,
-      bundle.blurhash,
-      bundle.variants,
-      baseUrl,
-    );
+    const cover = mapReadyCoverToPublic(bundle.mediaId, bundle.blurhash, bundle.variants, baseUrl);
     if (cover !== undefined) {
       covers.set(bundle.mediaId, cover);
     }

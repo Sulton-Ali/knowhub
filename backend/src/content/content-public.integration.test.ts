@@ -302,12 +302,30 @@ describe('Content public reads HTTP (Testcontainers)', () => {
       status: 'ready',
       includeThumbVariant: true,
     });
-    const readyContentId = await publishPost({ title: 'Ready cover', slug: 'ready-cover-post' });
+    // Cover attach is draft-only (published re-edit is out of Phase 2 scope).
+    const readyDraft = await request(app.getHttpServer())
+      .post('/v1/content')
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .send({ type: 'post', categoryId, originalLocale: 'uz', accessLevel: 'public' });
+    expect(readyDraft.status).toBe(201);
+    const readyContentId = readyDraft.body.id as string;
+
     const patchReady = await request(app.getHttpServer())
       .patch(`/v1/content/${readyContentId}`)
       .set('Authorization', `Bearer ${teacherToken}`)
       .send({ coverMediaId: readyMediaId });
     expect(patchReady.status).toBe(200);
+
+    await request(app.getHttpServer())
+      .put(`/v1/content/${readyContentId}/translations/uz`)
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .send({ title: 'Ready cover', slug: 'ready-cover-post', bodyJson: VALID_DOC });
+    await request(app.getHttpServer())
+      .post(`/v1/content/${readyContentId}/submit`)
+      .set('Authorization', `Bearer ${teacherToken}`);
+    await request(app.getHttpServer())
+      .post(`/v1/content/${readyContentId}/publish`)
+      .set('Authorization', `Bearer ${moderatorToken}`);
 
     const readyDetail = await request(app.getHttpServer()).get('/v1/content/ready-cover-post');
     expect(readyDetail.status).toBe(200);

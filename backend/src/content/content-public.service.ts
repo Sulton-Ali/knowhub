@@ -29,10 +29,7 @@ import {
   type ContentTranslationRow,
 } from './content.repository';
 import type { ContentPublicListQuery } from './content.dto';
-import {
-  buildPublicCoverMap,
-  indexReadyCoverBundles,
-} from './content-public-cover';
+import { buildPublicCoverMap, indexReadyCoverBundles } from './content-public-cover';
 
 function toIso(value: Date | null): string | null {
   return value === null ? null : value.toISOString();
@@ -174,8 +171,7 @@ export class ContentPublicService {
       if (resolved === undefined) {
         continue;
       }
-      const cover =
-        row.coverMediaId !== null ? coversByMediaId.get(row.coverMediaId) : undefined;
+      const cover = row.coverMediaId !== null ? coversByMediaId.get(row.coverMediaId) : undefined;
       items.push(mapListItem(row, resolved, cover));
     }
     return items;

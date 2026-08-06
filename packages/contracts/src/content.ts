@@ -2,10 +2,7 @@ import { z } from 'zod';
 
 import { cursorPaginationMetaSchema } from './cursor-pagination.js';
 import { localeCodeSchema } from './locale.js';
-import {
-  mediaVariantFormatSchema,
-  mediaVariantLabelSchema,
-} from './media.js';
+import { mediaVariantFormatSchema, mediaVariantLabelSchema } from './media.js';
 
 /**
  * Content authoring and public-read shapes (docs/05-API.md § Content — public reads and

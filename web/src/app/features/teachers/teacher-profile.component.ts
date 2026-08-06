@@ -26,7 +26,13 @@ import { recoverLoadError } from '../content/load-stream';
 @Component({
   selector: 'app-teacher-profile',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, TranslocoPipe, DatePipe, TranslationFallbackBannerComponent, LangQueryParamsPipe],
+  imports: [
+    RouterLink,
+    TranslocoPipe,
+    DatePipe,
+    TranslationFallbackBannerComponent,
+    LangQueryParamsPipe,
+  ],
   template: `
     <nav class="mb-6 text-sm">
       <a

@@ -200,11 +200,11 @@ Optional on **`GET /content`** list items, **`GET /content/{slug}`** detail, and
 **`GET /teachers/{id}`** embeds the same list pagination and therefore the same optional
 `cover` on each content row.
 
-| Field      | Type     | Notes                                                                 |
-| ---------- | -------- | --------------------------------------------------------------------- |
-| `cover`    | object   | Omitted unless `coverMediaId` points at a **`ready`** asset with at least one **sm**, **md**, or **lg** variant |
-| `blurhash` | string?  | Placeholder hash from processing; `null` when not computed              |
-| `variants` | array    | `{ label, format, url }` — **sm** / **md** / **lg** only (no **thumb**) |
+| Field      | Type    | Notes                                                                                                           |
+| ---------- | ------- | --------------------------------------------------------------------------------------------------------------- |
+| `cover`    | object  | Omitted unless `coverMediaId` points at a **`ready`** asset with at least one **sm**, **md**, or **lg** variant |
+| `blurhash` | string? | Placeholder hash from processing; `null` when not computed                                                      |
+| `variants` | array   | `{ label, format, url }` — **sm** / **md** / **lg** only (no **thumb**)                                         |
 
 **Omission rules:** no `coverMediaId`; asset still **`pending`** or **`failed`**; or no
 qualifying variant rows after processing. Clients keep using existing placeholders when
