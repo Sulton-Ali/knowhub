@@ -168,25 +168,28 @@ describe('search.reindex (Testcontainers Postgres + Meilisearch)', () => {
     await libraryRepository.patchItemWithSearchOutbox(libraryRow, { status: 'published' }, []);
 
     const staleDocId = searchDocumentId(randomUUID(), 'uz');
-    await meili.index(contentIndexUid).addDocuments(
-      [
-        {
-          id: staleDocId,
-          locale: 'uz',
-          type: 'post',
-          categoryId,
-          tagIds: [],
-          authorId,
-          publishedAt: 0,
-          viewCount: 0,
-          title: 'Stale ghost document',
-          summary: '',
-          body: '',
-          tags: [],
-        },
-      ],
-      { primaryKey: 'id' },
-    ).waitTask();
+    await meili
+      .index(contentIndexUid)
+      .addDocuments(
+        [
+          {
+            id: staleDocId,
+            locale: 'uz',
+            type: 'post',
+            categoryId,
+            tagIds: [],
+            authorId,
+            publishedAt: 0,
+            viewCount: 0,
+            title: 'Stale ghost document',
+            summary: '',
+            body: '',
+            tags: [],
+          },
+        ],
+        { primaryKey: 'id' },
+      )
+      .waitTask();
 
     const uidsBefore = await listIndexUids();
     expect(uidsBefore).toContain(contentIndexUid);
@@ -238,25 +241,28 @@ describe('search.reindex (Testcontainers Postgres + Meilisearch)', () => {
 
     await meili.index(contentIndexUid).deleteAllDocuments().waitTask();
     const docId = searchDocumentId(contentId, 'uz');
-    await meili.index(contentIndexUid).addDocuments(
-      [
-        {
-          id: docId,
-          locale: 'uz',
-          type: 'post',
-          categoryId,
-          tagIds: [],
-          authorId,
-          publishedAt: Date.now(),
-          viewCount: 1,
-          title: 'Pre-swap live copy',
-          summary: 'unchanged',
-          body: 'unchanged body',
-          tags: [],
-        },
-      ],
-      { primaryKey: 'id' },
-    ).waitTask();
+    await meili
+      .index(contentIndexUid)
+      .addDocuments(
+        [
+          {
+            id: docId,
+            locale: 'uz',
+            type: 'post',
+            categoryId,
+            tagIds: [],
+            authorId,
+            publishedAt: Date.now(),
+            viewCount: 1,
+            title: 'Pre-swap live copy',
+            summary: 'unchanged',
+            body: 'unchanged body',
+            tags: [],
+          },
+        ],
+        { primaryKey: 'id' },
+      )
+      .waitTask();
 
     const service = createReindexService();
     service.setFailBeforeSwapForTests(true);
