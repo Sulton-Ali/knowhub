@@ -35,7 +35,10 @@ import { KNOWHUB_PUBLIC_ORIGIN } from '../../seo/public-origin';
 import { TranslationFallbackBannerComponent } from '../content/translation-fallback-banner.component';
 import { recoverLoadError } from '../content/load-stream';
 import { flattenActiveCategories } from '../search/search-query';
-import { libraryListQueryFromParamMap, LIBRARY_ITEM_TYPES as itemTypes } from './library-list-query';
+import {
+  libraryListQueryFromParamMap,
+  LIBRARY_ITEM_TYPES as itemTypes,
+} from './library-list-query';
 
 @Component({
   selector: 'app-library-list',
@@ -214,11 +217,7 @@ export class LibraryListComponent {
         this.categoryTree.set(response.data);
       });
 
-    combineLatest([
-      locale$,
-      langQuery$,
-      this.route.queryParamMap.pipe(distinctUntilChanged()),
-    ])
+    combineLatest([locale$, langQuery$, this.route.queryParamMap.pipe(distinctUntilChanged())])
       .pipe(
         tap(([uiLocale, langQuery, paramMap]) => {
           if (langQuery && langQuery !== this.transloco.getActiveLang()) {

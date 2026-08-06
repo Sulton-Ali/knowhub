@@ -10,10 +10,18 @@
           {{ 'common.appName' | transloco }}
         </a>
         <nav class="flex flex-wrap gap-4 text-sm font-medium text-slate-700">
-          <a routerLink="/content" [queryParams]="null | langQueryParams" class="hover:text-slate-900">
+          <a
+            routerLink="/content"
+            [queryParams]="null | langQueryParams"
+            class="hover:text-slate-900"
+          >
             {{ 'nav.content' | transloco }}
           </a>
-          <a routerLink="/search" [queryParams]="null | langQueryParams" class="hover:text-slate-900">
+          <a
+            routerLink="/search"
+            [queryParams]="null | langQueryParams"
+            class="hover:text-slate-900"
+          >
             {{ 'nav.search' | transloco }}
           </a>
           <a
@@ -23,7 +31,11 @@
           >
             {{ 'nav.categories' | transloco }}
           </a>
-          <a routerLink="/library" [queryParams]="null | langQueryParams" class="hover:text-slate-900">
+          <a
+            routerLink="/library"
+            [queryParams]="null | langQueryParams"
+            class="hover:text-slate-900"
+          >
             {{ 'nav.library' | transloco }}
           </a>
         </nav>

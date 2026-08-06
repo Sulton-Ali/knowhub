@@ -10,11 +10,7 @@ describe('App', () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [App],
-      providers: [
-        provideZonelessChangeDetection(),
-        provideRouter([]),
-        ...provideKnowhubI18n(),
-      ],
+      providers: [provideZonelessChangeDetection(), provideRouter([]), ...provideKnowhubI18n()],
     }).compileComponents();
     await TestBed.inject(ApplicationInitStatus).donePromise;
   });

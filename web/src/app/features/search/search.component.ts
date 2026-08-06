@@ -10,7 +10,13 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
-import type { CategoriesResponse, TagsResponse, CategoryTreeNode, SearchResult, Tag } from '@knowhub/contracts';
+import type {
+  CategoriesResponse,
+  TagsResponse,
+  CategoryTreeNode,
+  SearchResult,
+  Tag,
+} from '@knowhub/contracts';
 import { LIBRARY_ITEM_TYPES, SEARCH_KINDS } from '@knowhub/contracts';
 import { type I18nLocale } from '@knowhub/i18n';
 import {
@@ -43,7 +49,13 @@ import {
 @Component({
   selector: 'app-search',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, RouterLink, TranslocoPipe, LangQueryParamsPipe, SearchDegradedBannerComponent],
+  imports: [
+    FormsModule,
+    RouterLink,
+    TranslocoPipe,
+    LangQueryParamsPipe,
+    SearchDegradedBannerComponent,
+  ],
   template: `
     <header class="mb-8 space-y-2">
       <h1 class="text-3xl font-semibold tracking-tight">{{ 'search.title' | transloco }}</h1>
@@ -273,9 +285,7 @@ export class SearchComponent {
           const emptyCategories: CategoriesResponse = { data: [], meta: { hasMore: false } };
           const emptyTags: TagsResponse = { data: [], meta: { hasMore: false } };
           return combineLatest([
-            this.taxonomy
-              .listCategories(requestLocale)
-              .pipe(catchError(() => of(emptyCategories))),
+            this.taxonomy.listCategories(requestLocale).pipe(catchError(() => of(emptyCategories))),
             this.taxonomy.listTags(requestLocale).pipe(catchError(() => of(emptyTags))),
           ]);
         }),
@@ -286,11 +296,7 @@ export class SearchComponent {
         this.tags.set(tags.data);
       });
 
-    combineLatest([
-      locale$,
-      langQuery$,
-      this.route.queryParamMap.pipe(distinctUntilChanged()),
-    ])
+    combineLatest([locale$, langQuery$, this.route.queryParamMap.pipe(distinctUntilChanged())])
       .pipe(
         tap(([uiLocale, langQuery, paramMap]) => {
           if (langQuery && langQuery !== this.transloco.getActiveLang()) {

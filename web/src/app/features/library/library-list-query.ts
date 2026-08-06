@@ -1,5 +1,9 @@
 import type { ParamMap } from '@angular/router';
-import { LIBRARY_ITEM_TYPES, type LibraryItemType, type LibraryListQuery } from '@knowhub/contracts';
+import {
+  LIBRARY_ITEM_TYPES,
+  type LibraryItemType,
+  type LibraryListQuery,
+} from '@knowhub/contracts';
 
 import { optionalUuidQueryParam } from '../search/search-query';
 
