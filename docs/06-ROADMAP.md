@@ -116,9 +116,9 @@ rejected with `400`, not sanitised.
 - [ ] `search_outbox` table; services write outbox rows **inside the data transaction**
 - [ ] `search.drain` worker — `FOR UPDATE SKIP LOCKED`, batched, deletes only after
       `waitForTask` confirms
-- [ ] Meilisearch index bootstrap: `content`, `library`, `tests`, `paths`, `teachers`
-      with `searchableAttributes`, filterable and sortable settings from
-      `03-ARCHITECTURE.md` § Search
+- [ ] Meilisearch index bootstrap: `content` and `library` with `searchableAttributes`,
+      filterable and sortable settings from `03-ARCHITECTURE.md` § Search (`tests`,
+      `paths`, `teachers` deferred until those tables exist)
 - [ ] `search.reindex` job — rebuild into a new index, swap atomically
 - [ ] `SearchPort` + `MeilisearchAdapter` + `PostgresFallbackAdapter` (trigram, degraded)
 - [ ] Circuit breaker: Meilisearch unreachable → fallback, response flagged `degraded`
