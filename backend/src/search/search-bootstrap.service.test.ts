@@ -2,7 +2,12 @@ import { MeilisearchApiError } from 'meilisearch';
 import type { Meilisearch, Settings } from 'meilisearch';
 import { describe, expect, it, vi } from 'vitest';
 
-import { contentIndexSettings } from './index-settings';
+import {
+  contentIndexSettings,
+  libraryIndexSettings,
+  meiliIndexUid,
+  settingsForLogicalIndex,
+} from './index-settings';
 import { bootstrapPhase3SearchIndexes, ensureIndexWithSettings } from './search-bootstrap.service';
 
 function indexNotFoundError(): MeilisearchApiError {
@@ -110,17 +115,55 @@ describe('ensureIndexWithSettings', () => {
 
 describe('bootstrapPhase3SearchIndexes', () => {
   it('bootstraps content and library only', async () => {
+    const prefix = 'knowhub';
     const touched: string[] = [];
+    const updateCalls: Array<{ uid: string; settings: Settings }> = [];
     const client = createMockClient({
       getRawIndex: async (uid) => {
         touched.push(uid);
         return { uid };
       },
-      getSettings: async () => contentIndexSettings(),
+      getSettings: async (uid) => {
+        if (uid === meiliIndexUid(prefix, 'content')) {
+          return contentIndexSettings();
+        }
+        if (uid === meiliIndexUid(prefix, 'library')) {
+          return libraryIndexSettings();
+        }
+        return {};
+      },
+      updateSettings: (uid, settings) => {
+        updateCalls.push({ uid, settings });
+        return { waitTask: vi.fn(async () => undefined) };
+      },
     });
 
-    await bootstrapPhase3SearchIndexes(client, 'knowhub');
+    await bootstrapPhase3SearchIndexes(client, prefix);
 
-    expect(touched).toEqual(['knowhub_content', 'knowhub_library']);
+    expect(touched).toEqual([
+      meiliIndexUid(prefix, 'content'),
+      meiliIndexUid(prefix, 'library'),
+    ]);
+    expect(updateCalls).toEqual([]);
+  });
+
+  it('is idempotent when each index already has matching settings', async () => {
+    const prefix = 'knowhub';
+    const client = createMockClient({
+      getSettings: async (uid) => {
+        if (uid === meiliIndexUid(prefix, 'content')) {
+          return settingsForLogicalIndex('content');
+        }
+        if (uid === meiliIndexUid(prefix, 'library')) {
+          return settingsForLogicalIndex('library');
+        }
+        return {};
+      },
+    });
+
+    await bootstrapPhase3SearchIndexes(client, prefix);
+
+    expect(client.index(meiliIndexUid(prefix, 'content')).updateSettings).not.toHaveBeenCalled();
+    expect(client.index(meiliIndexUid(prefix, 'library')).updateSettings).not.toHaveBeenCalled();
   });
 });

@@ -3,10 +3,7 @@ import { ConfigService } from '@nestjs/config';
 
 import type { Env } from '../config/env.schema';
 import { MEILISEARCH_CLIENT } from './meilisearch.client';
-import {
-  meilisearchClientFactory,
-  SearchBootstrapService,
-} from './search-bootstrap.service';
+import { meilisearchClientFactory, SearchBootstrapService } from './search-bootstrap.service';
 
 @Module({
   providers: [
@@ -15,7 +12,6 @@ import {
       inject: [ConfigService],
       useFactory: (config: ConfigService<Env, true>) => meilisearchClientFactory(config),
     },
-    SearchBootstrapService,
   ],
   exports: [MEILISEARCH_CLIENT],
 })
@@ -24,5 +20,6 @@ export class SearchModule {}
 /** Worker entrypoint only — bootstraps Meilisearch indexes on process start. */
 @Module({
   imports: [SearchModule],
+  providers: [SearchBootstrapService],
 })
 export class SearchWorkerModule {}
