@@ -71,7 +71,7 @@ describe('createQuestionRequestSchema', () => {
     const parsed = createQuestionRequestSchema.safeParse({
       type: 'short_answer',
       translations: [{ locale: 'ru', prompt: 'Ответ?' }],
-      shortAnswerKeys: [{ answer: '42' }],
+      shortAnswerKeys: [{ key: '42' }],
     });
     expect(parsed.success).toBe(true);
     expect(parsed.data?.type).toBe('short_answer');
@@ -95,6 +95,24 @@ describe('createQuestionRequestSchema', () => {
     });
     expect(parsed.success).toBe(false);
   });
+
+  it('rejects short_answer with options', () => {
+    const parsed = createQuestionRequestSchema.safeParse({
+      type: 'short_answer',
+      translations: [{ locale: 'en', prompt: 'Name?' }],
+      shortAnswerKeys: [{ key: 'Alice' }],
+      options: singleChoiceCreate.options,
+    });
+    expect(parsed.success).toBe(false);
+  });
+
+  it('rejects single_choice with shortAnswerKeys', () => {
+    const parsed = createQuestionRequestSchema.safeParse({
+      ...singleChoiceCreate,
+      shortAnswerKeys: [{ key: 'wrong' }],
+    });
+    expect(parsed.success).toBe(false);
+  });
 });
 
 describe('patchQuestionRequestSchema', () => {
@@ -112,6 +130,14 @@ describe('patchQuestionRequestSchema', () => {
 
   it('rejects unknown fields', () => {
     const parsed = patchQuestionRequestSchema.safeParse({ type: 'short_answer' });
+    expect(parsed.success).toBe(false);
+  });
+
+  it('rejects options and shortAnswerKeys in the same patch', () => {
+    const parsed = patchQuestionRequestSchema.safeParse({
+      options: singleChoiceCreate.options,
+      shortAnswerKeys: [{ key: '42' }],
+    });
     expect(parsed.success).toBe(false);
   });
 });

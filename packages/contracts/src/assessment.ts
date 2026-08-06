@@ -109,6 +109,8 @@ export const questionTranslationInputSchema = z.strictObject({
 });
 export type QuestionTranslationInput = z.infer<typeof questionTranslationInputSchema>;
 
+// TODO(contracts): consider `questionAuthoring*InputSchema` names for symmetry with response schemas.
+
 export const questionOptionTranslationInputSchema = z.strictObject({
   locale: localeCodeSchema,
   text: z.string().min(1),
@@ -122,9 +124,10 @@ export const questionOptionInputSchema = z.strictObject({
 });
 export type QuestionOptionInput = z.infer<typeof questionOptionInputSchema>;
 
+/** Accepted key text; server stores `answer_norm = lower(kh_unaccent(trim(key)))`. */
 export const shortAnswerKeyInputSchema = z.strictObject({
   matchMode: matchModeSchema.default('exact'),
-  answer: z.string().min(1),
+  key: z.string().min(1),
 });
 export type ShortAnswerKeyInput = z.infer<typeof shortAnswerKeyInputSchema>;
 
@@ -163,6 +166,9 @@ export type CreateQuestionRequest = z.infer<typeof createQuestionRequestSchema>;
  * must include `locale`; only supplied fields for that locale are updated (upsert/patch
  * semantics enforced server-side). When `options` or `shortAnswerKeys` is present, the
  * array replaces the full set for that question (not a merge).
+ *
+ * Question `type` is create-only (not in this schema). The server rejects patches that
+ * send `options` on a stored `short_answer` question or `shortAnswerKeys` on choice types.
  */
 export const patchQuestionTranslationSchema = z.strictObject({
   locale: localeCodeSchema,
@@ -170,14 +176,18 @@ export const patchQuestionTranslationSchema = z.strictObject({
   explanation: z.string().nullable().optional(),
 });
 
-export const patchQuestionRequestSchema = z.strictObject({
-  difficulty: difficultySchema.optional(),
-  points: z.number().int().positive().optional(),
-  isActive: z.boolean().optional(),
-  translations: z.array(patchQuestionTranslationSchema).optional(),
-  options: z.array(questionOptionInputSchema).optional(),
-  shortAnswerKeys: z.array(shortAnswerKeyInputSchema).optional(),
-});
+export const patchQuestionRequestSchema = z
+  .strictObject({
+    difficulty: difficultySchema.optional(),
+    points: z.number().int().positive().optional(),
+    isActive: z.boolean().optional(),
+    translations: z.array(patchQuestionTranslationSchema).optional(),
+    options: z.array(questionOptionInputSchema).optional(),
+    shortAnswerKeys: z.array(shortAnswerKeyInputSchema).optional(),
+  })
+  .refine((data) => !(data.options !== undefined && data.shortAnswerKeys !== undefined), {
+    path: ['options'],
+  });
 export type PatchQuestionRequest = z.infer<typeof patchQuestionRequestSchema>;
 
 export const questionAuthoringTranslationSchema = z.object({
@@ -203,10 +213,11 @@ export const questionAuthoringOptionSchema = z.object({
 });
 export type QuestionAuthoringOption = z.infer<typeof questionAuthoringOptionSchema>;
 
+/** Response key text matches input `key`; `answer_norm` is server-side only (not exposed). */
 export const questionAuthoringShortAnswerKeySchema = z.object({
   id: z.uuid(),
   matchMode: matchModeSchema,
-  answer: z.string(),
+  key: z.string(),
 });
 export type QuestionAuthoringShortAnswerKey = z.infer<typeof questionAuthoringShortAnswerKeySchema>;
 
