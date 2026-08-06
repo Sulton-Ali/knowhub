@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 
 import { AppModule } from '../app.module';
+import { LibraryWorkerModule } from '../library/library-worker.module';
 import { MediaWorkerModule } from '../media/media-worker.module';
 import { SearchWorkerModule } from '../search/search.module';
 import { TaxonomyWorkerModule } from '../taxonomy/taxonomy-worker.module';
@@ -12,6 +13,7 @@ import { NotificationsWorkerModule } from './notifications-worker.module';
     AppModule,
     NotificationsWorkerModule,
     MediaWorkerModule,
+    LibraryWorkerModule,
     SearchWorkerModule,
     TaxonomyWorkerModule,
   ],
