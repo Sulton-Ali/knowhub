@@ -194,6 +194,16 @@ describe('patchTestRequestSchema', () => {
     const parsed = patchTestRequestSchema.safeParse({ questionCount: 25 });
     expect(parsed.success).toBe(true);
   });
+
+  it('accepts grantsCertificate true without certificateTemplateId in the patch body', () => {
+    const parsed = patchTestRequestSchema.safeParse({ grantsCertificate: true });
+    expect(parsed.success).toBe(true);
+  });
+
+  it('accepts clearing certificateTemplateId without grantsCertificate in the patch body', () => {
+    const parsed = patchTestRequestSchema.safeParse({ certificateTemplateId: null });
+    expect(parsed.success).toBe(true);
+  });
 });
 
 describe('replaceTestPoolRequestSchema', () => {

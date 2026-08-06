@@ -322,30 +322,27 @@ export const patchTestTranslationSchema = z.strictObject({
   instructions: z.string().nullable().optional(),
 });
 
-export const patchTestRequestSchema = z
-  .strictObject({
-    categoryId: z.uuid().optional(),
-    accessLevel: accessLevelSchema.optional(),
-    timeLimitSeconds: z.number().int().min(30).nullable().optional(),
-    questionCount: z.number().int().positive().optional(),
-    passScorePercent: z.number().positive().max(100).optional(),
-    maxAttempts: z.number().int().positive().nullable().optional(),
-    shuffleQuestions: z.boolean().optional(),
-    shuffleOptions: z.boolean().optional(),
-    revealAnswers: answerRevealSchema.optional(),
-    pointsReward: z.number().int().nonnegative().optional(),
-    grantsCertificate: z.boolean().optional(),
-    certificateTemplateId: z.uuid().nullable().optional(),
-    availableFrom: z.iso.datetime().nullable().optional(),
-    availableTo: z.iso.datetime().nullable().optional(),
-    translations: z.array(patchTestTranslationSchema).optional(),
-  })
-  .refine(
-    (data) =>
-      data.grantsCertificate !== true ||
-      (data.certificateTemplateId !== undefined && data.certificateTemplateId !== null),
-    { path: ['certificateTemplateId'] },
-  );
+/**
+ * Partial test update. Certificate rule `cert_needs_template` applies to merged row state
+ * (existing DB values + patch), not the PATCH body alone — enforced server-side after merge.
+ */
+export const patchTestRequestSchema = z.strictObject({
+  categoryId: z.uuid().optional(),
+  accessLevel: accessLevelSchema.optional(),
+  timeLimitSeconds: z.number().int().min(30).nullable().optional(),
+  questionCount: z.number().int().positive().optional(),
+  passScorePercent: z.number().positive().max(100).optional(),
+  maxAttempts: z.number().int().positive().nullable().optional(),
+  shuffleQuestions: z.boolean().optional(),
+  shuffleOptions: z.boolean().optional(),
+  revealAnswers: answerRevealSchema.optional(),
+  pointsReward: z.number().int().nonnegative().optional(),
+  grantsCertificate: z.boolean().optional(),
+  certificateTemplateId: z.uuid().nullable().optional(),
+  availableFrom: z.iso.datetime().nullable().optional(),
+  availableTo: z.iso.datetime().nullable().optional(),
+  translations: z.array(patchTestTranslationSchema).optional(),
+});
 export type PatchTestRequest = z.infer<typeof patchTestRequestSchema>;
 
 export const testAuthoringTranslationSchema = z.object({
