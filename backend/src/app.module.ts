@@ -11,6 +11,7 @@ import { UsersModule } from './users/users.module';
 import { ContentModule } from './content/content.module';
 import { MediaModule } from './media/media.module';
 import { NotificationsModule } from './notifications/notifications.module';
+import { TaxonomyModule } from './taxonomy/taxonomy.module';
 
 @Module({
   imports: [
@@ -25,6 +26,7 @@ import { NotificationsModule } from './notifications/notifications.module';
     NotificationsModule,
     MediaModule,
     ContentModule,
+    TaxonomyModule,
   ],
 })
 export class AppModule {}
