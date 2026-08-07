@@ -13,6 +13,12 @@ import { bootstrapWorker } from './worker';
 // checks. It still needs a real runtime reachable (Postgres for `AppModule`, Redis
 // for the BullMQ queues `WorkerAppModule` wires up), so it is gated the same way:
 // skip every test when the container runtime is unreachable, same as the rest.
+// Unlike those 21, though, a reachable runtime is necessary but not sufficient here:
+// `isContainerRuntimeAvailable()` only probes the daemon, and this suite additionally
+// needs the fixed-port `pnpm dev:infra` stack itself to be running, not just spinnable —
+// daemon-up-but-stack-down still fails, uncaught. If that happens, the test does not
+// skip and does not print guards.sh's crafted message; it throws a raw driver-level
+// ECONNREFUSED. Run `pnpm dev:infra` and re-run if you hit that.
 describe('bootstrapWorker', () => {
   const fixtureKeys = Object.keys(validEnvFixture);
   let savedEnv: Record<string, string | undefined> = {};
