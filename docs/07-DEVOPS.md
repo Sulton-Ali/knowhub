@@ -331,8 +331,10 @@ and a Done-when claim in `docs/06-ROADMAP.md` needs to know which one happened.
 
 `scripts/guards.sh` re-probes the same runtime the suites check (via testcontainers'
 `getContainerRuntimeClient()`, the exact function `isContainerRuntimeAvailable()` wraps)
-and, if it is unreachable, **fails the gate** with an explanation. There is one escape
-hatch, for the laptop-without-Docker case only:
+and, if it is unreachable, **fails the gate** with an explanation. Because `guards.sh`
+runs last in the pipeline above, this check fires only after `pnpm test` has already run
+and the suites have already skipped — it is a correctness backstop, not a fast-fail. There
+is one escape hatch, for the laptop-without-Docker case only:
 
 ```bash
 KNOWHUB_ALLOW_SKIPPED_INTEGRATION=1 pnpm verify
