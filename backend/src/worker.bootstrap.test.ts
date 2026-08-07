@@ -4,8 +4,8 @@ import { validEnvFixture } from './config/env.schema';
 import { isContainerRuntimeAvailable } from './testing/infra-containers';
 import { bootstrapWorker } from './worker';
 
-// This is not a Testcontainers suite like the 21 under backend/src (no ephemeral
-// containers are started here): `bootstrapWorker()` clears process.env of every
+// This is not a Testcontainers suite like the other suites under backend/src (no
+// ephemeral containers are started here): `bootstrapWorker()` clears process.env of every
 // `validEnvFixture` key and relies on `loadInfraEnvFiles()` falling back to
 // `infra/.env`/`infra/.env.example`, whose values are the *fixed* ports of the
 // `pnpm dev:infra` Compose stack (docs/07-DEVOPS.md), not dynamic testcontainers
@@ -13,7 +13,7 @@ import { bootstrapWorker } from './worker';
 // checks. It still needs a real runtime reachable (Postgres for `AppModule`, Redis
 // for the BullMQ queues `WorkerAppModule` wires up), so it is gated the same way:
 // skip every test when the container runtime is unreachable, same as the rest.
-// Unlike those 21, though, a reachable runtime is necessary but not sufficient here:
+// Unlike those, though, a reachable runtime is necessary but not sufficient here:
 // `isContainerRuntimeAvailable()` only probes the daemon, and this suite additionally
 // needs the fixed-port `pnpm dev:infra` stack itself to be running, not just spinnable —
 // daemon-up-but-stack-down still fails, uncaught. If that happens, the test does not
