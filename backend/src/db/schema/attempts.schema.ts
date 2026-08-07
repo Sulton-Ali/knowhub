@@ -78,6 +78,7 @@ export const attempt_questions = pgTable(
       .references(() => questions.id, { onDelete: 'restrict' }),
     sortOrder: integer('sort_order').notNull(),
     pointsPossible: integer('points_possible').notNull(),
+    // ⚠ SUPERSEDED for grading by attempt_question_options — do not read this for scoring
     optionOrder: uuid('option_order')
       .array()
       .notNull()
@@ -149,5 +150,10 @@ export const attempt_question_answer_keys = pgTable(
     matchMode: text('match_mode').notNull(),
     answerNorm: text('answer_norm').notNull(),
   },
-  (table) => [check('valid_mode', sql`${table.matchMode} IN ('exact', 'contains', 'regex')`)],
+  (table) => [
+    check('valid_mode', sql`${table.matchMode} IN ('exact', 'contains', 'regex')`),
+    // Grading reads by attempt_question_id, and it is also the ON DELETE CASCADE child
+    // column from attempt_questions — Postgres does not index FK child columns on its own.
+    index('attempt_question_answer_keys_attempt_question_id').on(table.attemptQuestionId),
+  ],
 );
