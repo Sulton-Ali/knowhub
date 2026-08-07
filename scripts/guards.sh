@@ -8,15 +8,91 @@ cd "$root"
 
 fail=0
 
-# --- Correctness-critical tests must not be skipped ---------------------------
+# --- Answer-secrecy allow-list --------------------------------------------------
+# ADR-007 (docs/03-ARCHITECTURE.md) and AGENTS.md hard rule 3: `is_correct` /
+# `answer_norm` (and their frozen `attempt_question_*` copies) must never be read by
+# code that can serve an in-progress attempt. The grep guard below is a backstop, not
+# a type checker — it fails on any hit under backend/src/attempts or
+# backend/src/assessment unless the file is listed here.
+#
+# A file qualifies only if it is on the AUTHORING or IMPORT *write* path (or is that
+# path's direct unit/integration test) — i.e. it legitimately reads/writes the real
+# is_correct/answer_norm value when a teacher creates or imports a question. It does
+# NOT qualify just because it is inconvenient to fix; a read path that could ever
+# serve an in-progress attempt must never be added here.
+#
+# To add an entry: append the path with a one-line reason, same style as below.
+#
+# Only `is_correct`/`answer_norm` (and their camelCase forms) are grepped below.
+# `explanation` is deliberately NOT included: it is common English and would make this
+# guard noisy without adding real coverage — see ADR-007 for the full excluded-column
+# list, which is enforced by the repository layer and the integration tests instead.
+secret_column_allowlist=(
+  # HAZARD: this file also hosts `findQuestionsForAttemptByIds`, the ADR-007
+  # attempt-safe read (currently zero callers, staged for T3). It is safe today —
+  # explicit column projections, never touches is_correct/answer_norm — but this
+  # allow-list matches by FILE, so the whole file is exempt, not just its write-path
+  # lines below. Revisit when the attempts module lands: either split this file so the
+  # attempt-safe read is not blanket-exempted, or replace this entry with something
+  # narrower than a full-file match.
+  "backend/src/assessment/assessment.repository.ts" # write path: persists author-submitted is_correct/answer_norm
+  "backend/src/assessment/assessment.service.ts" # validates author-submitted is_correct before it reaches the repository
+  "backend/src/assessment/question-bank-import.parse.ts" # parses is_correct out of imported XLSX rows
+  "backend/src/assessment/question-bank-import.service.ts" # forwards parsed is_correct into the write path
+  "backend/src/assessment/assessment.integration.test.ts" # asserts the authoring write/read-back path handles these columns correctly
+  "backend/src/assessment/assessment.service.test.ts" # unit tests for the authoring validation above
+  "backend/src/assessment/question-bank-import.parse.test.ts" # unit tests for the import parser above
+  "backend/src/assessment/question-bank-import.service.test.ts" # unit tests for the import write path above
+)
+
+# --- Correctness-critical tests must not be skipped or exclusive ---------------
 # docs/06-ROADMAP.md Phase 5 — answer-secrecy and deadline-enforcement.
 # Disabling them silently would remove the only automated protection over that path.
-if [ -d backend/src/attempts ]; then
-  if grep -rnE '\.(skip|todo)\(' backend/src/attempts backend/src/assessment 2>/dev/null; then
-    echo "guards: skipped/todo test found in a correctness-critical module." >&2
-    fail=1
+# Matches the static `describe/it/test.skip(...)` / `.todo(...)` disabling forms,
+# including chained modifiers like `it.concurrent.skip(...)` — NOT a runtime
+# `context.skip()` call (Vitest test-context skip used to bail out of an integration
+# test when Testcontainers/Docker is unavailable, which is expected here, because that
+# call does not start with describe/it/test).
+# Each correctness-critical directory is checked independently: earlier phases must not
+# wait for a later module (e.g. attempts) to exist before the check applies to them.
+for dir in backend/src/assessment backend/src/attempts; do
+  if [ -d "$dir" ]; then
+    if grep -rnE '\b(describe|it|test)(\.\w+)*\.(skip|todo)\b' "$dir" 2>/dev/null; then
+      echo "guards: skipped/todo test found in correctness-critical module ${dir}." >&2
+      fail=1
+    fi
+    if grep -rnE '\b(describe|it|test)(\.\w+)*\.only\b' "$dir" 2>/dev/null; then
+      echo "guards: .only found in correctness-critical module ${dir} — unlike .skip it" >&2
+      echo "guards: doesn't mark itself as disabled, it silently disables every OTHER" >&2
+      echo "guards: test in the file. No legitimate use in committed code; remove it." >&2
+      fail=1
+    fi
   fi
-fi
+done
+
+# --- Answer secrecy: no raw is_correct / answer_norm outside the allow-list ----
+# ADR-007 / AGENTS.md hard rule 3 — see secret_column_allowlist above.
+secret_column_pattern='is_correct|isCorrect|answer_norm|answerNorm'
+for dir in backend/src/attempts backend/src/assessment; do
+  [ -d "$dir" ] || continue
+  while IFS=: read -r hit_file hit_line _hit_rest; do
+    [ -n "$hit_file" ] || continue
+    allowed=0
+    for entry in "${secret_column_allowlist[@]}"; do
+      if [ "$hit_file" = "$entry" ]; then
+        allowed=1
+        break
+      fi
+    done
+    if [ "$allowed" -eq 0 ]; then
+      echo "guards: ${hit_file}:${hit_line} references a secret answer column (is_correct/answer_norm)." >&2
+      echo "guards: forbidden by ADR-007 (answer secrecy) — this must not be read by anything that" >&2
+      echo "guards: can serve an in-progress attempt. Add ${hit_file} to secret_column_allowlist at" >&2
+      echo "guards: the top of scripts/guards.sh only if it is on the authoring/import write path." >&2
+      fail=1
+    fi
+  done < <(grep -rnE "$secret_column_pattern" "$dir" 2>/dev/null || true)
+done
 
 # --- .env.example keys must appear in the Zod env schema ----------------------
 # docs/07-DEVOPS.md § Secrets — the template and the schema must not drift.

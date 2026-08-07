@@ -125,9 +125,12 @@ sequenceDiagram
 
 The four invariants this flow exists to guarantee:
 
-1. **Answer secrecy.** `is_correct`, `short_answer_keys` and `explanation` are excluded
-   from every response until `status != 'in_progress'`. Not filtered in the controller —
-   filtered in the repository query, so no future endpoint can accidentally leak them.
+1. **Answer secrecy.** `is_correct`, `short_answer_keys`, `explanation`,
+   `attempt_question_options.is_correct` and `attempt_question_answer_keys.answer_norm`
+   are excluded from every response until `status != 'in_progress'`. The `attempt_*`
+   copies read as attempt-scoped and therefore safe — they are not; they freeze the same
+   graded secrets. Not filtered in the controller — filtered in the repository query, so
+   no future endpoint can accidentally leak them.
 2. **Server-authoritative time.** `deadline_at` is written at start and never trusted
    from the client. A submit past `deadline_at + 10s` grace is scored as expired.
 3. **Frozen question set.** Sampling and shuffling happen once, at start, and are
@@ -456,7 +459,11 @@ Both are cheap and both are boring.
 The client is an adversary. `deadline_at` is computed and stored at attempt start; every
 answer write and the submit both re-check it against `now()`. Correct answers are
 excluded at the **repository** layer, not the serializer, so the leak cannot be
-reintroduced by a new endpoint.
+reintroduced by a new endpoint. This covers `question_options.is_correct`,
+`short_answer_keys.*` and `question_translations.explanation`, and their
+frozen-at-attempt-start copies, `attempt_question_options.is_correct` and
+`attempt_question_answer_keys.answer_norm` — the `attempt_*` names read as
+scoped-and-safe but hold the same secrets.
 
 Both properties are covered by integration tests that are treated as non-negotiable: one
 asserts no response before submit contains an answer key, one asserts a late submit is
