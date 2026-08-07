@@ -48,7 +48,6 @@ describe('AssessmentService', () => {
       replaceQuestionOptions: vi.fn(),
       replaceShortAnswerKeys: vi.fn(),
       deleteQuestion: vi.fn(),
-      findQuestionsForAttemptByIds: vi.fn(),
       findTestById: vi.fn(),
       insertTestWithTranslations: vi.fn(),
       listTestsPaginated: vi.fn(),

@@ -82,11 +82,23 @@ fi
 # a type checker — it fails on any hit under backend/src/attempts or
 # backend/src/assessment unless the file is listed here.
 #
-# A file qualifies only if it is on the AUTHORING or IMPORT *write* path (or is that
-# path's direct unit/integration test) — i.e. it legitimately reads/writes the real
-# is_correct/answer_norm value when a teacher creates or imports a question. It does
-# NOT qualify just because it is inconvenient to fix; a read path that could ever
-# serve an in-progress attempt must never be added here.
+# A file qualifies only if it falls into one of these categories:
+#   - AUTHORING or IMPORT write path (or that path's direct unit/integration test) — it
+#     legitimately reads/writes the real is_correct/answer_norm value when a teacher
+#     creates or imports a question.
+#   - GRADING read path (or its direct integration test) — it legitimately reads the
+#     frozen is_correct/answer_norm value to score a submitted attempt, strictly after
+#     `status != 'in_progress'`.
+#   - ATTEMPT-START SNAPSHOT WRITE path — write-only, no read methods at all, used to
+#     freeze is_correct/answer_norm into the attempt_question_* tables when an attempt
+#     starts. A file in this category must never gain a read method; if it needs one,
+#     it has stopped qualifying for this category.
+# It does NOT qualify just because it is inconvenient to fix; a read path that could
+# ever serve an in-progress attempt must never be added here. Concretely:
+# `backend/src/attempts/attempts.repository.ts` (attempt-safe reads used by start,
+# resume and answer validation) and `backend/src/attempts/attempts.integration.test.ts`
+# (the test that PROVES secrecy holds for that file) must NEVER be added to this list —
+# see both files' own headers for why.
 #
 # To add an entry: append the path with a one-line reason, same style as below.
 #
@@ -95,13 +107,10 @@ fi
 # guard noisy without adding real coverage — see ADR-007 for the full excluded-column
 # list, which is enforced by the repository layer and the integration tests instead.
 secret_column_allowlist=(
-  # HAZARD: this file also hosts `findQuestionsForAttemptByIds`, the ADR-007
-  # attempt-safe read (currently zero callers, staged for T3). It is safe today —
-  # explicit column projections, never touches is_correct/answer_norm — but this
-  # allow-list matches by FILE, so the whole file is exempt, not just its write-path
-  # lines below. Revisit when the attempts module lands: either split this file so the
-  # attempt-safe read is not blanket-exempted, or replace this entry with something
-  # narrower than a full-file match.
+  # T3 resolved the HAZARD that used to be noted here: `findQuestionsForAttemptByIds`
+  # (the ADR-007 attempt-safe read of the LIVE question bank) moved out of this file into
+  # `assessment-attempt-safe.repository.ts`, which is deliberately NOT on this allow-list
+  # — so the grep guard stays live over it. This file keeps only the authoring write path.
   "backend/src/assessment/assessment.repository.ts" # write path: persists author-submitted is_correct/answer_norm
   "backend/src/assessment/assessment.service.ts" # validates author-submitted is_correct before it reaches the repository
   "backend/src/assessment/question-bank-import.parse.ts" # parses is_correct out of imported XLSX rows
@@ -110,6 +119,15 @@ secret_column_allowlist=(
   "backend/src/assessment/assessment.service.test.ts" # unit tests for the authoring validation above
   "backend/src/assessment/question-bank-import.parse.test.ts" # unit tests for the import parser above
   "backend/src/assessment/question-bank-import.service.test.ts" # unit tests for the import write path above
+  # attempts module (T3): the frozen-snapshot counterpart to the assessment authoring
+  # path above. `attempts.repository.ts` (safe reads) is deliberately NOT here — see its
+  # own file header. Neither is `attempts.integration.test.ts`, the file that PROVES
+  # secrecy holds: fixture seeding that legitimately needs is_correct/answer_norm lives in
+  # `attempts-test-fixtures.ts` instead, so the grep guard stays live over every assertion.
+  "backend/src/attempts/attempts-grading.repository.ts" # the only reads of frozen is_correct/answer_norm — grading only (T6), never in-progress
+  "backend/src/attempts/attempts-snapshot-write.repository.ts" # write-only: freezes is_correct/answer_norm at attempt start (T4); no read methods
+  "backend/src/attempts/attempts-test-fixtures.ts" # Testcontainers fixture builder shared by the module's integration test files
+  "backend/src/attempts/attempts-grading.integration.test.ts" # asserts the grading-key extraction and the missing-snapshot hard error above
 )
 
 # --- Correctness-critical tests must not be skipped or exclusive ---------------

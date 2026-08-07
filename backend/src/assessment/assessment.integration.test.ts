@@ -19,7 +19,7 @@ import {
 } from '@knowhub/contracts';
 
 import { AppModule } from '../app.module';
-import { AssessmentRepository } from '../assessment/assessment.repository';
+import { AssessmentAttemptSafeRepository } from '../assessment/assessment-attempt-safe.repository';
 import { BETTER_AUTH } from '../auth/auth.constants';
 import type { KnowHubAuth } from '../auth/create-better-auth';
 import { AppConfigModule } from '../config/app-config.module';
@@ -65,7 +65,7 @@ describe('Assessment authoring HTTP (Testcontainers)', () => {
   let dockerAvailable = false;
   let app: INestApplication;
   let auth: KnowHubAuth;
-  let assessmentRepository: AssessmentRepository;
+  let assessmentAttemptSafeRepository: AssessmentAttemptSafeRepository;
   let teacherToken: string;
   let otherTeacherToken: string;
   let moderatorToken: string;
@@ -109,7 +109,7 @@ describe('Assessment authoring HTTP (Testcontainers)', () => {
     await app.init();
 
     auth = moduleRef.get(BETTER_AUTH);
-    assessmentRepository = moduleRef.get(AssessmentRepository);
+    assessmentAttemptSafeRepository = moduleRef.get(AssessmentAttemptSafeRepository);
 
     async function signUpVerifiedTeacher(email: string, name: string): Promise<string> {
       await auth.api.signUpEmail({
@@ -413,14 +413,53 @@ describe('Assessment authoring HTTP (Testcontainers)', () => {
     expect(patched.body.points).toBe(3);
     expect(patched.body.isActive).toBe(false);
 
-    const attemptSafe = await assessmentRepository.findQuestionsForAttemptByIds(createdIds);
+    // Exact key-set match, not `not.toHaveProperty` — the latter only rules out the named
+    // properties (and `not.toHaveProperty('shortAnswerKeys')` is tautological: nothing
+    // here ever computes that key). `Object.keys(...).sort()` catches any unexpected key on
+    // the object it is applied to, but that is not uniformly load-bearing against a widened
+    // SQL projection in assessment-attempt-safe.repository.ts — the higher-blast-radius
+    // file, read by T4 at every attempt start. The top-level question object there is
+    // `{...row, ...}`, a spread: genuinely load-bearing, the same pattern as
+    // attempts.repository.ts's options row. `translations`, `options` and each option's
+    // `translations` are each rebuilt from an explicit literal instead — defence by
+    // construction, not sensitive to a widened `questionOptionRows`/`translationRows`
+    // select there. Concretely: widening `question_options`'s projection would pull
+    // `isCorrect` into that method's memory, but the literal at its option-mapping step
+    // never copies it across, so it would never reach `question.options[].isCorrect` here —
+    // the assertion below stays green either way, and the grep guard is the backstop for
+    // that specific select instead.
+    const attemptSafeQuestionKeys = [
+      'id',
+      'bankId',
+      'authorId',
+      'type',
+      'difficulty',
+      'points',
+      'isActive',
+      'timesAnswered',
+      'timesCorrect',
+      'createdAt',
+      'translations',
+      'options',
+    ].sort();
+    const attemptSafeTranslationKeys = ['questionId', 'locale', 'prompt'].sort();
+    const attemptSafeOptionKeys = ['id', 'questionId', 'sortOrder', 'translations'].sort();
+    const attemptSafeOptionTranslationKeys = ['optionId', 'locale', 'text'].sort();
+
+    const attemptSafe =
+      await assessmentAttemptSafeRepository.findQuestionsForAttemptByIds(createdIds);
     expect(attemptSafe.length).toBe(4);
     for (const question of attemptSafe) {
-      expect(question.translations.every((tr) => !('explanation' in tr))).toBe(true);
-      for (const opt of question.options) {
-        expect(opt).not.toHaveProperty('isCorrect');
+      expect(Object.keys(question).sort()).toEqual(attemptSafeQuestionKeys);
+      for (const translation of question.translations) {
+        expect(Object.keys(translation).sort()).toEqual(attemptSafeTranslationKeys);
       }
-      expect(question).not.toHaveProperty('shortAnswerKeys');
+      for (const opt of question.options) {
+        expect(Object.keys(opt).sort()).toEqual(attemptSafeOptionKeys);
+        for (const optTranslation of opt.translations) {
+          expect(Object.keys(optTranslation).sort()).toEqual(attemptSafeOptionTranslationKeys);
+        }
+      }
     }
 
     const del = await request(app.getHttpServer())
