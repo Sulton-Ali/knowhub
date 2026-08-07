@@ -108,11 +108,14 @@ secret_column_allowlist=(
   "backend/src/assessment/question-bank-import.parse.test.ts" # unit tests for the import parser above
   "backend/src/assessment/question-bank-import.service.test.ts" # unit tests for the import write path above
   # attempts module (T3): the frozen-snapshot counterpart to the assessment authoring
-  # path above. `attempts.repository.ts` and `attempts-grading.repository.ts` are
-  # deliberately split into separate files (docs/03-ARCHITECTURE.md ADR-007) so only the
-  # latter needs to be here — see attempts-grading.repository.ts's own file header.
+  # path above. `attempts.repository.ts` (safe reads) is deliberately NOT here — see its
+  # own file header. Neither is `attempts.integration.test.ts`, the file that PROVES
+  # secrecy holds: fixture seeding that legitimately needs is_correct/answer_norm lives in
+  # `attempts-test-fixtures.ts` instead, so the grep guard stays live over every assertion.
   "backend/src/attempts/attempts-grading.repository.ts" # the only reads of frozen is_correct/answer_norm — grading only (T6), never in-progress
-  "backend/src/attempts/attempts.integration.test.ts" # sets up frozen-snapshot fixtures and asserts the attempt-safe reads never return them
+  "backend/src/attempts/attempts-snapshot-write.repository.ts" # write-only: freezes is_correct/answer_norm at attempt start (T4); no read methods
+  "backend/src/attempts/attempts-test-fixtures.ts" # Testcontainers fixture builder shared by the module's integration test files
+  "backend/src/attempts/attempts-grading.integration.test.ts" # asserts the grading-key extraction and the missing-snapshot hard error above
 )
 
 # --- Correctness-critical tests must not be skipped or exclusive ---------------

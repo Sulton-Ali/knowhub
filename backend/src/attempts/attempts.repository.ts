@@ -1,38 +1,49 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { asc, eq, inArray } from 'drizzle-orm';
+import { and, asc, eq, inArray } from 'drizzle-orm';
 
-import type { QuestionType } from '@knowhub/contracts';
+import type { AttemptStatus, LocaleCode, QuestionType } from '@knowhub/contracts';
 
 import type { DbClient } from '../db/client';
 import { DRIZZLE } from '../db/db.constants';
-import { questions } from '../db/schema/assessment.schema';
+import { question_translations, questions, tests } from '../db/schema/assessment.schema';
 import {
+  attempt_answers,
   attempt_question_answer_keys,
   attempt_question_options,
   attempt_questions,
+  test_attempts,
 } from '../db/schema/attempts.schema';
-import { AttemptSnapshotIncompleteError } from './attempts-domain.error';
+import { resolveAssessmentTranslation, type LocaleTagged } from './attempt-locale';
+import { assertSnapshotComplete } from './attempts-snapshot-invariant';
 
 /**
  * Attempt-safe reads only (ADR-007 / AGENTS.md hard rule 3): every query in this file is
- * an explicit column projection, and none of them selects the option correctness flag or
- * the short-answer key. This file is deliberately NOT on the `scripts/guards.sh` secret
- * column allow-list — the answer-secrecy grep guard must be free to fire on it. Reads
- * that legitimately need those columns live in `attempts-grading.repository.ts` instead,
- * which is on the allow-list and used only by the grading transaction.
+ * an explicit column projection, and none of them selects the option correctness flag,
+ * the short-answer key, the prompt/option explanation, or a recorded answer's grading
+ * result. This file is deliberately NOT on the `scripts/guards.sh` secret column
+ * allow-list — the answer-secrecy grep guard must be free to fire on it. Reads that
+ * legitimately need those columns live in `attempts-grading.repository.ts` instead,
+ * which is on the allow-list and used only by grading and post-submit review. Writing
+ * the secret columns at attempt start goes through `attempts-snapshot-write.repository.ts`
+ * instead — a third, write-only file, so this one never needs write access to them.
  *
- * `AssessmentRepository.findQuestionsForAttemptByIds` (backend/src/assessment) is the
- * sibling read for the LIVE question bank, used when an attempt is started to build the
- * frozen snapshot. This repository reads the frozen snapshot itself
- * (`attempt_questions` / `attempt_question_options` / `attempt_question_answer_keys`),
- * used by resume and by answer validation.
+ * `AssessmentAttemptSafeRepository.findQuestionsForAttemptByIds` (backend/src/assessment)
+ * is the sibling read for the LIVE question bank, used when an attempt is started to
+ * build the frozen snapshot. This repository reads the frozen snapshot itself
+ * (`attempt_questions` / `attempt_question_options` / `attempt_question_answer_keys` /
+ * `attempt_answers`), used by resume and by answer validation. The one live table this
+ * file also reads is `question_translations`, for the prompt text — `attempt_questions`
+ * freezes no prompt of its own (docs/04-DATA-MODEL.md § 7) — and that read is an explicit
+ * `{questionId, locale, prompt}` projection that never selects `explanation`.
+ *
+ * A note on the key-set tests in `attempts.integration.test.ts`: the options and answers
+ * returned below are the projected DB rows themselves, unreconstructed, so a projection
+ * widened to a bare `select()` shows up immediately as an extra key. The top-level
+ * question object is instead built field-by-field from several sources (the join, the
+ * resolved prompt), which is a second, independent line of defence — that object simply
+ * cannot carry a field nobody named in the literal, regardless of what any upstream query
+ * selects. Both are real protections; only the first is something a test can fail on.
  */
-
-const CHOICE_QUESTION_TYPES: ReadonlySet<QuestionType> = new Set([
-  'single_choice',
-  'multi_choice',
-  'true_false',
-]);
 
 export type AttemptSafeOptionRow = {
   id: string;
@@ -49,13 +60,60 @@ export type AttemptSafeQuestionRow = {
   questionType: QuestionType;
   sortOrder: number;
   pointsPossible: number;
+  prompt: string;
   /** Present (non-empty) for choice/true_false questions; empty for short_answer. */
   options: AttemptSafeOptionRow[];
+};
+
+export type AttemptSummaryRow = {
+  id: string;
+  testId: string;
+  userId: string;
+  status: AttemptStatus;
+  locale: LocaleCode;
+  startedAt: Date;
+  deadlineAt: Date | null;
+  submittedAt: Date | null;
+};
+
+export type AttemptAnswerSafeRow = {
+  id: string;
+  attemptId: string;
+  attemptQuestionId: string;
+  selectedOptionIds: string[];
+  textAnswer: string | null;
+  answeredAt: Date;
 };
 
 @Injectable()
 export class AttemptsRepository {
   constructor(@Inject(DRIZZLE) private readonly dbClient: DbClient) {}
+
+  /**
+   * The attempt itself — status, deadline and owner — for the ownership and
+   * server-authoritative deadline checks every attempt-serving endpoint needs (ADR-007).
+   * `test_attempts` carries no secret column, so this is a plain explicit projection, no
+   * invariant to enforce.
+   */
+  async findAttemptById(attemptId: string): Promise<AttemptSummaryRow | undefined> {
+    const [row] = await this.dbClient.db
+      .select({
+        id: test_attempts.id,
+        testId: test_attempts.testId,
+        userId: test_attempts.userId,
+        status: test_attempts.status,
+        locale: test_attempts.locale,
+        startedAt: test_attempts.startedAt,
+        deadlineAt: test_attempts.deadlineAt,
+        submittedAt: test_attempts.submittedAt,
+      })
+      .from(test_attempts)
+      .where(eq(test_attempts.id, attemptId));
+    if (!row) {
+      return undefined;
+    }
+    return { ...row, status: row.status as AttemptStatus };
+  }
 
   /**
    * The frozen paper for one attempt, in sort order — what attempt start, resume and
@@ -80,31 +138,57 @@ export class AttemptsRepository {
       .orderBy(asc(attempt_questions.sortOrder));
 
     const attemptQuestionIds = questionRows.map((row) => row.id);
+    if (attemptQuestionIds.length === 0) {
+      return [];
+    }
 
-    const optionRows =
-      attemptQuestionIds.length === 0
-        ? []
-        : await this.dbClient.db
-            .select({
-              id: attempt_question_options.id,
-              attemptQuestionId: attempt_question_options.attemptQuestionId,
-              optionId: attempt_question_options.optionId,
-              sortOrder: attempt_question_options.sortOrder,
-              text: attempt_question_options.text,
-            })
-            .from(attempt_question_options)
-            .where(inArray(attempt_question_options.attemptQuestionId, attemptQuestionIds))
-            .orderBy(asc(attempt_question_options.sortOrder));
+    const optionRows = await this.dbClient.db
+      .select({
+        id: attempt_question_options.id,
+        attemptQuestionId: attempt_question_options.attemptQuestionId,
+        optionId: attempt_question_options.optionId,
+        sortOrder: attempt_question_options.sortOrder,
+        text: attempt_question_options.text,
+      })
+      .from(attempt_question_options)
+      .where(inArray(attempt_question_options.attemptQuestionId, attemptQuestionIds))
+      .orderBy(asc(attempt_question_options.sortOrder));
 
     // Existence-only projection: confirms a key row was frozen for this attempt_question
     // without reading the key value itself, which belongs only to the grading read.
-    const answerKeyRows =
-      attemptQuestionIds.length === 0
-        ? []
-        : await this.dbClient.db
-            .select({ attemptQuestionId: attempt_question_answer_keys.attemptQuestionId })
-            .from(attempt_question_answer_keys)
-            .where(inArray(attempt_question_answer_keys.attemptQuestionId, attemptQuestionIds));
+    const answerKeyRows = await this.dbClient.db
+      .select({ attemptQuestionId: attempt_question_answer_keys.attemptQuestionId })
+      .from(attempt_question_answer_keys)
+      .where(inArray(attempt_question_answer_keys.attemptQuestionId, attemptQuestionIds));
+
+    // The prompt is not frozen anywhere (docs/04-DATA-MODEL.md § 7 — only option text and
+    // the short-answer key are) — so it is resolved live, the same locale chain as the
+    // options were resolved with at snapshot time. `{questionId, locale, prompt}` is an
+    // explicit projection: `explanation` never leaves this query.
+    const [localeRow] = await this.dbClient.db
+      .select({ attemptLocale: test_attempts.locale, testOriginalLocale: tests.originalLocale })
+      .from(test_attempts)
+      .innerJoin(tests, eq(test_attempts.testId, tests.id))
+      .where(eq(test_attempts.id, attemptId));
+    if (!localeRow) {
+      // The FK chain (attempt_questions -> test_attempts) makes this unreachable in
+      // practice — questionRows is non-empty, so test_attempts must have a matching row.
+      throw new Error(`test_attempts ${attemptId} missing while resolving its frozen paper`);
+    }
+
+    const promptRows = await this.dbClient.db
+      .select({
+        questionId: question_translations.questionId,
+        locale: question_translations.locale,
+        prompt: question_translations.prompt,
+      })
+      .from(question_translations)
+      .where(
+        inArray(
+          question_translations.questionId,
+          questionRows.map((row) => row.questionId),
+        ),
+      );
 
     const optionsByAttemptQuestion = new Map<string, AttemptSafeOptionRow[]>();
     for (const row of optionRows) {
@@ -115,15 +199,29 @@ export class AttemptsRepository {
 
     const answerKeyExists = new Set(answerKeyRows.map((row) => row.attemptQuestionId));
 
+    const promptTranslationsByQuestion = new Map<
+      string,
+      (LocaleTagged & { questionId: string; prompt: string })[]
+    >();
+    for (const row of promptRows) {
+      const list = promptTranslationsByQuestion.get(row.questionId) ?? [];
+      list.push(row);
+      promptTranslationsByQuestion.set(row.questionId, list);
+    }
+
     return questionRows.map((row) => {
       const questionType = row.questionType as QuestionType;
       const options = optionsByAttemptQuestion.get(row.id) ?? [];
 
-      if (CHOICE_QUESTION_TYPES.has(questionType) && options.length === 0) {
-        throw new AttemptSnapshotIncompleteError(row.id, questionType);
-      }
-      if (questionType === 'short_answer' && !answerKeyExists.has(row.id)) {
-        throw new AttemptSnapshotIncompleteError(row.id, questionType);
+      assertSnapshotComplete(row.id, questionType, options.length > 0, answerKeyExists.has(row.id));
+
+      const resolvedPrompt = resolveAssessmentTranslation(
+        promptTranslationsByQuestion.get(row.questionId) ?? [],
+        localeRow.attemptLocale,
+        localeRow.testOriginalLocale,
+      );
+      if (resolvedPrompt === undefined) {
+        throw new Error(`question ${row.questionId} has no prompt translation in any locale`);
       }
 
       return {
@@ -133,23 +231,60 @@ export class AttemptsRepository {
         questionType,
         sortOrder: row.sortOrder,
         pointsPossible: row.pointsPossible,
+        prompt: resolvedPrompt.translation.prompt,
         options,
       };
     });
   }
 
   /**
-   * The valid option id set frozen for one attempt_question — what an answer write (T5)
-   * checks a submitted `selectedOptionIds` entry against. `selected_option_ids` is a
-   * `uuid[]` with no FK (docs/04-DATA-MODEL.md § 7), so this is the only way to catch an
-   * id that was never shown for this question.
+   * The valid option id set frozen for one attempt_question, scoped to the attempt it
+   * belongs to — what an answer write (T5) checks a submitted `selectedOptionIds` entry
+   * against. `attempt_answers` carries both `attempt_id` and `attempt_question_id` with
+   * no CHECK that they agree, and `selected_option_ids` has no FK at all
+   * (docs/04-DATA-MODEL.md § 7), so taking `attemptId` here — not just
+   * `attemptQuestionId` — makes an ownership mismatch return no valid options instead of
+   * relying on a separate check nobody is forced to write.
    */
-  async findAttemptQuestionOptionIds(attemptQuestionId: string): Promise<string[]> {
+  async findAttemptQuestionOptionIds(
+    attemptId: string,
+    attemptQuestionId: string,
+  ): Promise<string[]> {
     const rows = await this.dbClient.db
       .select({ optionId: attempt_question_options.optionId })
       .from(attempt_question_options)
-      .where(eq(attempt_question_options.attemptQuestionId, attemptQuestionId))
+      .innerJoin(
+        attempt_questions,
+        eq(attempt_question_options.attemptQuestionId, attempt_questions.id),
+      )
+      .where(
+        and(
+          eq(attempt_questions.attemptId, attemptId),
+          eq(attempt_questions.id, attemptQuestionId),
+        ),
+      )
       .orderBy(asc(attempt_question_options.sortOrder));
     return rows.map((row) => row.optionId);
+  }
+
+  /**
+   * Recorded answers for one attempt — what resume shows back to the student.
+   * `attempt_answers`'s own grading-result columns are `NULL` until grading, so they
+   * cannot carry a live secret during an in-progress attempt by construction; this method
+   * still projects them out explicitly rather than relying on that NULL-ness, because a
+   * future change to when grading runs must not turn a bare `select()` here into a leak.
+   */
+  async findRecordedAnswers(attemptId: string): Promise<AttemptAnswerSafeRow[]> {
+    return this.dbClient.db
+      .select({
+        id: attempt_answers.id,
+        attemptId: attempt_answers.attemptId,
+        attemptQuestionId: attempt_answers.attemptQuestionId,
+        selectedOptionIds: attempt_answers.selectedOptionIds,
+        textAnswer: attempt_answers.textAnswer,
+        answeredAt: attempt_answers.answeredAt,
+      })
+      .from(attempt_answers)
+      .where(eq(attempt_answers.attemptId, attemptId));
   }
 }

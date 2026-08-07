@@ -413,15 +413,44 @@ describe('Assessment authoring HTTP (Testcontainers)', () => {
     expect(patched.body.points).toBe(3);
     expect(patched.body.isActive).toBe(false);
 
+    // Exact key-set match, not `not.toHaveProperty` — the latter only rules out the named
+    // properties (and `not.toHaveProperty('shortAnswerKeys')` is tautological: nothing
+    // here ever computes that key). `Object.keys(...).sort()` fails on ANY unexpected key,
+    // named or not, so a bare `select()` widening a projection in
+    // assessment-attempt-safe.repository.ts — the higher-blast-radius file, read by T4 at
+    // every attempt start — cannot pass silently.
+    const attemptSafeQuestionKeys = [
+      'id',
+      'bankId',
+      'authorId',
+      'type',
+      'difficulty',
+      'points',
+      'isActive',
+      'timesAnswered',
+      'timesCorrect',
+      'createdAt',
+      'translations',
+      'options',
+    ].sort();
+    const attemptSafeTranslationKeys = ['questionId', 'locale', 'prompt'].sort();
+    const attemptSafeOptionKeys = ['id', 'questionId', 'sortOrder', 'translations'].sort();
+    const attemptSafeOptionTranslationKeys = ['optionId', 'locale', 'text'].sort();
+
     const attemptSafe =
       await assessmentAttemptSafeRepository.findQuestionsForAttemptByIds(createdIds);
     expect(attemptSafe.length).toBe(4);
     for (const question of attemptSafe) {
-      expect(question.translations.every((tr) => !('explanation' in tr))).toBe(true);
-      for (const opt of question.options) {
-        expect(opt).not.toHaveProperty('isCorrect');
+      expect(Object.keys(question).sort()).toEqual(attemptSafeQuestionKeys);
+      for (const translation of question.translations) {
+        expect(Object.keys(translation).sort()).toEqual(attemptSafeTranslationKeys);
       }
-      expect(question).not.toHaveProperty('shortAnswerKeys');
+      for (const opt of question.options) {
+        expect(Object.keys(opt).sort()).toEqual(attemptSafeOptionKeys);
+        for (const optTranslation of opt.translations) {
+          expect(Object.keys(optTranslation).sort()).toEqual(attemptSafeOptionTranslationKeys);
+        }
+      }
     }
 
     const del = await request(app.getHttpServer())
