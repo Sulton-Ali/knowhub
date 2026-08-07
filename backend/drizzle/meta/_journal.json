@@ -71,6 +71,13 @@
       "when": 1786078519001,
       "tag": "0009_equal_harrier",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1786082754340,
+      "tag": "0010_broken_zaran",
+      "breakpoints": true
     }
   ]
 }

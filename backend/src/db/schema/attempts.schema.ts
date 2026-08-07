@@ -53,7 +53,7 @@ export const test_attempts = pgTable(
     ),
     check(
       'graded_has_score',
-      sql`${table.status} <> 'submitted'::attempt_status OR (${table.scorePercent} IS NOT NULL AND ${table.passed} IS NOT NULL)`,
+      sql`${table.status} NOT IN ('submitted'::attempt_status, 'expired'::attempt_status) OR (${table.scorePercent} IS NOT NULL AND ${table.passed} IS NOT NULL)`,
     ),
     // A user may hold at most ONE in-progress attempt per test. Enforced by the database,
     // not by a service-layer check that races under concurrent requests.
@@ -78,6 +78,7 @@ export const attempt_questions = pgTable(
       .references(() => questions.id, { onDelete: 'restrict' }),
     sortOrder: integer('sort_order').notNull(),
     pointsPossible: integer('points_possible').notNull(),
+    // ⚠ SUPERSEDED for grading by attempt_question_options — do not read this for scoring
     optionOrder: uuid('option_order')
       .array()
       .notNull()
@@ -106,4 +107,53 @@ export const attempt_answers = pgTable(
     answeredAt: timestamp('answered_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [unique().on(table.attemptQuestionId)],
+);
+
+/**
+ * Frozen AS SHOWN / AS SCORED — supersedes `attempt_questions.option_order` for grading.
+ * See docs/04-DATA-MODEL.md § 7 for why `option_order` alone is not enough:
+ * `replaceQuestionOptions` deletes and reinserts `question_options` on every edit,
+ * regenerating each option's id, so a teacher editing a question mid-attempt would
+ * otherwise silently invalidate every running attempt's answers for it.
+ *
+ * `optionId` is deliberately NOT a foreign key to `question_options.id` — see the doc for
+ * why both `ON DELETE CASCADE` and `ON DELETE RESTRICT` would be wrong here.
+ */
+export const attempt_question_options = pgTable(
+  'attempt_question_options',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    attemptQuestionId: uuid('attempt_question_id')
+      .notNull()
+      .references(() => attempt_questions.id, { onDelete: 'cascade' }),
+    optionId: uuid('option_id').notNull(),
+    sortOrder: integer('sort_order').notNull(),
+    text: text('text').notNull(),
+    isCorrect: boolean('is_correct').notNull(), // ⚠ NEVER serialise before submit
+  },
+  (table) => [unique().on(table.attemptQuestionId, table.optionId)],
+);
+
+/**
+ * Frozen short-answer key(s) — same exposure as `attempt_question_options`, because
+ * `replaceShortAnswerKeys` follows the identical delete-and-reinsert pattern. `answerNorm`
+ * is copied verbatim from `short_answer_keys.answer_norm` at attempt start, not
+ * recomputed — it does not need `kh_unaccent()` itself.
+ */
+export const attempt_question_answer_keys = pgTable(
+  'attempt_question_answer_keys',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    attemptQuestionId: uuid('attempt_question_id')
+      .notNull()
+      .references(() => attempt_questions.id, { onDelete: 'cascade' }),
+    matchMode: text('match_mode').notNull(),
+    answerNorm: text('answer_norm').notNull(),
+  },
+  (table) => [
+    check('valid_mode', sql`${table.matchMode} IN ('exact', 'contains', 'regex')`),
+    // Grading reads by attempt_question_id, and it is also the ON DELETE CASCADE child
+    // column from attempt_questions — Postgres does not index FK child columns on its own.
+    index('attempt_question_answer_keys_attempt_question_id').on(table.attemptQuestionId),
+  ],
 );

@@ -1,15 +1,29 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { and, eq } from 'drizzle-orm';
+import { and, asc, eq, inArray } from 'drizzle-orm';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { closeDbClient, createDbClient, type DbClient } from '../client';
 import { seedDatabase } from '../seed';
 import { auth_user } from './auth.schema';
-import { point_events, test_attempts } from './index';
-import { test_translations } from './assessment.schema';
+import {
+  attempt_question_answer_keys,
+  attempt_question_options,
+  attempt_questions,
+  point_events,
+  test_attempts,
+} from './index';
+import {
+  question_banks,
+  question_option_translations,
+  question_options,
+  questions,
+  short_answer_keys,
+  test_translations,
+} from './assessment.schema';
+import { categories } from './taxonomy.schema';
 import {
   isContainerRuntimeAvailable,
   startInfraTestContainers,
@@ -332,5 +346,308 @@ describe('attempts and point_events (Testcontainers)', () => {
       .from(point_events)
       .where(and(eq(point_events.userId, userId), eq(point_events.sourceType, 'manual_grant')));
     expect(rows).toHaveLength(1);
+  });
+
+  /**
+   * See docs/04-DATA-MODEL.md § 7 — `attempt_question_options`, `attempt_question_answer_keys`.
+   *
+   * `replaceQuestionOptions` and `replaceShortAnswerKeys` (assessment.repository.ts) both
+   * DELETE every row for the question and reinsert fresh ones, each with a brand new
+   * `gen_random_uuid()`. Before this table existed, the only record of "what the student
+   * was shown" was `attempt_questions.option_order` — a bare permutation of
+   * `question_options.id` — which a teacher's edit silently invalidates mid-attempt. These
+   * tests reproduce that delete-and-reinsert exactly and prove the frozen snapshot is
+   * immune to it, while the old option_order-based reconstruction is not.
+   */
+  describe('attempt_question_options and attempt_question_answer_keys — frozen snapshot (T13)', () => {
+    let questionId: string;
+    let correctOptionId: string;
+    let wrongOptionId: string;
+    let attemptQuestionId: string;
+    let shortAnswerQuestionId: string;
+    let shortAnswerAttemptQuestionId: string;
+
+    beforeAll(async () => {
+      if (!dockerAvailable || !client) {
+        return;
+      }
+
+      const [category] = await client.db.select({ id: categories.id }).from(categories).limit(1);
+      if (!category) {
+        throw new Error('seed category missing');
+      }
+
+      const teacherId = await insertTestStudent(
+        'attempts-test-teacher-snapshot',
+        'attempts-test-teacher-snapshot@example.com',
+      );
+      const snapshotUserId = await insertTestStudent(
+        'attempts-test-student-snapshot',
+        'attempts-test-student-snapshot@example.com',
+      );
+
+      const [bank] = await client.db
+        .insert(question_banks)
+        .values({ ownerId: teacherId, categoryId: category.id, name: 'T13 snapshot bank' })
+        .returning({ id: question_banks.id });
+      if (!bank) {
+        throw new Error('question_banks insert returned no row');
+      }
+
+      const [question] = await client.db
+        .insert(questions)
+        .values({ bankId: bank.id, authorId: teacherId, type: 'single_choice', points: 1 })
+        .returning({ id: questions.id });
+      if (!question) {
+        throw new Error('questions insert returned no row');
+      }
+      questionId = question.id;
+
+      const [correctOption] = await client.db
+        .insert(question_options)
+        .values({ questionId, sortOrder: 0, isCorrect: true })
+        .returning({ id: question_options.id });
+      const [wrongOption] = await client.db
+        .insert(question_options)
+        .values({ questionId, sortOrder: 1, isCorrect: false })
+        .returning({ id: question_options.id });
+      if (!correctOption || !wrongOption) {
+        throw new Error('question_options insert returned no row');
+      }
+      correctOptionId = correctOption.id;
+      wrongOptionId = wrongOption.id;
+
+      await client.db.insert(question_option_translations).values([
+        { optionId: correctOptionId, locale: 'uz', text: 'Original correct' },
+        { optionId: wrongOptionId, locale: 'uz', text: 'Original wrong' },
+      ]);
+
+      const [shortAnswerQuestion] = await client.db
+        .insert(questions)
+        .values({ bankId: bank.id, authorId: teacherId, type: 'short_answer', points: 1 })
+        .returning({ id: questions.id });
+      if (!shortAnswerQuestion) {
+        throw new Error('short-answer questions insert returned no row');
+      }
+      shortAnswerQuestionId = shortAnswerQuestion.id;
+
+      await client.db.insert(short_answer_keys).values({
+        questionId: shortAnswerQuestionId,
+        matchMode: 'exact',
+        answerNorm: 'original answer',
+      });
+
+      const [attempt] = await client.db
+        .insert(test_attempts)
+        .values({
+          testId,
+          userId: snapshotUserId,
+          attemptNo: 1,
+          status: 'in_progress',
+          locale: 'uz',
+          pointsPossible: 2,
+        })
+        .returning({ id: test_attempts.id });
+      if (!attempt) {
+        throw new Error('test_attempts insert returned no row');
+      }
+
+      const [attemptQuestion] = await client.db
+        .insert(attempt_questions)
+        .values({
+          attemptId: attempt.id,
+          questionId,
+          sortOrder: 0,
+          pointsPossible: 1,
+          optionOrder: [correctOptionId, wrongOptionId],
+        })
+        .returning({ id: attempt_questions.id });
+      const [shortAnswerAttemptQuestion] = await client.db
+        .insert(attempt_questions)
+        .values({
+          attemptId: attempt.id,
+          questionId: shortAnswerQuestionId,
+          sortOrder: 1,
+          pointsPossible: 1,
+        })
+        .returning({ id: attempt_questions.id });
+      if (!attemptQuestion || !shortAnswerAttemptQuestion) {
+        throw new Error('attempt_questions insert returned no row');
+      }
+      attemptQuestionId = attemptQuestion.id;
+      shortAnswerAttemptQuestionId = shortAnswerAttemptQuestion.id;
+
+      await client.db.insert(attempt_question_options).values([
+        {
+          attemptQuestionId,
+          optionId: correctOptionId,
+          sortOrder: 0,
+          text: 'Original correct',
+          isCorrect: true,
+        },
+        {
+          attemptQuestionId,
+          optionId: wrongOptionId,
+          sortOrder: 1,
+          text: 'Original wrong',
+          isCorrect: false,
+        },
+      ]);
+
+      await client.db.insert(attempt_question_answer_keys).values({
+        attemptQuestionId: shortAnswerAttemptQuestionId,
+        matchMode: 'exact',
+        answerNorm: 'original answer',
+      });
+    }, 60_000);
+
+    it('THE POINT: survives a replaceQuestionOptions-style delete-and-reinsert — the old option_order join breaks, the frozen snapshot does not', async (context) => {
+      if (!dockerAvailable || !client) {
+        context.skip();
+        return;
+      }
+
+      // Reproduce exactly what assessment.repository.ts replaceQuestionOptions does: delete
+      // every option row for the question, then reinsert fresh ones with brand new ids and
+      // different text — a teacher fixing a typo mid-attempt.
+      await client.db.delete(question_options).where(eq(question_options.questionId, questionId));
+      const [newCorrect] = await client.db
+        .insert(question_options)
+        .values({ questionId, sortOrder: 0, isCorrect: true })
+        .returning({ id: question_options.id });
+      const [newWrong] = await client.db
+        .insert(question_options)
+        .values({ questionId, sortOrder: 1, isCorrect: false })
+        .returning({ id: question_options.id });
+      if (!newCorrect || !newWrong) {
+        throw new Error('replacement question_options insert returned no row');
+      }
+      await client.db.insert(question_option_translations).values([
+        { optionId: newCorrect.id, locale: 'uz', text: 'Edited correct' },
+        { optionId: newWrong.id, locale: 'uz', text: 'Edited wrong' },
+      ]);
+
+      // Prove the bug this table exists to prevent: the pre-T13 shape — resolving
+      // attempt_questions.option_order (a bare permutation of question_options.id)
+      // against the live table — finds nothing, because the ids it references were
+      // deleted by the edit above. If this assertion ever finds rows, the reproduction
+      // is wrong and the test below is not actually exercising the bug.
+      const [attemptQuestionRow] = await client.db
+        .select({ optionOrder: attempt_questions.optionOrder })
+        .from(attempt_questions)
+        .where(eq(attempt_questions.id, attemptQuestionId));
+      if (!attemptQuestionRow) {
+        throw new Error('attempt_questions row missing');
+      }
+      const staleLookup = await client.db
+        .select({ id: question_options.id })
+        .from(question_options)
+        .where(inArray(question_options.id, attemptQuestionRow.optionOrder));
+      expect(staleLookup).toHaveLength(0);
+
+      // The frozen snapshot is untouched by the delete-and-reinsert above: same ids, same
+      // text, same correctness as captured at attempt start.
+      const frozen = await client.db
+        .select({
+          optionId: attempt_question_options.optionId,
+          sortOrder: attempt_question_options.sortOrder,
+          text: attempt_question_options.text,
+          isCorrect: attempt_question_options.isCorrect,
+        })
+        .from(attempt_question_options)
+        .where(eq(attempt_question_options.attemptQuestionId, attemptQuestionId))
+        .orderBy(asc(attempt_question_options.sortOrder));
+
+      expect(frozen).toEqual([
+        { optionId: correctOptionId, sortOrder: 0, text: 'Original correct', isCorrect: true },
+        { optionId: wrongOptionId, sortOrder: 1, text: 'Original wrong', isCorrect: false },
+      ]);
+    });
+
+    it('short-answer key survives a replaceShortAnswerKeys-style delete-and-reinsert — same bug class', async (context) => {
+      if (!dockerAvailable || !client) {
+        context.skip();
+        return;
+      }
+
+      // Reproduce replaceShortAnswerKeys: delete then reinsert with a different answer.
+      await client.db
+        .delete(short_answer_keys)
+        .where(eq(short_answer_keys.questionId, shortAnswerQuestionId));
+      await client.db.insert(short_answer_keys).values({
+        questionId: shortAnswerQuestionId,
+        matchMode: 'exact',
+        answerNorm: 'edited answer',
+      });
+
+      const frozen = await client.db
+        .select({
+          matchMode: attempt_question_answer_keys.matchMode,
+          answerNorm: attempt_question_answer_keys.answerNorm,
+        })
+        .from(attempt_question_answer_keys)
+        .where(eq(attempt_question_answer_keys.attemptQuestionId, shortAnswerAttemptQuestionId));
+
+      expect(frozen).toEqual([{ matchMode: 'exact', answerNorm: 'original answer' }]);
+    });
+
+    it('rejects an expired attempt with a NULL score_percent — graded_has_score now covers expired, not just submitted', async (context) => {
+      if (!dockerAvailable || !client) {
+        context.skip();
+        return;
+      }
+
+      const expiredNoScoreUserId = await insertTestStudent(
+        'attempts-test-student-expired-noscore',
+        'attempts-test-student-expired-noscore@example.com',
+      );
+
+      let caught: unknown;
+      try {
+        await client.db.insert(test_attempts).values({
+          testId,
+          userId: expiredNoScoreUserId,
+          attemptNo: 1,
+          status: 'expired',
+          locale: 'uz',
+          pointsPossible: 10,
+        });
+      } catch (error) {
+        caught = error;
+      }
+
+      const pgError = pgErrorOf(caught);
+      expect(pgError?.code).toBe('23514');
+      expect(pgError?.constraint).toBe('graded_has_score');
+    });
+
+    it('accepts an expired attempt carrying a real computed score — an expired attempt is graded, not zeroed', async (context) => {
+      if (!dockerAvailable || !client) {
+        context.skip();
+        return;
+      }
+
+      const expiredScoredUserId = await insertTestStudent(
+        'attempts-test-student-expired-scored',
+        'attempts-test-student-expired-scored@example.com',
+      );
+
+      const [row] = await client.db
+        .insert(test_attempts)
+        .values({
+          testId,
+          userId: expiredScoredUserId,
+          attemptNo: 1,
+          status: 'expired',
+          locale: 'uz',
+          pointsPossible: 10,
+          pointsAwarded: 6,
+          scorePercent: '60.00',
+          passed: true,
+        })
+        .returning({ id: test_attempts.id });
+
+      expect(row).toBeDefined();
+    });
   });
 });
