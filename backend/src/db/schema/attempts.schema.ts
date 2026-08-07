@@ -78,6 +78,11 @@ export const attempt_questions = pgTable(
       .references(() => questions.id, { onDelete: 'restrict' }),
     sortOrder: integer('sort_order').notNull(),
     pointsPossible: integer('points_possible').notNull(),
+    // Resolved for the attempt's own locale and frozen at start (docs/04-DATA-MODEL.md
+    // § 7) — a teacher editing question_translations mid-attempt must not change what the
+    // student was asked. Reads of the frozen paper must use this column, never join
+    // question_translations live.
+    prompt: text('prompt').notNull(),
     // ⚠ SUPERSEDED for grading by attempt_question_options — do not read this for scoring
     optionOrder: uuid('option_order')
       .array()
@@ -139,6 +144,13 @@ export const attempt_question_options = pgTable(
  * `replaceShortAnswerKeys` follows the identical delete-and-reinsert pattern. `answerNorm`
  * is copied verbatim from `short_answer_keys.answer_norm` at attempt start, not
  * recomputed — it does not need `kh_unaccent()` itself.
+ *
+ * `answerText` is copied verbatim alongside it, for the post-submit review display
+ * (docs/04-DATA-MODEL.md § 6 — `short_answer_keys.answer_text`). It is not a marking
+ * secret — marking only ever reads `answerNorm` — but for a short-answer question it IS
+ * the entire correct-answer content, not a label next to a hidden correctness flag the
+ * way `attempt_question_options.text` is. Code serving an in-progress attempt must never
+ * select it, same as `answerNorm`.
  */
 export const attempt_question_answer_keys = pgTable(
   'attempt_question_answer_keys',
@@ -149,6 +161,7 @@ export const attempt_question_answer_keys = pgTable(
       .references(() => attempt_questions.id, { onDelete: 'cascade' }),
     matchMode: text('match_mode').notNull(),
     answerNorm: text('answer_norm').notNull(),
+    answerText: text('answer_text').notNull(),
   },
   (table) => [
     check('valid_mode', sql`${table.matchMode} IN ('exact', 'contains', 'regex')`),

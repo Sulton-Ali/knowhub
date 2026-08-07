@@ -357,12 +357,18 @@ describe('Assessment authoring HTTP (Testcontainers)', () => {
 
     const db = createDbClient(process.env['DATABASE_URL']!);
     const [storedKey] = await db.db
-      .select({ answerNorm: short_answer_keys.answerNorm })
+      .select({
+        answerNorm: short_answer_keys.answerNorm,
+        answerText: short_answer_keys.answerText,
+      })
       .from(short_answer_keys)
       .where(eq(short_answer_keys.questionId, shortId))
       .limit(1);
     await closeDbClient(db);
+    // THE POINT (T19): answer_norm stays the lowercased, unaccented marking key; answer_text
+    // is trimmed but keeps the author's original case — "  ParIs  " in, "ParIs" out.
     expect(storedKey?.answerNorm).toBe('paris');
+    expect(storedKey?.answerText).toBe('ParIs');
 
     const patchedShortKey = '  LoNdOn  ';
     const patchShortKeys = await request(app.getHttpServer())
@@ -379,12 +385,16 @@ describe('Assessment authoring HTTP (Testcontainers)', () => {
 
     const dbAfterPatch = createDbClient(process.env['DATABASE_URL']!);
     const [storedAfterPatch] = await dbAfterPatch.db
-      .select({ answerNorm: short_answer_keys.answerNorm })
+      .select({
+        answerNorm: short_answer_keys.answerNorm,
+        answerText: short_answer_keys.answerText,
+      })
       .from(short_answer_keys)
       .where(eq(short_answer_keys.questionId, shortId))
       .limit(1);
     await closeDbClient(dbAfterPatch);
     expect(storedAfterPatch?.answerNorm).toBe('london');
+    expect(storedAfterPatch?.answerText).toBe('LoNdOn');
 
     const replaceOptions = await request(app.getHttpServer())
       .patch(`/v1/questions/${single.body.id}`)
@@ -466,6 +476,41 @@ describe('Assessment authoring HTTP (Testcontainers)', () => {
       .delete(`/v1/questions/${multi.body.id}`)
       .set('Authorization', `Bearer ${teacherToken}`);
     expect(del.status).toBe(204);
+  });
+
+  it('short-answer key: answer_norm still folds accents and case (T19 acceptance #3); answer_text keeps them', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+
+    // THE POINT: adding answer_text (T19) does not change marking. answer_norm still
+    // lowercases and strips diacritics — a student answering "cafe" or "CAFE" must still
+    // match "Café" — and that comparison only ever runs against answer_norm, never
+    // answer_text.
+    const created = await request(app.getHttpServer())
+      .post(`/v1/question-banks/${bankId}/questions`)
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .send({
+        type: 'short_answer',
+        translations: [{ locale: 'uz', prompt: 'Capital of France, accented?' }],
+        shortAnswerKeys: [{ matchMode: 'exact', key: 'Café' }],
+      });
+    expect(created.status).toBe(201);
+    const questionId = created.body.id as string;
+
+    const db = createDbClient(process.env['DATABASE_URL']!);
+    const [stored] = await db.db
+      .select({
+        answerNorm: short_answer_keys.answerNorm,
+        answerText: short_answer_keys.answerText,
+      })
+      .from(short_answer_keys)
+      .where(eq(short_answer_keys.questionId, questionId))
+      .limit(1);
+    await closeDbClient(db);
+    expect(stored?.answerNorm).toBe('cafe');
+    expect(stored?.answerText).toBe('Café');
   });
 
   async function createBankQuestion(prompt: string): Promise<string> {

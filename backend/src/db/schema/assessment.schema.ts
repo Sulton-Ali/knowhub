@@ -101,6 +101,11 @@ export const short_answer_keys = pgTable(
       .references(() => questions.id, { onDelete: 'cascade' }),
     matchMode: text('match_mode').notNull().default('exact'),
     answerNorm: text('answer_norm').notNull(),
+    // Author-entered display text, trimmed only — never case/accent-folded. Marking must
+    // never read this column; it stays answer_norm-only (docs/04-DATA-MODEL.md § 6).
+    // Added across 3 migrations (0011 nullable, 0012 backfill from answer_norm, 0013 NOT
+    // NULL) because a static column DEFAULT cannot reference answer_norm's own value.
+    answerText: text('answer_text').notNull(),
   },
   (table) => [check('valid_mode', sql`${table.matchMode} IN ('exact', 'contains', 'regex')`)],
 );

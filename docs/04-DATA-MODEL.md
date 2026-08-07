@@ -692,8 +692,8 @@ bug, not a design choice.** T13 froze option text, option correctness and the an
 because `replaceQuestionOptions`/`replaceShortAnswerKeys` regenerate row identity on every
 edit; the prompt was left live because `question_translations` has no such
 delete-and-reinsert hazard — editing a translation is a plain `UPDATE`, so there is no
-dangling-id failure mode to protect against. But that reasoning only covers *how* a stale
-reference could break; it misses that a teacher can also change *what a question asks*
+dangling-id failure mode to protect against. But that reasoning only covers _how_ a stale
+reference could break; it misses that a teacher can also change _what a question asks_
 mid-exam, with no identity problem at all, and a student would be graded on a question
 they were never shown. The paper is frozen at attempt start specifically so a teacher
 cannot rewrite a live exam out from under a student — that guarantee is not conditional on

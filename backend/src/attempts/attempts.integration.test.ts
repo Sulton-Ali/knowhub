@@ -1,10 +1,12 @@
 import path from 'node:path';
 
+import { and, eq } from 'drizzle-orm';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { closeDbClient, createDbClient, type DbClient } from '../db/client';
 import { seedDatabase } from '../db/seed';
+import { question_translations } from '../db/schema/assessment.schema';
 import { attempt_answers, attempt_questions, test_attempts } from '../db/schema/attempts.schema';
 import {
   isContainerRuntimeAvailable,
@@ -39,6 +41,13 @@ import { AttemptsRepository } from './attempts.repository';
  * `attempts.repository.ts`'s own header for why that is a second, independent line of
  * defence rather than a gap). Its key-set assertion below still catches an accidental new
  * field added to that literal — just not a widened upstream `select()`.
+ *
+ * T19 (frozen prompt): the "THE POINT" test below is the load-bearing one for that
+ * change — it edits `question_translations` after the attempt has already started and
+ * asserts `findAttemptPaper` still returns the pre-edit text. Verified by hand: reverting
+ * `findAttemptPaper` to join `question_translations` live (the pre-T19 shape) turns this
+ * assertion red — it returns the edited text instead — and restoring the frozen read
+ * turns it green again.
  */
 describe('AttemptsRepository (Testcontainers)', () => {
   let infra: StartedInfraTestContainers | undefined;
@@ -119,7 +128,7 @@ describe('AttemptsRepository (Testcontainers)', () => {
     expect(attempt).toBeUndefined();
   });
 
-  it('findAttemptPaper: returns the frozen paper in sort order, with the resolved prompt and zero secret keys on any row', async (context) => {
+  it('findAttemptPaper: returns the frozen paper in sort order, with the frozen prompt and zero secret keys on any row', async (context) => {
     if (!dockerAvailable || !repository || !fixture) {
       context.skip();
       return;
@@ -163,6 +172,42 @@ describe('AttemptsRepository (Testcontainers)', () => {
     expect(shortAnswer.options).toEqual([]);
   });
 
+  it('findAttemptPaper: THE POINT — returns the FROZEN prompt, unaffected by editing question_translations after the attempt started', async (context) => {
+    if (!dockerAvailable || !client || !repository || !fixture) {
+      context.skip();
+      return;
+    }
+
+    const { attemptId, choiceAttemptQuestionId, choiceQuestionId } = fixture;
+
+    const before = await repository.findAttemptPaper(attemptId);
+    const choiceBefore = before.find((q) => q.id === choiceAttemptQuestionId);
+    expect(choiceBefore?.prompt).toBe("O'zbekiston poytaxti qaysi shahar?");
+
+    // A teacher edits the LIVE prompt after the attempt has already started. Unlike
+    // replaceQuestionOptions/replaceShortAnswerKeys (T13), question_translations edits are
+    // a plain UPDATE — no delete-and-reinsert, no dangling-id hazard. That was T19's whole
+    // point: the prompt was left live on the theory that only the identity-regenerating
+    // hazard mattered, and this UPDATE proves that theory wrong on its own — a student
+    // reading a frozen paper must never see it, identity hazard or not.
+    await client.db
+      .update(question_translations)
+      .set({ prompt: 'EDITED — this text must never reach an in-progress attempt' })
+      .where(
+        and(
+          eq(question_translations.questionId, choiceQuestionId),
+          eq(question_translations.locale, 'uz'),
+        ),
+      );
+
+    const after = await repository.findAttemptPaper(attemptId);
+    const choiceAfter = after.find((q) => q.id === choiceAttemptQuestionId);
+    // THE POINT: still the original text, not the edit above. A live join here (the
+    // pre-T19 shape) would return the edited text instead — see the T19 report for the
+    // failing-then-passing output verifying this assertion actually exercises the freeze.
+    expect(choiceAfter?.prompt).toBe("O'zbekiston poytaxti qaysi shahar?");
+  });
+
   it('findAttemptPaper: throws AttemptSnapshotIncompleteError when a choice question has zero frozen option rows', async (context) => {
     if (!dockerAvailable || !client || !repository || !fixture) {
       context.skip();
@@ -196,6 +241,7 @@ describe('AttemptsRepository (Testcontainers)', () => {
       questionId: fixture.choiceQuestionId,
       sortOrder: 0,
       pointsPossible: 1,
+      prompt: "O'zbekiston poytaxti qaysi shahar?",
     });
 
     await expect(repository.findAttemptPaper(brokenAttempt.id)).rejects.toBeInstanceOf(
@@ -234,6 +280,7 @@ describe('AttemptsRepository (Testcontainers)', () => {
       questionId: fixture.shortAnswerQuestionId,
       sortOrder: 0,
       pointsPossible: 1,
+      prompt: 'Fransiya poytaxti nima?',
     });
 
     await expect(repository.findAttemptPaper(brokenAttempt.id)).rejects.toBeInstanceOf(

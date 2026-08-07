@@ -435,6 +435,7 @@ describe('attempts and point_events (Testcontainers)', () => {
         questionId: shortAnswerQuestionId,
         matchMode: 'exact',
         answerNorm: 'original answer',
+        answerText: 'Original Answer',
       });
 
       const [attempt] = await client.db
@@ -459,6 +460,7 @@ describe('attempts and point_events (Testcontainers)', () => {
           questionId,
           sortOrder: 0,
           pointsPossible: 1,
+          prompt: 'Original prompt',
           optionOrder: [correctOptionId, wrongOptionId],
         })
         .returning({ id: attempt_questions.id });
@@ -469,6 +471,7 @@ describe('attempts and point_events (Testcontainers)', () => {
           questionId: shortAnswerQuestionId,
           sortOrder: 1,
           pointsPossible: 1,
+          prompt: 'Short answer prompt',
         })
         .returning({ id: attempt_questions.id });
       if (!attemptQuestion || !shortAnswerAttemptQuestion) {
@@ -498,6 +501,7 @@ describe('attempts and point_events (Testcontainers)', () => {
         attemptQuestionId: shortAnswerAttemptQuestionId,
         matchMode: 'exact',
         answerNorm: 'original answer',
+        answerText: 'Original Answer',
       });
     }, 60_000);
 
@@ -578,17 +582,21 @@ describe('attempts and point_events (Testcontainers)', () => {
         questionId: shortAnswerQuestionId,
         matchMode: 'exact',
         answerNorm: 'edited answer',
+        answerText: 'Edited Answer',
       });
 
       const frozen = await client.db
         .select({
           matchMode: attempt_question_answer_keys.matchMode,
           answerNorm: attempt_question_answer_keys.answerNorm,
+          answerText: attempt_question_answer_keys.answerText,
         })
         .from(attempt_question_answer_keys)
         .where(eq(attempt_question_answer_keys.attemptQuestionId, shortAnswerAttemptQuestionId));
 
-      expect(frozen).toEqual([{ matchMode: 'exact', answerNorm: 'original answer' }]);
+      expect(frozen).toEqual([
+        { matchMode: 'exact', answerNorm: 'original answer', answerText: 'Original Answer' },
+      ]);
     });
 
     it('rejects an expired attempt with a NULL score_percent — graded_has_score now covers expired, not just submitted', async (context) => {

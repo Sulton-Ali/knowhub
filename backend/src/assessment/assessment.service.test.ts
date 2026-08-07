@@ -155,6 +155,7 @@ describe('AssessmentService', () => {
         questionId: shortQuestionRow.id,
         matchMode: 'exact',
         answerNorm: 'paris',
+        answerText: 'ParIs',
       },
     ]);
     vi.mocked(repository.listAuthoringTranslationsForQuestionIds).mockResolvedValue([
@@ -173,6 +174,7 @@ describe('AssessmentService', () => {
         questionId: shortQuestionRow.id,
         matchMode: 'exact',
         answerNorm: 'paris',
+        answerText: 'ParIs',
       },
     ]);
 

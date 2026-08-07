@@ -148,6 +148,7 @@ export async function seedAttemptsFixture(client: DbClient): Promise<AttemptsFix
     questionId: shortAnswerQuestionId,
     matchMode: 'exact',
     answerNorm: 'parij',
+    answerText: 'Parij',
   });
 
   // --- The attempt and its frozen snapshot (what attempts.repository.ts reads) ---
@@ -169,11 +170,23 @@ export async function seedAttemptsFixture(client: DbClient): Promise<AttemptsFix
 
   const [choiceAttemptQuestion] = await client.db
     .insert(attempt_questions)
-    .values({ attemptId, questionId: choiceQuestionId, sortOrder: 0, pointsPossible: 1 })
+    .values({
+      attemptId,
+      questionId: choiceQuestionId,
+      sortOrder: 0,
+      pointsPossible: 1,
+      prompt: "O'zbekiston poytaxti qaysi shahar?",
+    })
     .returning({ id: attempt_questions.id });
   const [shortAnswerAttemptQuestion] = await client.db
     .insert(attempt_questions)
-    .values({ attemptId, questionId: shortAnswerQuestionId, sortOrder: 1, pointsPossible: 1 })
+    .values({
+      attemptId,
+      questionId: shortAnswerQuestionId,
+      sortOrder: 1,
+      pointsPossible: 1,
+      prompt: 'Fransiya poytaxti nima?',
+    })
     .returning({ id: attempt_questions.id });
   if (!choiceAttemptQuestion || !shortAnswerAttemptQuestion) {
     throw new Error('attempt_questions insert returned no row');
@@ -204,6 +217,7 @@ export async function seedAttemptsFixture(client: DbClient): Promise<AttemptsFix
       attemptQuestionId: shortAnswerAttemptQuestionId,
       matchMode: 'exact',
       answerNorm: 'parij',
+      answerText: 'Parij',
     },
   ]);
 

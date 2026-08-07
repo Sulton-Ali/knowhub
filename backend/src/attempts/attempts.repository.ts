@@ -5,7 +5,7 @@ import type { AttemptStatus, LocaleCode, QuestionType } from '@knowhub/contracts
 
 import type { DbClient } from '../db/client';
 import { DRIZZLE } from '../db/db.constants';
-import { question_translations, questions, tests } from '../db/schema/assessment.schema';
+import { questions } from '../db/schema/assessment.schema';
 import {
   attempt_answers,
   attempt_question_answer_keys,
@@ -13,7 +13,6 @@ import {
   attempt_questions,
   test_attempts,
 } from '../db/schema/attempts.schema';
-import { resolveAssessmentTranslation, type LocaleTagged } from './attempt-locale';
 import { assertSnapshotComplete } from './attempts-snapshot-invariant';
 
 /**
@@ -31,16 +30,19 @@ import { assertSnapshotComplete } from './attempts-snapshot-invariant';
  * is the sibling read for the LIVE question bank, used when an attempt is started to
  * build the frozen snapshot. This repository reads the frozen snapshot itself
  * (`attempt_questions` / `attempt_question_options` / `attempt_question_answer_keys` /
- * `attempt_answers`), used by resume and by answer validation. The one live table this
- * file also reads is `question_translations`, for the prompt text — `attempt_questions`
- * freezes no prompt of its own (docs/04-DATA-MODEL.md § 7) — and that read is an explicit
- * `{questionId, locale, prompt}` projection that never selects `explanation`.
+ * `attempt_answers`), used by resume and by answer validation. That now includes the
+ * prompt: `attempt_questions.prompt` is frozen at attempt start (docs/04-DATA-MODEL.md
+ * § 7), and `findAttemptPaper` below reads it from that column only — it does NOT join
+ * `question_translations`. A teacher editing a live question's prompt mid-attempt must
+ * never change what a student in progress is shown; joining the live table here would
+ * silently reopen exactly the hazard `attempt_question_options` exists to close for
+ * option text. `questions` is still joined, but only for `type` — never `explanation`.
  *
  * A note on the key-set tests in `attempts.integration.test.ts`: the options and answers
  * returned below are the projected DB rows themselves, unreconstructed, so a projection
  * widened to a bare `select()` shows up immediately as an extra key. The top-level
  * question object is instead built field-by-field from several sources (the join, the
- * resolved prompt), which is a second, independent line of defence — that object simply
+ * frozen prompt), which is a second, independent line of defence — that object simply
  * cannot carry a field nobody named in the literal, regardless of what any upstream query
  * selects. Both are real protections; only the first is something a test can fail on.
  */
@@ -130,6 +132,7 @@ export class AttemptsRepository {
         questionId: attempt_questions.questionId,
         sortOrder: attempt_questions.sortOrder,
         pointsPossible: attempt_questions.pointsPossible,
+        prompt: attempt_questions.prompt,
         questionType: questions.type,
       })
       .from(attempt_questions)
@@ -161,35 +164,6 @@ export class AttemptsRepository {
       .from(attempt_question_answer_keys)
       .where(inArray(attempt_question_answer_keys.attemptQuestionId, attemptQuestionIds));
 
-    // The prompt is not frozen anywhere (docs/04-DATA-MODEL.md § 7 — only option text and
-    // the short-answer key are) — so it is resolved live, the same locale chain as the
-    // options were resolved with at snapshot time. `{questionId, locale, prompt}` is an
-    // explicit projection: `explanation` never leaves this query.
-    const [localeRow] = await this.dbClient.db
-      .select({ attemptLocale: test_attempts.locale, testOriginalLocale: tests.originalLocale })
-      .from(test_attempts)
-      .innerJoin(tests, eq(test_attempts.testId, tests.id))
-      .where(eq(test_attempts.id, attemptId));
-    if (!localeRow) {
-      // The FK chain (attempt_questions -> test_attempts) makes this unreachable in
-      // practice — questionRows is non-empty, so test_attempts must have a matching row.
-      throw new Error(`test_attempts ${attemptId} missing while resolving its frozen paper`);
-    }
-
-    const promptRows = await this.dbClient.db
-      .select({
-        questionId: question_translations.questionId,
-        locale: question_translations.locale,
-        prompt: question_translations.prompt,
-      })
-      .from(question_translations)
-      .where(
-        inArray(
-          question_translations.questionId,
-          questionRows.map((row) => row.questionId),
-        ),
-      );
-
     const optionsByAttemptQuestion = new Map<string, AttemptSafeOptionRow[]>();
     for (const row of optionRows) {
       const list = optionsByAttemptQuestion.get(row.attemptQuestionId) ?? [];
@@ -199,30 +173,11 @@ export class AttemptsRepository {
 
     const answerKeyExists = new Set(answerKeyRows.map((row) => row.attemptQuestionId));
 
-    const promptTranslationsByQuestion = new Map<
-      string,
-      (LocaleTagged & { questionId: string; prompt: string })[]
-    >();
-    for (const row of promptRows) {
-      const list = promptTranslationsByQuestion.get(row.questionId) ?? [];
-      list.push(row);
-      promptTranslationsByQuestion.set(row.questionId, list);
-    }
-
     return questionRows.map((row) => {
       const questionType = row.questionType as QuestionType;
       const options = optionsByAttemptQuestion.get(row.id) ?? [];
 
       assertSnapshotComplete(row.id, questionType, options.length > 0, answerKeyExists.has(row.id));
-
-      const resolvedPrompt = resolveAssessmentTranslation(
-        promptTranslationsByQuestion.get(row.questionId) ?? [],
-        localeRow.attemptLocale,
-        localeRow.testOriginalLocale,
-      );
-      if (resolvedPrompt === undefined) {
-        throw new Error(`question ${row.questionId} has no prompt translation in any locale`);
-      }
 
       return {
         id: row.id,
@@ -231,7 +186,7 @@ export class AttemptsRepository {
         questionType,
         sortOrder: row.sortOrder,
         pointsPossible: row.pointsPossible,
-        prompt: resolvedPrompt.translation.prompt,
+        prompt: row.prompt,
         options,
       };
     });

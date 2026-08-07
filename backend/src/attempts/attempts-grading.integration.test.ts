@@ -108,6 +108,7 @@ describe('AttemptsGradingRepository (Testcontainers)', () => {
         questionId: fixture.choiceQuestionId,
         sortOrder: 0,
         pointsPossible: 1,
+        prompt: "O'zbekiston poytaxti qaysi shahar?",
       })
       .returning({ id: attempt_questions.id });
     if (!brokenAttemptQuestion) {
