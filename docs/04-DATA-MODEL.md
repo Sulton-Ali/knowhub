@@ -453,10 +453,43 @@ CREATE TABLE short_answer_keys (
   id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   question_id uuid NOT NULL REFERENCES questions(id) ON DELETE CASCADE,
   match_mode  text NOT NULL DEFAULT 'exact',     -- exact | contains | regex
-  answer_norm text NOT NULL,                     -- lower(kh_unaccent(trim(answer)))
+  answer_norm text NOT NULL,                     -- lower(kh_unaccent(trim(answer))) — MARKING ONLY
+  answer_text text NOT NULL,                     -- author-entered text, trimmed only — DISPLAY ONLY
   CONSTRAINT valid_mode CHECK (match_mode IN ('exact','contains','regex'))
 );
 ```
+
+`answer_text` exists because `answer_norm` is unusable as anything but a marking key: it is
+lowercased and stripped of diacritics, so a key entered as "Parij" reads back as `parij`,
+and the mangling is far more visible in Cyrillic or Uzbek Latin than in English. The
+post-submit review (`05-API.md` § Assessment — taking a test, `review[].correctAnswer`)
+needs the author's actual text, not the marking key.
+
+**`answer_norm` remains the ONLY column marking compares against — this migration does
+not change that, and nothing built later should either.** `answer_text` is trimmed the
+same way `answer_norm` is (`trim()`), but deliberately keeps case and diacritics, so it
+is unfit for equality matching and must never be substituted into a marking query, no
+matter how tempting "it's the same value, just prettier" looks in a diff.
+
+This table already held rows from Phase 4 authoring and XLSX import before `answer_text`
+existed, and the author's original casing is **not recoverable** for them — the only
+surviving text is `answer_norm` itself. Those rows were backfilled by copying
+`answer_norm` verbatim (migration `0012_*`, a custom data-only migration — see below);
+their `answer_text` is therefore the lowercased, unaccented form, not what the teacher
+actually typed. This is a known, permanent limitation of those rows, not a bug to "fix"
+later: there is nothing left to recover it from. Rows created after this migration (via
+the authoring API or the XLSX importer) carry the true author-entered text.
+
+Adding `answer_text` as `NOT NULL` directly was not possible in one step: the table can
+hold rows, and a bare `ALTER TABLE ... ADD COLUMN answer_text text NOT NULL` has no
+correct per-row value to give them (a static `DEFAULT` cannot reference another column's
+existing value in Postgres — this is exactly the same limitation `kh_unaccent()` exists to
+work around for generated columns, applied to `DEFAULT` instead). The column was added in
+three generated migrations: `answer_text` nullable, a custom `--custom` migration doing
+`UPDATE short_answer_keys SET answer_text = answer_norm WHERE answer_text IS NULL`, then
+`answer_text SET NOT NULL`. All three are drizzle-kit output — the middle one is `drizzle-kit
+generate --custom`, the sanctioned escape hatch for a data-only step a schema diff cannot
+express, not a hand-edited file.
 
 ```sql
 CREATE TABLE tests (
@@ -565,6 +598,7 @@ CREATE TABLE attempt_questions (      -- frozen snapshot of the sampled paper
   question_id   uuid NOT NULL REFERENCES questions(id) ON DELETE RESTRICT,
   sort_order    int NOT NULL,
   points_possible int NOT NULL,
+  prompt        text NOT NULL,                 -- resolved for the attempt's locale, frozen at start
   option_order  uuid[] NOT NULL DEFAULT '{}',   -- shuffled option IDs, frozen at start
   UNIQUE (attempt_id, question_id)
 );
@@ -597,6 +631,7 @@ CREATE TABLE attempt_question_answer_keys (   -- frozen short-answer key(s), sam
   attempt_question_id uuid NOT NULL REFERENCES attempt_questions(id) ON DELETE CASCADE,
   match_mode          text NOT NULL,
   answer_norm         text NOT NULL,     -- copied verbatim from short_answer_keys at start
+  answer_text         text NOT NULL,     -- copied verbatim from short_answer_keys at start, for review display
   CONSTRAINT valid_mode CHECK (match_mode IN ('exact','contains','regex'))
 );
 ```
@@ -642,6 +677,32 @@ identical delete-and-reinsert pattern, so `attempt_question_answer_keys` freezes
 key(s) the same way, for the same reason. `answer_norm` here is copied verbatim from
 `short_answer_keys.answer_norm` at attempt start, not recomputed — it does not need
 `kh_unaccent()` itself; the `short_answer_keys` row it was copied from already did.
+`answer_text` (§ 6) is copied verbatim alongside it, for the same reason `text` is copied
+onto `attempt_question_options`: the post-submit review must show what the question
+looked like on the day it was taken, not whatever a teacher has since typed over it.
+Unlike `attempt_question_options.text`, `answer_text` is not shown to the student during
+the attempt — a short-answer question has no "options" to display, so its answer text is
+the entire secret, not a label next to a hidden correctness flag. Code serving an
+in-progress attempt must never select it, for the same reason it must never select
+`answer_norm`; only grading and post-submit review (`attempts-grading.repository.ts`) may
+read it, strictly after `status != 'in_progress'`.
+
+**The prompt is frozen too, as of this migration — it was not originally, and that was a
+bug, not a design choice.** T13 froze option text, option correctness and the answer key
+because `replaceQuestionOptions`/`replaceShortAnswerKeys` regenerate row identity on every
+edit; the prompt was left live because `question_translations` has no such
+delete-and-reinsert hazard — editing a translation is a plain `UPDATE`, so there is no
+dangling-id failure mode to protect against. But that reasoning only covers *how* a stale
+reference could break; it misses that a teacher can also change *what a question asks*
+mid-exam, with no identity problem at all, and a student would be graded on a question
+they were never shown. The paper is frozen at attempt start specifically so a teacher
+cannot rewrite a live exam out from under a student — that guarantee is not conditional on
+which column happens to reuse ids on edit. `attempt_questions.prompt` closes this:
+resolved once, for the attempt's own `locale`, using the same fallback chain as option
+text (§ above), and frozen alongside `sort_order` and `points_possible`. Reads of the
+frozen paper (`attempts.repository.ts` `findAttemptPaper`) must resolve the prompt from
+this column only — never join `question_translations` at read time, which is the live
+table this freeze exists to stop reading from.
 
 `attempt_questions.option_order` is **not** dropped by this change. `DROP COLUMN` is
 destructive and needs explicit owner approval, which has not been sought. Nothing in
@@ -1031,10 +1092,14 @@ Beyond primary and foreign keys:
 2. **Never modify `auth_*` tables.** They belong to better-auth (ADR-003).
 3. **Never select `question_options.is_correct`, `short_answer_keys.*`,
    `question_translations.explanation`, `attempt_question_options.is_correct` or
-   `attempt_question_answer_keys.answer_norm` in any query that serves an in-progress
-   attempt.** The `attempt_*` names read as attempt-scoped and therefore safe — they are
-   not; they hold the same graded secrets, frozen. The repository layer has dedicated
-   read methods for this; use them.
+   `attempt_question_answer_keys.answer_norm`/`.answer_text` in any query that serves an
+   in-progress attempt.** The `attempt_*` names read as attempt-scoped and therefore safe
+   — they are not; they hold the same graded secrets, frozen. `answer_text` is not a
+   marking secret (marking only ever reads `answer_norm`), but for a short-answer
+   question it is the entire correct-answer content, not a label next to a hidden
+   correctness flag the way `attempt_question_options.text` is — so it gets the same
+   pre-submission treatment. The repository layer has dedicated read methods for this;
+   use them.
 4. **Never `UPDATE user_stats.total_points` directly.** Insert a `point_events` row and
    let the stats job follow.
 5. **Never store a computed percentage** (path progress, pass rate) as the source of
