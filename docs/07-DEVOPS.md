@@ -498,6 +498,15 @@ performed it.
 
 An unreviewed correctness-critical branch does not merge, however small the diff.
 
+**Scope it by what the code does, not by which folder it sits in** (owner, 2026-08-07).
+The bar exists for the attempt lifecycle and answer secrecy — start, answer write, resume,
+grading, submit, sweep, and anything reading a secret column (ADR-007). A branch that
+merely lives under one of those directories without touching that path takes **one**
+reviewer: read-only analytics, seed data, an index-only migration, a client UI.
+
+If it is genuinely arguable, take two. The cost of a second reviewer is minutes; the cost
+of a wrong grade reaching a student is the phase.
+
 ## Backups and restore
 
 Nightly, via a cron on the VPS:
