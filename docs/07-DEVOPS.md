@@ -146,8 +146,12 @@ db:migrate`, run:
 pnpm verify:live   # KNOWHUB_LIVE_DB=1, DATABASE_URL from env or infra/.env
 ```
 
-`pnpm verify` stays Docker-free and does not run these files. Use `verify:live` when you
-change Drizzle schema or migrations and want confidence against your local Compose database.
+`pnpm verify` does not run these files — they are gated separately, by `KNOWHUB_LIVE_DB`,
+not by container-runtime availability. That said, `pnpm verify` is not Docker-free either:
+per § The gate, `scripts/guards.sh` fails the run when the container runtime is
+unreachable, unless you opt in with `KNOWHUB_ALLOW_SKIPPED_INTEGRATION=1`. Use
+`verify:live` when you change Drizzle schema or migrations and want confidence against
+your local Compose database.
 
 Local HTTP auth: Angular dev servers proxy `/auth` API calls and `/v1` to `:3000` so
 session cookies stay same-origin (`SameSite=Lax`, not `Secure`); GET/HEAD of the

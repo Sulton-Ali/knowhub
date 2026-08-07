@@ -32,7 +32,9 @@ describe('seedAssessment (Testcontainers)', () => {
   }, 180_000);
 
   afterAll(async () => {
-    await closeDbClient(client);
+    if (client) {
+      await closeDbClient(client);
+    }
     await infra?.stop();
   });
 
