@@ -268,7 +268,10 @@ export class AttemptsRepository {
   }
 
   /**
-   * Recorded answers for one attempt — what resume shows back to the student.
+   * Recorded answers for one attempt — what resume shows back to the student. Ordered by
+   * `answeredAt` then `id` (a full tiebreaker, not just "whatever Postgres returns"):
+   * Phase 5's Done-when bar is that reopening an attempt restores the IDENTICAL paper, and
+   * an unordered read is not identical across two requests.
    * `attempt_answers`'s own grading-result columns are `NULL` until grading, so they
    * cannot carry a live secret during an in-progress attempt by construction; this method
    * still projects them out explicitly rather than relying on that NULL-ness, because a
@@ -285,6 +288,7 @@ export class AttemptsRepository {
         answeredAt: attempt_answers.answeredAt,
       })
       .from(attempt_answers)
-      .where(eq(attempt_answers.attemptId, attemptId));
+      .where(eq(attempt_answers.attemptId, attemptId))
+      .orderBy(asc(attempt_answers.answeredAt), asc(attempt_answers.id));
   }
 }

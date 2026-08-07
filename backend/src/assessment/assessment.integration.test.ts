@@ -415,10 +415,19 @@ describe('Assessment authoring HTTP (Testcontainers)', () => {
 
     // Exact key-set match, not `not.toHaveProperty` — the latter only rules out the named
     // properties (and `not.toHaveProperty('shortAnswerKeys')` is tautological: nothing
-    // here ever computes that key). `Object.keys(...).sort()` fails on ANY unexpected key,
-    // named or not, so a bare `select()` widening a projection in
-    // assessment-attempt-safe.repository.ts — the higher-blast-radius file, read by T4 at
-    // every attempt start — cannot pass silently.
+    // here ever computes that key). `Object.keys(...).sort()` catches any unexpected key on
+    // the object it is applied to, but that is not uniformly load-bearing against a widened
+    // SQL projection in assessment-attempt-safe.repository.ts — the higher-blast-radius
+    // file, read by T4 at every attempt start. The top-level question object there is
+    // `{...row, ...}`, a spread: genuinely load-bearing, the same pattern as
+    // attempts.repository.ts's options row. `translations`, `options` and each option's
+    // `translations` are each rebuilt from an explicit literal instead — defence by
+    // construction, not sensitive to a widened `questionOptionRows`/`translationRows`
+    // select there. Concretely: widening `question_options`'s projection would pull
+    // `isCorrect` into that method's memory, but the literal at its option-mapping step
+    // never copies it across, so it would never reach `question.options[].isCorrect` here —
+    // the assertion below stays green either way, and the grep guard is the backstop for
+    // that specific select instead.
     const attemptSafeQuestionKeys = [
       'id',
       'bankId',

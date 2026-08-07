@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 
 import type { MatchMode } from '@knowhub/contracts';
 
+import type { DbExecutor } from '../audit/audit.repository';
 import type { DbClient } from '../db/client';
 import { DRIZZLE } from '../db/db.constants';
 import {
@@ -26,6 +27,19 @@ import {
  * `assessment-attempt-safe.repository.ts`) removed. Kept deliberately tiny — no reads, no
  * business logic, no eligibility/sampling/shuffling decisions — so the write path itself
  * cannot become the leak.
+ *
+ * Both methods take an optional `executor` (house pattern —
+ * `backend/src/users/users-roles.repository.ts`, `backend/src/audit/audit.repository.ts`),
+ * defaulting to the plain (non-transactional) client. Attempt start writes
+ * `test_attempts` + `attempt_questions` + these two frozen tables in ONE transaction — a
+ * partial freeze is exactly the state `AttemptSnapshotIncompleteError` exists to catch —
+ * and that transaction spans repositories this file does not own (the non-secret
+ * `test_attempts`/`attempt_questions` writes belong to whatever repository T4 adds for
+ * them). A repository-owned `this.dbClient.db.transaction(...)` (the pattern
+ * `AssessmentRepository.insertQuestionWithNested` uses) only works when every write in
+ * the transaction is a method on that same class, which is not the case here — so the
+ * caller (T4's service) must own the transaction and pass its `tx` down to every
+ * repository it writes through, this one included.
  */
 
 export type InsertAttemptQuestionOptionRow = {
@@ -46,17 +60,23 @@ export type InsertAttemptQuestionAnswerKeyRow = {
 export class AttemptsSnapshotWriteRepository {
   constructor(@Inject(DRIZZLE) private readonly dbClient: DbClient) {}
 
-  async insertAttemptQuestionOptions(rows: InsertAttemptQuestionOptionRow[]): Promise<void> {
+  async insertAttemptQuestionOptions(
+    rows: InsertAttemptQuestionOptionRow[],
+    executor: DbExecutor = this.dbClient.db,
+  ): Promise<void> {
     if (rows.length === 0) {
       return;
     }
-    await this.dbClient.db.insert(attempt_question_options).values(rows);
+    await executor.insert(attempt_question_options).values(rows);
   }
 
-  async insertAttemptQuestionAnswerKeys(rows: InsertAttemptQuestionAnswerKeyRow[]): Promise<void> {
+  async insertAttemptQuestionAnswerKeys(
+    rows: InsertAttemptQuestionAnswerKeyRow[],
+    executor: DbExecutor = this.dbClient.db,
+  ): Promise<void> {
     if (rows.length === 0) {
       return;
     }
-    await this.dbClient.db.insert(attempt_question_answer_keys).values(rows);
+    await executor.insert(attempt_question_answer_keys).values(rows);
   }
 }

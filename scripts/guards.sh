@@ -82,11 +82,23 @@ fi
 # a type checker — it fails on any hit under backend/src/attempts or
 # backend/src/assessment unless the file is listed here.
 #
-# A file qualifies only if it is on the AUTHORING or IMPORT *write* path (or is that
-# path's direct unit/integration test) — i.e. it legitimately reads/writes the real
-# is_correct/answer_norm value when a teacher creates or imports a question. It does
-# NOT qualify just because it is inconvenient to fix; a read path that could ever
-# serve an in-progress attempt must never be added here.
+# A file qualifies only if it falls into one of these categories:
+#   - AUTHORING or IMPORT write path (or that path's direct unit/integration test) — it
+#     legitimately reads/writes the real is_correct/answer_norm value when a teacher
+#     creates or imports a question.
+#   - GRADING read path (or its direct integration test) — it legitimately reads the
+#     frozen is_correct/answer_norm value to score a submitted attempt, strictly after
+#     `status != 'in_progress'`.
+#   - ATTEMPT-START SNAPSHOT WRITE path — write-only, no read methods at all, used to
+#     freeze is_correct/answer_norm into the attempt_question_* tables when an attempt
+#     starts. A file in this category must never gain a read method; if it needs one,
+#     it has stopped qualifying for this category.
+# It does NOT qualify just because it is inconvenient to fix; a read path that could
+# ever serve an in-progress attempt must never be added here. Concretely:
+# `backend/src/attempts/attempts.repository.ts` (attempt-safe reads used by start,
+# resume and answer validation) and `backend/src/attempts/attempts.integration.test.ts`
+# (the test that PROVES secrecy holds for that file) must NEVER be added to this list —
+# see both files' own headers for why.
 #
 # To add an entry: append the path with a one-line reason, same style as below.
 #

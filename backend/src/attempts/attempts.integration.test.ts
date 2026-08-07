@@ -24,10 +24,11 @@ import { AttemptsRepository } from './attempts.repository';
  * (`AttemptsGradingRepository`) separately, and is allow-listed for it.
  *
  * Obligation 1 (T3 task brief): "no grep can enforce an explicit column projection" —
- * only a real Postgres row proves it. The `findAttemptPaper` options and
- * `findRecordedAnswers` assertions below check `Object.keys(...)` for an EXACT set, not
- * `not.toHaveProperty`, and are genuinely load-bearing: both return the projected DB row
- * itself, unreconstructed, so widening either projection to a bare `select()` adds a key
+ * only a real Postgres row proves it. The `findAttemptById`, `findAttemptPaper` options
+ * and `findRecordedAnswers` assertions below check `Object.keys(...)` for an EXACT set,
+ * not `not.toHaveProperty`, and are genuinely load-bearing: all three return the
+ * projected DB row itself (`findAttemptById` as `{...row, status}`, the other two
+ * unreconstructed), so widening any of those projections to a bare `select()` adds a key
  * and turns the assertion red. Verified by hand: temporarily changing the
  * `attempt_question_options` projection in `attempts.repository.ts` to a bare `select()`
  * turned the options key-set assertion red (extra correctness-flag key); reverting turned
