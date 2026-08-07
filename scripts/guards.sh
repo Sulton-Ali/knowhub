@@ -107,6 +107,12 @@ secret_column_allowlist=(
   "backend/src/assessment/assessment.service.test.ts" # unit tests for the authoring validation above
   "backend/src/assessment/question-bank-import.parse.test.ts" # unit tests for the import parser above
   "backend/src/assessment/question-bank-import.service.test.ts" # unit tests for the import write path above
+  # attempts module (T3): the frozen-snapshot counterpart to the assessment authoring
+  # path above. `attempts.repository.ts` and `attempts-grading.repository.ts` are
+  # deliberately split into separate files (docs/03-ARCHITECTURE.md ADR-007) so only the
+  # latter needs to be here — see attempts-grading.repository.ts's own file header.
+  "backend/src/attempts/attempts-grading.repository.ts" # the only reads of frozen is_correct/answer_norm — grading only (T6), never in-progress
+  "backend/src/attempts/attempts.integration.test.ts" # sets up frozen-snapshot fixtures and asserts the attempt-safe reads never return them
 )
 
 # --- Correctness-critical tests must not be skipped or exclusive ---------------
