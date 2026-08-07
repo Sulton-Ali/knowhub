@@ -547,7 +547,7 @@ CREATE TABLE test_attempts (
   UNIQUE (test_id, user_id, attempt_no),
   CONSTRAINT deadline_after_start CHECK (deadline_at IS NULL OR deadline_at > started_at),
   CONSTRAINT graded_has_score CHECK (
-    status <> 'submitted' OR (score_percent IS NOT NULL AND passed IS NOT NULL)
+    status NOT IN ('submitted','expired') OR (score_percent IS NOT NULL AND passed IS NOT NULL)
   )
 );
 
@@ -580,15 +580,79 @@ CREATE TABLE attempt_answers (
   answered_at         timestamptz NOT NULL DEFAULT now(),
   UNIQUE (attempt_question_id)
 );
+
+CREATE TABLE attempt_question_options (   -- frozen AS SHOWN / AS SCORED — supersedes option_order for grading
+  id                  uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  attempt_question_id uuid NOT NULL REFERENCES attempt_questions(id) ON DELETE CASCADE,
+  option_id           uuid NOT NULL,     -- the question_options.id shown to the student —
+                                          -- deliberately NOT a foreign key, see below
+  sort_order          int NOT NULL,
+  text                text NOT NULL,     -- resolved for the ATTEMPT'S locale, frozen at start
+  is_correct          boolean NOT NULL,  -- ⚠ NEVER serialise before submit
+  UNIQUE (attempt_question_id, option_id)
+);
+
+CREATE TABLE attempt_question_answer_keys (   -- frozen short-answer key(s), same exposure
+  id                  uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  attempt_question_id uuid NOT NULL REFERENCES attempt_questions(id) ON DELETE CASCADE,
+  match_mode          text NOT NULL,
+  answer_norm         text NOT NULL,     -- copied verbatim from short_answer_keys at start
+  CONSTRAINT valid_mode CHECK (match_mode IN ('exact','contains','regex'))
+);
 ```
 
 `option_order` is why a refresh mid-test does not reshuffle the answers under the
-student's cursor, and why grading is reproducible months later even if the teacher has
-since reordered the options on the source question.
+student's cursor. It does **not**, on its own, make grading reproducible: `option_order`
+is only a permutation of `question_options.id` values, and `replaceQuestionOptions` (the
+service method behind editing a question's options) deletes every option row for the
+question and reinserts fresh ones, each with a new `gen_random_uuid()`. A teacher fixing
+a typo in an option's text during a live exam regenerates every option's identity —
+`option_order` and `attempt_answers.selected_option_ids` on every running attempt now
+point at ids that no longer exist, and grading silently scores those questions 0.
+Reordering does not do this, because `sort_order` is not the join key; editing does,
+silently, because identity itself is regenerated.
+
+`attempt_question_options` is the fix. At attempt start, every option shown to the
+student is copied — its id, `sort_order`, its translation resolved for the **attempt's
+own `locale`**, and `is_correct` — into a row scoped to the attempt, not to the question.
+Grading reads only this table, never `question_options`, so it is immune to whatever the
+teacher does to the source question afterwards. `option_id` is deliberately **not** a
+foreign key to `question_options.id`: `ON DELETE CASCADE` would reintroduce the exact bug
+this table exists to prevent (the snapshot would vanish the moment
+`replaceQuestionOptions` deletes the live rows), and `ON DELETE RESTRICT` would block a
+teacher from ever editing a question again once it had been used in a single attempt —
+forever, not just during that attempt. The snapshot is deliberately decoupled from the
+live table, the same reasoning as a certificate's `holder_name` being decoupled from
+`auth_user` (§ 8).
+
+The same exposure exists for short-answer questions: `replaceShortAnswerKeys` follows the
+identical delete-and-reinsert pattern, so `attempt_question_answer_keys` freezes the
+key(s) the same way, for the same reason. `answer_norm` here is copied verbatim from
+`short_answer_keys.answer_norm` at attempt start, not recomputed — it does not need
+`kh_unaccent()` itself; the `short_answer_keys` row it was copied from already did.
+
+`attempt_questions.option_order` is **not** dropped by this change. `DROP COLUMN` is
+destructive and needs explicit owner approval, which has not been sought. Nothing in
+application code reads `option_order` yet — attempt creation is still unbuilt — so
+leaving it in place costs nothing today; `attempt_question_options.sort_order` already
+carries the same "order shown" information per row, which makes `option_order` redundant
+for grading. Whether to drop it, once its replacement has proven itself, is an open
+question for the owner, not this migration.
 
 `is_correct` and `points_awarded` stay `NULL` during the attempt. Grading fills them in
 one transaction at submit. Storing grading results per answer (rather than only a total)
 is what makes the post-submit review screen possible.
+
+`graded_has_score` is widened from `status = 'submitted'` alone to `status IN
+('submitted', 'expired')`: Phase 5's `attempts.sweep` job grades abandoned attempts into
+`status = 'expired'`, not `'submitted'`, and without this the database would silently
+accept an expired attempt with no score — a sweep bug that forgot to write one would be
+invisible. An expired attempt is **graded, not zeroed**: the student keeps credit for
+every question they answered before the deadline; only the questions they never reached
+score 0. A finished attempt — submitted or expired — always carries a real score, so the
+database can require one instead of trusting the sweep job to remember. Widening the
+constraint now, while `test_attempts` is empty, is free; deferring it would cost a
+backfill of every already-expired row before the tightened constraint could be added.
 
 ## 8 — Scoring, badges, certificates
 
