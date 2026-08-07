@@ -19,7 +19,7 @@ import {
 } from '@knowhub/contracts';
 
 import { AppModule } from '../app.module';
-import { AssessmentRepository } from '../assessment/assessment.repository';
+import { AssessmentAttemptSafeRepository } from '../assessment/assessment-attempt-safe.repository';
 import { BETTER_AUTH } from '../auth/auth.constants';
 import type { KnowHubAuth } from '../auth/create-better-auth';
 import { AppConfigModule } from '../config/app-config.module';
@@ -65,7 +65,7 @@ describe('Assessment authoring HTTP (Testcontainers)', () => {
   let dockerAvailable = false;
   let app: INestApplication;
   let auth: KnowHubAuth;
-  let assessmentRepository: AssessmentRepository;
+  let assessmentAttemptSafeRepository: AssessmentAttemptSafeRepository;
   let teacherToken: string;
   let otherTeacherToken: string;
   let moderatorToken: string;
@@ -109,7 +109,7 @@ describe('Assessment authoring HTTP (Testcontainers)', () => {
     await app.init();
 
     auth = moduleRef.get(BETTER_AUTH);
-    assessmentRepository = moduleRef.get(AssessmentRepository);
+    assessmentAttemptSafeRepository = moduleRef.get(AssessmentAttemptSafeRepository);
 
     async function signUpVerifiedTeacher(email: string, name: string): Promise<string> {
       await auth.api.signUpEmail({
@@ -413,7 +413,8 @@ describe('Assessment authoring HTTP (Testcontainers)', () => {
     expect(patched.body.points).toBe(3);
     expect(patched.body.isActive).toBe(false);
 
-    const attemptSafe = await assessmentRepository.findQuestionsForAttemptByIds(createdIds);
+    const attemptSafe =
+      await assessmentAttemptSafeRepository.findQuestionsForAttemptByIds(createdIds);
     expect(attemptSafe.length).toBe(4);
     for (const question of attemptSafe) {
       expect(question.translations.every((tr) => !('explanation' in tr))).toBe(true);

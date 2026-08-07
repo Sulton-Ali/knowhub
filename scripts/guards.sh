@@ -95,13 +95,10 @@ fi
 # guard noisy without adding real coverage — see ADR-007 for the full excluded-column
 # list, which is enforced by the repository layer and the integration tests instead.
 secret_column_allowlist=(
-  # HAZARD: this file also hosts `findQuestionsForAttemptByIds`, the ADR-007
-  # attempt-safe read (currently zero callers, staged for T3). It is safe today —
-  # explicit column projections, never touches is_correct/answer_norm — but this
-  # allow-list matches by FILE, so the whole file is exempt, not just its write-path
-  # lines below. Revisit when the attempts module lands: either split this file so the
-  # attempt-safe read is not blanket-exempted, or replace this entry with something
-  # narrower than a full-file match.
+  # T3 resolved the HAZARD that used to be noted here: `findQuestionsForAttemptByIds`
+  # (the ADR-007 attempt-safe read of the LIVE question bank) moved out of this file into
+  # `assessment-attempt-safe.repository.ts`, which is deliberately NOT on this allow-list
+  # — so the grep guard stays live over it. This file keeps only the authoring write path.
   "backend/src/assessment/assessment.repository.ts" # write path: persists author-submitted is_correct/answer_norm
   "backend/src/assessment/assessment.service.ts" # validates author-submitted is_correct before it reaches the repository
   "backend/src/assessment/question-bank-import.parse.ts" # parses is_correct out of imported XLSX rows
