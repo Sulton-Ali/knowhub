@@ -22,7 +22,19 @@ fail=0
 # serve an in-progress attempt must never be added here.
 #
 # To add an entry: append the path with a one-line reason, same style as below.
+#
+# Only `is_correct`/`answer_norm` (and their camelCase forms) are grepped below.
+# `explanation` is deliberately NOT included: it is common English and would make this
+# guard noisy without adding real coverage — see ADR-007 for the full excluded-column
+# list, which is enforced by the repository layer and the integration tests instead.
 secret_column_allowlist=(
+  # HAZARD: this file also hosts `findQuestionsForAttemptByIds`, the ADR-007
+  # attempt-safe read (currently zero callers, staged for T3). It is safe today —
+  # explicit column projections, never touches is_correct/answer_norm — but this
+  # allow-list matches by FILE, so the whole file is exempt, not just its write-path
+  # lines below. Revisit when the attempts module lands: either split this file so the
+  # attempt-safe read is not blanket-exempted, or replace this entry with something
+  # narrower than a full-file match.
   "backend/src/assessment/assessment.repository.ts" # write path: persists author-submitted is_correct/answer_norm
   "backend/src/assessment/assessment.service.ts" # validates author-submitted is_correct before it reaches the repository
   "backend/src/assessment/question-bank-import.parse.ts" # parses is_correct out of imported XLSX rows
@@ -33,18 +45,26 @@ secret_column_allowlist=(
   "backend/src/assessment/question-bank-import.service.test.ts" # unit tests for the import write path above
 )
 
-# --- Correctness-critical tests must not be skipped ----------------------------
+# --- Correctness-critical tests must not be skipped or exclusive ---------------
 # docs/06-ROADMAP.md Phase 5 — answer-secrecy and deadline-enforcement.
 # Disabling them silently would remove the only automated protection over that path.
-# Matches only the static `describe/it/test.skip(...)` / `.todo(...)` disabling forms —
-# NOT a runtime `context.skip()` call (Vitest test-context skip used to bail out of an
-# integration test when Testcontainers/Docker is unavailable, which is expected here).
+# Matches the static `describe/it/test.skip(...)` / `.todo(...)` disabling forms,
+# including chained modifiers like `it.concurrent.skip(...)` — NOT a runtime
+# `context.skip()` call (Vitest test-context skip used to bail out of an integration
+# test when Testcontainers/Docker is unavailable, which is expected here, because that
+# call does not start with describe/it/test).
 # Each correctness-critical directory is checked independently: earlier phases must not
 # wait for a later module (e.g. attempts) to exist before the check applies to them.
 for dir in backend/src/assessment backend/src/attempts; do
   if [ -d "$dir" ]; then
-    if grep -rnE '\b(describe|it|test)\.(skip|todo)\(' "$dir" 2>/dev/null; then
+    if grep -rnE '\b(describe|it|test)(\.\w+)*\.(skip|todo)\b' "$dir" 2>/dev/null; then
       echo "guards: skipped/todo test found in correctness-critical module ${dir}." >&2
+      fail=1
+    fi
+    if grep -rnE '\b(describe|it|test)(\.\w+)*\.only\b' "$dir" 2>/dev/null; then
+      echo "guards: .only found in correctness-critical module ${dir} — unlike .skip it" >&2
+      echo "guards: doesn't mark itself as disabled, it silently disables every OTHER" >&2
+      echo "guards: test in the file. No legitimate use in committed code; remove it." >&2
       fail=1
     fi
   fi
