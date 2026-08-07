@@ -625,6 +625,18 @@ forever, not just during that attempt. The snapshot is deliberately decoupled fr
 live table, the same reasoning as a certificate's `holder_name` being decoupled from
 `auth_user` (§ 8).
 
+`attempt_question_options.text` is `NOT NULL` on purpose: a missing translation must fail
+loudly at attempt start, not freeze an empty string or silently write the wrong language.
+That leaves the population rule undefined unless it is written down here, because
+`question_options`/`questions` have no `original_locale` of their own and there is no
+locale resolver for assessment content today (`resolveContentTranslation` exists only for
+`content_items`). The rule is: resolve for the **attempt's own `locale`** first; if the
+option has no translation in that locale, fall back to `tests.original_locale`; if it has
+none there either, fall back to any translation that exists. This matters in practice —
+uz-only content is deliberately exercised elsewhere in this project, and a `ru` attempt on
+a uz-only test must not 500 for a missing option in a language nobody wrote it in. This is
+a rule for the attempt-creation task (T3) to implement, not a decision left open to it.
+
 The same exposure exists for short-answer questions: `replaceShortAnswerKeys` follows the
 identical delete-and-reinsert pattern, so `attempt_question_answer_keys` freezes the
 key(s) the same way, for the same reason. `answer_norm` here is copied verbatim from
@@ -653,6 +665,18 @@ score 0. A finished attempt — submitted or expired — always carries a real s
 database can require one instead of trusting the sweep job to remember. Widening the
 constraint now, while `test_attempts` is empty, is free; deferring it would cost a
 backfill of every already-expired row before the tightened constraint could be added.
+
+Widening `graded_has_score` creates a failure mode of its own: if the sweep cannot
+compute a score for an attempt — a bug, a missing snapshot row, anything — it can no
+longer write `status = 'expired'` without one. Leaving the attempt `in_progress` is not
+an option either: `one_active_attempt_per_test` would then block that student from ever
+starting the test again, permanently, with no recovery path. The escape hatch is
+`status = 'abandoned'`, which `graded_has_score` does not constrain — an abandoned
+attempt may carry a `NULL` score. `abandoned` has existed in `attempt_status` since it was
+first defined and is otherwise unused; it exists for exactly this case. A sweep that
+cannot grade an attempt marks it `abandoned` and logs the failure loudly, rather than
+either leaving a lockout or writing a fabricated score. This is the rule the sweep task
+must follow, not an implementation of it.
 
 ## 8 — Scoring, badges, certificates
 
@@ -1005,9 +1029,12 @@ Beyond primary and foreign keys:
 1. **Never write a migration by hand.** Change `backend/src/db/schema/*.ts`, then run
    `pnpm drizzle-kit generate`. Review the generated SQL before committing it.
 2. **Never modify `auth_*` tables.** They belong to better-auth (ADR-003).
-3. **Never select `question_options.is_correct`, `short_answer_keys.*` or
-   `question_translations.explanation` in any query that serves an in-progress attempt.**
-   The repository layer has dedicated read methods for this; use them.
+3. **Never select `question_options.is_correct`, `short_answer_keys.*`,
+   `question_translations.explanation`, `attempt_question_options.is_correct` or
+   `attempt_question_answer_keys.answer_norm` in any query that serves an in-progress
+   attempt.** The `attempt_*` names read as attempt-scoped and therefore safe — they are
+   not; they hold the same graded secrets, frozen. The repository layer has dedicated
+   read methods for this; use them.
 4. **Never `UPDATE user_stats.total_points` directly.** Insert a `point_events` row and
    let the stats job follow.
 5. **Never store a computed percentage** (path progress, pass rate) as the source of
