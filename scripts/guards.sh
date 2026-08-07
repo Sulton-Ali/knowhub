@@ -7,6 +7,73 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$root"
 
 fail=0
+integration_suites_skipped=0
+
+# --- Integration suites must not silently skip -------------------------------
+# Every Testcontainers-backed integration suite under backend/src (auth, content,
+# library, assessment, search, taxonomy, users, media, health, db/schema, testing —
+# 21 files as of Phase 5) calls `isContainerRuntimeAvailable()` and, when Docker
+# (or a compatible runtime) is unreachable, calls `context.skip()` on each of its own
+# tests. That per-test skip is correct and stays — a developer without Docker must
+# still be able to run the unit suite. But it means `pnpm test` exits 0 whether those
+# suites ran real assertions against Postgres/Redis/Meilisearch/MinIO or ran none at
+# all, and a `pnpm verify` Done-when claim (docs/06-ROADMAP.md, e.g. Phase 5's four
+# bolded integration tests) needs to know which one happened.
+#
+# This check re-probes the same runtime the suites check, using testcontainers'
+# `getContainerRuntimeClient()` directly — the exact function
+# `isContainerRuntimeAvailable()` (backend/src/testing/infra-containers.ts) wraps.
+# Today that wrapper is a 4-line try/catch around this same call, so there is nothing
+# to diverge on — but it is a deliberate mirror, not a shared import: if
+# `isContainerRuntimeAvailable()` ever grows an env override or an extra fallback,
+# this probe will not pick it up on its own and must be updated to match.
+#
+# `getContainerRuntimeClient()` has no timeout of its own — with the daemon stopped
+# it rejects fast, but a frozen daemon or a stale socket can leave it pending forever,
+# and a gate that hangs is worse than one that reports a wrong answer. The
+# `Promise.race` below bounds the probe and treats a timeout exactly like an
+# unreachable runtime: fail closed, same message.
+if [ -d backend ]; then
+  container_probe_timeout_ms=30000
+  if (cd backend && node -e "
+    const timeoutMs = ${container_probe_timeout_ms};
+    const probe = require('testcontainers').getContainerRuntimeClient().then(() => 'ok');
+    const deadline = new Promise((resolve) => setTimeout(() => resolve('timeout'), timeoutMs));
+    Promise.race([probe, deadline])
+      .then((result) => process.exit(result === 'ok' ? 0 : 1))
+      .catch(() => process.exit(1));
+  ") >/dev/null 2>&1; then
+    container_runtime_available=1
+  else
+    container_runtime_available=0
+  fi
+
+  if [ "$container_runtime_available" -eq 0 ]; then
+    if [ "${KNOWHUB_ALLOW_SKIPPED_INTEGRATION:-}" = "1" ]; then
+      integration_suites_skipped=1
+      echo "################################################################################" >&2
+      echo "# guards: KNOWHUB_ALLOW_SKIPPED_INTEGRATION=1 — container runtime unreachable" >&2
+      echo "# or not responding within ${container_probe_timeout_ms}ms." >&2
+      echo "# Every Testcontainers-backed integration suite under backend/src just" >&2
+      echo "# skipped via context.skip(). THIS RUN IS NOT DONE-WHEN EVIDENCE." >&2
+      echo "# It must not be cited to close any docs/06-ROADMAP.md phase, and" >&2
+      echo "# /phase-done must not tick a box against it." >&2
+      echo "################################################################################" >&2
+    else
+      echo "guards: container runtime (Docker/Podman) is unreachable, or did not respond" >&2
+      echo "guards: within ${container_probe_timeout_ms}ms (frozen daemon / stale socket count as unreachable)." >&2
+      echo "guards: every Testcontainers-backed integration suite under backend/src just" >&2
+      echo "guards: skipped via context.skip() — 'pnpm test' still exited 0, but a green" >&2
+      echo "guards: gate here is NOT evidence any docs/06-ROADMAP.md Done-when bar holds," >&2
+      echo "guards: only that the tests never ran (08-AI-WORKFLOW.md § Known failure modes)." >&2
+      echo "guards: start Docker (or a compatible runtime) and re-run 'pnpm verify'." >&2
+      echo "guards: for a laptop-only run with no runtime available, opt in explicitly:" >&2
+      echo "guards:   KNOWHUB_ALLOW_SKIPPED_INTEGRATION=1 pnpm verify" >&2
+      echo "guards: — that run still cannot be cited as Done-when evidence." >&2
+      fail=1
+    fi
+  fi
+fi
 
 # --- Answer-secrecy allow-list --------------------------------------------------
 # ADR-007 (docs/03-ARCHITECTURE.md) and AGENTS.md hard rule 3: `is_correct` /
@@ -133,4 +200,8 @@ if [ "$fail" -ne 0 ]; then
   exit 1
 fi
 
-echo "guards: OK"
+if [ "$integration_suites_skipped" -eq 1 ]; then
+  echo "guards: OK (integration suites skipped — NOT Done-when evidence)"
+else
+  echo "guards: OK"
+fi

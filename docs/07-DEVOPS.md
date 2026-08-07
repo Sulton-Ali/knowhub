@@ -320,6 +320,32 @@ non-negotiable checks — no skipped test in a correctness-critical module, `.en
 and the Zod env schema in step, no npm or yarn lockfile. `ci.yml`'s `guards` job calls the
 same script rather than repeating the logic inline.
 
+**A green gate must be evidence, not just an exit code.** Every Testcontainers-backed
+integration suite under `backend/src` (auth, content, library, assessment, search,
+taxonomy, users, media, health, `db/schema`, `testing`) checks
+`isContainerRuntimeAvailable()` and calls `context.skip()` on its own tests when Docker
+(or a compatible runtime) is unreachable. That per-test skip is correct and stays — a
+laptop without Docker must still be able to run the unit suite. Left unchecked, though,
+it means `pnpm test` exits 0 whether those suites ran real assertions or ran none at all,
+and a Done-when claim in `docs/06-ROADMAP.md` needs to know which one happened.
+
+`scripts/guards.sh` re-probes the same runtime the suites check (via testcontainers'
+`getContainerRuntimeClient()`, the exact function `isContainerRuntimeAvailable()` wraps)
+and, if it is unreachable, **fails the gate** with an explanation. Because `guards.sh`
+runs last in the pipeline above, this check fires only after `pnpm test` has already run
+and the suites have already skipped — it is a correctness backstop, not a fast-fail. There
+is one escape hatch, for the laptop-without-Docker case only:
+
+```bash
+KNOWHUB_ALLOW_SKIPPED_INTEGRATION=1 pnpm verify
+```
+
+This does not make the run pass silently — it prints a loud banner and still exits 0,
+but a run made this way **is not Done-when evidence**. It must not be cited to close a
+roadmap phase, and `/phase-done` must not tick a box against it. Without the variable
+set, `pnpm verify` on a Docker-down machine fails outright rather than reporting green
+for a suite that never ran.
+
 This is the part of deferring CI that is easy to get wrong. Phase 5 ships the
 answer-secrecy and deadline-enforcement tests, and `08-AI-WORKFLOW.md` calls the guard
 "the only automated protection over the correctness-critical path". Phase 5 arrives long
