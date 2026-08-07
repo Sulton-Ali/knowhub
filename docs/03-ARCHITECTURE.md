@@ -459,10 +459,11 @@ Both are cheap and both are boring.
 The client is an adversary. `deadline_at` is computed and stored at attempt start; every
 answer write and the submit both re-check it against `now()`. Correct answers are
 excluded at the **repository** layer, not the serializer, so the leak cannot be
-reintroduced by a new endpoint. This covers `question_options.is_correct` and
-`short_answer_keys.*` and their frozen-at-attempt-start copies,
-`attempt_question_options.is_correct` and `attempt_question_answer_keys.answer_norm` —
-the `attempt_*` names read as scoped-and-safe but hold the same secrets.
+reintroduced by a new endpoint. This covers `question_options.is_correct`,
+`short_answer_keys.*` and `question_translations.explanation`, and their
+frozen-at-attempt-start copies, `attempt_question_options.is_correct` and
+`attempt_question_answer_keys.answer_norm` — the `attempt_*` names read as
+scoped-and-safe but hold the same secrets.
 
 Both properties are covered by integration tests that are treated as non-negotiable: one
 asserts no response before submit contains an answer key, one asserts a late submit is
