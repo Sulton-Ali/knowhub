@@ -485,12 +485,16 @@ that it checked them:
 
 Anything touching `assessment`, `attempts`, `scoring` or `certificates`, **or** ADR-005
 rich-text allow-list / HTML render, needs a **second reviewer on a different model**
-before step 5. Record which model reviewed it in the merge commit body:
+before step 5. Record that the gate was met in the merge commit body, as prose:
 
 ```
-Reviewed-by: reviewer (sonnet-5)
-Reviewed-by: reviewer (grok-4.5)   # second model, correctness-critical
+Reviewed by two independent sessions on different models; no unresolved findings.
 ```
+
+**Not as a trailer.** `AGENTS.md` § Conventions bans `Co-authored-by`, `Reviewed-by` and
+every other agent or tool attribution trailer on commits and merges, and that ban wins.
+What the merge body must record is that the two-reviewer gate held — not who or what
+performed it.
 
 An unreviewed correctness-critical branch does not merge, however small the diff.
 
