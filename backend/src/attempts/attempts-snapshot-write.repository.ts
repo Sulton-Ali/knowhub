@@ -19,6 +19,14 @@ import {
  * `attempts-grading.repository.ts` (secret READS, scoped to grading and post-submit
  * review only — its own header says a caller reaches it only after submit, not at start).
  *
+ * `insertAttemptQuestionAnswerKeys` also carries `answerText` (docs/04-DATA-MODEL.md § 6
+ * — `short_answer_keys.answer_text`) through the freeze, alongside `answerNorm`. It is not
+ * a marking secret, but for a short-answer question it is still the entire correct-answer
+ * content, so it gets the same write-only treatment as everything else here. The frozen
+ * prompt (`attempt_questions.prompt`) is NOT written from this file — it is not a secret
+ * column, and `attempt_questions` itself is written by whichever repository T4 adds for
+ * the non-secret half of the snapshot (see the transaction note below), not by this one.
+ *
  * This is the third file the file split needs. Without it, T4's only allow-listed
  * neighbour to write the secret columns from is the grading-read file — reusing that
  * either breaks its "never from attempt start" contract, or the cheaper way out,
@@ -54,6 +62,8 @@ export type InsertAttemptQuestionAnswerKeyRow = {
   attemptQuestionId: string;
   matchMode: MatchMode;
   answerNorm: string;
+  /** Display text, copied verbatim alongside answerNorm — see attempts.schema.ts. */
+  answerText: string;
 };
 
 @Injectable()

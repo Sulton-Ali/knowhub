@@ -331,6 +331,7 @@ export class AssessmentRepository {
             questionId: question.id,
             matchMode: entry.matchMode,
             answerNorm: answerNormSql(entry.key),
+            answerText: entry.key.trim(),
           })),
         );
       }
@@ -453,6 +454,7 @@ export class AssessmentRepository {
             questionId,
             matchMode: entry.matchMode,
             answerNorm: answerNormSql(entry.key),
+            answerText: entry.key.trim(),
           })),
         )
         .returning();

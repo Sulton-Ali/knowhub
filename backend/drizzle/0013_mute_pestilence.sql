@@ -1,0 +1,1 @@
+ALTER TABLE "short_answer_keys" ALTER COLUMN "answer_text" SET NOT NULL;

@@ -124,13 +124,18 @@ Versions verified 2026-08-04.
 1. **Never modify `auth_user`, `auth_session`, `auth_account`, `auth_verification`.**
    better-auth owns them (ADR-003). KnowHub profile data goes in `user_profiles`.
 2. **Never write a migration by hand.** Edit `backend/src/db/schema/*.ts`, run
-   `pnpm drizzle-kit generate`, review the generated SQL.
+   `pnpm drizzle-kit generate`, review the generated SQL. **Exception (owner-approved
+   2026-08-08):** a data-only backfill that a schema diff cannot express — no DDL, just
+   moving/copying existing row values — may use `drizzle-kit generate --custom` instead.
+   Schema DDL (`CREATE`/`ALTER`/`DROP` on a table, column or constraint) is never
+   hand-written and never goes through `--custom`; it always comes from a plain
+   `drizzle-kit generate` diff against the schema files.
 3. **Never select `question_options.is_correct`, `short_answer_keys.*`,
    `question_translations.explanation`, `attempt_question_options.is_correct` or
-   `attempt_question_answer_keys.answer_norm` in anything serving an in-progress
-   attempt.** The `attempt_*` names read as attempt-scoped and therefore safe — they are
-   not; they hold the same graded secrets, frozen. Use the dedicated repository read
-   methods (ADR-007).
+   `attempt_question_answer_keys.answer_norm`/`.answer_text` in anything serving an
+   in-progress attempt.** The `attempt_*` names read as attempt-scoped and therefore safe
+   — they are not; they hold the same graded secrets, frozen. Use the dedicated
+   repository read methods (ADR-007).
 4. **Never trust client time.** `deadline_at` is computed and stored server-side at
    attempt start and re-checked on every write.
 5. **Never accept HTML from a client.** Rich text arrives as ProseMirror JSON, is

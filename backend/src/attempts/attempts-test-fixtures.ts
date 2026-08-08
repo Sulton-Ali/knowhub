@@ -148,6 +148,7 @@ export async function seedAttemptsFixture(client: DbClient): Promise<AttemptsFix
     questionId: shortAnswerQuestionId,
     matchMode: 'exact',
     answerNorm: 'parij',
+    answerText: 'Parij',
   });
 
   // --- The attempt and its frozen snapshot (what attempts.repository.ts reads) ---
@@ -167,13 +168,30 @@ export async function seedAttemptsFixture(client: DbClient): Promise<AttemptsFix
   }
   const attemptId = attempt.id;
 
+  // translationFallback differs across the two rows on purpose — a per-question flag
+  // must thread independently through findAttemptPaper, not just carry whatever the
+  // first row happened to get.
   const [choiceAttemptQuestion] = await client.db
     .insert(attempt_questions)
-    .values({ attemptId, questionId: choiceQuestionId, sortOrder: 0, pointsPossible: 1 })
+    .values({
+      attemptId,
+      questionId: choiceQuestionId,
+      sortOrder: 0,
+      pointsPossible: 1,
+      prompt: "O'zbekiston poytaxti qaysi shahar?",
+      translationFallback: false,
+    })
     .returning({ id: attempt_questions.id });
   const [shortAnswerAttemptQuestion] = await client.db
     .insert(attempt_questions)
-    .values({ attemptId, questionId: shortAnswerQuestionId, sortOrder: 1, pointsPossible: 1 })
+    .values({
+      attemptId,
+      questionId: shortAnswerQuestionId,
+      sortOrder: 1,
+      pointsPossible: 1,
+      prompt: 'Fransiya poytaxti nima?',
+      translationFallback: true,
+    })
     .returning({ id: attempt_questions.id });
   if (!choiceAttemptQuestion || !shortAnswerAttemptQuestion) {
     throw new Error('attempt_questions insert returned no row');
@@ -204,6 +222,7 @@ export async function seedAttemptsFixture(client: DbClient): Promise<AttemptsFix
       attemptQuestionId: shortAnswerAttemptQuestionId,
       matchMode: 'exact',
       answerNorm: 'parij',
+      answerText: 'Parij',
     },
   ]);
 
