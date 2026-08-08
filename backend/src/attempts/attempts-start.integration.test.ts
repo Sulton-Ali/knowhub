@@ -3,7 +3,7 @@ import path from 'node:path';
 import { getQueueToken } from '@nestjs/bullmq';
 import { type INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -18,7 +18,12 @@ import { validEnvFixture } from '../config/env.schema';
 import { closeDbClient, createDbClient, type DbClient } from '../db/client';
 import { DRIZZLE } from '../db/db.constants';
 import { seedDatabase } from '../db/seed';
-import { test_attempts } from '../db/schema/attempts.schema';
+import {
+  attempt_question_answer_keys,
+  attempt_question_options,
+  attempt_questions,
+  test_attempts,
+} from '../db/schema/attempts.schema';
 import { routesOutsideV1Prefix } from '../http-routes-outside-v1';
 import { ApiExceptionFilter } from '../http/api-exception.filter';
 import { MEDIA_PROCESS_QUEUE } from '../media/media-process.constants';
@@ -47,6 +52,11 @@ import { seedAttemptStartTest } from './attempts-test-fixtures';
  * concurrent-start race producing exactly one attempt. The third relevant guarantee —
  * `deadline_at` ignoring client time — is folded into the first test rather than a
  * separate one, since both need the same fixture and app.
+ *
+ * `countFrozenRows` below proves the freeze actually wrote something, not just that the
+ * 201 body and the `test_attempts` row count look right — a `count(*)::int` per table,
+ * joined via `attempt_question_id`/`attempt_id`, never selects a secret column, so it
+ * stays inside this file's own non-allow-listed guarantee.
  */
 function extractTokenFromVerifyUrl(verifyUrl: string): string {
   const token = new URL(verifyUrl).searchParams.get('token');
@@ -134,6 +144,57 @@ describe('POST /tests/{testId}/attempts (Testcontainers)', () => {
       headers: new Headers(),
     });
     return signIn.token;
+  }
+
+  /** A signed-up but never-verified student — for the EMAIL_NOT_VERIFIED path. Sign-up
+   * itself already returns a usable session token (see auth-email-flow.integration.test.ts). */
+  async function signUpUnverifiedStudent(): Promise<string> {
+    studentCounter += 1;
+    const email = `attempt-start-student-unverified-${studentCounter}@example.com`;
+    const signUp = await auth.api.signUpEmail({
+      body: { name: 'Attempt Student', email, password: 'ValidPass123!' } as never,
+      headers: new Headers(),
+    });
+    if (!signUp.token) {
+      throw new Error('signUpEmail returned no token');
+    }
+    return signUp.token;
+  }
+
+  /** Row counts for the frozen snapshot, joined via `attempt_question_id`/`attempt_id` —
+   * proves the freeze wrote rows without selecting a secret column (item B, 2026-08-08
+   * re-review). */
+  async function countFrozenRows(
+    attemptId: string,
+  ): Promise<{ attemptQuestions: number; options: number; answerKeys: number }> {
+    const [attemptQuestionsCount] = await dbClient.db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(attempt_questions)
+      .where(eq(attempt_questions.attemptId, attemptId));
+
+    const [optionsCount] = await dbClient.db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(attempt_question_options)
+      .innerJoin(
+        attempt_questions,
+        eq(attempt_question_options.attemptQuestionId, attempt_questions.id),
+      )
+      .where(eq(attempt_questions.attemptId, attemptId));
+
+    const [answerKeysCount] = await dbClient.db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(attempt_question_answer_keys)
+      .innerJoin(
+        attempt_questions,
+        eq(attempt_question_answer_keys.attemptQuestionId, attempt_questions.id),
+      )
+      .where(eq(attempt_questions.attemptId, attemptId));
+
+    return {
+      attemptQuestions: attemptQuestionsCount?.count ?? 0,
+      options: optionsCount?.count ?? 0,
+      answerKeys: answerKeysCount?.count ?? 0,
+    };
   }
 
   it('201: strict-schema response with no secret field anywhere, and a server-computed deadline that ignores client-sent time', async (context) => {
@@ -226,6 +287,14 @@ describe('POST /tests/{testId}/attempts (Testcontainers)', () => {
     expect(serverTime).toBeLessThanOrEqual(after + 1000);
     expect(startedAt).toBe(serverTime);
     expect(deadlineAt - serverTime).toBe(600_000);
+
+    // THE POINT (item B, 2026-08-08 re-review): the freeze actually wrote rows, not just
+    // a 201 body that looks right. A count(*) per table, joined via attempt_question_id/
+    // attempt_id — no secret column named anywhere.
+    const counts = await countFrozenRows(parsed.attemptId);
+    expect(counts.attemptQuestions).toBe(2);
+    expect(counts.options).toBe(fixture.expectedOptionRowCount);
+    expect(counts.answerKeys).toBe(fixture.expectedAnswerKeyRowCount);
   });
 
   it('two concurrent start requests for the same user and test produce exactly one attempt', async (context) => {
@@ -331,5 +400,205 @@ describe('POST /tests/{testId}/attempts (Testcontainers)', () => {
 
     expect(res.status).toBe(401);
     expect(apiErrorEnvelopeSchema.parse(res.body).error.code).toBe(ErrorCode.UNAUTHENTICATED);
+  });
+
+  it('403 EMAIL_NOT_VERIFIED for a signed-up but unverified student', async (context) => {
+    if (!dockerAvailable || !dbClient) {
+      context.skip();
+      return;
+    }
+
+    const fixture = await seedAttemptStartTest(dbClient, {
+      suffix: 'unverified',
+      poolSize: 2,
+      questionCount: 2,
+    });
+    const token = await signUpUnverifiedStudent();
+
+    const res = await request(app.getHttpServer())
+      .post(`/v1/tests/${fixture.testId}/attempts`)
+      .set('Authorization', `Bearer ${token}`)
+      .set('Accept-Language', 'uz')
+      .send();
+
+    expect(res.status).toBe(403);
+    expect(apiErrorEnvelopeSchema.parse(res.body).error.code).toBe(ErrorCode.EMAIL_NOT_VERIFIED);
+  });
+
+  it('422 MAX_ATTEMPTS_REACHED on the second start once max_attempts is 1', async (context) => {
+    if (!dockerAvailable || !dbClient) {
+      context.skip();
+      return;
+    }
+
+    const fixture = await seedAttemptStartTest(dbClient, {
+      suffix: 'maxattempts',
+      poolSize: 2,
+      questionCount: 2,
+      maxAttempts: 1,
+    });
+    const token = await signUpVerifiedStudent();
+
+    const first = await request(app.getHttpServer())
+      .post(`/v1/tests/${fixture.testId}/attempts`)
+      .set('Authorization', `Bearer ${token}`)
+      .set('Accept-Language', 'uz')
+      .send();
+    expect(first.status).toBe(201);
+
+    const second = await request(app.getHttpServer())
+      .post(`/v1/tests/${fixture.testId}/attempts`)
+      .set('Authorization', `Bearer ${token}`)
+      .set('Accept-Language', 'uz')
+      .send();
+
+    expect(second.status).toBe(422);
+    expect(apiErrorEnvelopeSchema.parse(second.body).error.code).toBe(
+      ErrorCode.MAX_ATTEMPTS_REACHED,
+    );
+  });
+
+  it('422 POOL_TOO_SMALL when the pool is smaller than questionCount', async (context) => {
+    if (!dockerAvailable || !dbClient) {
+      context.skip();
+      return;
+    }
+
+    const fixture = await seedAttemptStartTest(dbClient, {
+      suffix: 'poolsmall',
+      poolSize: 1,
+      questionCount: 2,
+    });
+    const token = await signUpVerifiedStudent();
+
+    const res = await request(app.getHttpServer())
+      .post(`/v1/tests/${fixture.testId}/attempts`)
+      .set('Authorization', `Bearer ${token}`)
+      .set('Accept-Language', 'uz')
+      .send();
+
+    expect(res.status).toBe(422);
+    expect(apiErrorEnvelopeSchema.parse(res.body).error.code).toBe(ErrorCode.POOL_TOO_SMALL);
+  });
+
+  it('422 TEST_NOT_AVAILABLE before availableFrom', async (context) => {
+    if (!dockerAvailable || !dbClient) {
+      context.skip();
+      return;
+    }
+
+    const fixture = await seedAttemptStartTest(dbClient, {
+      suffix: 'window',
+      poolSize: 2,
+      questionCount: 2,
+      availableFrom: new Date(Date.now() + 24 * 60 * 60 * 1000),
+    });
+    const token = await signUpVerifiedStudent();
+
+    const res = await request(app.getHttpServer())
+      .post(`/v1/tests/${fixture.testId}/attempts`)
+      .set('Authorization', `Bearer ${token}`)
+      .set('Accept-Language', 'uz')
+      .send();
+
+    expect(res.status).toBe(422);
+    expect(apiErrorEnvelopeSchema.parse(res.body).error.code).toBe(ErrorCode.TEST_NOT_AVAILABLE);
+  });
+
+  it('untimed test: deadlineAt is null', async (context) => {
+    if (!dockerAvailable || !dbClient) {
+      context.skip();
+      return;
+    }
+
+    const fixture = await seedAttemptStartTest(dbClient, {
+      suffix: 'untimed',
+      poolSize: 2,
+      questionCount: 2,
+      timeLimitSeconds: null,
+    });
+    const token = await signUpVerifiedStudent();
+
+    const res = await request(app.getHttpServer())
+      .post(`/v1/tests/${fixture.testId}/attempts`)
+      .set('Authorization', `Bearer ${token}`)
+      .set('Accept-Language', 'uz')
+      .send();
+
+    expect(res.status).toBe(201);
+    const parsed = attemptStartResponseSchema.parse(res.body);
+    expect(parsed.deadlineAt).toBeNull();
+    // Also the raw wire value — nullable, never simply absent from the JSON.
+    expect(res.body.deadlineAt).toBeNull();
+  });
+
+  it('translationFallback is true for every question when the requested locale is unavailable', async (context) => {
+    if (!dockerAvailable || !dbClient) {
+      context.skip();
+      return;
+    }
+
+    // The fixture seeds uz-only translations (tests.original_locale = 'uz'); requesting
+    // 'ru' has no direct match, so every question falls back to the test's original
+    // locale. This is the ONLY place this suite pins translationFallback = true — every
+    // other test here only ever proves the (less interesting) false case.
+    const fixture = await seedAttemptStartTest(dbClient, {
+      suffix: 'fallback',
+      poolSize: 2,
+      questionCount: 2,
+    });
+    const token = await signUpVerifiedStudent();
+
+    const res = await request(app.getHttpServer())
+      .post(`/v1/tests/${fixture.testId}/attempts`)
+      .set('Authorization', `Bearer ${token}`)
+      .set('Accept-Language', 'ru')
+      .send();
+
+    expect(res.status).toBe(201);
+    const parsed = attemptStartResponseSchema.parse(res.body);
+    expect(parsed.questions).toHaveLength(2);
+    for (const question of parsed.questions) {
+      expect(question.translationFallback).toBe(true);
+    }
+  });
+
+  it('freezes all four question types with the correct row counts', async (context) => {
+    if (!dockerAvailable || !dbClient) {
+      context.skip();
+      return;
+    }
+
+    const fixture = await seedAttemptStartTest(dbClient, {
+      suffix: 'alltypes',
+      poolSize: 4,
+      questionCount: 4,
+      shuffleQuestions: false,
+      questionTypeCycle: ['single_choice', 'multi_choice', 'true_false', 'short_answer'],
+    });
+    const token = await signUpVerifiedStudent();
+
+    const res = await request(app.getHttpServer())
+      .post(`/v1/tests/${fixture.testId}/attempts`)
+      .set('Authorization', `Bearer ${token}`)
+      .set('Accept-Language', 'uz')
+      .send();
+
+    expect(res.status).toBe(201);
+    const parsed = attemptStartResponseSchema.parse(res.body);
+    expect(parsed.questions).toHaveLength(4);
+    expect(new Set(parsed.questions.map((q) => q.type))).toEqual(
+      new Set(['single_choice', 'multi_choice', 'true_false', 'short_answer']),
+    );
+
+    // THE POINT (items B + D, 2026-08-08 re-review): every type actually froze, in the
+    // right quantity — not just that the pool contained one of each. poolSize ===
+    // questionCount here, so the whole pool is sampled and expectedOptionRowCount /
+    // expectedAnswerKeyRowCount (computed by the fixture from OPTION_COUNT_BY_TYPE) are
+    // exact, not just a lower bound.
+    const counts = await countFrozenRows(parsed.attemptId);
+    expect(counts.attemptQuestions).toBe(4);
+    expect(counts.options).toBe(fixture.expectedOptionRowCount);
+    expect(counts.answerKeys).toBe(fixture.expectedAnswerKeyRowCount);
   });
 });
