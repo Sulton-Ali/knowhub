@@ -462,8 +462,11 @@ excluded at the **repository** layer, not the serializer, so the leak cannot be
 reintroduced by a new endpoint. This covers `question_options.is_correct`,
 `short_answer_keys.*` and `question_translations.explanation`, and their
 frozen-at-attempt-start copies, `attempt_question_options.is_correct` and
-`attempt_question_answer_keys.answer_norm` — the `attempt_*` names read as
-scoped-and-safe but hold the same secrets.
+`attempt_question_answer_keys.answer_norm`/`.answer_text` — the `attempt_*` names read as
+scoped-and-safe but hold the same secrets. `answer_text` is not itself a marking secret
+(marking only ever compares against `answer_norm`), but for a short-answer question it IS
+the entire correct-answer content, not a label next to a hidden correctness flag, so it
+gets the same pre-submission treatment as the rest of this list.
 
 Both properties are covered by integration tests that are treated as non-negotiable: one
 asserts no response before submit contains an answer key, one asserts a late submit is

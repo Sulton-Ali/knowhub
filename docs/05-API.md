@@ -378,6 +378,7 @@ status, availability window, `max_attempts`, and the one-active-attempt constrai
       "sortOrder": 1,
       "pointsPossible": 1,
       "prompt": "…",
+      "translationFallback": false,
       "options": [
         { "id": "0192…", "text": "…" },
         { "id": "0192…", "text": "…" }
@@ -390,6 +391,12 @@ status, availability window, `max_attempts`, and the one-active-attempt constrai
 Note what is **absent** and must stay absent: `isCorrect` on any option, `explanation` on
 any question, and any answer key. This is enforced in the repository layer and asserted by
 an integration test (`01-OVERVIEW.md` DoD #5).
+
+`questions[].translationFallback` (response-conventions rule 4) is per question, not one
+flag for the whole paper: each question's `prompt` is resolved for the attempt's own
+locale independently, so one question can fall back to another locale while its neighbour
+does not. Frozen at attempt start alongside `prompt` (`04-DATA-MODEL.md` § 7) — resume
+returns the same frozen value, not a value recomputed against the live translation table.
 
 `serverTime` is returned so the client can compute clock skew and render an honest
 countdown. The client's clock is never the authority.

@@ -466,10 +466,16 @@ post-submit review (`05-API.md` § Assessment — taking a test, `review[].corre
 needs the author's actual text, not the marking key.
 
 **`answer_norm` remains the ONLY column marking compares against — this migration does
-not change that, and nothing built later should either.** `answer_text` is trimmed the
-same way `answer_norm` is (`trim()`), but deliberately keeps case and diacritics, so it
-is unfit for equality matching and must never be substituted into a marking query, no
-matter how tempting "it's the same value, just prettier" looks in a diff.
+not change that, and nothing built later should either.** `answer_text` deliberately keeps
+case and diacritics, so it is unfit for equality matching and must never be substituted
+into a marking query, no matter how tempting "it's the same value, just prettier" looks in
+a diff. The two are **not** trimmed the same way, and this is a real, if narrow, gap:
+`assessment.repository.ts` computes `answer_text` with JS `.trim()` (strips every Unicode
+whitespace character) but `answer_norm` with SQL `trim()` inside `answerNormSql`
+(ASCII space only). A key entered as `"Parij\t"` (a trailing tab) normalises to
+`"parij\t"` — the tab survives into the marking key — which is a latent Phase 4 grading
+bug, not something this migration introduced or fixes. Flagged for the owner as a
+follow-up; out of scope here.
 
 This table already held rows from Phase 4 authoring and XLSX import before `answer_text`
 existed, and the author's original casing is **not recoverable** for them — the only
@@ -599,6 +605,7 @@ CREATE TABLE attempt_questions (      -- frozen snapshot of the sampled paper
   sort_order    int NOT NULL,
   points_possible int NOT NULL,
   prompt        text NOT NULL,                 -- resolved for the attempt's locale, frozen at start
+  translation_fallback boolean NOT NULL DEFAULT false, -- was `prompt` resolved via fallback locale?
   option_order  uuid[] NOT NULL DEFAULT '{}',   -- shuffled option IDs, frozen at start
   UNIQUE (attempt_id, question_id)
 );
@@ -703,6 +710,23 @@ text (§ above), and frozen alongside `sort_order` and `points_possible`. Reads 
 frozen paper (`attempts.repository.ts` `findAttemptPaper`) must resolve the prompt from
 this column only — never join `question_translations` at read time, which is the live
 table this freeze exists to stop reading from.
+
+**`attempt_questions.translation_fallback`** (owner decision, 2026-08-08) is frozen
+alongside `prompt`, for the same reason `prompt` itself is frozen. `05-API.md`
+response-conventions rule 4 requires every endpoint returning user-authored content to
+report `translationFallback` — whether the requested locale was unavailable and another
+was served — but `attempt_questions.prompt` stores only the resolved string, with no
+record of which locale actually produced it. Recomputing the flag at resume by re-running
+the fallback chain against `question_translations` would mean re-reading the exact live
+table this freeze exists to stop reading, so the flag is computed once, at attempt start,
+alongside the prompt, and frozen the same way. It is **per-question, not per-attempt**:
+each question in a paper resolves its own translation independently, so one question can
+fall back to another locale while a neighbour in the same paper does not.
+`attempt_questions` has no production writer yet (T4 is unbuilt; only test fixtures
+insert), so `NOT NULL` was safe to add directly — no three-migration dance like
+`short_answer_keys.answer_text` (§ 6) needed. `DEFAULT false` is a safety net for any
+future direct insert that forgets the column, not a claim that "no fallback occurred" is
+correct for a real row — every real writer must compute and set it explicitly.
 
 `attempt_questions.option_order` is **not** dropped by this change. `DROP COLUMN` is
 destructive and needs explicit owner approval, which has not been sought. Nothing in
@@ -1088,7 +1112,13 @@ Beyond primary and foreign keys:
 ## Rules for agents touching this schema
 
 1. **Never write a migration by hand.** Change `backend/src/db/schema/*.ts`, then run
-   `pnpm drizzle-kit generate`. Review the generated SQL before committing it.
+   `pnpm drizzle-kit generate`. Review the generated SQL before committing it. **Exception
+   (owner-approved 2026-08-08):** a data-only backfill with no correct per-row value a
+   schema diff can express — see `answer_text`'s migration `0012_*` above — may use
+   `drizzle-kit generate --custom` instead of a plain diff. This is still drizzle-kit
+   output, reviewed the same way; it is not a licence to hand-edit SQL. Schema DDL
+   (`CREATE`/`ALTER`/`DROP` on a table, column or constraint) never qualifies and must
+   always come from a plain `drizzle-kit generate` diff.
 2. **Never modify `auth_*` tables.** They belong to better-auth (ADR-003).
 3. **Never select `question_options.is_correct`, `short_answer_keys.*`,
    `question_translations.explanation`, `attempt_question_options.is_correct` or
