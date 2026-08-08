@@ -92,7 +92,14 @@ fi
 #   - ATTEMPT-START SNAPSHOT WRITE path — write-only, no read methods at all, used to
 #     freeze is_correct/answer_norm into the attempt_question_* tables when an attempt
 #     starts. A file in this category must never gain a read method; if it needs one,
-#     it has stopped qualifying for this category.
+#     it has stopped qualifying for this category. Its pure row-shaping PREP — merging
+#     resolved (non-secret) option/prompt data with the raw secret source rows into the
+#     write repository's row shapes, no DB access of its own — qualifies too: it exists
+#     only to feed the write path above, and returns nothing else. It must never gain a
+#     method that returns anything OTHER than those write-row shapes; a caller
+#     reconstructing a response from its output has stopped qualifying it for this
+#     category (the reason `attempts-start.service.ts`, which BUILDS the 201 response
+#     body, is deliberately NOT on this list — see its own header).
 #   - ATTEMPT-START SNAPSHOT SOURCE READ path — reads the LIVE is_correct/answer_norm/
 #     answer_text off question_options/short_answer_keys, by id, to feed the freeze above.
 #     Never serves a response; the only legitimate caller is the attempt-start service
@@ -138,7 +145,7 @@ secret_column_allowlist=(
   # `attempts-test-fixtures.ts` instead, so the grep guard stays live over every assertion.
   "backend/src/attempts/attempts-grading.repository.ts" # the only reads of frozen is_correct/answer_norm — grading only (T6), never in-progress
   "backend/src/attempts/attempts-snapshot-write.repository.ts" # write-only: freezes is_correct/answer_norm at attempt start (T4); no read methods
-  "backend/src/attempts/attempts-start.service.ts" # orchestrates the freeze (T4): reads via assessment-snapshot-source, writes via attempts-snapshot-write; never returns these columns
+  "backend/src/attempts/attempt-snapshot-freeze.ts" # pure snapshot-write PREP (T4): merges raw secret source rows into write-row shapes only, no DB access, never returns anything else
   "backend/src/attempts/attempts-test-fixtures.ts" # Testcontainers fixture builder shared by the module's integration test files
   "backend/src/attempts/attempts-grading.integration.test.ts" # asserts the grading-key extraction and the missing-snapshot hard error above
 )

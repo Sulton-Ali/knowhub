@@ -1,6 +1,11 @@
 import { Inject, Injectable } from '@nestjs/common';
 
-import { ErrorCode, type AttemptStartResponse, type LocaleCode } from '@knowhub/contracts';
+import {
+  ErrorCode,
+  attemptStartResponseSchema,
+  type AttemptStartResponse,
+  type LocaleCode,
+} from '@knowhub/contracts';
 
 import { AssessmentAttemptSafeRepository } from '../assessment/assessment-attempt-safe.repository';
 import { AssessmentSnapshotSourceRepository } from '../assessment/assessment-snapshot-source.repository';
@@ -9,16 +14,10 @@ import { DRIZZLE } from '../db/db.constants';
 import { assertAttemptEligible } from './attempt-eligibility';
 import { resolveAssessmentTranslation } from './attempt-locale';
 import { orderOptions, selectAndOrderPoolQuestions } from './attempt-sampling';
+import { buildFrozenSnapshotRows, type FreezeQuestionInput } from './attempt-snapshot-freeze';
 import { throwAttemptsDomainError } from './attempts-domain.error';
-import {
-  AttemptsSnapshotWriteRepository,
-  type InsertAttemptQuestionAnswerKeyRow,
-  type InsertAttemptQuestionOptionRow,
-} from './attempts-snapshot-write.repository';
-import {
-  ONE_ACTIVE_ATTEMPT_CONSTRAINT,
-  AttemptsStartRepository,
-} from './attempts-start.repository';
+import { AttemptsSnapshotWriteRepository } from './attempts-snapshot-write.repository';
+import { ONE_ACTIVE_ATTEMPT_CONSTRAINT, AttemptsStartRepository } from './attempts-start.repository';
 
 /** Bounds the attempt_no-race retry loop below — see its call site for why a retry (not
  * an immediate error) is the correct response to that specific collision. */
@@ -39,12 +38,20 @@ class AttemptNumberRaceError extends Error {}
  * `AttemptsSnapshotWriteRepository` (the frozen secret columns). Neither repository owns
  * the transaction itself; see both files' headers for why.
  *
- * `is_correct` / `answer_norm` / `answer_text` pass through this service only to be
- * copied into the frozen write rows — never assigned into anything this method returns.
- * The returned `AttemptStartResponse` is built entirely from prompt/option TEXT and
- * non-secret bookkeeping (ids, sort order, points), which is also why this file needs a
- * `scripts/guards.sh` allow-list entry: it legitimately reads `isCorrect`/`answerNorm`/
- * `answerText` as identifiers, on the way into the freeze, never on the way out.
+ * This file is deliberately NOT on the `scripts/guards.sh` secret-column allow-list, and
+ * must never be added back to it (reviewer finding, 2026-08-08): it is the file that
+ * builds the 201 response body, so it is exactly the read path the guard's own header says
+ * must never be exempted. The correctness-flag / short-answer-key merge that DOES need the
+ * real secret values lives in `attempt-snapshot-freeze.ts` instead (allow-listed there,
+ * narrowly) — this file passes the raw secret source rows straight through to it and never
+ * itself names one of the secret answer-key fields as an identifier.
+ *
+ * The 201 response is built AND strict-parsed against `attemptStartResponseSchema` INSIDE
+ * the transaction, not after it commits (reviewer finding, 2026-08-08): a shape bug caught
+ * only after commit would leave an `in_progress` row on disk with no way for the student to
+ * reach it — there is no resume or abandon path yet, so `one_active_attempt_per_test` would
+ * lock them out of the test permanently. Parsing before the transaction resolves means a
+ * shape failure rolls the whole freeze back instead.
  *
  * `attemptNo` is computed and the insert attempted INSIDE the transaction, and retried in
  * a fresh transaction (up to `MAX_ATTEMPT_NUMBER_RETRIES` times) on a specific 23505: the
@@ -59,6 +66,13 @@ class AttemptNumberRaceError extends Error {}
  * `one_active_attempt_per_test` is reported as `ATTEMPT_ALREADY_ACTIVE` directly — never
  * silently resolved to the pre-existing attempt (owner decision, 2026-08-08), which would
  * hide a real client bug behind a success.
+ *
+ * `now` is captured ONCE, before the retry loop, and reused by every retry — deliberately
+ * NOT recomputed per attempt (reviewer finding, 2026-08-08). A retry only ever happens
+ * milliseconds after the first try, and reusing the original `now` errs toward a SHORTER
+ * `deadline_at` than a fresh clock read would give (the deadline is `now + time_limit`,
+ * computed from an earlier `now`), never a longer one — the safe direction for a
+ * server-authoritative timer. Do not "fix" this by moving `now` inside the loop.
  */
 @Injectable()
 export class AttemptsStartService {
@@ -76,7 +90,8 @@ export class AttemptsStartService {
     locale: LocaleCode,
   ): Promise<AttemptStartResponse> {
     // One snapshot of "now" for eligibility, deadline_at and serverTime — never re-read
-    // the clock mid-request (AGENTS.md hard rule 4).
+    // the clock mid-request (AGENTS.md hard rule 4). Reused across retries — see the
+    // class header.
     const now = new Date();
 
     const testConfig = await this.assessmentAttemptSafe.findTestConfigForAttemptStart(testId);
@@ -92,6 +107,9 @@ export class AttemptsStartService {
     // Fail-fast pre-check on a cheap, good-enough read, BEFORE the expensive live-question
     // fetch and secret-column freeze below. The authoritative max_attempts decision is
     // re-made inside the transaction (see the retry loop) against a fresh count.
+    // `listPoolEntries` already excludes `questions.is_active = false` (owner ruling,
+    // 2026-08-08 — docs/04-DATA-MODEL.md § 6), so `poolEntries.length` here is the ACTIVE
+    // pool size, and `POOL_TOO_SMALL` correctly fails a pool that only LOOKS big enough.
     assertAttemptEligible({
       testStatus: testConfig.status,
       availableFrom: testConfig.availableFrom,
@@ -131,19 +149,14 @@ export class AttemptsStartService {
       .filter((q) => q.type === 'short_answer')
       .map((q) => q.id);
 
-    const [correctnessRows, shortAnswerKeyRows] = await Promise.all([
+    // Raw secret source rows — passed straight through to attempt-snapshot-freeze.ts
+    // below, never destructured here. See the class header for why.
+    const [correctnessSourceRows, shortAnswerKeySourceRows] = await Promise.all([
       this.snapshotSource.findOptionCorrectness(allOptionIds),
       this.snapshotSource.findShortAnswerKeys(shortAnswerQuestionIds),
     ]);
-    const correctnessByOption = new Map(correctnessRows.map((row) => [row.id, row.isCorrect]));
-    const shortAnswerKeysByQuestion = new Map<string, typeof shortAnswerKeyRows>();
-    for (const key of shortAnswerKeyRows) {
-      const list = shortAnswerKeysByQuestion.get(key.questionId) ?? [];
-      list.push(key);
-      shortAnswerKeysByQuestion.set(key.questionId, list);
-    }
 
-    type FrozenOption = { optionId: string; sortOrder: number; text: string; isCorrect: boolean };
+    type FrozenOption = { optionId: string; sortOrder: number; text: string };
     type FrozenQuestion = {
       questionId: string;
       type: (typeof orderedQuestions)[number]['type'];
@@ -173,16 +186,7 @@ export class AttemptsStartService {
         if (!textResolved) {
           throw new Error(`attempt start: option ${option.id} has no text translation`);
         }
-        const isCorrect = correctnessByOption.get(option.id);
-        if (isCorrect === undefined) {
-          throw new Error(`attempt start: option ${option.id} has no correctness row`);
-        }
-        return {
-          optionId: option.id,
-          sortOrder: index,
-          text: textResolved.translation.text,
-          isCorrect,
-        };
+        return { optionId: option.id, sortOrder: index, text: textResolved.translation.text };
       });
 
       return {
@@ -201,9 +205,7 @@ export class AttemptsStartService {
         ? new Date(now.getTime() + testConfig.timeLimitSeconds * 1000)
         : null;
 
-    let outcome:
-      | { attemptId: string; attemptNo: number; attemptQuestionIdByQuestionId: Map<string, string> }
-      | undefined;
+    let outcome: AttemptStartResponse | undefined;
 
     for (let retry = 0; retry < MAX_ATTEMPT_NUMBER_RETRIES; retry++) {
       try {
@@ -248,44 +250,66 @@ export class AttemptsStartService {
           );
           const idByQuestionId = new Map(insertedQuestions.map((row) => [row.questionId, row.id]));
 
-          const optionRows: InsertAttemptQuestionOptionRow[] = [];
-          const answerKeyRows: InsertAttemptQuestionAnswerKeyRow[] = [];
-          for (const question of frozenQuestions) {
+          const freezeInputs: FreezeQuestionInput[] = frozenQuestions.map((question) => {
             const attemptQuestionId = idByQuestionId.get(question.questionId);
             if (!attemptQuestionId) {
               throw new Error(
                 `attempt start: no inserted attempt_question row for question ${question.questionId}`,
               );
             }
-            for (const option of question.options) {
-              optionRows.push({
-                attemptQuestionId,
-                optionId: option.optionId,
-                sortOrder: option.sortOrder,
-                text: option.text,
-                isCorrect: option.isCorrect,
-              });
-            }
-            if (question.type === 'short_answer') {
-              for (const key of shortAnswerKeysByQuestion.get(question.questionId) ?? []) {
-                answerKeyRows.push({
-                  attemptQuestionId,
-                  matchMode: key.matchMode,
-                  answerNorm: key.answerNorm,
-                  answerText: key.answerText,
-                });
-              }
-            }
-          }
+            return {
+              attemptQuestionId,
+              questionId: question.questionId,
+              questionType: question.type,
+              options: question.options,
+            };
+          });
+
+          const { optionRows, answerKeyRows } = buildFrozenSnapshotRows(
+            freezeInputs,
+            correctnessSourceRows,
+            shortAnswerKeySourceRows,
+          );
 
           await this.snapshotWrite.insertAttemptQuestionOptions(optionRows, tx);
           await this.snapshotWrite.insertAttemptQuestionAnswerKeys(answerKeyRows, tx);
 
-          return {
+          // Built AND strict-parsed HERE, inside the transaction — see the class header.
+          const response: AttemptStartResponse = {
             attemptId: attempt.id,
+            testId,
             attemptNo,
-            attemptQuestionIdByQuestionId: idByQuestionId,
+            startedAt: now.toISOString(),
+            deadlineAt: deadlineAt ? deadlineAt.toISOString() : null,
+            serverTime: now.toISOString(),
+            pointsPossible,
+            questions: frozenQuestions.map((question, index) => {
+              const attemptQuestionId = idByQuestionId.get(question.questionId);
+              if (!attemptQuestionId) {
+                throw new Error(
+                  `attempt start: no inserted attempt_question row for question ${question.questionId}`,
+                );
+              }
+              const base = {
+                attemptQuestionId,
+                type: question.type,
+                sortOrder: index,
+                pointsPossible: question.pointsPossible,
+                prompt: question.prompt,
+                translationFallback: question.translationFallback,
+              };
+              return question.type === 'short_answer'
+                ? base
+                : {
+                    ...base,
+                    options: question.options.map((option) => ({
+                      id: option.optionId,
+                      text: option.text,
+                    })),
+                  };
+            }),
           };
+          return attemptStartResponseSchema.parse(response);
         });
         break;
       } catch (error) {
@@ -301,41 +325,6 @@ export class AttemptsStartService {
         `attempt start: exhausted ${MAX_ATTEMPT_NUMBER_RETRIES} retries resolving an attempt_no race for test ${testId}`,
       );
     }
-    const { attemptId, attemptNo, attemptQuestionIdByQuestionId } = outcome;
-
-    return {
-      attemptId,
-      testId,
-      attemptNo,
-      startedAt: now.toISOString(),
-      deadlineAt: deadlineAt ? deadlineAt.toISOString() : null,
-      serverTime: now.toISOString(),
-      pointsPossible,
-      questions: frozenQuestions.map((question, index) => {
-        const attemptQuestionId = attemptQuestionIdByQuestionId.get(question.questionId);
-        if (!attemptQuestionId) {
-          throw new Error(
-            `attempt start: no inserted attempt_question row for question ${question.questionId}`,
-          );
-        }
-        const base = {
-          attemptQuestionId,
-          type: question.type,
-          sortOrder: index,
-          pointsPossible: question.pointsPossible,
-          prompt: question.prompt,
-          translationFallback: question.translationFallback,
-        };
-        return question.type === 'short_answer'
-          ? base
-          : {
-              ...base,
-              options: question.options.map((option) => ({
-                id: option.optionId,
-                text: option.text,
-              })),
-            };
-      }),
-    };
+    return outcome;
   }
 }
