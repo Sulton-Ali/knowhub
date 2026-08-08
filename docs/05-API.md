@@ -358,7 +358,9 @@ Report row codes: `MISSING_TYPE`, `INVALID_TYPE`, `MISSING_PROMPT`, `NO_CORRECT_
 This is the correctness-critical surface (ADR-007). Full shapes, not just paths.
 
 **`POST /tests/{testId}/attempts`** — teacher-authored rules are enforced here: publish
-status, availability window, `max_attempts`, and the one-active-attempt constraint.
+status, availability window, `max_attempts`, pool size (`422 POOL_TOO_SMALL` — the pool
+counts only `questions.is_active = true` rows, see `04-DATA-MODEL.md` § 6), and the
+one-active-attempt constraint.
 
 `201`:
 

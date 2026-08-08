@@ -138,8 +138,11 @@ The four invariants this flow exists to guarantee:
 2. **Server-authoritative time.** `deadline_at` is written at start and never trusted
    from the client. A submit past `deadline_at + 10s` grace is scored as expired.
 3. **Frozen question set.** Sampling and shuffling happen once, at start, and are
-   snapshotted into `attempt_questions` (including the option display order). A refresh,
-   a reconnect, or a second device sees the identical paper.
+   snapshotted into `attempt_questions` and `attempt_question_options` — the latter carries
+   the option display order (its own `sort_order`); `attempt_questions.option_order` is
+   NOT written (`04-DATA-MODEL.md` § 7 explains why it is redundant with that column and
+   stays unwritten rather than dropped). A refresh, a reconnect, or a second device sees
+   the identical paper.
 4. **Idempotent submit.** Submitting twice returns the first result; grading runs in one
    transaction and never double-writes point events.
 
