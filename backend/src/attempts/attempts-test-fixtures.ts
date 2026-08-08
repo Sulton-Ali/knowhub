@@ -1,3 +1,5 @@
+import type { LocaleCode } from '@knowhub/contracts';
+
 import type { DbClient } from '../db/client';
 import { auth_user } from '../db/schema/auth.schema';
 import {
@@ -7,6 +9,7 @@ import {
   question_translations,
   questions,
   short_answer_keys,
+  test_questions,
   tests,
 } from '../db/schema/assessment.schema';
 import { attempt_questions, test_attempts } from '../db/schema/attempts.schema';
@@ -238,4 +241,141 @@ export async function seedAttemptsFixture(client: DbClient): Promise<AttemptsFix
     choiceAttemptQuestionId,
     shortAnswerAttemptQuestionId,
   };
+}
+
+/**
+ * T4's fixture: a LIVE question pool + a `tests` row, with no `test_attempts` row of its
+ * own — unlike `seedAttemptsFixture` above, which pre-freezes one. `attempts-start.integration.test.ts`
+ * (NOT allow-listed — see its own header) calls the real `POST /tests/{testId}/attempts`
+ * endpoint against this fixture and asserts on what THAT call produces, so the fixture
+ * must leave the freeze undone.
+ *
+ * Alternates `single_choice` / `short_answer` questions across the pool so a paper sampled
+ * from it exercises both frozen-secret shapes (`attempt_question_options.is_correct` and
+ * `attempt_question_answer_keys.answer_norm`/`.answer_text`) in one request.
+ */
+export type AttemptStartFixture = {
+  testId: string;
+  teacherId: string;
+  categoryId: string;
+  /** Pool question ids, in `test_questions.sort_order`. */
+  questionIds: string[];
+};
+
+export type SeedAttemptStartTestParams = {
+  /** Unique-ish fragment for emails/bank names across tests in the same suite run. */
+  suffix: string;
+  /** How many questions to seed into the pool (alternating choice/short_answer). */
+  poolSize: number;
+  questionCount: number;
+  status?: 'draft' | 'in_review' | 'published';
+  timeLimitSeconds?: number | null;
+  maxAttempts?: number | null;
+  availableFrom?: Date | null;
+  availableTo?: Date | null;
+  shuffleQuestions?: boolean;
+  shuffleOptions?: boolean;
+  originalLocale?: LocaleCode;
+};
+
+export async function seedAttemptStartTest(
+  client: DbClient,
+  params: SeedAttemptStartTestParams,
+): Promise<AttemptStartFixture> {
+  const [category] = await client.db.select({ id: categories.id }).from(categories).limit(1);
+  if (!category) {
+    throw new Error('seed category missing');
+  }
+
+  const teacherId = await insertUser(
+    client,
+    `attempt-start-teacher-${params.suffix}`,
+    `attempt-start-teacher-${params.suffix}@example.com`,
+  );
+
+  const [bank] = await client.db
+    .insert(question_banks)
+    .values({ ownerId: teacherId, categoryId: category.id, name: `T4 bank ${params.suffix}` })
+    .returning({ id: question_banks.id });
+  if (!bank) {
+    throw new Error('question_banks insert returned no row');
+  }
+
+  const status = params.status ?? 'published';
+  const originalLocale = params.originalLocale ?? 'uz';
+  const [testRow] = await client.db
+    .insert(tests)
+    .values({
+      authorId: teacherId,
+      categoryId: category.id,
+      status,
+      originalLocale,
+      timeLimitSeconds: params.timeLimitSeconds ?? null,
+      questionCount: params.questionCount,
+      maxAttempts: params.maxAttempts ?? null,
+      shuffleQuestions: params.shuffleQuestions ?? true,
+      shuffleOptions: params.shuffleOptions ?? true,
+      availableFrom: params.availableFrom ?? null,
+      availableTo: params.availableTo ?? null,
+      publishedAt: status === 'published' ? new Date() : null,
+    })
+    .returning({ id: tests.id });
+  if (!testRow) {
+    throw new Error('tests insert returned no row');
+  }
+  const testId = testRow.id;
+
+  const questionIds: string[] = [];
+  for (let i = 0; i < params.poolSize; i++) {
+    const isChoice = i % 2 === 0;
+    const [question] = await client.db
+      .insert(questions)
+      .values({
+        bankId: bank.id,
+        authorId: teacherId,
+        type: isChoice ? 'single_choice' : 'short_answer',
+        points: 1,
+      })
+      .returning({ id: questions.id });
+    if (!question) {
+      throw new Error('questions insert returned no row');
+    }
+    const questionId = question.id;
+    questionIds.push(questionId);
+
+    await client.db.insert(question_translations).values({
+      questionId,
+      locale: originalLocale,
+      prompt: `T4 savol ${params.suffix}-${i}`,
+    });
+
+    if (isChoice) {
+      const [correct] = await client.db
+        .insert(question_options)
+        .values({ questionId, sortOrder: 0, isCorrect: true })
+        .returning({ id: question_options.id });
+      const [wrong] = await client.db
+        .insert(question_options)
+        .values({ questionId, sortOrder: 1, isCorrect: false })
+        .returning({ id: question_options.id });
+      if (!correct || !wrong) {
+        throw new Error('question_options insert returned no row');
+      }
+      await client.db.insert(question_option_translations).values([
+        { optionId: correct.id, locale: originalLocale, text: `To'g'ri ${params.suffix}-${i}` },
+        { optionId: wrong.id, locale: originalLocale, text: `Noto'g'ri ${params.suffix}-${i}` },
+      ]);
+    } else {
+      await client.db.insert(short_answer_keys).values({
+        questionId,
+        matchMode: 'exact',
+        answerNorm: `javob${params.suffix}${i}`,
+        answerText: `Javob ${params.suffix}-${i}`,
+      });
+    }
+
+    await client.db.insert(test_questions).values({ testId, questionId, sortOrder: i });
+  }
+
+  return { testId, teacherId, categoryId: category.id, questionIds };
 }

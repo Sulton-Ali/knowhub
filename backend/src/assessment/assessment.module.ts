@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 
 import { DbModule } from '../db/db.module';
 import { AssessmentAttemptSafeRepository } from './assessment-attempt-safe.repository';
+import { AssessmentSnapshotSourceRepository } from './assessment-snapshot-source.repository';
 import { AssessmentRepository } from './assessment.repository';
 import { AssessmentService } from './assessment.service';
 import { QuestionBanksController } from './question-banks.controller';
@@ -15,6 +16,7 @@ import { TestsController } from './tests.controller';
   providers: [
     AssessmentRepository,
     AssessmentAttemptSafeRepository,
+    AssessmentSnapshotSourceRepository,
     AssessmentService,
     QuestionBankImportService,
   ],
@@ -26,7 +28,11 @@ import { TestsController } from './tests.controller';
   // on the method is not. AssessmentAttemptSafeRepository is safe by construction (every
   // query is an explicit projection that omits every secret column) and stays exported —
   // T4 (attempts module) needs it to read the live question bank when starting an
-  // attempt.
-  exports: [AssessmentService, AssessmentAttemptSafeRepository],
+  // attempt. AssessmentSnapshotSourceRepository is NOT safe by construction (it exists
+  // specifically to read the live correctness flag and short-answer key) — it is exported anyway,
+  // narrowly, because T4's attempt-start service is the one legitimate caller that needs
+  // the real values to freeze them; nothing else in the codebase has a reason to import
+  // AssessmentModule for this provider.
+  exports: [AssessmentService, AssessmentAttemptSafeRepository, AssessmentSnapshotSourceRepository],
 })
 export class AssessmentModule {}

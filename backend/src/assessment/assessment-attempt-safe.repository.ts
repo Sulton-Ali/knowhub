@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { asc, inArray } from 'drizzle-orm';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 
 import type { Difficulty, LocaleCode, QuestionType } from '@knowhub/contracts';
 
@@ -10,6 +10,8 @@ import {
   question_options,
   question_translations,
   questions,
+  test_questions,
+  tests,
 } from '../db/schema/assessment.schema';
 
 /**
@@ -28,6 +30,11 @@ import {
  * `attempt_question_answer_keys`, read after an attempt has started) lives in
  * `backend/src/attempts/attempts.repository.ts` instead — this file only ever reads the
  * live `questions` / `question_options` tables.
+ *
+ * T4 adds `findTestConfigForAttemptStart` and `listPoolEntries` below: neither touches a
+ * secret column (`tests` and `test_questions` carry no correctness flag or answer key of
+ * their own), so they stay in this file rather than spawning a fourth one — this file's
+ * own header already named T4/attempt-start as its caller.
  */
 
 export type AttemptSafeQuestionTranslation = {
@@ -62,6 +69,28 @@ export type AttemptSafeQuestion = {
   createdAt: Date;
   translations: AttemptSafeQuestionTranslation[];
   options: AttemptSafeQuestionOption[];
+};
+
+/** The test-config fields attempt start needs — no secret column, no translation. */
+export type AttemptStartTestConfig = {
+  id: string;
+  status: string;
+  originalLocale: LocaleCode;
+  timeLimitSeconds: number | null;
+  questionCount: number;
+  maxAttempts: number | null;
+  shuffleQuestions: boolean;
+  shuffleOptions: boolean;
+  availableFrom: Date | null;
+  availableTo: Date | null;
+};
+
+/** One pool entry — what attempt start samples from. `pointsOverride` wins over the
+ * live question's own `points` when set (docs/04-DATA-MODEL.md § 6). */
+export type AttemptStartPoolEntry = {
+  questionId: string;
+  sortOrder: number;
+  pointsOverride: number | null;
 };
 
 @Injectable()
@@ -166,5 +195,39 @@ export class AssessmentAttemptSafeRepository {
         translations: translationsByQuestion.get(row.id) ?? [],
         options: optionsByQuestion.get(row.id) ?? [],
       }));
+  }
+
+  /** Not-soft-deleted only — a soft-deleted or absent test is `undefined`, mapped to
+   * `404 NOT_FOUND` by the caller, same rule as `AssessmentRepository.findTestById`. */
+  async findTestConfigForAttemptStart(testId: string): Promise<AttemptStartTestConfig | undefined> {
+    const [row] = await this.dbClient.db
+      .select({
+        id: tests.id,
+        status: tests.status,
+        originalLocale: tests.originalLocale,
+        timeLimitSeconds: tests.timeLimitSeconds,
+        questionCount: tests.questionCount,
+        maxAttempts: tests.maxAttempts,
+        shuffleQuestions: tests.shuffleQuestions,
+        shuffleOptions: tests.shuffleOptions,
+        availableFrom: tests.availableFrom,
+        availableTo: tests.availableTo,
+      })
+      .from(tests)
+      .where(and(eq(tests.id, testId), sql`${tests.deletedAt} IS NULL`))
+      .limit(1);
+    return row;
+  }
+
+  async listPoolEntries(testId: string): Promise<AttemptStartPoolEntry[]> {
+    return this.dbClient.db
+      .select({
+        questionId: test_questions.questionId,
+        sortOrder: test_questions.sortOrder,
+        pointsOverride: test_questions.pointsOverride,
+      })
+      .from(test_questions)
+      .where(eq(test_questions.testId, testId))
+      .orderBy(asc(test_questions.sortOrder));
   }
 }
