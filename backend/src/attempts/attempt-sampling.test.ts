@@ -60,10 +60,14 @@ describe('selectAndOrderPoolQuestions', () => {
   });
 
   it('shuffleQuestions=false: orders the sampled subset by the pool sortOrder, not selection order', () => {
-    // rng that always returns a large value pushes indices toward the end during the
-    // sampling shuffle, but the resulting SELECTION must still come back sorted by
-    // sortOrder when shuffleQuestions is false.
-    const result = selectAndOrderPoolQuestions(pool, 4, false, () => 0.999);
+    // `() => 0` genuinely permutes the sampling shuffle (see the shuffleArray suite
+    // above: [1,2,3,4] -> [2,3,4,1] for this exact rng) — an rng that returns ~1 would
+    // make every Fisher-Yates swap a self-swap (Math.floor(x*(i+1)) === i for x close to
+    // 1), leaving the array unchanged regardless of whether the .sort() below runs at
+    // all, which would make this assertion pass even with that .sort() deleted. `() => 0`
+    // is the fix: the sampling step DOES reorder the pool, so this test only passes
+    // because `selectAndOrderPoolQuestions` re-sorts by sortOrder afterward.
+    const result = selectAndOrderPoolQuestions(pool, 4, false, () => 0);
     expect(result).toEqual(['q1', 'q2', 'q3', 'q4']);
   });
 
@@ -106,14 +110,12 @@ describe('orderOptions', () => {
     expect(result.map((o) => o.id)).toEqual(['a', 'b', 'c']);
   });
 
-  it('shuffleOptions=true: can return a different order', () => {
+  it('shuffleOptions=true: returns a different, pinned order (not just the same multiset)', () => {
+    // Asserting the exact permutation, not just `.sort()`-equality to the multiset —
+    // a multiset-only check would pass even if shuffleOptions were ignored entirely
+    // (options returned in their original input order also has the right multiset).
     const result = orderOptions(options, true, sequenceRng([0, 0]));
-    expect(
-      result
-        .map((o) => o.id)
-        .slice()
-        .sort(),
-    ).toEqual(['a', 'b', 'c']);
+    expect(result.map((o) => o.id)).toEqual(['a', 'c', 'b']);
   });
 
   it('does not mutate the input array', () => {
