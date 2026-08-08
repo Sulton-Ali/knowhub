@@ -83,6 +83,15 @@ export const attempt_questions = pgTable(
     // student was asked. Reads of the frozen paper must use this column, never join
     // question_translations live.
     prompt: text('prompt').notNull(),
+    // Was `prompt` resolved from the attempt's own locale, or a fallback locale because
+    // question_translations had no row for it (docs/05-API.md response-conventions rule
+    // 4 — `translationFallback`)? Frozen alongside `prompt` for the same reason: recomputing
+    // it at resume would mean re-reading question_translations, the exact live table this
+    // freeze exists to stop reading. Per-question, not per-attempt, because each question in
+    // a paper can fall back independently of the others. `attempt_questions` has no
+    // production writer yet (T4 is unbuilt), so NOT NULL is safe here; the default is a
+    // safety net, not a claim that "no fallback" is the correct value for any real row.
+    translationFallback: boolean('translation_fallback').notNull().default(false),
     // ⚠ SUPERSEDED for grading by attempt_question_options — do not read this for scoring
     optionOrder: uuid('option_order')
       .array()

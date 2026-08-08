@@ -145,6 +145,10 @@ describe('AttemptsRepository (Testcontainers)', () => {
     expect(choice.id).toBe(fixture.choiceAttemptQuestionId);
     expect(choice.questionType).toBe('single_choice');
     expect(choice.prompt).toBe("O'zbekiston poytaxti qaysi shahar?");
+    // The fixture gives the two questions opposite translationFallback values on purpose
+    // (see attempts-test-fixtures.ts) — this proves the flag is read per-row, not just
+    // present in the key set.
+    expect(choice.translationFallback).toBe(false);
     expect(Object.keys(choice).sort()).toEqual(
       [
         'id',
@@ -154,6 +158,7 @@ describe('AttemptsRepository (Testcontainers)', () => {
         'sortOrder',
         'pointsPossible',
         'prompt',
+        'translationFallback',
         'options',
       ].sort(),
     );
@@ -169,6 +174,7 @@ describe('AttemptsRepository (Testcontainers)', () => {
 
     expect(shortAnswer.id).toBe(fixture.shortAnswerAttemptQuestionId);
     expect(shortAnswer.questionType).toBe('short_answer');
+    expect(shortAnswer.translationFallback).toBe(true);
     expect(shortAnswer.options).toEqual([]);
   });
 

@@ -168,6 +168,9 @@ export async function seedAttemptsFixture(client: DbClient): Promise<AttemptsFix
   }
   const attemptId = attempt.id;
 
+  // translationFallback differs across the two rows on purpose — a per-question flag
+  // must thread independently through findAttemptPaper, not just carry whatever the
+  // first row happened to get.
   const [choiceAttemptQuestion] = await client.db
     .insert(attempt_questions)
     .values({
@@ -176,6 +179,7 @@ export async function seedAttemptsFixture(client: DbClient): Promise<AttemptsFix
       sortOrder: 0,
       pointsPossible: 1,
       prompt: "O'zbekiston poytaxti qaysi shahar?",
+      translationFallback: false,
     })
     .returning({ id: attempt_questions.id });
   const [shortAnswerAttemptQuestion] = await client.db
@@ -186,6 +190,7 @@ export async function seedAttemptsFixture(client: DbClient): Promise<AttemptsFix
       sortOrder: 1,
       pointsPossible: 1,
       prompt: 'Fransiya poytaxti nima?',
+      translationFallback: true,
     })
     .returning({ id: attempt_questions.id });
   if (!choiceAttemptQuestion || !shortAnswerAttemptQuestion) {

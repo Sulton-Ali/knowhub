@@ -29,6 +29,7 @@ const startPayload = {
       sortOrder: 1,
       pointsPossible: 1,
       prompt: 'Which article?',
+      translationFallback: false,
       options: [
         { id: optionId, text: 'Article 1' },
         { id: '01927e1a-0000-7000-8000-000000000015', text: 'Article 2' },
@@ -58,10 +59,28 @@ describe('attemptStartResponseSchema', () => {
           sortOrder: 1,
           pointsPossible: 1,
           prompt: 'Name the article.',
+          translationFallback: false,
         },
       ],
     });
     expect(parsed.success).toBe(true);
+  });
+
+  it('accepts translationFallback: true — one question in the paper fell back to another locale', () => {
+    const parsed = attemptStartResponseSchema.safeParse({
+      ...startPayload,
+      questions: [{ ...startPayload.questions[0], translationFallback: true }],
+    });
+    expect(parsed.success).toBe(true);
+  });
+
+  it('rejects a question missing translationFallback — strictObject, not an additive field', () => {
+    const { translationFallback: _omitted, ...questionWithoutFlag } = startPayload.questions[0];
+    const parsed = attemptStartResponseSchema.safeParse({
+      ...startPayload,
+      questions: [questionWithoutFlag],
+    });
+    expect(parsed.success).toBe(false);
   });
 
   // Hard constraint (ADR-007): the shape is strictObject all the way down, so a leaked

@@ -102,10 +102,17 @@ fi
 #
 # To add an entry: append the path with a one-line reason, same style as below.
 #
-# Only `is_correct`/`answer_norm` (and their camelCase forms) are grepped below.
-# `explanation` is deliberately NOT included: it is common English and would make this
-# guard noisy without adding real coverage — see ADR-007 for the full excluded-column
-# list, which is enforced by the repository layer and the integration tests instead.
+# Only `is_correct`/`answer_norm`/`answer_text` (and their camelCase forms) are grepped
+# below. `answer_text` joined the list alongside `answer_norm` because it is not a marking
+# secret but IS the entire correct-answer content for a short-answer question — same
+# ADR-007 treatment, see AGENTS.md hard rule 3 and docs/04-DATA-MODEL.md § 7. Concretely,
+# this guard exists to catch a later widening of `findAttemptPaper`'s existence-only key
+# query (`attempts.repository.ts`) from `select({ attemptQuestionId })` to something that
+# also pulls `answerText` — nothing else would catch that; it is not `is_correct` or
+# `answer_norm`, and a bare `select()` grows silently. `explanation` is deliberately NOT
+# included: it is common English and would make this guard noisy without adding real
+# coverage — see ADR-007 for the full excluded-column list, which is enforced by the
+# repository layer and the integration tests instead.
 secret_column_allowlist=(
   # T3 resolved the HAZARD that used to be noted here: `findQuestionsForAttemptByIds`
   # (the ADR-007 attempt-safe read of the LIVE question bank) moved out of this file into
@@ -155,9 +162,9 @@ for dir in backend/src/assessment backend/src/attempts; do
   fi
 done
 
-# --- Answer secrecy: no raw is_correct / answer_norm outside the allow-list ----
+# --- Answer secrecy: no raw is_correct / answer_norm / answer_text outside the allow-list
 # ADR-007 / AGENTS.md hard rule 3 — see secret_column_allowlist above.
-secret_column_pattern='is_correct|isCorrect|answer_norm|answerNorm'
+secret_column_pattern='is_correct|isCorrect|answer_norm|answerNorm|answer_text|answerText'
 for dir in backend/src/attempts backend/src/assessment; do
   [ -d "$dir" ] || continue
   while IFS=: read -r hit_file hit_line _hit_rest; do
@@ -170,7 +177,7 @@ for dir in backend/src/attempts backend/src/assessment; do
       fi
     done
     if [ "$allowed" -eq 0 ]; then
-      echo "guards: ${hit_file}:${hit_line} references a secret answer column (is_correct/answer_norm)." >&2
+      echo "guards: ${hit_file}:${hit_line} references a secret answer column (is_correct/answer_norm/answer_text)." >&2
       echo "guards: forbidden by ADR-007 (answer secrecy) — this must not be read by anything that" >&2
       echo "guards: can serve an in-progress attempt. Add ${hit_file} to secret_column_allowlist at" >&2
       echo "guards: the top of scripts/guards.sh only if it is on the authoring/import write path." >&2

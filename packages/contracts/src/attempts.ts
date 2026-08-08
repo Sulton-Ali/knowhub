@@ -26,13 +26,19 @@ export const attemptQuestionOptionSchema = z.strictObject({
 });
 export type AttemptQuestionOption = z.infer<typeof attemptQuestionOptionSchema>;
 
-/** `options` is absent for `short_answer` questions — never an empty array standing in for it. */
+/**
+ * `options` is absent for `short_answer` questions — never an empty array standing in for
+ * it. `translationFallback` is per-question (docs/05-API.md response-conventions rule 4):
+ * each question's `prompt` is resolved for the attempt's locale independently, so one
+ * question in a paper can fall back to another locale while another does not.
+ */
 export const attemptQuestionSchema = z.strictObject({
   attemptQuestionId: z.uuid(),
   type: questionTypeSchema,
   sortOrder: z.number().int().nonnegative(),
   pointsPossible: z.number().int().positive(),
   prompt: z.string(),
+  translationFallback: z.boolean(),
   options: z.array(attemptQuestionOptionSchema).optional(),
 });
 export type AttemptQuestion = z.infer<typeof attemptQuestionSchema>;

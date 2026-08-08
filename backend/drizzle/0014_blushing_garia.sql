@@ -1,0 +1,1 @@
+ALTER TABLE "attempt_questions" ADD COLUMN "translation_fallback" boolean DEFAULT false NOT NULL;

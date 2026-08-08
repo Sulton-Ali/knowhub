@@ -37,6 +37,11 @@ import { assertSnapshotComplete } from './attempts-snapshot-invariant';
  * never change what a student in progress is shown; joining the live table here would
  * silently reopen exactly the hazard `attempt_question_options` exists to close for
  * option text. `questions` is still joined, but only for `type` — never `explanation`.
+ * `attempt_questions.translationFallback` is frozen and read the same way, alongside
+ * `prompt` — it is the only record of whether the frozen `prompt` came from the attempt's
+ * own locale or a fallback one (docs/05-API.md response-conventions rule 4); recomputing it
+ * at resume would mean re-reading `question_translations`, exactly what this freeze exists
+ * to avoid.
  *
  * A note on the key-set tests in `attempts.integration.test.ts`: the options and answers
  * returned below are the projected DB rows themselves, unreconstructed, so a projection
@@ -63,6 +68,8 @@ export type AttemptSafeQuestionRow = {
   sortOrder: number;
   pointsPossible: number;
   prompt: string;
+  /** Frozen alongside `prompt` — see `attempt_questions.translationFallback` (schema). */
+  translationFallback: boolean;
   /** Present (non-empty) for choice/true_false questions; empty for short_answer. */
   options: AttemptSafeOptionRow[];
 };
@@ -133,6 +140,7 @@ export class AttemptsRepository {
         sortOrder: attempt_questions.sortOrder,
         pointsPossible: attempt_questions.pointsPossible,
         prompt: attempt_questions.prompt,
+        translationFallback: attempt_questions.translationFallback,
         questionType: questions.type,
       })
       .from(attempt_questions)
@@ -187,6 +195,7 @@ export class AttemptsRepository {
         sortOrder: row.sortOrder,
         pointsPossible: row.pointsPossible,
         prompt: row.prompt,
+        translationFallback: row.translationFallback,
         options,
       };
     });
