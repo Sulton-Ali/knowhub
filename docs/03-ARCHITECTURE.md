@@ -126,11 +126,15 @@ sequenceDiagram
 The four invariants this flow exists to guarantee:
 
 1. **Answer secrecy.** `is_correct`, `short_answer_keys`, `explanation`,
-   `attempt_question_options.is_correct` and `attempt_question_answer_keys.answer_norm`
-   are excluded from every response until `status != 'in_progress'`. The `attempt_*`
-   copies read as attempt-scoped and therefore safe — they are not; they freeze the same
-   graded secrets. Not filtered in the controller — filtered in the repository query, so
-   no future endpoint can accidentally leak them.
+   `attempt_question_options.is_correct` and `attempt_question_answer_keys.answer_norm`/
+   `.answer_text` are excluded from every response until `status != 'in_progress'`. The
+   `attempt_*` copies read as attempt-scoped and therefore safe — they are not; they
+   freeze the same graded secrets. `answer_text` is not itself a marking secret (marking
+   only ever compares against `answer_norm`), but for a short-answer question it IS the
+   entire correct-answer content, not a label next to a hidden correctness flag, so it
+   gets the same pre-submission treatment as the rest of this list. Not filtered in the
+   controller — filtered in the repository query, so no future endpoint can accidentally
+   leak them.
 2. **Server-authoritative time.** `deadline_at` is written at start and never trusted
    from the client. A submit past `deadline_at + 10s` grace is scored as expired.
 3. **Frozen question set.** Sampling and shuffling happen once, at start, and are

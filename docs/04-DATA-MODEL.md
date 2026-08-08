@@ -1115,10 +1115,13 @@ Beyond primary and foreign keys:
    `pnpm drizzle-kit generate`. Review the generated SQL before committing it. **Exception
    (owner-approved 2026-08-08):** a data-only backfill with no correct per-row value a
    schema diff can express — see `answer_text`'s migration `0012_*` above — may use
-   `drizzle-kit generate --custom` instead of a plain diff. This is still drizzle-kit
-   output, reviewed the same way; it is not a licence to hand-edit SQL. Schema DDL
-   (`CREATE`/`ALTER`/`DROP` on a table, column or constraint) never qualifies and must
-   always come from a plain `drizzle-kit generate` diff.
+   `drizzle-kit generate --custom` instead of a plain diff. `--custom` generates only the
+   empty migration stub plus the journal/snapshot entries — the SQL body inside that stub
+   is hand-written, same as `0012_backfill_short_answer_key_display_text.sql`'s `UPDATE …
+WHERE "answer_text" IS NULL` — so it must be read statement by statement, not skimmed
+   the way a plain `drizzle-kit generate` diff can be. Schema DDL (`CREATE`/`ALTER`/`DROP`
+   on a table, column or constraint) never qualifies and must always come from a plain
+   `drizzle-kit generate` diff.
 2. **Never modify `auth_*` tables.** They belong to better-auth (ADR-003).
 3. **Never select `question_options.is_correct`, `short_answer_keys.*`,
    `question_translations.explanation`, `attempt_question_options.is_correct` or
