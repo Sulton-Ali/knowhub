@@ -219,6 +219,19 @@ export class AssessmentAttemptSafeRepository {
     return row;
   }
 
+  /**
+   * The pool a NEW attempt samples from — `questions.is_active = false` removes a
+   * question from this list (owner ruling, 2026-08-08, docs/04-DATA-MODEL.md § 6): a
+   * teacher deactivating a question must not leave it eligible for a fresh attempt to
+   * draw. This is NOT the same list `AssessmentRepository.listPoolEntries` (authoring)
+   * returns — that one shows the pool as configured, inactive questions included, because
+   * a teacher editing the pool needs to see everything they put in it. An attempt already
+   * frozen is unaffected either way: it reads its own `attempt_questions` snapshot, never
+   * this live list, so deactivating a question mid-exam cannot touch a paper already
+   * handed out. `poolSize` callers derive from `.length` here, so `POOL_TOO_SMALL` counts
+   * only active questions too — a pool of 20 with 15 deactivated must fail, not silently
+   * sample from the remaining 5.
+   */
   async listPoolEntries(testId: string): Promise<AttemptStartPoolEntry[]> {
     return this.dbClient.db
       .select({
@@ -227,7 +240,8 @@ export class AssessmentAttemptSafeRepository {
         pointsOverride: test_questions.pointsOverride,
       })
       .from(test_questions)
-      .where(eq(test_questions.testId, testId))
+      .innerJoin(questions, eq(test_questions.questionId, questions.id))
+      .where(and(eq(test_questions.testId, testId), eq(questions.isActive, true)))
       .orderBy(asc(test_questions.sortOrder));
   }
 }
