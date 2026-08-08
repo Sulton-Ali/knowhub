@@ -75,7 +75,8 @@ describe('attemptStartResponseSchema', () => {
   });
 
   it('rejects a question missing translationFallback — strictObject, not an additive field', () => {
-    const { translationFallback: _omitted, ...questionWithoutFlag } = startPayload.questions[0];
+    const questionWithoutFlag: Record<string, unknown> = { ...startPayload.questions[0] };
+    delete questionWithoutFlag['translationFallback'];
     const parsed = attemptStartResponseSchema.safeParse({
       ...startPayload,
       questions: [questionWithoutFlag],
