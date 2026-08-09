@@ -27,6 +27,10 @@ export class AttemptsStartController {
   @HttpCode(201)
   async start(@Req() req: Request, @Param('testId', ParseUUIDPipe) testId: string) {
     const result = await this.attemptsStart.startAttempt(req.knowHubUserId!, testId, req.locale);
+    // Load-bearing parse is INSIDE the transaction, in attempts-start.service.ts — a shape
+    // failure there rolls the freeze back before anything commits (2026-08-08 re-review,
+    // item F). `result` here is already a parsed `AttemptStartResponse`; this second parse
+    // is a cheap backstop matching every other controller's house style, not the guarantee.
     return attemptStartResponseSchema.parse(result);
   }
 }

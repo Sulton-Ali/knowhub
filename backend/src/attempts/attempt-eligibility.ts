@@ -26,7 +26,12 @@ export type AttemptEligibilityInput = {
   maxAttempts: number | null;
   /** How many attempts (any status) this user already holds on this test. */
   priorAttemptsCount: number;
-  /** Size of `test_questions` for this test. */
+  /** The ACTIVE pool size for this test — `test_questions` joined to `questions` and
+   * filtered to `is_active = true` (owner ruling, 2026-08-08, docs/04-DATA-MODEL.md § 6),
+   * not the raw `test_questions` row count. The caller (`AssessmentAttemptSafeRepository
+   * .listPoolEntries`) already applies that filter; this value must never be the raw
+   * count, or `POOL_TOO_SMALL` stops catching a pool whose active rows fell below
+   * `questionCount` while its raw row count did not. */
   poolSize: number;
   questionCount: number;
   now: Date;
