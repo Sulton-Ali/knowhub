@@ -253,6 +253,17 @@ export class AttemptsRepository {
    * record an answer under my own `attemptId` for a question that never appeared on my
    * paper (`attempt_answers` has no CHECK that `attempt_id` and `attempt_question_id` agree
    * — docs/04-DATA-MODEL.md § 7). Selects only `type`, no secret column.
+   *
+   * NOTE — `type` is the one attribute of a paper this reads LIVE rather than frozen
+   * (docs/04-DATA-MODEL.md § 7 freezes prompt, option text and points precisely so a
+   * mid-attempt edit cannot change what a student sees). That is safe only while two
+   * unrelated invariants hold, and a later task relaxing either breaks a student mid-attempt:
+   * 1. `type` is create-only — `patchQuestionRequestSchema` (packages/contracts) does not
+   *    accept it, so a teacher cannot retype a question under a running attempt and start
+   *    rejecting answers the student is entitled to give.
+   * 2. `attempt_questions.questionId` is `onDelete: 'restrict'` (db/schema/attempts.schema.ts),
+   *    so the `innerJoin` can never lose the row. Were it `cascade` or `set null`, deleting a
+   *    bank question would turn a question ON THE STUDENT'S OWN PAPER into a `404`.
    */
   async findAttemptQuestionType(
     attemptId: string,
@@ -275,7 +286,10 @@ export class AttemptsRepository {
   /**
    * Recorded answers for one attempt — what resume shows back to the student. Ordered by
    * the FROZEN PAPER's `sort_order` (joined via `attempt_questions`, not selected — see
-   * below), `id` as a full tiebreaker: Phase 5's Done-when bar is that reopening an attempt
+   * below), with `id` behind it as a defensive tiebreaker only — `attempt_answers` is
+   * `UNIQUE (attempt_question_id)` and `sort_order` is a per-attempt index, so at most one
+   * row can carry a given `sort_order` and the tie is in fact unreachable today. Phase 5's
+   * Done-when bar is that reopening an attempt
    * restores the IDENTICAL paper, and ordering by `answered_at` instead (the pre-2026-08-09
    * shape) breaks that the moment a student re-answers an earlier question — its
    * `answered_at` jumps to "now", so the SAME set of answers comes back in a DIFFERENT

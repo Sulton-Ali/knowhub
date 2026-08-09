@@ -149,10 +149,14 @@ describe('GET /attempts/{attemptId} (Testcontainers)', () => {
       return;
     }
 
-    // Shuffled ON (the default — no shuffleQuestions override): with shuffling off,
-    // sort_order coincides with insertion order, so dropping the ORDER BY in
-    // findAttemptPaper would likely still look right by accident (2026-08-09 re-review,
-    // item 8). Leaving shuffling on means an unordered read is caught for real.
+    // Shuffled ON (the default — no shuffleQuestions override). Be honest about what that
+    // does and does not buy: attempt start assigns `sortOrder: index` over the already-
+    // ordered array and inserts the rows in that same order, so `attempt_questions` is
+    // physically inserted ascending by sort_order WHETHER OR NOT shuffling is on. Shuffling
+    // changes which question sits at which position relative to the pool's authored order;
+    // it does not decorrelate heap order from sort_order, so it does NOT by itself make a
+    // dropped ORDER BY in findAttemptPaper fail. The explicit ascending-sortOrder assertion
+    // below is what pins the ordering contract.
     const fixture = await seedAttemptStartTest(dbClient, {
       suffix: 'identical',
       poolSize: 4,
@@ -188,9 +192,18 @@ describe('GET /attempts/{attemptId} (Testcontainers)', () => {
     expect(firstResume.questions).toEqual(started.questions);
     expect(firstResume.answers).toEqual([]);
 
-    // `serverTime` is fresh, not a frozen echo of `startedAt` (2026-08-09 re-review, item
-    // 3) — bounded the same way `attempts-start.integration.test.ts` bounds `serverTime`
-    // against `Date.now()` before/after.
+    // The ordering contract itself, independent of the echo above: resume returns questions
+    // in ascending frozen sortOrder. `toEqual` against `started.questions` would still pass
+    // if BOTH reads lost their ORDER BY and both happened to come back in heap order, so
+    // assert the property directly rather than inferring it from the two agreeing.
+    const sortOrders = firstResume.questions.map((question) => question.sortOrder);
+    expect(sortOrders).toEqual([...sortOrders].sort((a, b) => a - b));
+    expect(new Set(sortOrders).size).toBe(sortOrders.length);
+
+    // Sanity bounds only. These three do NOT catch a frozen echo of `startedAt`: with ±1000ms
+    // slack and a start/resume gap of a few milliseconds, an echoed `startedAt` satisfies all
+    // of them. What actually pins freshness is the strict increase between two resumes
+    // asserted further down — keep that one if these ever get trimmed.
     const firstServerTimeMs = new Date(firstResume.serverTime).getTime();
     expect(firstServerTimeMs).toBeGreaterThanOrEqual(beforeStart - 1000);
     expect(firstServerTimeMs).toBeGreaterThanOrEqual(beforeFirstResume - 1000);

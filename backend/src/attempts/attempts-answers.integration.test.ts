@@ -289,6 +289,35 @@ describe('PUT /attempts/{attemptId}/answers/{attemptQuestionId} (Testcontainers)
     expect(row?.selectedOptionIds).toEqual([]);
   });
 
+  it('204 for a multi_choice question with SEVERAL options — both ids persist, which is the row T6 partial credit will grade', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+    // The cardinality rule rejects >1 option for single_choice/true_false only. multi_choice
+    // must still accept a genuine multi-select, and both ids must survive the write intact —
+    // unit coverage of validateAnswerShape does not prove the array reaches the column.
+    const a = await startAttemptCustom('multi-persist', ['multi_choice']);
+    const question = a.questions[0];
+    if (question?.type !== 'multi_choice' || !question.options || question.options.length < 2) {
+      throw new Error('expected a multi_choice question with at least two frozen options');
+    }
+    const chosen = [question.options[0]!.id, question.options[1]!.id];
+
+    const res = await putAnswer(a.token, a.attemptId, question.attemptQuestionId, {
+      selectedOptionIds: chosen,
+      textAnswer: null,
+    });
+    expect(res.status).toBe(204);
+
+    const [row] = await dbClient.db
+      .select({ selectedOptionIds: attempt_answers.selectedOptionIds })
+      .from(attempt_answers)
+      .where(eq(attempt_answers.attemptQuestionId, question.attemptQuestionId));
+    expect(row?.selectedOptionIds).toEqual(chosen);
+    expect(await countAnswerRows(question.attemptQuestionId)).toBe(1);
+  });
+
   it('410 ATTEMPT_DEADLINE_PASSED once the server-computed deadline has passed, ignoring a hostile Date header and even though status is still in_progress', async (context) => {
     if (!dockerAvailable) {
       context.skip();
@@ -369,6 +398,38 @@ describe('PUT /attempts/{attemptId}/answers/{attemptQuestionId} (Testcontainers)
     expect(res.status).toBe(409);
     expect(apiErrorEnvelopeSchema.parse(res.body).error.code).toBe(
       ErrorCode.ATTEMPT_NOT_IN_PROGRESS,
+    );
+    expect(await countAnswerRows(a.choiceAttemptQuestionId)).toBe(0);
+  });
+
+  it('410 ATTEMPT_DEADLINE_PASSED for an expired attempt — the sweep job must not change what a timed-out student is told', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+    // Untimed on purpose (deadline_at IS NULL), so the deadline re-check CANNOT produce this
+    // 410 — the only route to it is the status mapping under test. Owner ruling 2026-08-09:
+    // a student whose time ran out sees ATTEMPT_DEADLINE_PASSED whether or not attempts.sweep
+    // has ticked. If 'expired' were folded into the general ATTEMPT_NOT_IN_PROGRESS guard,
+    // this asserts 410 and gets 409.
+    const a = await startAttempt('expired-untimed', null);
+
+    // `expired` is a GRADED terminal state — the `graded_has_score` CHECK requires a score
+    // and a pass flag alongside it, because attempts.sweep grades an expired attempt rather
+    // than merely marking it. Setting the status alone violates the constraint.
+    await dbClient.db
+      .update(test_attempts)
+      .set({ status: 'expired', scorePercent: '0.00', passed: false })
+      .where(eq(test_attempts.id, a.attemptId));
+
+    const res = await putAnswer(a.token, a.attemptId, a.choiceAttemptQuestionId, {
+      selectedOptionIds: [a.optionIds[0]],
+      textAnswer: null,
+    });
+
+    expect(res.status).toBe(410);
+    expect(apiErrorEnvelopeSchema.parse(res.body).error.code).toBe(
+      ErrorCode.ATTEMPT_DEADLINE_PASSED,
     );
     expect(await countAnswerRows(a.choiceAttemptQuestionId)).toBe(0);
   });
@@ -500,7 +561,7 @@ describe('PUT /attempts/{attemptId}/answers/{attemptQuestionId} (Testcontainers)
     expect(await countAnswerRows(a.shortAnswerAttemptQuestionId)).toBe(0);
   });
 
-  it('400 VALIDATION_FAILED for a non-UUID option id', async (context) => {
+  it('400 VALIDATION_FAILED for a non-UUID option id — reported by the schema, not by the membership check that would also reject it', async (context) => {
     if (!dockerAvailable) {
       context.skip();
       return;
@@ -516,7 +577,13 @@ describe('PUT /attempts/{attemptId}/answers/{attemptQuestionId} (Testcontainers)
     const body = apiErrorEnvelopeSchema.parse(res.body);
     expect(body.error.code).toBe(ErrorCode.VALIDATION_FAILED);
     const { fields } = validationFailedDetailsSchema.parse(body.error.details);
-    expect(fields.length).toBeGreaterThan(0);
+    // Asserting `fields.length > 0` alone would NOT pin the controller's safeParse: delete
+    // that block and this payload still 400s, because the option-membership check rejects
+    // 'not-a-uuid' too. The two are distinguishable by path — Zod reports the offending
+    // ARRAY ELEMENT (`selectedOptionIds.0`), while the membership check reports the bare
+    // field with code INVALID_OPTION. Only the schema can produce an indexed path.
+    expect(fields.map((field) => field.path)).toContain('selectedOptionIds.0');
+    expect(fields.map((field) => field.code)).not.toContain('INVALID_OPTION');
     expect(await countAnswerRows(a.choiceAttemptQuestionId)).toBe(0);
   });
 

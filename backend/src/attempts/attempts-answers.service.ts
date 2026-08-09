@@ -21,19 +21,24 @@ import { AttemptsRepository } from './attempts.repository';
  *    to the SAME `NOT_FOUND`, never a different code — a caller must not be able to tell
  *    "this attempt does not exist" from "this attempt exists but is not yours" (task
  *    brief: "a mismatch must not reveal whether the attempt exists").
- * 2. **Status.** Only `'in_progress'` accepts writes. Anything else (`'submitted'`,
- *    `'expired'`, `'abandoned'`) maps to `ATTEMPT_NOT_IN_PROGRESS` — deliberately NOT
- *    `ATTEMPT_ALREADY_SUBMITTED` (owner ruling, 2026-08-09): that code's documented
- *    catalogue meaning is "idempotent replay returns the original result", which describes
- *    `POST /attempts/{id}/submit`'s own behaviour, not a PUT that only ever produces an
- *    error envelope with no original result to replay.
+ * 2. **Status.** Only `'in_progress'` accepts writes, and WHICH rejection a student gets
+ *    depends on what the status means to them (owner ruling, 2026-08-09):
+ *    - `'expired'` → `ATTEMPT_DEADLINE_PASSED` (410). Their time ran out, and that must read
+ *      the same whether or not `attempts.sweep` has ticked yet — see step 3. A client that
+ *      renders "time is up" on 410 alone must not need to know the job exists.
+ *    - `'submitted'` / `'abandoned'` → `ATTEMPT_NOT_IN_PROGRESS` (409). Deliberately NOT
+ *      `ATTEMPT_ALREADY_SUBMITTED`: that code's catalogue meaning is "idempotent replay
+ *      returns the original result", which describes `POST /attempts/{id}/submit`'s own
+ *      behaviour, not a PUT that only ever produces an error envelope with nothing to replay.
  * 3. **Deadline, from the SERVER clock only** (hard rule 4) — re-checked on every write,
  *    deliberately independent of `status`. The sweep job that flips `status` to `'expired'`
  *    once `deadline_at` passes does not exist yet (a later task), so a row can sit at
  *    `status = 'in_progress'` in the database for an arbitrary time after its deadline has
- *    genuinely passed; relying on `status` alone would accept a write during that gap. `now`
- *    is captured once, from `new Date()`, and never from any client-supplied value — not a
- *    header, not a body field (`putAnswerRequestSchema` carries none).
+ *    genuinely passed; relying on `status` alone would accept a write during that gap. Both
+ *    routes answer `ATTEMPT_DEADLINE_PASSED`, which is the point: the sweep changes when the
+ *    status flips, never what the student is told. `now` is captured once, from `new Date()`,
+ *    and never from any client-supplied value — not a header, not a body field
+ *    (`putAnswerRequestSchema` carries none).
  * 4. **`attemptQuestionId` really belongs to `attemptId`, and its question TYPE.**
  *    `AttemptsRepository.findAttemptQuestionType` — see its own header for why
  *    `findAttemptQuestionOptionIds` alone cannot make the ownership distinction for a
@@ -74,6 +79,12 @@ export class AttemptsAnswersService {
     const attempt = await this.repository.findAttemptById(attemptId);
     if (!attempt || attempt.userId !== userId) {
       throwAttemptsDomainError(ErrorCode.NOT_FOUND);
+    }
+
+    // `'expired'` is a deadline event, so it answers with the deadline code — checked BEFORE
+    // the general status guard below, which would otherwise swallow it (owner ruling).
+    if (attempt.status === 'expired') {
+      throwAttemptsDomainError(ErrorCode.ATTEMPT_DEADLINE_PASSED);
     }
 
     if (attempt.status !== 'in_progress') {
