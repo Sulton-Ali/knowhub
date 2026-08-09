@@ -58,6 +58,11 @@ another teacher's. A role check that passes but an ownership check that fails re
 `403 NOT_OWNER`, never `404` — hiding that distinction from an authenticated teacher
 buys nothing and makes support impossible.
 
+**Carve-out for attempts** (owner ruling, 2026-08-09): an ownership failure on an attempt
+returns `404 NOT_FOUND`, not `403 NOT_OWNER`. Attempts stay existence-opaque — a wrong
+owner must be indistinguishable from a wrong id, so a student cannot use the API to learn
+that an attempt id exists.
+
 ## Request conventions
 
 | Header                            | Meaning                                                                                                                  |
@@ -415,6 +420,7 @@ passed; which rejection a caller gets is fixed by this precedence, checked in or
 
 | Attempt state                                    | Response                      |
 | ------------------------------------------------ | ----------------------------- |
+| not the caller's attempt                         | `404 NOT_FOUND`               |
 | `expired` or `abandoned`                         | `410 ATTEMPT_DEADLINE_PASSED` |
 | `submitted`                                      | `409 ATTEMPT_NOT_IN_PROGRESS` |
 | `in_progress`, past the server-computed deadline | `410 ATTEMPT_DEADLINE_PASSED` |
