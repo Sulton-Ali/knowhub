@@ -375,16 +375,17 @@ describe('PUT /attempts/{attemptId}/answers/{attemptQuestionId} (Testcontainers)
     expect(await countAnswerRows(a.choiceAttemptQuestionId)).toBe(0);
   });
 
-  it('409 ATTEMPT_NOT_IN_PROGRESS for an untimed, abandoned attempt — the deadline check alone (deadline_at IS NULL) gives no protection here', async (context) => {
+  it("410 ATTEMPT_DEADLINE_PASSED for an untimed, abandoned attempt — owner ruling: abandoned is the sweep's escape hatch for a timed-out attempt it could not grade, same student as expired", async (context) => {
     if (!dockerAvailable) {
       context.skip();
       return;
     }
-    // Untimed: deadline_at is NULL, so the deadline re-check short-circuits and this
-    // status guard is the ONLY thing standing between an abandoned attempt (as the sweep
-    // job, a later task, will eventually mark it) and a fresh write.
+    // Untimed on purpose (deadline_at IS NULL), so the deadline re-check CANNOT produce this
+    // 410 — the only route to it is the status mapping under test, isolating it from step 3.
     const a = await startAttempt('abandoned-untimed', null);
 
+    // Unlike `expired`, `abandoned` is NOT constrained by `graded_has_score`
+    // (04-DATA-MODEL.md) — it may carry a NULL score, so no score/passed fields here.
     await dbClient.db
       .update(test_attempts)
       .set({ status: 'abandoned' })
@@ -395,9 +396,9 @@ describe('PUT /attempts/{attemptId}/answers/{attemptQuestionId} (Testcontainers)
       textAnswer: null,
     });
 
-    expect(res.status).toBe(409);
+    expect(res.status).toBe(410);
     expect(apiErrorEnvelopeSchema.parse(res.body).error.code).toBe(
-      ErrorCode.ATTEMPT_NOT_IN_PROGRESS,
+      ErrorCode.ATTEMPT_DEADLINE_PASSED,
     );
     expect(await countAnswerRows(a.choiceAttemptQuestionId)).toBe(0);
   });

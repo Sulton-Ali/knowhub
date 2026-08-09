@@ -22,11 +22,14 @@ import { AttemptsRepository } from './attempts.repository';
  *    "this attempt does not exist" from "this attempt exists but is not yours" (task
  *    brief: "a mismatch must not reveal whether the attempt exists").
  * 2. **Status.** Only `'in_progress'` accepts writes, and WHICH rejection a student gets
- *    depends on what the status means to them (owner ruling, 2026-08-09):
- *    - `'expired'` → `ATTEMPT_DEADLINE_PASSED` (410). Their time ran out, and that must read
- *      the same whether or not `attempts.sweep` has ticked yet — see step 3. A client that
- *      renders "time is up" on 410 alone must not need to know the job exists.
- *    - `'submitted'` / `'abandoned'` → `ATTEMPT_NOT_IN_PROGRESS` (409). Deliberately NOT
+ *    depends on what the status means to them (owner ruling, 2026-08-09, widened
+ *    2026-08-09 to cover `'abandoned'`):
+ *    - `'expired'` or `'abandoned'` → `ATTEMPT_DEADLINE_PASSED` (410). Both are the sweep's
+ *      timed-out outcomes for the same student (`'abandoned'` is the escape hatch when the
+ *      sweep could not grade the attempt, 04-DATA-MODEL.md) — that must read the same
+ *      whether or not `attempts.sweep` has ticked yet — see step 3. A client that renders
+ *      "time is up" on 410 alone must not need to know the job exists.
+ *    - `'submitted'` → `ATTEMPT_NOT_IN_PROGRESS` (409). Deliberately NOT
  *      `ATTEMPT_ALREADY_SUBMITTED`: that code's catalogue meaning is "idempotent replay
  *      returns the original result", which describes `POST /attempts/{id}/submit`'s own
  *      behaviour, not a PUT that only ever produces an error envelope with nothing to replay.
@@ -81,9 +84,10 @@ export class AttemptsAnswersService {
       throwAttemptsDomainError(ErrorCode.NOT_FOUND);
     }
 
-    // `'expired'` is a deadline event, so it answers with the deadline code — checked BEFORE
-    // the general status guard below, which would otherwise swallow it (owner ruling).
-    if (attempt.status === 'expired') {
+    // `'expired'` and `'abandoned'` are both deadline events, so they answer with the
+    // deadline code — checked BEFORE the general status guard below, which would otherwise
+    // swallow them (owner ruling, widened 2026-08-09 to include `'abandoned'`).
+    if (attempt.status === 'expired' || attempt.status === 'abandoned') {
       throwAttemptsDomainError(ErrorCode.ATTEMPT_DEADLINE_PASSED);
     }
 
