@@ -1,26 +1,41 @@
 import { Module } from '@nestjs/common';
 
+import { AssessmentModule } from '../assessment/assessment.module';
 import { DbModule } from '../db/db.module';
 import { AttemptsGradingRepository } from './attempts-grading.repository';
 import { AttemptsSnapshotWriteRepository } from './attempts-snapshot-write.repository';
+import { AttemptsStartController } from './attempts-start.controller';
+import { AttemptsStartRepository } from './attempts-start.repository';
+import { AttemptsStartService } from './attempts-start.service';
 import { AttemptsRepository } from './attempts.repository';
 
 /**
- * Shell for the attempt lifecycle module (ADR-007). T3 builds the repository split that
- * makes answer secrecy structural; attempt start, answer capture, resume, submit and
- * grading (the service and controller layer) land in T4-T6.
+ * Shell for the attempt lifecycle module (ADR-007). T3 built the repository split that
+ * makes answer secrecy structural; T4 adds attempt start (this module's first
+ * controller). Answer capture, resume, submit and grading land in T5-T6.
  *
- * Only `AttemptsRepository` (attempt-safe, structurally cannot return a secret column) is
- * exported. `AttemptsGradingRepository` and `AttemptsSnapshotWriteRepository` both touch
- * secret columns and stay unexported — nothing outside this module has a legitimate
- * reason to inject either, and not exporting is a structural constraint a comment is not
- * (a module importing `AttemptsModule` cannot get either injected, full stop). The future
- * grading service (T6) lives inside this module, so it can still use both as ordinary
- * same-module providers without an export.
+ * `AssessmentModule` is imported for `AssessmentAttemptSafeRepository` (the live question
+ * bank, safe) and `AssessmentSnapshotSourceRepository` (the live correctness flag and
+ * short-answer key, secret — exported narrowly for this module's start service only, see
+ * `AssessmentModule`'s own header).
+ *
+ * Only `AttemptsRepository` (attempt-safe, structurally cannot return a secret column) and
+ * `AttemptsStartService`/`AttemptsStartController` are exported/registered as the public
+ * surface. `AttemptsGradingRepository`, `AttemptsSnapshotWriteRepository` and
+ * `AttemptsStartRepository` stay unexported — nothing outside this module has a
+ * legitimate reason to inject any of them, and not exporting is a structural constraint a
+ * comment is not.
  */
 @Module({
-  imports: [DbModule],
-  providers: [AttemptsRepository, AttemptsGradingRepository, AttemptsSnapshotWriteRepository],
+  imports: [DbModule, AssessmentModule],
+  controllers: [AttemptsStartController],
+  providers: [
+    AttemptsRepository,
+    AttemptsGradingRepository,
+    AttemptsSnapshotWriteRepository,
+    AttemptsStartRepository,
+    AttemptsStartService,
+  ],
   exports: [AttemptsRepository],
 })
 export class AttemptsModule {}

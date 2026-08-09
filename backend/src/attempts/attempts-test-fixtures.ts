@@ -1,3 +1,5 @@
+import type { LocaleCode, QuestionType } from '@knowhub/contracts';
+
 import type { DbClient } from '../db/client';
 import { auth_user } from '../db/schema/auth.schema';
 import {
@@ -7,6 +9,7 @@ import {
   question_translations,
   questions,
   short_answer_keys,
+  test_questions,
   tests,
 } from '../db/schema/assessment.schema';
 import { attempt_questions, test_attempts } from '../db/schema/attempts.schema';
@@ -237,5 +240,259 @@ export async function seedAttemptsFixture(client: DbClient): Promise<AttemptsFix
     attemptId,
     choiceAttemptQuestionId,
     shortAnswerAttemptQuestionId,
+  };
+}
+
+/**
+ * T4's fixture: a LIVE question pool + a `tests` row, with no `test_attempts` row of its
+ * own — unlike `seedAttemptsFixture` above, which pre-freezes one. `attempts-start.integration.test.ts`
+ * (NOT allow-listed — see its own header) calls the real `POST /tests/{testId}/attempts`
+ * endpoint against this fixture and asserts on what THAT call produces, so the fixture
+ * must leave the freeze undone.
+ *
+ * Cycles through `questionTypeCycle` (default: `single_choice`/`short_answer`, the
+ * original two-type shape) across the pool, one question per slot, so a paper sampled
+ * from it exercises the frozen-secret shapes (`attempt_question_options` correctness and
+ * `attempt_question_answer_keys`) the seeded types need. Pass all four
+ * (`single_choice`/`multi_choice`/`true_false`/`short_answer`) to cover every type in one
+ * request — `OPTION_COUNT_BY_TYPE` below is what a caller uses to compute the expected
+ * `attempt_question_options` row count without duplicating this fixture's own knowledge of
+ * how many options each type gets; `expectedOptionRowCount` on the returned fixture does
+ * that arithmetic already, for exactly that purpose.
+ */
+
+/** How many options `seedAttemptStartTest` gives each question type. `short_answer` gets
+ * zero options and one answer key instead; every other type gets zero answer keys. */
+export const OPTION_COUNT_BY_TYPE: Record<QuestionType, number> = {
+  single_choice: 2,
+  multi_choice: 3,
+  true_false: 2,
+  short_answer: 0,
+};
+
+const DEFAULT_QUESTION_TYPE_CYCLE: QuestionType[] = ['single_choice', 'short_answer'];
+
+export type AttemptStartFixture = {
+  testId: string;
+  teacherId: string;
+  categoryId: string;
+  /** Pool question ids, in `test_questions.sort_order`. */
+  questionIds: string[];
+  /** The type cycle actually used, in the same order as `questionIds` (cycled). */
+  questionTypes: QuestionType[];
+  /** The frozen `prompt` each pool question gets, same order as `questionIds` — lets a
+   * caller identify which live question ended up in (or out of) a sampled paper by its
+   * response `prompt`, since the response never echoes the live `questionId` itself. */
+  questionPrompts: string[];
+  /** Sum of `OPTION_COUNT_BY_TYPE[type]` across `questionTypes` — the expected
+   * `attempt_question_options` row count for an attempt sampling the WHOLE pool. */
+  expectedOptionRowCount: number;
+  /** Count of `short_answer` questions in `questionTypes` — the expected
+   * `attempt_question_answer_keys` row count for an attempt sampling the whole pool. */
+  expectedAnswerKeyRowCount: number;
+};
+
+export type SeedAttemptStartTestParams = {
+  /** Unique-ish fragment for emails/bank names across tests in the same suite run. */
+  suffix: string;
+  /** How many questions to seed into the pool (cycles through `questionTypeCycle`). */
+  poolSize: number;
+  questionCount: number;
+  status?: 'draft' | 'in_review' | 'published';
+  timeLimitSeconds?: number | null;
+  maxAttempts?: number | null;
+  availableFrom?: Date | null;
+  availableTo?: Date | null;
+  shuffleQuestions?: boolean;
+  shuffleOptions?: boolean;
+  originalLocale?: LocaleCode;
+  /** Defaults to `[single_choice, short_answer]` (the original two-type shape). */
+  questionTypeCycle?: QuestionType[];
+  /** 0-based pool positions whose `questions.is_active` is set to `false` — for the
+   * inactive-question pool-sampling exclusion (owner ruling, 2026-08-08,
+   * docs/04-DATA-MODEL.md § 6). Defaults to none. */
+  inactiveIndices?: number[];
+};
+
+export async function seedAttemptStartTest(
+  client: DbClient,
+  params: SeedAttemptStartTestParams,
+): Promise<AttemptStartFixture> {
+  const [category] = await client.db.select({ id: categories.id }).from(categories).limit(1);
+  if (!category) {
+    throw new Error('seed category missing');
+  }
+
+  const teacherId = await insertUser(
+    client,
+    `attempt-start-teacher-${params.suffix}`,
+    `attempt-start-teacher-${params.suffix}@example.com`,
+  );
+
+  const [bank] = await client.db
+    .insert(question_banks)
+    .values({ ownerId: teacherId, categoryId: category.id, name: `T4 bank ${params.suffix}` })
+    .returning({ id: question_banks.id });
+  if (!bank) {
+    throw new Error('question_banks insert returned no row');
+  }
+
+  const status = params.status ?? 'published';
+  const originalLocale = params.originalLocale ?? 'uz';
+  const [testRow] = await client.db
+    .insert(tests)
+    .values({
+      authorId: teacherId,
+      categoryId: category.id,
+      status,
+      originalLocale,
+      timeLimitSeconds: params.timeLimitSeconds ?? null,
+      questionCount: params.questionCount,
+      maxAttempts: params.maxAttempts ?? null,
+      shuffleQuestions: params.shuffleQuestions ?? true,
+      shuffleOptions: params.shuffleOptions ?? true,
+      availableFrom: params.availableFrom ?? null,
+      availableTo: params.availableTo ?? null,
+      publishedAt: status === 'published' ? new Date() : null,
+    })
+    .returning({ id: tests.id });
+  if (!testRow) {
+    throw new Error('tests insert returned no row');
+  }
+  const testId = testRow.id;
+
+  const typeCycle = params.questionTypeCycle ?? DEFAULT_QUESTION_TYPE_CYCLE;
+  const inactiveIndices = new Set(params.inactiveIndices ?? []);
+  const questionIds: string[] = [];
+  const questionTypes: QuestionType[] = [];
+  const questionPrompts: string[] = [];
+
+  for (let i = 0; i < params.poolSize; i++) {
+    const questionType = typeCycle[i % typeCycle.length]!;
+    questionTypes.push(questionType);
+
+    const [question] = await client.db
+      .insert(questions)
+      .values({
+        bankId: bank.id,
+        authorId: teacherId,
+        type: questionType,
+        points: 1,
+        isActive: !inactiveIndices.has(i),
+      })
+      .returning({ id: questions.id });
+    if (!question) {
+      throw new Error('questions insert returned no row');
+    }
+    const questionId = question.id;
+    questionIds.push(questionId);
+
+    const prompt = `T4 savol ${params.suffix}-${i}`;
+    questionPrompts.push(prompt);
+    await client.db.insert(question_translations).values({
+      questionId,
+      locale: originalLocale,
+      prompt,
+    });
+
+    switch (questionType) {
+      case 'single_choice': {
+        const [correct] = await client.db
+          .insert(question_options)
+          .values({ questionId, sortOrder: 0, isCorrect: true })
+          .returning({ id: question_options.id });
+        const [wrong] = await client.db
+          .insert(question_options)
+          .values({ questionId, sortOrder: 1, isCorrect: false })
+          .returning({ id: question_options.id });
+        if (!correct || !wrong) {
+          throw new Error('question_options insert returned no row');
+        }
+        await client.db.insert(question_option_translations).values([
+          { optionId: correct.id, locale: originalLocale, text: `To'g'ri ${params.suffix}-${i}` },
+          { optionId: wrong.id, locale: originalLocale, text: `Noto'g'ri ${params.suffix}-${i}` },
+        ]);
+        break;
+      }
+      case 'multi_choice': {
+        const [correctA] = await client.db
+          .insert(question_options)
+          .values({ questionId, sortOrder: 0, isCorrect: true })
+          .returning({ id: question_options.id });
+        const [correctB] = await client.db
+          .insert(question_options)
+          .values({ questionId, sortOrder: 1, isCorrect: true })
+          .returning({ id: question_options.id });
+        const [wrong] = await client.db
+          .insert(question_options)
+          .values({ questionId, sortOrder: 2, isCorrect: false })
+          .returning({ id: question_options.id });
+        if (!correctA || !correctB || !wrong) {
+          throw new Error('question_options insert returned no row');
+        }
+        await client.db.insert(question_option_translations).values([
+          {
+            optionId: correctA.id,
+            locale: originalLocale,
+            text: `To'g'ri A ${params.suffix}-${i}`,
+          },
+          {
+            optionId: correctB.id,
+            locale: originalLocale,
+            text: `To'g'ri B ${params.suffix}-${i}`,
+          },
+          { optionId: wrong.id, locale: originalLocale, text: `Noto'g'ri ${params.suffix}-${i}` },
+        ]);
+        break;
+      }
+      case 'true_false': {
+        const [trueOption] = await client.db
+          .insert(question_options)
+          .values({ questionId, sortOrder: 0, isCorrect: true })
+          .returning({ id: question_options.id });
+        const [falseOption] = await client.db
+          .insert(question_options)
+          .values({ questionId, sortOrder: 1, isCorrect: false })
+          .returning({ id: question_options.id });
+        if (!trueOption || !falseOption) {
+          throw new Error('question_options insert returned no row');
+        }
+        await client.db.insert(question_option_translations).values([
+          { optionId: trueOption.id, locale: originalLocale, text: 'Rost' },
+          { optionId: falseOption.id, locale: originalLocale, text: "Yolg'on" },
+        ]);
+        break;
+      }
+      case 'short_answer': {
+        await client.db.insert(short_answer_keys).values({
+          questionId,
+          matchMode: 'exact',
+          answerNorm: `javob${params.suffix}${i}`,
+          answerText: `Javob ${params.suffix}-${i}`,
+        });
+        break;
+      }
+      default:
+        questionType satisfies never;
+    }
+
+    await client.db.insert(test_questions).values({ testId, questionId, sortOrder: i });
+  }
+
+  const expectedOptionRowCount = questionTypes.reduce(
+    (sum, type) => sum + OPTION_COUNT_BY_TYPE[type],
+    0,
+  );
+  const expectedAnswerKeyRowCount = questionTypes.filter((type) => type === 'short_answer').length;
+
+  return {
+    testId,
+    teacherId,
+    categoryId: category.id,
+    questionIds,
+    questionTypes,
+    questionPrompts,
+    expectedOptionRowCount,
+    expectedAnswerKeyRowCount,
   };
 }

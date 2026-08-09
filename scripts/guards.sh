@@ -92,7 +92,18 @@ fi
 #   - ATTEMPT-START SNAPSHOT WRITE path — write-only, no read methods at all, used to
 #     freeze is_correct/answer_norm into the attempt_question_* tables when an attempt
 #     starts. A file in this category must never gain a read method; if it needs one,
-#     it has stopped qualifying for this category.
+#     it has stopped qualifying for this category. Its pure row-shaping PREP — merging
+#     resolved (non-secret) option/prompt data with the raw secret source rows into the
+#     write repository's row shapes, no DB access of its own — qualifies too: it exists
+#     only to feed the write path above, and returns nothing else. It must never gain a
+#     method that returns anything OTHER than those write-row shapes; a caller
+#     reconstructing a response from its output has stopped qualifying it for this
+#     category (the reason `attempts-start.service.ts`, which BUILDS the 201 response
+#     body, is deliberately NOT on this list — see its own header).
+#   - ATTEMPT-START SNAPSHOT SOURCE READ path — reads the LIVE is_correct/answer_norm/
+#     answer_text off question_options/short_answer_keys, by id, to feed the freeze above.
+#     Never serves a response; the only legitimate caller is the attempt-start service
+#     (T4), which copies the values into the WRITE path above and discards them.
 # It does NOT qualify just because it is inconvenient to fix; a read path that could
 # ever serve an in-progress attempt must never be added here. Concretely:
 # `backend/src/attempts/attempts.repository.ts` (attempt-safe reads used by start,
@@ -126,6 +137,7 @@ secret_column_allowlist=(
   "backend/src/assessment/assessment.service.test.ts" # unit tests for the authoring validation above
   "backend/src/assessment/question-bank-import.parse.test.ts" # unit tests for the import parser above
   "backend/src/assessment/question-bank-import.service.test.ts" # unit tests for the import write path above
+  "backend/src/assessment/assessment-snapshot-source.repository.ts" # ATTEMPT-START SNAPSHOT SOURCE READ (T4): live is_correct/answer_norm/answer_text, by id, feeding the freeze only
   # attempts module (T3): the frozen-snapshot counterpart to the assessment authoring
   # path above. `attempts.repository.ts` (safe reads) is deliberately NOT here — see its
   # own file header. Neither is `attempts.integration.test.ts`, the file that PROVES
@@ -133,6 +145,8 @@ secret_column_allowlist=(
   # `attempts-test-fixtures.ts` instead, so the grep guard stays live over every assertion.
   "backend/src/attempts/attempts-grading.repository.ts" # the only reads of frozen is_correct/answer_norm — grading only (T6), never in-progress
   "backend/src/attempts/attempts-snapshot-write.repository.ts" # write-only: freezes is_correct/answer_norm at attempt start (T4); no read methods
+  "backend/src/attempts/attempt-snapshot-freeze.ts" # pure snapshot-write PREP (T4): merges raw secret source rows into write-row shapes only, no DB access, never returns anything else
+  "backend/src/attempts/attempt-snapshot-freeze.test.ts" # direct unit test of the pure prep above, pinning exact option-id/question-id -> secret-value attribution (2026-08-09 re-review, item 2)
   "backend/src/attempts/attempts-test-fixtures.ts" # Testcontainers fixture builder shared by the module's integration test files
   "backend/src/attempts/attempts-grading.integration.test.ts" # asserts the grading-key extraction and the missing-snapshot hard error above
 )

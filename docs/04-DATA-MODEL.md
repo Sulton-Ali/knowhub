@@ -559,6 +559,23 @@ CREATE TABLE test_questions (            -- the pool a test samples from
 pool sampled down to 20 means two students almost never see the same paper. The service
 layer must reject publishing a test whose pool is smaller than `question_count`.
 
+**At ATTEMPT START ONLY, pool sampling excludes inactive questions** (owner ruling,
+2026-08-08, narrowed 2026-08-09): a NEW attempt samples only rows where
+`questions.is_active = true` —
+`AssessmentAttemptSafeRepository.listPoolEntries` joins `test_questions` to `questions`
+and filters on it. This is the FIRST place `is_active` is enforced this way; it does not
+extend an existing filter on some other live surface. The attempt-start `422
+POOL_TOO_SMALL` check counts only that active pool, not the raw `test_questions` row
+count — a pool of 20 with 15 deactivated fails to start with `POOL_TOO_SMALL` rather than
+silently sampling a 5-question paper. The ruling does **not** cover the PUBLISH-time pool
+check immediately above (`AssessmentRepository.countPoolQuestions`, a bare `count(*)`
+with no `is_active` join) — that check is unchanged, still counts every pool row
+regardless of `is_active`, and reconciling it (if the owner wants that) is its own,
+separate task. Nor does the ruling touch an attempt already in progress or already
+frozen: `attempt_questions` is a snapshot, read from at resume and grading, never
+re-sampled against the live `questions.is_active` value, so deactivating a question
+mid-exam cannot alter a paper already handed out.
+
 ## 7 — Attempts
 
 ```sql
@@ -729,12 +746,13 @@ future direct insert that forgets the column, not a claim that "no fallback occu
 correct for a real row — every real writer must compute and set it explicitly.
 
 `attempt_questions.option_order` is **not** dropped by this change. `DROP COLUMN` is
-destructive and needs explicit owner approval, which has not been sought. Nothing in
-application code reads `option_order` yet — attempt creation is still unbuilt — so
-leaving it in place costs nothing today; `attempt_question_options.sort_order` already
-carries the same "order shown" information per row, which makes `option_order` redundant
-for grading. Whether to drop it, once its replacement has proven itself, is an open
-question for the owner, not this migration.
+destructive and needs explicit owner approval, which has not been sought. Attempt start
+(T4, 2026-08-08) is the production writer this paragraph originally said did not exist
+yet — it deliberately does NOT populate `option_order`; every inserted row leaves it at
+its `DEFAULT '{}'`. `attempt_question_options.sort_order` already carries the same "order
+shown" information per row, which makes writing `option_order` redundant for both grading
+and resume, and no code anywhere reads it. Whether to drop it, now that its replacement
+has shipped and proven itself, is an open question for the owner, not this migration.
 
 `is_correct` and `points_awarded` stay `NULL` during the attempt. Grading fills them in
 one transaction at submit. Storing grading results per answer (rather than only a total)
