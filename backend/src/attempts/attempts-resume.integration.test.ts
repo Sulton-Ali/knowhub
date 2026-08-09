@@ -23,7 +23,7 @@ import { validEnvFixture } from '../config/env.schema';
 import { closeDbClient, createDbClient, type DbClient } from '../db/client';
 import { DRIZZLE } from '../db/db.constants';
 import { seedDatabase } from '../db/seed';
-import { test_attempts } from '../db/schema/attempts.schema';
+import { attempt_questions, test_attempts } from '../db/schema/attempts.schema';
 import { routesOutsideV1Prefix } from '../http-routes-outside-v1';
 import { ApiExceptionFilter } from '../http/api-exception.filter';
 import { MEDIA_PROCESS_QUEUE } from '../media/media-process.constants';
@@ -35,6 +35,7 @@ import {
   type StartedInfraTestContainers,
 } from '../testing/infra-containers';
 import { IntegrationConfigModule } from '../testing/integration-config.module';
+import { AttemptsRepository } from './attempts.repository';
 import { seedAttemptStartTest } from './attempts-test-fixtures';
 
 /**
@@ -63,6 +64,7 @@ describe('GET /attempts/{attemptId} (Testcontainers)', () => {
   let app: INestApplication;
   let auth: KnowHubAuth;
   let dbClient: DbClient;
+  let attemptsRepository: AttemptsRepository;
   let studentCounter = 0;
   const enqueued: EmailSendJobPayload[] = [];
 
@@ -106,6 +108,7 @@ describe('GET /attempts/{attemptId} (Testcontainers)', () => {
 
     auth = moduleRef.get(BETTER_AUTH);
     dbClient = moduleRef.get(DRIZZLE);
+    attemptsRepository = moduleRef.get(AttemptsRepository);
   }, 180_000);
 
   afterAll(async () => {
@@ -149,16 +152,16 @@ describe('GET /attempts/{attemptId} (Testcontainers)', () => {
       return;
     }
 
-    // Shuffled ON (the default — no shuffleQuestions override), and that is load-bearing:
-    // findAttemptPaper's SELECT does an innerJoin against `questions`, and dropping its
-    // `.orderBy(asc(attempt_questions.sortOrder))` (measured) makes rows come back in the
-    // joined relation's order instead of sort_order. With shuffling ON, the pool's authored
-    // order and sort_order diverge enough that this shows up as a wrong-order failure at the
-    // echo assertion below (`firstResume.questions` vs `started.questions`) — that assertion
-    // is what actually pins the ORDER BY. With shuffling OFF the same dropped ORDER BY
-    // measured fully green, because sort_order already matches the join's incidental order
-    // in that case. Do not turn shuffling off in this fixture, or this file loses its only
-    // coverage of findAttemptPaper's ordering.
+    // Shuffled ON (the default — no shuffleQuestions override) gives this fixture broader,
+    // end-to-end coverage of the identical-paper guarantee across a realistic, non-identity
+    // question order. It is NOT the ORDER BY pin, though: the shuffle is an unseeded
+    // `Math.random` over 4 questions (attempt-sampling.ts), so roughly 1 run in 24 draws the
+    // identity permutation, at which point a dropped `.orderBy(asc(attempt_questions.sortOrder))`
+    // (attempts.repository.ts) would measure fully green here by luck alone — and even on a
+    // non-identity draw, "rows come back in the joined relation's order" absent that ORDER BY
+    // is a Postgres plan artefact, not a guarantee. The deterministic pin for this ORDER BY is
+    // the dedicated test below ("findAttemptPaper orders by attempt_questions.sort_order..."),
+    // which overwrites sort_order directly instead of relying on shuffle luck or query plan.
     const fixture = await seedAttemptStartTest(dbClient, {
       suffix: 'identical',
       poolSize: 4,
@@ -195,12 +198,11 @@ describe('GET /attempts/{attemptId} (Testcontainers)', () => {
     expect(firstResume.answers).toEqual([]);
 
     // This ascending-sortOrder check is redundant with the echo assertion above, not an
-    // independent pin: the echo assertion already fails if resume's ORDER BY is dropped
-    // (measured — see the comment on `fixture` above), and it is the only read that CAN
-    // lose an ORDER BY here — `started.questions` comes from attempt start's in-memory
-    // response array (attempts-start.service.ts), not a second database read, so there is
-    // no second ORDER BY for both reads to lose together. Kept anyway as a direct, cheap
-    // sanity check that sortOrder itself is ascending and free of duplicates.
+    // independent pin: `started.questions` comes from attempt start's in-memory response
+    // array (attempts-start.service.ts), not a second database read, so there is no second
+    // read for the echo assertion above to lose an ORDER BY in sympathy with. Kept anyway
+    // as a direct, cheap sanity check that sortOrder itself is ascending and free of
+    // duplicates.
     const sortOrders = firstResume.questions.map((question) => question.sortOrder);
     expect(sortOrders).toEqual([...sortOrders].sort((a, b) => a - b));
     expect(new Set(sortOrders).size).toBe(sortOrders.length);
@@ -237,6 +239,53 @@ describe('GET /attempts/{attemptId} (Testcontainers)', () => {
     expect(secondServerTimeMs).toBeGreaterThanOrEqual(beforeSecondResume - 1000);
     expect(secondServerTimeMs).toBeLessThanOrEqual(afterSecondResume + 1000);
     expect(secondServerTimeMs).toBeGreaterThan(firstServerTimeMs);
+  });
+
+  it('findAttemptPaper orders by attempt_questions.sort_order, not insertion order or query plan', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+
+    // Deterministic pin for the `.orderBy(asc(attempt_questions.sortOrder))` in
+    // findAttemptPaper (attempts.repository.ts) — see the comment on the identical-paper
+    // test above for why relying on the shuffle fixture there is not enough. Start with
+    // shuffling OFF, so sort_order 0..3 matches insertion order, then overwrite sort_order
+    // to the REVERSE permutation — a divergence from insertion order created deliberately,
+    // not left to an unseeded shuffle draw. If the ORDER BY is dropped, a plain table scan
+    // over rows nobody moved returns them in insertion order, which by construction is now
+    // the wrong order — so this fails regardless of shuffle luck or query plan.
+    const fixture = await seedAttemptStartTest(dbClient, {
+      suffix: 'sortorderpin',
+      poolSize: 4,
+      questionCount: 4,
+      shuffleQuestions: false,
+      questionTypeCycle: ['single_choice', 'multi_choice', 'true_false', 'short_answer'],
+    });
+    const token = await signUpVerifiedStudent();
+
+    const startRes = await request(app.getHttpServer())
+      .post(`/v1/tests/${fixture.testId}/attempts`)
+      .set('Authorization', `Bearer ${token}`)
+      .set('Accept-Language', 'uz')
+      .send();
+    expect(startRes.status).toBe(201);
+    const started = attemptStartResponseSchema.parse(startRes.body);
+
+    const reversedAttemptQuestionIds = [...started.questions]
+      .reverse()
+      .map((question) => question.attemptQuestionId);
+    for (const [newSortOrder, attemptQuestionId] of reversedAttemptQuestionIds.entries()) {
+      await dbClient.db
+        .update(attempt_questions)
+        .set({ sortOrder: newSortOrder })
+        .where(eq(attempt_questions.id, attemptQuestionId));
+    }
+
+    const paper = await attemptsRepository.findAttemptPaper(started.attemptId);
+
+    expect(paper.map((question) => question.id)).toEqual(reversedAttemptQuestionIds);
+    expect(paper.map((question) => question.sortOrder)).toEqual([0, 1, 2, 3]);
   });
 
   it('a recorded answer (from a real PUT) appears in the next resume, and only that one', async (context) => {
@@ -392,6 +441,115 @@ describe('GET /attempts/{attemptId} (Testcontainers)', () => {
     expect(resumed.questions).toEqual(started.questions);
     expect(resumed.answers).toEqual([]);
     // No extra key (e.g. a leaked grading result) shows up just because status changed.
+    expect(Object.keys(res.body).sort()).toEqual(
+      [
+        'attemptId',
+        'testId',
+        'attemptNo',
+        'startedAt',
+        'deadlineAt',
+        'serverTime',
+        'pointsPossible',
+        'questions',
+        'answers',
+      ].sort(),
+    );
+  });
+
+  // docs/05-API.md's status-agnostic resume promise names three statuses — submitted,
+  // expired AND abandoned — and the owner ruling on ownership (2026-08-09) just made
+  // `abandoned` diverge between endpoints (410 on an answer write, 200 here on resume).
+  // Pinning only `submitted` above would let a later "helpful" narrowing to
+  // `in_progress`-or-`submitted` slip through unnoticed. `attempt_questions.sortOrder`
+  // check and the strict response schemas below both re-confirm no answer key, no
+  // `isCorrect` and no explanation leaks for these statuses either — `z.strictObject`
+  // (packages/contracts/src/attempts.ts) throws on parse if any of those show up.
+  it('resume is status-agnostic: an EXPIRED attempt still resumes with 200, the identical paper, and no extra keys', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+
+    const fixture = await seedAttemptStartTest(dbClient, {
+      suffix: 'expired',
+      poolSize: 2,
+      questionCount: 2,
+      shuffleQuestions: false,
+      questionTypeCycle: ['single_choice', 'short_answer'],
+    });
+    const token = await signUpVerifiedStudent();
+
+    const startRes = await request(app.getHttpServer())
+      .post(`/v1/tests/${fixture.testId}/attempts`)
+      .set('Authorization', `Bearer ${token}`)
+      .set('Accept-Language', 'uz')
+      .send();
+    const started = attemptStartResponseSchema.parse(startRes.body);
+
+    // `graded_has_score` (db/schema/attempts.schema.ts) requires a score on `expired`, same
+    // as `submitted` — unlike `abandoned` below, which the CHECK does not cover.
+    await dbClient.db
+      .update(test_attempts)
+      .set({ status: 'expired', scorePercent: '100.00', passed: true })
+      .where(eq(test_attempts.id, started.attemptId));
+
+    const res = await resume(token, started.attemptId);
+    expect(res.status).toBe(200);
+    const resumed = attemptResumeResponseSchema.parse(res.body);
+
+    expect(resumed.questions).toEqual(started.questions);
+    expect(resumed.answers).toEqual([]);
+    expect(Object.keys(res.body).sort()).toEqual(
+      [
+        'attemptId',
+        'testId',
+        'attemptNo',
+        'startedAt',
+        'deadlineAt',
+        'serverTime',
+        'pointsPossible',
+        'questions',
+        'answers',
+      ].sort(),
+    );
+  });
+
+  it('resume is status-agnostic: an ABANDONED attempt still resumes with 200, the identical paper, and no extra keys', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+
+    const fixture = await seedAttemptStartTest(dbClient, {
+      suffix: 'abandoned',
+      poolSize: 2,
+      questionCount: 2,
+      shuffleQuestions: false,
+      questionTypeCycle: ['single_choice', 'short_answer'],
+    });
+    const token = await signUpVerifiedStudent();
+
+    const startRes = await request(app.getHttpServer())
+      .post(`/v1/tests/${fixture.testId}/attempts`)
+      .set('Authorization', `Bearer ${token}`)
+      .set('Accept-Language', 'uz')
+      .send();
+    const started = attemptStartResponseSchema.parse(startRes.body);
+
+    // `abandoned` means the sweep ran past deadline but could not grade it
+    // (docs/04-DATA-MODEL.md's definition) — score and passed stay NULL, which
+    // `graded_has_score` allows only because `abandoned` is not in its status list.
+    await dbClient.db
+      .update(test_attempts)
+      .set({ status: 'abandoned' })
+      .where(eq(test_attempts.id, started.attemptId));
+
+    const res = await resume(token, started.attemptId);
+    expect(res.status).toBe(200);
+    const resumed = attemptResumeResponseSchema.parse(res.body);
+
+    expect(resumed.questions).toEqual(started.questions);
+    expect(resumed.answers).toEqual([]);
     expect(Object.keys(res.body).sort()).toEqual(
       [
         'attemptId',
