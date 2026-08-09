@@ -104,6 +104,8 @@ describe('AttemptsRepository (Testcontainers)', () => {
     expect(attempt?.testId).toBe(fixture.testId);
     expect(attempt?.status).toBe('in_progress');
     expect(attempt?.locale).toBe('uz');
+    expect(attempt?.attemptNo).toBe(1);
+    expect(attempt?.pointsPossible).toBe(2);
     expect(Object.keys(attempt ?? {}).sort()).toEqual(
       [
         'id',
@@ -111,9 +113,11 @@ describe('AttemptsRepository (Testcontainers)', () => {
         'userId',
         'status',
         'locale',
+        'attemptNo',
         'startedAt',
         'deadlineAt',
         'submittedAt',
+        'pointsPossible',
       ].sort(),
     );
   });

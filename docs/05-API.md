@@ -58,6 +58,11 @@ another teacher's. A role check that passes but an ownership check that fails re
 `403 NOT_OWNER`, never `404` — hiding that distinction from an authenticated teacher
 buys nothing and makes support impossible.
 
+**Carve-out for attempts** (owner ruling, 2026-08-09): an ownership failure on an attempt
+returns `404 NOT_FOUND`, not `403 NOT_OWNER`. Attempts stay existence-opaque — a wrong
+owner must be indistinguishable from a wrong id, so a student cannot use the API to learn
+that an attempt id exists.
+
 ## Request conventions
 
 | Header                            | Meaning                                                                                                                  |
@@ -142,28 +147,29 @@ Validation failures list every offending field at once, not just the first:
 
 ### Error code catalogue
 
-| HTTP | Code                        | Meaning                                                    |
-| ---- | --------------------------- | ---------------------------------------------------------- |
-| 400  | `VALIDATION_FAILED`         | Body/query failed the Zod schema                           |
-| 400  | `INVALID_RICH_TEXT`         | ProseMirror JSON contains a disallowed node/mark (ADR-005) |
-| 400  | `INVALID_VIDEO_URL`         | Not a recognised YouTube/Vimeo URL                         |
-| 401  | `UNAUTHENTICATED`           | Missing or expired session                                 |
-| 403  | `EMAIL_NOT_VERIFIED`        | Verified email required for this action                    |
-| 403  | `NOT_OWNER`                 | Authenticated, right role, wrong owner                     |
-| 403  | `TEACHER_NOT_VERIFIED`      | Teacher application not approved yet                       |
-| 403  | `ACCESS_DENIED`             | `access_level` not satisfied (no entitlement)              |
-| 404  | `NOT_FOUND`                 | Absent, or soft-deleted, or not visible to this caller     |
-| 409  | `ATTEMPT_ALREADY_ACTIVE`    | An in-progress attempt exists for this test                |
-| 409  | `ATTEMPT_ALREADY_SUBMITTED` | Idempotent replay returns the original result              |
-| 409  | `DUPLICATE_LIBRARY_URL`     | Normalised URL already in the library                      |
-| 409  | `SLUG_TAKEN`                | Slug already used in this locale                           |
-| 410  | `ATTEMPT_DEADLINE_PASSED`   | Submitted after `deadline_at` + grace                      |
-| 422  | `MAX_ATTEMPTS_REACHED`      | `attempt_no` would exceed `max_attempts`                   |
-| 422  | `TEST_NOT_AVAILABLE`        | Outside `available_from`/`available_to`, or unpublished    |
-| 422  | `POOL_TOO_SMALL`            | `question_count` exceeds the test's question pool          |
-| 422  | `MISSING_TRANSLATION`       | Publishing requires at least the `original_locale`         |
-| 429  | `RATE_LIMITED`              | See `Retry-After`                                          |
-| 500  | `INTERNAL_ERROR`            | Never leaks a stack trace or SQL text                      |
+| HTTP | Code                        | Meaning                                                                                                                                                              |
+| ---- | --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 400  | `VALIDATION_FAILED`         | Body/query failed the Zod schema                                                                                                                                     |
+| 400  | `INVALID_RICH_TEXT`         | ProseMirror JSON contains a disallowed node/mark (ADR-005)                                                                                                           |
+| 400  | `INVALID_VIDEO_URL`         | Not a recognised YouTube/Vimeo URL                                                                                                                                   |
+| 401  | `UNAUTHENTICATED`           | Missing or expired session                                                                                                                                           |
+| 403  | `EMAIL_NOT_VERIFIED`        | Verified email required for this action                                                                                                                              |
+| 403  | `NOT_OWNER`                 | Authenticated, right role, wrong owner — not attempts, which are `404 NOT_FOUND` instead, see the carve-out under § Authorization                                    |
+| 403  | `TEACHER_NOT_VERIFIED`      | Teacher application not approved yet                                                                                                                                 |
+| 403  | `ACCESS_DENIED`             | `access_level` not satisfied (no entitlement)                                                                                                                        |
+| 404  | `NOT_FOUND`                 | Absent, or soft-deleted, or not visible to this caller                                                                                                               |
+| 409  | `ATTEMPT_ALREADY_ACTIVE`    | An in-progress attempt exists for this test                                                                                                                          |
+| 409  | `ATTEMPT_ALREADY_SUBMITTED` | Idempotent replay returns the original result                                                                                                                        |
+| 409  | `ATTEMPT_NOT_IN_PROGRESS`   | Attempt is `submitted` — not writable. `expired`/`abandoned` are `ATTEMPT_DEADLINE_PASSED` — see the answer-write precedence table                                   |
+| 409  | `DUPLICATE_LIBRARY_URL`     | Normalised URL already in the library                                                                                                                                |
+| 409  | `SLUG_TAKEN`                | Slug already used in this locale                                                                                                                                     |
+| 410  | `ATTEMPT_DEADLINE_PASSED`   | Submitted after `deadline_at` + grace; also an answer write on an `expired`/`abandoned` attempt, or an answer write past `deadline_at` (answer writes have no grace) |
+| 422  | `MAX_ATTEMPTS_REACHED`      | `attempt_no` would exceed `max_attempts`                                                                                                                             |
+| 422  | `TEST_NOT_AVAILABLE`        | Outside `available_from`/`available_to`, or unpublished                                                                                                              |
+| 422  | `POOL_TOO_SMALL`            | `question_count` exceeds the test's question pool                                                                                                                    |
+| 422  | `MISSING_TRANSLATION`       | Publishing requires at least the `original_locale`                                                                                                                   |
+| 429  | `RATE_LIMITED`              | See `Retry-After`                                                                                                                                                    |
+| 500  | `INTERNAL_ERROR`            | Never leaks a stack trace or SQL text                                                                                                                                |
 
 ## Rate limits
 
@@ -409,12 +415,54 @@ countdown. The client's clock is never the authority.
 { "selectedOptionIds": ["0192…"], "textAnswer": null }
 ```
 
-`204` on success. `410 ATTEMPT_DEADLINE_PASSED` once past the deadline. Answers may be
-overwritten freely until submit.
+`204` on success. Writes only ever land on an `in_progress` attempt whose deadline has not
+passed; which rejection a caller gets is fixed by this precedence, checked in order:
+
+| Attempt state                                    | Response                      |
+| ------------------------------------------------ | ----------------------------- |
+| not the caller's attempt                         | `404 NOT_FOUND`               |
+| `expired` or `abandoned`                         | `410 ATTEMPT_DEADLINE_PASSED` |
+| `submitted`                                      | `409 ATTEMPT_NOT_IN_PROGRESS` |
+| `in_progress`, past the server-computed deadline | `410 ATTEMPT_DEADLINE_PASSED` |
+
+`expired` and `abandoned` both answer with the deadline code, not the status code, on
+purpose. `attempts.sweep` is what flips a timed-out attempt to `expired`, or to `abandoned`
+when it ran past its deadline but could not be graded (`04-DATA-MODEL.md`'s definition of
+`abandoned`) — either way the student is the same timed-out student, and must be told the
+same thing whether or not the sweep has ticked yet: before the sweep runs the attempt still
+reads `in_progress` but the deadline re-check alone already returns 410; after the sweep
+runs, the status guard must return the identical 410, not 409. The sweep changes when the
+status flips, never what the student is told.
+
+The deadline is re-checked on every write from the server clock, never from a client-sent
+time. Answers may be overwritten freely until submit — the same `attemptQuestionId` upserts
+in place, never appends a second row.
+
+The shape is validated against the frozen question type before anything reaches the
+database (owner ruling, 2026-08-09) — `400 VALIDATION_FAILED` with one `details.fields`
+entry per offending rule:
+
+- `single_choice` / `true_false`: `selectedOptionIds` has at most one entry.
+- `selectedOptionIds` may not contain a duplicate id.
+- `textAnswer` must be `null` for every type except `short_answer`.
+- `short_answer` must have an empty `selectedOptionIds` — it freezes no options.
+- every remaining id in `selectedOptionIds` must be one of the frozen options for THIS
+  `attemptQuestionId` (not a different question, not a different attempt).
+
+The last rule is the only one that needs a database read, so it is checked separately and
+**only once the shape rules above have all passed**. A request that violates both — say a
+`single_choice` answer carrying two ids, one of them foreign — reports `TOO_MANY_OPTIONS`
+first and `INVALID_OPTION` only on the next attempt. This is the one place the "list every
+offending field at once" rule above is bounded, and it is bounded deliberately: the
+membership read is skipped entirely for a request already known to be malformed.
 
 **`GET /attempts/{attemptId}`** — resume after refresh or device switch. Returns the same
 shape as start, plus the answers already recorded, and re-derives remaining time from
-`deadlineAt` and `serverTime`.
+`deadlineAt` and `serverTime`. Status-agnostic by design: an attempt already `submitted`,
+`expired` or `abandoned` still resumes with `200` and the identical frozen paper — the
+response shape carries no grading result regardless, so there is nothing to protect by
+refusing the read. A later task must not narrow this to `in_progress` only, or "helpfully"
+extend it with review data — either would need its own decision, not a silent side effect.
 
 **`POST /attempts/{attemptId}/submit`** — requires `Idempotency-Key`. Grades in one
 transaction, writes `point_events`, enqueues certificate rendering if earned.

@@ -80,9 +80,11 @@ export type AttemptSummaryRow = {
   userId: string;
   status: AttemptStatus;
   locale: LocaleCode;
+  attemptNo: number;
   startedAt: Date;
   deadlineAt: Date | null;
   submittedAt: Date | null;
+  pointsPossible: number;
 };
 
 export type AttemptAnswerSafeRow = {
@@ -99,10 +101,11 @@ export class AttemptsRepository {
   constructor(@Inject(DRIZZLE) private readonly dbClient: DbClient) {}
 
   /**
-   * The attempt itself — status, deadline and owner — for the ownership and
-   * server-authoritative deadline checks every attempt-serving endpoint needs (ADR-007).
-   * `test_attempts` carries no secret column, so this is a plain explicit projection, no
-   * invariant to enforce.
+   * The attempt itself — status, deadline, owner, `attemptNo` and `pointsPossible` — for
+   * the ownership and server-authoritative deadline checks every attempt-serving endpoint
+   * needs (ADR-007), and for the two fields the resume response (T5) must echo back
+   * unchanged from what start returned. `test_attempts` carries no secret column, so this
+   * is a plain explicit projection, no invariant to enforce.
    */
   async findAttemptById(attemptId: string): Promise<AttemptSummaryRow | undefined> {
     const [row] = await this.dbClient.db
@@ -112,9 +115,11 @@ export class AttemptsRepository {
         userId: test_attempts.userId,
         status: test_attempts.status,
         locale: test_attempts.locale,
+        attemptNo: test_attempts.attemptNo,
         startedAt: test_attempts.startedAt,
         deadlineAt: test_attempts.deadlineAt,
         submittedAt: test_attempts.submittedAt,
+        pointsPossible: test_attempts.pointsPossible,
       })
       .from(test_attempts)
       .where(eq(test_attempts.id, attemptId));
@@ -232,10 +237,71 @@ export class AttemptsRepository {
   }
 
   /**
+   * The question TYPE for one `attemptQuestionId`, scoped to `attemptId` — `undefined` if
+   * the pair does not match (foreign or nonexistent id). An answer write (T5) calls this
+   * FIRST, for two reasons the existence/ownership check `findAttemptQuestionOptionIds`
+   * above cannot cover by itself: (1) that method joins through
+   * `attempt_question_options` and so returns an empty result for a `short_answer`
+   * `attemptQuestionId` regardless of whether it belongs to this attempt (zero option rows
+   * either way — a legitimate short-answer question and a foreign or nonexistent id are
+   * indistinguishable through that join alone), and (2) the write needs the type anyway, to
+   * reject a shape that doesn't match it (owner ruling, 2026-08-09 — a `single_choice`
+   * question given two option ids, or a choice question given a `textAnswer`) BEFORE
+   * anything reaches the database. Without this check first, an empty `selectedOptionIds`
+   * against a foreign or nonexistent `attemptQuestionId` would otherwise either hit the
+   * `attempt_answers.attempt_question_id` foreign key (a raw 500) or, worse, silently
+   * record an answer under my own `attemptId` for a question that never appeared on my
+   * paper (`attempt_answers` has no CHECK that `attempt_id` and `attempt_question_id` agree
+   * — docs/04-DATA-MODEL.md § 7). Selects only `type`, no secret column.
+   *
+   * NOTE — `type` is the one attribute of a paper this reads LIVE rather than frozen
+   * (docs/04-DATA-MODEL.md § 7 freezes prompt, option text and points precisely so a
+   * mid-attempt edit cannot change what a student sees). That is safe only while two
+   * unrelated invariants hold, and a later task relaxing either breaks a student mid-attempt:
+   * 1. `type` is create-only — `patchQuestionRequestSchema` (packages/contracts) does not
+   *    accept it, so a teacher cannot retype a question under a running attempt and start
+   *    rejecting answers the student is entitled to give.
+   * 2. `attempt_questions.questionId` is `onDelete: 'restrict'` (db/schema/attempts.schema.ts),
+   *    so the `innerJoin` can never lose the row. Were it `cascade` or `set null`, deleting a
+   *    bank question would turn a question ON THE STUDENT'S OWN PAPER into a `404`.
+   */
+  async findAttemptQuestionType(
+    attemptId: string,
+    attemptQuestionId: string,
+  ): Promise<QuestionType | undefined> {
+    const [row] = await this.dbClient.db
+      .select({ questionType: questions.type })
+      .from(attempt_questions)
+      .innerJoin(questions, eq(attempt_questions.questionId, questions.id))
+      .where(
+        and(
+          eq(attempt_questions.id, attemptQuestionId),
+          eq(attempt_questions.attemptId, attemptId),
+        ),
+      )
+      .limit(1);
+    return row ? (row.questionType as QuestionType) : undefined;
+  }
+
+  /**
    * Recorded answers for one attempt — what resume shows back to the student. Ordered by
-   * `answeredAt` then `id` (a full tiebreaker, not just "whatever Postgres returns"):
-   * Phase 5's Done-when bar is that reopening an attempt restores the IDENTICAL paper, and
-   * an unordered read is not identical across two requests.
+   * the FROZEN PAPER's `sort_order` (joined via `attempt_questions`, not selected — see
+   * below), with `id` behind it as a defensive tiebreaker — there is no
+   * `UNIQUE (attempt_id, sort_order)` constraint (`attempt_questions` only has
+   * `UNIQUE (attempt_id, question_id)`, db/schema/attempts.schema.ts), so nothing in the
+   * database guarantees distinct `sort_order` values within an attempt; today they are
+   * distinct only because the start service assigns `sort_order` from an in-memory index
+   * when it builds the paper. Phase 5's Done-when bar is that reopening an attempt
+   * restores the IDENTICAL paper, and ordering by `answered_at` instead (the pre-2026-08-09
+   * shape) breaks that the moment a student re-answers an earlier question — its
+   * `answered_at` jumps to "now", so the SAME set of answers comes back in a DIFFERENT
+   * order on the next resume even though the paper itself never changed. `sort_order` is
+   * frozen at attempt start and never changes, so it is the only ordering that stays
+   * identical across repeated resumes regardless of answer/re-answer order.
+   *
+   * The join exists purely to order by a column this table doesn't have — `attempt_questions`
+   * contributes nothing to the SELECT list, so this stays as attempt-safe as the plain
+   * single-table read it replaces.
    * `attempt_answers`'s own grading-result columns are `NULL` until grading, so they
    * cannot carry a live secret during an in-progress attempt by construction; this method
    * still projects them out explicitly rather than relying on that NULL-ness, because a
@@ -252,7 +318,8 @@ export class AttemptsRepository {
         answeredAt: attempt_answers.answeredAt,
       })
       .from(attempt_answers)
+      .innerJoin(attempt_questions, eq(attempt_answers.attemptQuestionId, attempt_questions.id))
       .where(eq(attempt_answers.attemptId, attemptId))
-      .orderBy(asc(attempt_answers.answeredAt), asc(attempt_answers.id));
+      .orderBy(asc(attempt_questions.sortOrder), asc(attempt_answers.id));
   }
 }
