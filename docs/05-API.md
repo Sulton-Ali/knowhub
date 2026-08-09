@@ -410,11 +410,25 @@ countdown. The client's clock is never the authority.
 { "selectedOptionIds": ["0192…"], "textAnswer": null }
 ```
 
-`204` on success. `410 ATTEMPT_DEADLINE_PASSED` once past the server-computed deadline,
-checked on every write, never from a client-sent time. `409 ATTEMPT_NOT_IN_PROGRESS` once
-the attempt is `submitted`, `expired` or `abandoned` — writes only ever land on an
-`in_progress` attempt. Answers may be overwritten freely until submit — the same
-`attemptQuestionId` upserts in place, never appends a second row.
+`204` on success. Writes only ever land on an `in_progress` attempt whose deadline has not
+passed; which rejection a caller gets is fixed by this precedence, checked in order:
+
+| Attempt state                                    | Response                      |
+| ------------------------------------------------ | ----------------------------- |
+| `expired`                                        | `410 ATTEMPT_DEADLINE_PASSED` |
+| `submitted` or `abandoned`                       | `409 ATTEMPT_NOT_IN_PROGRESS` |
+| `in_progress`, past the server-computed deadline | `410 ATTEMPT_DEADLINE_PASSED` |
+
+`expired` answers with the deadline code, not the status code, on purpose. `attempts.sweep`
+is what flips a timed-out attempt from `in_progress` to `expired`, and a student must be
+told the same thing either side of that flip — otherwise the identical situation ("my time
+ran out") returns 410 before the job ticks and 409 after, and a client that renders its
+"time is up" screen on 410 alone shows the wrong screen once the sweep lands. The sweep
+changes when the status flips, never what the student is told.
+
+The deadline is re-checked on every write from the server clock, never from a client-sent
+time. Answers may be overwritten freely until submit — the same `attemptQuestionId` upserts
+in place, never appends a second row.
 
 The shape is validated against the frozen question type before anything reaches the
 database (owner ruling, 2026-08-09) — `400 VALIDATION_FAILED` with one `details.fields`
@@ -426,6 +440,13 @@ entry per offending rule:
 - `short_answer` must have an empty `selectedOptionIds` — it freezes no options.
 - every remaining id in `selectedOptionIds` must be one of the frozen options for THIS
   `attemptQuestionId` (not a different question, not a different attempt).
+
+The last rule is the only one that needs a database read, so it is checked separately and
+**only once the shape rules above have all passed**. A request that violates both — say a
+`single_choice` answer carrying two ids, one of them foreign — reports `TOO_MANY_OPTIONS`
+first and `INVALID_OPTION` only on the next attempt. This is the one place the "list every
+offending field at once" rule above is bounded, and it is bounded deliberately: the
+membership read is skipped entirely for a request already known to be malformed.
 
 **`GET /attempts/{attemptId}`** — resume after refresh or device switch. Returns the same
 shape as start, plus the answers already recorded, and re-derives remaining time from
