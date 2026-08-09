@@ -142,29 +142,29 @@ Validation failures list every offending field at once, not just the first:
 
 ### Error code catalogue
 
-| HTTP | Code                        | Meaning                                                     |
-| ---- | --------------------------- | ----------------------------------------------------------- |
-| 400  | `VALIDATION_FAILED`         | Body/query failed the Zod schema                            |
-| 400  | `INVALID_RICH_TEXT`         | ProseMirror JSON contains a disallowed node/mark (ADR-005)  |
-| 400  | `INVALID_VIDEO_URL`         | Not a recognised YouTube/Vimeo URL                          |
-| 401  | `UNAUTHENTICATED`           | Missing or expired session                                  |
-| 403  | `EMAIL_NOT_VERIFIED`        | Verified email required for this action                     |
-| 403  | `NOT_OWNER`                 | Authenticated, right role, wrong owner                      |
-| 403  | `TEACHER_NOT_VERIFIED`      | Teacher application not approved yet                        |
-| 403  | `ACCESS_DENIED`             | `access_level` not satisfied (no entitlement)               |
-| 404  | `NOT_FOUND`                 | Absent, or soft-deleted, or not visible to this caller      |
-| 409  | `ATTEMPT_ALREADY_ACTIVE`    | An in-progress attempt exists for this test                 |
-| 409  | `ATTEMPT_ALREADY_SUBMITTED` | Idempotent replay returns the original result               |
-| 409  | `ATTEMPT_NOT_IN_PROGRESS`   | Attempt is `submitted`/`expired`/`abandoned` — not writable |
-| 409  | `DUPLICATE_LIBRARY_URL`     | Normalised URL already in the library                       |
-| 409  | `SLUG_TAKEN`                | Slug already used in this locale                            |
-| 410  | `ATTEMPT_DEADLINE_PASSED`   | Submitted after `deadline_at` + grace                       |
-| 422  | `MAX_ATTEMPTS_REACHED`      | `attempt_no` would exceed `max_attempts`                    |
-| 422  | `TEST_NOT_AVAILABLE`        | Outside `available_from`/`available_to`, or unpublished     |
-| 422  | `POOL_TOO_SMALL`            | `question_count` exceeds the test's question pool           |
-| 422  | `MISSING_TRANSLATION`       | Publishing requires at least the `original_locale`          |
-| 429  | `RATE_LIMITED`              | See `Retry-After`                                           |
-| 500  | `INTERNAL_ERROR`            | Never leaks a stack trace or SQL text                       |
+| HTTP | Code                        | Meaning                                                                                                                                                  |
+| ---- | --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 400  | `VALIDATION_FAILED`         | Body/query failed the Zod schema                                                                                                                         |
+| 400  | `INVALID_RICH_TEXT`         | ProseMirror JSON contains a disallowed node/mark (ADR-005)                                                                                               |
+| 400  | `INVALID_VIDEO_URL`         | Not a recognised YouTube/Vimeo URL                                                                                                                       |
+| 401  | `UNAUTHENTICATED`           | Missing or expired session                                                                                                                               |
+| 403  | `EMAIL_NOT_VERIFIED`        | Verified email required for this action                                                                                                                  |
+| 403  | `NOT_OWNER`                 | Authenticated, right role, wrong owner                                                                                                                   |
+| 403  | `TEACHER_NOT_VERIFIED`      | Teacher application not approved yet                                                                                                                     |
+| 403  | `ACCESS_DENIED`             | `access_level` not satisfied (no entitlement)                                                                                                            |
+| 404  | `NOT_FOUND`                 | Absent, or soft-deleted, or not visible to this caller                                                                                                   |
+| 409  | `ATTEMPT_ALREADY_ACTIVE`    | An in-progress attempt exists for this test                                                                                                              |
+| 409  | `ATTEMPT_ALREADY_SUBMITTED` | Idempotent replay returns the original result                                                                                                            |
+| 409  | `ATTEMPT_NOT_IN_PROGRESS`   | Attempt is `submitted`/`abandoned` — not writable. For `expired`, see the answer-write precedence table                                                  |
+| 409  | `DUPLICATE_LIBRARY_URL`     | Normalised URL already in the library                                                                                                                    |
+| 409  | `SLUG_TAKEN`                | Slug already used in this locale                                                                                                                         |
+| 410  | `ATTEMPT_DEADLINE_PASSED`   | Submitted after `deadline_at` + grace; also an answer write on an `expired` attempt, or an answer write past `deadline_at` (answer writes have no grace) |
+| 422  | `MAX_ATTEMPTS_REACHED`      | `attempt_no` would exceed `max_attempts`                                                                                                                 |
+| 422  | `TEST_NOT_AVAILABLE`        | Outside `available_from`/`available_to`, or unpublished                                                                                                  |
+| 422  | `POOL_TOO_SMALL`            | `question_count` exceeds the test's question pool                                                                                                        |
+| 422  | `MISSING_TRANSLATION`       | Publishing requires at least the `original_locale`                                                                                                       |
+| 429  | `RATE_LIMITED`              | See `Retry-After`                                                                                                                                        |
+| 500  | `INTERNAL_ERROR`            | Never leaks a stack trace or SQL text                                                                                                                    |
 
 ## Rate limits
 
