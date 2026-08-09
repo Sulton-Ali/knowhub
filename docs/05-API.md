@@ -154,7 +154,7 @@ Validation failures list every offending field at once, not just the first:
 | 400  | `INVALID_VIDEO_URL`         | Not a recognised YouTube/Vimeo URL                                                                                                                                   |
 | 401  | `UNAUTHENTICATED`           | Missing or expired session                                                                                                                                           |
 | 403  | `EMAIL_NOT_VERIFIED`        | Verified email required for this action                                                                                                                              |
-| 403  | `NOT_OWNER`                 | Authenticated, right role, wrong owner                                                                                                                               |
+| 403  | `NOT_OWNER`                 | Authenticated, right role, wrong owner — not attempts, which are `404 NOT_FOUND` instead, see the carve-out under § Authorization                                    |
 | 403  | `TEACHER_NOT_VERIFIED`      | Teacher application not approved yet                                                                                                                                 |
 | 403  | `ACCESS_DENIED`             | `access_level` not satisfied (no entitlement)                                                                                                                        |
 | 404  | `NOT_FOUND`                 | Absent, or soft-deleted, or not visible to this caller                                                                                                               |
