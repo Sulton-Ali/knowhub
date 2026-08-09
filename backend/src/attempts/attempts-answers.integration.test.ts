@@ -375,6 +375,41 @@ describe('PUT /attempts/{attemptId}/answers/{attemptQuestionId} (Testcontainers)
     expect(await countAnswerRows(a.choiceAttemptQuestionId)).toBe(0);
   });
 
+  it('409 ATTEMPT_NOT_IN_PROGRESS, not 410, for a submitted attempt whose deadline has ALSO passed — pins the precedence order in docs/05-API.md', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+    // THE POINT: both conditions are true at once — status is `submitted` (the ONLY
+    // terminal status the precedence table maps to 409; `expired`/`abandoned` are both 410
+    // regardless of the deadline) AND deadline_at is in the past — and the precedence table
+    // (docs/05-API.md, "Writes only ever land on an in_progress attempt...") says the
+    // status guard wins here, ahead of the deadline re-check. A service that re-checked the
+    // deadline before the status guard would answer 410 here instead.
+    const a = await startAttempt('submitted-past-deadline');
+
+    await dbClient.db
+      .update(test_attempts)
+      .set({
+        status: 'submitted',
+        scorePercent: '100.00',
+        passed: true,
+        deadlineAt: sql`${test_attempts.startedAt} + interval '1 millisecond'`,
+      })
+      .where(eq(test_attempts.id, a.attemptId));
+
+    const res = await putAnswer(a.token, a.attemptId, a.choiceAttemptQuestionId, {
+      selectedOptionIds: [a.optionIds[0]],
+      textAnswer: null,
+    });
+
+    expect(res.status).toBe(409);
+    expect(apiErrorEnvelopeSchema.parse(res.body).error.code).toBe(
+      ErrorCode.ATTEMPT_NOT_IN_PROGRESS,
+    );
+    expect(await countAnswerRows(a.choiceAttemptQuestionId)).toBe(0);
+  });
+
   it("410 ATTEMPT_DEADLINE_PASSED for an untimed, abandoned attempt — owner ruling: abandoned is the sweep's escape hatch for a timed-out attempt it could not grade, same student as expired", async (context) => {
     if (!dockerAvailable) {
       context.skip();

@@ -149,14 +149,16 @@ describe('GET /attempts/{attemptId} (Testcontainers)', () => {
       return;
     }
 
-    // Shuffled ON (the default — no shuffleQuestions override). Be honest about what that
-    // does and does not buy: attempt start assigns `sortOrder: index` over the already-
-    // ordered array and inserts the rows in that same order, so `attempt_questions` is
-    // physically inserted ascending by sort_order WHETHER OR NOT shuffling is on. Shuffling
-    // changes which question sits at which position relative to the pool's authored order;
-    // it does not decorrelate heap order from sort_order, so it does NOT by itself make a
-    // dropped ORDER BY in findAttemptPaper fail. The explicit ascending-sortOrder assertion
-    // below is what pins the ordering contract.
+    // Shuffled ON (the default — no shuffleQuestions override), and that is load-bearing:
+    // findAttemptPaper's SELECT does an innerJoin against `questions`, and dropping its
+    // `.orderBy(asc(attempt_questions.sortOrder))` (measured) makes rows come back in the
+    // joined relation's order instead of sort_order. With shuffling ON, the pool's authored
+    // order and sort_order diverge enough that this shows up as a wrong-order failure at the
+    // echo assertion below (`firstResume.questions` vs `started.questions`) — that assertion
+    // is what actually pins the ORDER BY. With shuffling OFF the same dropped ORDER BY
+    // measured fully green, because sort_order already matches the join's incidental order
+    // in that case. Do not turn shuffling off in this fixture, or this file loses its only
+    // coverage of findAttemptPaper's ordering.
     const fixture = await seedAttemptStartTest(dbClient, {
       suffix: 'identical',
       poolSize: 4,
@@ -192,10 +194,13 @@ describe('GET /attempts/{attemptId} (Testcontainers)', () => {
     expect(firstResume.questions).toEqual(started.questions);
     expect(firstResume.answers).toEqual([]);
 
-    // The ordering contract itself, independent of the echo above: resume returns questions
-    // in ascending frozen sortOrder. `toEqual` against `started.questions` would still pass
-    // if BOTH reads lost their ORDER BY and both happened to come back in heap order, so
-    // assert the property directly rather than inferring it from the two agreeing.
+    // This ascending-sortOrder check is redundant with the echo assertion above, not an
+    // independent pin: the echo assertion already fails if resume's ORDER BY is dropped
+    // (measured — see the comment on `fixture` above), and it is the only read that CAN
+    // lose an ORDER BY here — `started.questions` comes from attempt start's in-memory
+    // response array (attempts-start.service.ts), not a second database read, so there is
+    // no second ORDER BY for both reads to lose together. Kept anyway as a direct, cheap
+    // sanity check that sortOrder itself is ascending and free of duplicates.
     const sortOrders = firstResume.questions.map((question) => question.sortOrder);
     expect(sortOrders).toEqual([...sortOrders].sort((a, b) => a - b));
     expect(new Set(sortOrders).size).toBe(sortOrders.length);

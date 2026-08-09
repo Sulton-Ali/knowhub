@@ -286,10 +286,12 @@ export class AttemptsRepository {
   /**
    * Recorded answers for one attempt — what resume shows back to the student. Ordered by
    * the FROZEN PAPER's `sort_order` (joined via `attempt_questions`, not selected — see
-   * below), with `id` behind it as a defensive tiebreaker only — `attempt_answers` is
-   * `UNIQUE (attempt_question_id)` and `sort_order` is a per-attempt index, so at most one
-   * row can carry a given `sort_order` and the tie is in fact unreachable today. Phase 5's
-   * Done-when bar is that reopening an attempt
+   * below), with `id` behind it as a defensive tiebreaker — there is no
+   * `UNIQUE (attempt_id, sort_order)` constraint (`attempt_questions` only has
+   * `UNIQUE (attempt_id, question_id)`, db/schema/attempts.schema.ts), so nothing in the
+   * database guarantees distinct `sort_order` values within an attempt; today they are
+   * distinct only because the start service assigns `sort_order` from an in-memory index
+   * when it builds the paper. Phase 5's Done-when bar is that reopening an attempt
    * restores the IDENTICAL paper, and ordering by `answered_at` instead (the pre-2026-08-09
    * shape) breaks that the moment a student re-answers an earlier question — its
    * `answered_at` jumps to "now", so the SAME set of answers comes back in a DIFFERENT
