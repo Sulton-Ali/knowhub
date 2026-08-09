@@ -413,8 +413,16 @@ export async function seedAttemptStartTest(
           throw new Error('question_options insert returned no row');
         }
         await client.db.insert(question_option_translations).values([
-          { optionId: correctA.id, locale: originalLocale, text: `To'g'ri A ${params.suffix}-${i}` },
-          { optionId: correctB.id, locale: originalLocale, text: `To'g'ri B ${params.suffix}-${i}` },
+          {
+            optionId: correctA.id,
+            locale: originalLocale,
+            text: `To'g'ri A ${params.suffix}-${i}`,
+          },
+          {
+            optionId: correctB.id,
+            locale: originalLocale,
+            text: `To'g'ri B ${params.suffix}-${i}`,
+          },
           { optionId: wrong.id, locale: originalLocale, text: `Noto'g'ri ${params.suffix}-${i}` },
         ]);
         break;

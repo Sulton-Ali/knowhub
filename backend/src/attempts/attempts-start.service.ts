@@ -17,7 +17,10 @@ import { orderOptions, selectAndOrderPoolQuestions } from './attempt-sampling';
 import { buildFrozenSnapshotRows, type FreezeQuestionInput } from './attempt-snapshot-freeze';
 import { throwAttemptsDomainError } from './attempts-domain.error';
 import { AttemptsSnapshotWriteRepository } from './attempts-snapshot-write.repository';
-import { ONE_ACTIVE_ATTEMPT_CONSTRAINT, AttemptsStartRepository } from './attempts-start.repository';
+import {
+  ONE_ACTIVE_ATTEMPT_CONSTRAINT,
+  AttemptsStartRepository,
+} from './attempts-start.repository';
 
 /** Bounds the attempt_no-race retry loop below — see its call site for why a retry (not
  * an immediate error) is the correct response to that specific collision. */

@@ -60,7 +60,9 @@ export function buildFrozenSnapshotRows(
   correctnessSourceRows: OptionCorrectnessSourceRow[],
   shortAnswerKeySourceRows: ShortAnswerKeySourceRow[],
 ): FrozenSnapshotRows {
-  const correctnessByOptionId = new Map(correctnessSourceRows.map((row) => [row.id, row.isCorrect]));
+  const correctnessByOptionId = new Map(
+    correctnessSourceRows.map((row) => [row.id, row.isCorrect]),
+  );
   const keysByQuestionId = new Map<string, ShortAnswerKeySourceRow[]>();
   for (const key of shortAnswerKeySourceRows) {
     const list = keysByQuestionId.get(key.questionId) ?? [];
