@@ -287,6 +287,7 @@
     "NOT_FOUND": "Не найдено.",
     "ATTEMPT_ALREADY_ACTIVE": "Для этого теста уже есть активная попытка.",
     "ATTEMPT_ALREADY_SUBMITTED": "Попытка уже отправлена.",
+    "ATTEMPT_NOT_IN_PROGRESS": "Эта попытка больше не активна.",
     "DUPLICATE_LIBRARY_URL": "Эта ссылка уже в библиотеке.",
     "SLUG_TAKEN": "Этот slug уже используется.",
     "ATTEMPT_DEADLINE_PASSED": "Время попытки истекло.",

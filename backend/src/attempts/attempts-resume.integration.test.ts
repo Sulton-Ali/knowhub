@@ -3,6 +3,7 @@ import path from 'node:path';
 import { getQueueToken } from '@nestjs/bullmq';
 import { type INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import { eq } from 'drizzle-orm';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -22,6 +23,7 @@ import { validEnvFixture } from '../config/env.schema';
 import { closeDbClient, createDbClient, type DbClient } from '../db/client';
 import { DRIZZLE } from '../db/db.constants';
 import { seedDatabase } from '../db/seed';
+import { test_attempts } from '../db/schema/attempts.schema';
 import { routesOutsideV1Prefix } from '../http-routes-outside-v1';
 import { ApiExceptionFilter } from '../http/api-exception.filter';
 import { MEDIA_PROCESS_QUEUE } from '../media/media-process.constants';
@@ -147,16 +149,20 @@ describe('GET /attempts/{attemptId} (Testcontainers)', () => {
       return;
     }
 
+    // Shuffled ON (the default — no shuffleQuestions override): with shuffling off,
+    // sort_order coincides with insertion order, so dropping the ORDER BY in
+    // findAttemptPaper would likely still look right by accident (2026-08-09 re-review,
+    // item 8). Leaving shuffling on means an unordered read is caught for real.
     const fixture = await seedAttemptStartTest(dbClient, {
       suffix: 'identical',
       poolSize: 4,
       questionCount: 4,
-      shuffleQuestions: false,
       timeLimitSeconds: 600,
       questionTypeCycle: ['single_choice', 'multi_choice', 'true_false', 'short_answer'],
     });
     const token = await signUpVerifiedStudent();
 
+    const beforeStart = Date.now();
     const startRes = await request(app.getHttpServer())
       .post(`/v1/tests/${fixture.testId}/attempts`)
       .set('Authorization', `Bearer ${token}`)
@@ -165,7 +171,9 @@ describe('GET /attempts/{attemptId} (Testcontainers)', () => {
     expect(startRes.status).toBe(201);
     const started = attemptStartResponseSchema.parse(startRes.body);
 
+    const beforeFirstResume = Date.now();
     const firstResumeRes = await resume(token, started.attemptId);
+    const afterFirstResume = Date.now();
     expect(firstResumeRes.status).toBe(200);
     const firstResume = attemptResumeResponseSchema.parse(firstResumeRes.body);
 
@@ -180,7 +188,17 @@ describe('GET /attempts/{attemptId} (Testcontainers)', () => {
     expect(firstResume.questions).toEqual(started.questions);
     expect(firstResume.answers).toEqual([]);
 
+    // `serverTime` is fresh, not a frozen echo of `startedAt` (2026-08-09 re-review, item
+    // 3) — bounded the same way `attempts-start.integration.test.ts` bounds `serverTime`
+    // against `Date.now()` before/after.
+    const firstServerTimeMs = new Date(firstResume.serverTime).getTime();
+    expect(firstServerTimeMs).toBeGreaterThanOrEqual(beforeStart - 1000);
+    expect(firstServerTimeMs).toBeGreaterThanOrEqual(beforeFirstResume - 1000);
+    expect(firstServerTimeMs).toBeLessThanOrEqual(afterFirstResume + 1000);
+
+    const beforeSecondResume = Date.now();
     const secondResumeRes = await resume(token, started.attemptId);
+    const afterSecondResume = Date.now();
     expect(secondResumeRes.status).toBe(200);
     const secondResume = attemptResumeResponseSchema.parse(secondResumeRes.body);
 
@@ -194,6 +212,13 @@ describe('GET /attempts/{attemptId} (Testcontainers)', () => {
     expect(secondResume.pointsPossible).toBe(firstResume.pointsPossible);
     expect(secondResume.questions).toEqual(firstResume.questions);
     expect(secondResume.answers).toEqual(firstResume.answers);
+
+    // serverTime ADVANCES between two resumes — a client rendering a countdown from this
+    // value must see real time pass, not the same instant (or startedAt) forever.
+    const secondServerTimeMs = new Date(secondResume.serverTime).getTime();
+    expect(secondServerTimeMs).toBeGreaterThanOrEqual(beforeSecondResume - 1000);
+    expect(secondServerTimeMs).toBeLessThanOrEqual(afterSecondResume + 1000);
+    expect(secondServerTimeMs).toBeGreaterThan(firstServerTimeMs);
   });
 
   it('a recorded answer (from a real PUT) appears in the next resume, and only that one', async (context) => {
@@ -239,6 +264,129 @@ describe('GET /attempts/{attemptId} (Testcontainers)', () => {
         textAnswer: null,
       },
     ]);
+  });
+
+  it('answers stay ordered by the PAPER (sort_order), not by answered_at — re-answering an earlier question must not reorder the array on the next resume', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+
+    const fixture = await seedAttemptStartTest(dbClient, {
+      suffix: 'answerorder',
+      poolSize: 2,
+      questionCount: 2,
+      shuffleQuestions: false,
+      questionTypeCycle: ['single_choice', 'single_choice'],
+    });
+    const token = await signUpVerifiedStudent();
+
+    const startRes = await request(app.getHttpServer())
+      .post(`/v1/tests/${fixture.testId}/attempts`)
+      .set('Authorization', `Bearer ${token}`)
+      .set('Accept-Language', 'uz')
+      .send();
+    const started = attemptStartResponseSchema.parse(startRes.body);
+    const [q0, q1] = started.questions;
+    if (!q0?.options || !q1?.options) {
+      throw new Error('expected two single_choice questions in sort_order 0, 1');
+    }
+
+    async function putAnswer(attemptQuestionId: string, optionId: string) {
+      const res = await request(app.getHttpServer())
+        .put(`/v1/attempts/${started.attemptId}/answers/${attemptQuestionId}`)
+        .set('Authorization', `Bearer ${token}`)
+        .send({ selectedOptionIds: [optionId], textAnswer: null });
+      expect(res.status).toBe(204);
+    }
+
+    // Answer q0 (sort_order 0) first, then q1 (sort_order 1) — answered_at order matches
+    // sort_order here, so this alone would pass even with the pre-fix answered_at ordering.
+    await putAnswer(q0.attemptQuestionId, q0.options[0]!.id);
+    await putAnswer(q1.attemptQuestionId, q1.options[0]!.id);
+
+    const firstResumed = attemptResumeResponseSchema.parse(
+      (await resume(token, started.attemptId)).body,
+    );
+    expect(firstResumed.answers.map((a) => a.attemptQuestionId)).toEqual([
+      q0.attemptQuestionId,
+      q1.attemptQuestionId,
+    ]);
+
+    // THE POINT: re-answer q0 (the EARLIER question) — its answered_at now becomes the
+    // MOST RECENT of the two, which would flip the order under answered_at-based sorting.
+    await putAnswer(q0.attemptQuestionId, q0.options[1]!.id);
+
+    const secondResumed = attemptResumeResponseSchema.parse(
+      (await resume(token, started.attemptId)).body,
+    );
+    // Still sort_order [q0, q1] — the paper's order, unaffected by which one was
+    // re-answered or when.
+    expect(secondResumed.answers.map((a) => a.attemptQuestionId)).toEqual([
+      q0.attemptQuestionId,
+      q1.attemptQuestionId,
+    ]);
+    expect(secondResumed.answers).toEqual([
+      {
+        attemptQuestionId: q0.attemptQuestionId,
+        selectedOptionIds: [q0.options[1]!.id],
+        textAnswer: null,
+      },
+      {
+        attemptQuestionId: q1.attemptQuestionId,
+        selectedOptionIds: [q1.options[0]!.id],
+        textAnswer: null,
+      },
+    ]);
+  });
+
+  it('resume is status-agnostic: a SUBMITTED attempt still resumes with 200, the identical paper, and no extra keys', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+
+    const fixture = await seedAttemptStartTest(dbClient, {
+      suffix: 'submitted',
+      poolSize: 2,
+      questionCount: 2,
+      shuffleQuestions: false,
+      questionTypeCycle: ['single_choice', 'short_answer'],
+    });
+    const token = await signUpVerifiedStudent();
+
+    const startRes = await request(app.getHttpServer())
+      .post(`/v1/tests/${fixture.testId}/attempts`)
+      .set('Authorization', `Bearer ${token}`)
+      .set('Accept-Language', 'uz')
+      .send();
+    const started = attemptStartResponseSchema.parse(startRes.body);
+
+    await dbClient.db
+      .update(test_attempts)
+      .set({ status: 'submitted', scorePercent: '100.00', passed: true })
+      .where(eq(test_attempts.id, started.attemptId));
+
+    const res = await resume(token, started.attemptId);
+    expect(res.status).toBe(200);
+    const resumed = attemptResumeResponseSchema.parse(res.body);
+
+    expect(resumed.questions).toEqual(started.questions);
+    expect(resumed.answers).toEqual([]);
+    // No extra key (e.g. a leaked grading result) shows up just because status changed.
+    expect(Object.keys(res.body).sort()).toEqual(
+      [
+        'attemptId',
+        'testId',
+        'attemptNo',
+        'startedAt',
+        'deadlineAt',
+        'serverTime',
+        'pointsPossible',
+        'questions',
+        'answers',
+      ].sort(),
+    );
   });
 
   it('200: exact key set at every nesting level, no secret field anywhere', async (context) => {

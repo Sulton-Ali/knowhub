@@ -237,27 +237,31 @@ export class AttemptsRepository {
   }
 
   /**
-   * Whether `attemptQuestionId` belongs to `attemptId` at all, of ANY question type — the
-   * existence/ownership check `findAttemptQuestionOptionIds` above cannot make by itself,
-   * because it joins through `attempt_question_options` and so returns an empty result for
-   * a `short_answer` `attemptQuestionId` regardless of whether it belongs to this attempt
-   * (zero option rows either way — a legitimate short-answer question and a foreign or
-   * nonexistent id are indistinguishable through that join alone). An answer write (T5)
-   * calls this FIRST, before trusting an empty `selectedOptionIds` as "this is legitimately
-   * a short_answer question in my own paper" rather than "this attemptQuestionId belongs to
-   * someone else's attempt, or does not exist at all" — the second case would otherwise
-   * either hit the `attempt_answers.attempt_question_id` foreign key (a raw 500) or, worse,
-   * silently record an answer under my own `attemptId` for a question that never appeared
-   * on my paper (`attempt_answers` has no CHECK that `attempt_id` and `attempt_question_id`
-   * agree — docs/04-DATA-MODEL.md § 7). Selects only `id`, no secret column.
+   * The question TYPE for one `attemptQuestionId`, scoped to `attemptId` — `undefined` if
+   * the pair does not match (foreign or nonexistent id). An answer write (T5) calls this
+   * FIRST, for two reasons the existence/ownership check `findAttemptQuestionOptionIds`
+   * above cannot cover by itself: (1) that method joins through
+   * `attempt_question_options` and so returns an empty result for a `short_answer`
+   * `attemptQuestionId` regardless of whether it belongs to this attempt (zero option rows
+   * either way — a legitimate short-answer question and a foreign or nonexistent id are
+   * indistinguishable through that join alone), and (2) the write needs the type anyway, to
+   * reject a shape that doesn't match it (owner ruling, 2026-08-09 — a `single_choice`
+   * question given two option ids, or a choice question given a `textAnswer`) BEFORE
+   * anything reaches the database. Without this check first, an empty `selectedOptionIds`
+   * against a foreign or nonexistent `attemptQuestionId` would otherwise either hit the
+   * `attempt_answers.attempt_question_id` foreign key (a raw 500) or, worse, silently
+   * record an answer under my own `attemptId` for a question that never appeared on my
+   * paper (`attempt_answers` has no CHECK that `attempt_id` and `attempt_question_id` agree
+   * — docs/04-DATA-MODEL.md § 7). Selects only `type`, no secret column.
    */
-  async attemptQuestionBelongsToAttempt(
+  async findAttemptQuestionType(
     attemptId: string,
     attemptQuestionId: string,
-  ): Promise<boolean> {
+  ): Promise<QuestionType | undefined> {
     const [row] = await this.dbClient.db
-      .select({ id: attempt_questions.id })
+      .select({ questionType: questions.type })
       .from(attempt_questions)
+      .innerJoin(questions, eq(attempt_questions.questionId, questions.id))
       .where(
         and(
           eq(attempt_questions.id, attemptQuestionId),
@@ -265,14 +269,23 @@ export class AttemptsRepository {
         ),
       )
       .limit(1);
-    return row !== undefined;
+    return row ? (row.questionType as QuestionType) : undefined;
   }
 
   /**
    * Recorded answers for one attempt — what resume shows back to the student. Ordered by
-   * `answeredAt` then `id` (a full tiebreaker, not just "whatever Postgres returns"):
-   * Phase 5's Done-when bar is that reopening an attempt restores the IDENTICAL paper, and
-   * an unordered read is not identical across two requests.
+   * the FROZEN PAPER's `sort_order` (joined via `attempt_questions`, not selected — see
+   * below), `id` as a full tiebreaker: Phase 5's Done-when bar is that reopening an attempt
+   * restores the IDENTICAL paper, and ordering by `answered_at` instead (the pre-2026-08-09
+   * shape) breaks that the moment a student re-answers an earlier question — its
+   * `answered_at` jumps to "now", so the SAME set of answers comes back in a DIFFERENT
+   * order on the next resume even though the paper itself never changed. `sort_order` is
+   * frozen at attempt start and never changes, so it is the only ordering that stays
+   * identical across repeated resumes regardless of answer/re-answer order.
+   *
+   * The join exists purely to order by a column this table doesn't have — `attempt_questions`
+   * contributes nothing to the SELECT list, so this stays as attempt-safe as the plain
+   * single-table read it replaces.
    * `attempt_answers`'s own grading-result columns are `NULL` until grading, so they
    * cannot carry a live secret during an in-progress attempt by construction; this method
    * still projects them out explicitly rather than relying on that NULL-ness, because a
@@ -289,7 +302,8 @@ export class AttemptsRepository {
         answeredAt: attempt_answers.answeredAt,
       })
       .from(attempt_answers)
+      .innerJoin(attempt_questions, eq(attempt_answers.attemptQuestionId, attempt_questions.id))
       .where(eq(attempt_answers.attemptId, attemptId))
-      .orderBy(asc(attempt_answers.answeredAt), asc(attempt_answers.id));
+      .orderBy(asc(attempt_questions.sortOrder), asc(attempt_answers.id));
   }
 }

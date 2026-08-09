@@ -1,9 +1,10 @@
 import { Injectable } from '@nestjs/common';
 
-import { ErrorCode, type PutAnswerRequest } from '@knowhub/contracts';
+import { ErrorCode, type PutAnswerRequest, type QuestionType } from '@knowhub/contracts';
 
 import { throwAttemptsDomainError } from './attempts-domain.error';
 import { AttemptsAnswersRepository } from './attempts-answers.repository';
+import type { ValidationField } from './attempts-validation';
 import { AttemptsRepository } from './attempts.repository';
 
 /**
@@ -11,7 +12,7 @@ import { AttemptsRepository } from './attempts.repository';
  * taking a test; docs/03-ARCHITECTURE.md ADR-007; AGENTS.md hard rules 3-4). `204` on
  * success; answers may be overwritten freely until submit, which
  * `AttemptsAnswersRepository.upsertAnswer` implements as a real upsert against
- * `attempt_answers`' `UNIQUE (attempt_question_id)`, not an append.
+ * `attempt_answers_attempt_question_id_unique`, not an append.
  *
  * Every check below runs in order, and each returns as soon as it fails — a later check
  * never runs against state an earlier one already rejected:
@@ -20,11 +21,12 @@ import { AttemptsRepository } from './attempts.repository';
  *    to the SAME `NOT_FOUND`, never a different code — a caller must not be able to tell
  *    "this attempt does not exist" from "this attempt exists but is not yours" (task
  *    brief: "a mismatch must not reveal whether the attempt exists").
- * 2. **Status.** Only `'in_progress'` accepts writes. `'submitted'` maps to the documented
- *    `ATTEMPT_ALREADY_SUBMITTED`. `'expired'`/`'abandoned'` have no documented code of
- *    their own — `ATTEMPT_DEADLINE_PASSED` is the closest fit and the only one of the two
- *    states reachable from real code today (the sweep job that produces either is a later
- *    task; nothing in this module writes them yet).
+ * 2. **Status.** Only `'in_progress'` accepts writes. Anything else (`'submitted'`,
+ *    `'expired'`, `'abandoned'`) maps to `ATTEMPT_NOT_IN_PROGRESS` — deliberately NOT
+ *    `ATTEMPT_ALREADY_SUBMITTED` (owner ruling, 2026-08-09): that code's documented
+ *    catalogue meaning is "idempotent replay returns the original result", which describes
+ *    `POST /attempts/{id}/submit`'s own behaviour, not a PUT that only ever produces an
+ *    error envelope with no original result to replay.
  * 3. **Deadline, from the SERVER clock only** (hard rule 4) — re-checked on every write,
  *    deliberately independent of `status`. The sweep job that flips `status` to `'expired'`
  *    once `deadline_at` passes does not exist yet (a later task), so a row can sit at
@@ -32,17 +34,25 @@ import { AttemptsRepository } from './attempts.repository';
  *    genuinely passed; relying on `status` alone would accept a write during that gap. `now`
  *    is captured once, from `new Date()`, and never from any client-supplied value — not a
  *    header, not a body field (`putAnswerRequestSchema` carries none).
- * 4. **`attemptQuestionId` really belongs to `attemptId`.**
- *    `AttemptsRepository.attemptQuestionBelongsToAttempt` — see its own header for why
- *    `findAttemptQuestionOptionIds` alone cannot make this distinction for a short-answer
- *    question. Failing this also maps to `NOT_FOUND`: the URL names a nested resource
- *    (`attemptQuestionId` under `attemptId`) that does not exist for this attempt.
- * 5. **`selectedOptionIds` are all frozen, valid options for THIS `attemptQuestionId`,
- *    scoped to THIS `attemptId`.** Only checked when `selectedOptionIds` is non-empty — an
- *    empty array is always valid (an unanswered or deselected choice question, or any
- *    short-answer question, which freezes zero options). A short-answer `attemptQuestionId`
- *    given a non-empty `selectedOptionIds` fails here too, because its valid-option set is
- *    empty by construction.
+ * 4. **`attemptQuestionId` really belongs to `attemptId`, and its question TYPE.**
+ *    `AttemptsRepository.findAttemptQuestionType` — see its own header for why
+ *    `findAttemptQuestionOptionIds` alone cannot make the ownership distinction for a
+ *    short-answer question, and why this needed the type anyway. `undefined` maps to
+ *    `NOT_FOUND`: the URL names a nested resource (`attemptQuestionId` under `attemptId`)
+ *    that does not exist for this attempt.
+ * 5. **Shape must match the question type** (owner ruling, 2026-08-09 — "bad data must
+ *    never reach the database"). Checked BEFORE option-id membership, and all at once —
+ *    `VALIDATION_FAILED` lists every offending field, not just the first:
+ *    - `selectedOptionIds` may not contain a duplicate id, regardless of type.
+ *    - `single_choice` / `true_false`: at most one id in `selectedOptionIds`.
+ *    - `textAnswer` must be `null` for every type except `short_answer`.
+ *    - `short_answer` must have an empty `selectedOptionIds` — it freezes no options, so
+ *      this is enforced BY RULE here, not merely by the coincidence that its frozen option
+ *      set is empty (which `findAttemptQuestionOptionIds` alone would otherwise rely on).
+ * 6. **`selectedOptionIds` are all frozen, valid options for THIS `attemptQuestionId`,
+ *    scoped to THIS `attemptId`.** Only reached once shape validation (step 5) has already
+ *    passed, so this only ever runs against a non-empty `selectedOptionIds` on a choice or
+ *    `true_false` question.
  */
 @Injectable()
 export class AttemptsAnswersService {
@@ -66,23 +76,25 @@ export class AttemptsAnswersService {
       throwAttemptsDomainError(ErrorCode.NOT_FOUND);
     }
 
-    if (attempt.status === 'submitted') {
-      throwAttemptsDomainError(ErrorCode.ATTEMPT_ALREADY_SUBMITTED);
-    }
     if (attempt.status !== 'in_progress') {
-      throwAttemptsDomainError(ErrorCode.ATTEMPT_DEADLINE_PASSED);
+      throwAttemptsDomainError(ErrorCode.ATTEMPT_NOT_IN_PROGRESS);
     }
 
     if (attempt.deadlineAt !== null && now > attempt.deadlineAt) {
       throwAttemptsDomainError(ErrorCode.ATTEMPT_DEADLINE_PASSED);
     }
 
-    const belongs = await this.repository.attemptQuestionBelongsToAttempt(
+    const questionType = await this.repository.findAttemptQuestionType(
       attemptId,
       attemptQuestionId,
     );
-    if (!belongs) {
+    if (!questionType) {
       throwAttemptsDomainError(ErrorCode.NOT_FOUND);
+    }
+
+    const shapeFields = validateAnswerShape(questionType, body);
+    if (shapeFields.length > 0) {
+      throwAttemptsDomainError(ErrorCode.VALIDATION_FAILED, { fields: shapeFields });
     }
 
     if (body.selectedOptionIds.length > 0) {
@@ -105,4 +117,42 @@ export class AttemptsAnswersService {
       answeredAt: now,
     });
   }
+}
+
+/**
+ * Pure shape check against the question's frozen type (owner ruling, 2026-08-09) — no DB
+ * access, so every rule is a unit-testable branch (`attempts-answers-shape.test.ts`).
+ * Returns every violated rule, not just the first, matching `docs/05-API.md`'s "list every
+ * offending field at once" convention. Exported for that direct unit test only — the HTTP
+ * path always goes through `AttemptsAnswersService.putAnswer` above.
+ */
+export function validateAnswerShape(
+  questionType: QuestionType,
+  body: PutAnswerRequest,
+): ValidationField[] {
+  const fields: ValidationField[] = [];
+  const { selectedOptionIds, textAnswer } = body;
+
+  if (new Set(selectedOptionIds).size !== selectedOptionIds.length) {
+    fields.push({ path: 'selectedOptionIds', code: 'DUPLICATE_OPTION' });
+  }
+
+  if (questionType === 'short_answer') {
+    if (selectedOptionIds.length > 0) {
+      fields.push({ path: 'selectedOptionIds', code: 'INVALID_FOR_TYPE' });
+    }
+    return fields;
+  }
+
+  if (textAnswer !== null) {
+    fields.push({ path: 'textAnswer', code: 'INVALID_FOR_TYPE' });
+  }
+  if (
+    (questionType === 'single_choice' || questionType === 'true_false') &&
+    selectedOptionIds.length > 1
+  ) {
+    fields.push({ path: 'selectedOptionIds', code: 'TOO_MANY_OPTIONS' });
+  }
+
+  return fields;
 }

@@ -287,6 +287,7 @@
     "NOT_FOUND": "Not found.",
     "ATTEMPT_ALREADY_ACTIVE": "An active attempt already exists for this test.",
     "ATTEMPT_ALREADY_SUBMITTED": "This attempt was already submitted.",
+    "ATTEMPT_NOT_IN_PROGRESS": "This attempt is no longer in progress.",
     "DUPLICATE_LIBRARY_URL": "This link is already in the library.",
     "SLUG_TAKEN": "This slug is already in use.",
     "ATTEMPT_DEADLINE_PASSED": "The attempt deadline has passed.",

@@ -9,16 +9,16 @@ import { attempt_answers } from '../db/schema/attempts.schema';
  * /attempts/{attemptId}/answers/{attemptQuestionId}`, docs/05-API.md § Assessment — taking
  * a test). No secret column lives on `attempt_answers` (the correctness flag and
  * `points_awarded` are `NULL` until grading and this file never sets either), so it needs
- * no place on the
- * `scripts/guards.sh` allow-list and is a plain, ungated repository like
+ * no place on the `scripts/guards.sh` allow-list and is a plain, ungated repository like
  * `attempts-start.repository.ts`'s non-secret half.
  *
- * `upsertAnswer` targets the table's own `UNIQUE (attempt_question_id)` constraint
- * (docs/04-DATA-MODEL.md § 7) — one row per attempt_question, ever, so answering the same
- * question twice replaces the row in place rather than inserting a second one. Ownership
- * (does `attemptQuestionId` really belong to `attemptId`, are `selectedOptionIds` valid for
- * it) is the CALLER's job — `attempts-answers.service.ts` calls
- * `AttemptsRepository.attemptQuestionBelongsToAttempt` and
+ * `upsertAnswer` targets the table's own `attempt_answers_attempt_question_id_unique`
+ * constraint (`UNIQUE (attempt_question_id)`, docs/04-DATA-MODEL.md § 7) — one row per
+ * attempt_question, ever, so answering the same question twice replaces the row in place
+ * rather than inserting a second one. Ownership (does `attemptQuestionId` really belong to
+ * `attemptId`, is the shape valid for this question's type, are `selectedOptionIds` frozen
+ * options for it) is the CALLER's job — `attempts-answers.service.ts` calls
+ * `AttemptsRepository.findAttemptQuestionType` and
  * `AttemptsRepository.findAttemptQuestionOptionIds` before this method ever runs. This file
  * trusts its input and only shapes the write.
  */

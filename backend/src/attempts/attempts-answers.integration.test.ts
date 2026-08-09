@@ -8,7 +8,13 @@ import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
-import { ErrorCode, apiErrorEnvelopeSchema, attemptStartResponseSchema } from '@knowhub/contracts';
+import {
+  ErrorCode,
+  apiErrorEnvelopeSchema,
+  attemptStartResponseSchema,
+  validationFailedDetailsSchema,
+  type QuestionType,
+} from '@knowhub/contracts';
 
 import { AppModule } from '../app.module';
 import { BETTER_AUTH } from '../auth/auth.constants';
@@ -170,6 +176,35 @@ describe('PUT /attempts/{attemptId}/answers/{attemptQuestionId} (Testcontainers)
     };
   }
 
+  /** Starts a real attempt over a pool of the given types (one question per type, in
+   * order, unshuffled) — for shape-rejection and same-attempt/different-question tests
+   * that need more than the fixed single_choice + short_answer pair `startAttempt` gives. */
+  async function startAttemptCustom(suffix: string, questionTypeCycle: QuestionType[]) {
+    const fixture = await seedAttemptStartTest(dbClient, {
+      suffix,
+      poolSize: questionTypeCycle.length,
+      questionCount: questionTypeCycle.length,
+      shuffleQuestions: false,
+      questionTypeCycle,
+    });
+    const token = await signUpVerifiedStudent();
+
+    const res = await request(app.getHttpServer())
+      .post(`/v1/tests/${fixture.testId}/attempts`)
+      .set('Authorization', `Bearer ${token}`)
+      .set('Accept-Language', 'uz')
+      .send();
+    expect(res.status).toBe(201);
+    const parsed = attemptStartResponseSchema.parse(res.body);
+
+    return {
+      token,
+      testId: fixture.testId,
+      attemptId: parsed.attemptId,
+      questions: parsed.questions,
+    };
+  }
+
   function putAnswer(
     token: string,
     attemptId: string,
@@ -287,7 +322,7 @@ describe('PUT /attempts/{attemptId}/answers/{attemptQuestionId} (Testcontainers)
     expect(await countAnswerRows(a.choiceAttemptQuestionId)).toBe(0);
   });
 
-  it('409 ATTEMPT_ALREADY_SUBMITTED once the attempt has been submitted', async (context) => {
+  it('409 ATTEMPT_NOT_IN_PROGRESS once the attempt has been submitted — not ATTEMPT_ALREADY_SUBMITTED, whose catalogue meaning is idempotent replay', async (context) => {
     if (!dockerAvailable) {
       context.skip();
       return;
@@ -306,8 +341,36 @@ describe('PUT /attempts/{attemptId}/answers/{attemptQuestionId} (Testcontainers)
 
     expect(res.status).toBe(409);
     expect(apiErrorEnvelopeSchema.parse(res.body).error.code).toBe(
-      ErrorCode.ATTEMPT_ALREADY_SUBMITTED,
+      ErrorCode.ATTEMPT_NOT_IN_PROGRESS,
     );
+    expect(await countAnswerRows(a.choiceAttemptQuestionId)).toBe(0);
+  });
+
+  it('409 ATTEMPT_NOT_IN_PROGRESS for an untimed, abandoned attempt — the deadline check alone (deadline_at IS NULL) gives no protection here', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+    // Untimed: deadline_at is NULL, so the deadline re-check short-circuits and this
+    // status guard is the ONLY thing standing between an abandoned attempt (as the sweep
+    // job, a later task, will eventually mark it) and a fresh write.
+    const a = await startAttempt('abandoned-untimed', null);
+
+    await dbClient.db
+      .update(test_attempts)
+      .set({ status: 'abandoned' })
+      .where(eq(test_attempts.id, a.attemptId));
+
+    const res = await putAnswer(a.token, a.attemptId, a.choiceAttemptQuestionId, {
+      selectedOptionIds: [a.optionIds[0]],
+      textAnswer: null,
+    });
+
+    expect(res.status).toBe(409);
+    expect(apiErrorEnvelopeSchema.parse(res.body).error.code).toBe(
+      ErrorCode.ATTEMPT_NOT_IN_PROGRESS,
+    );
+    expect(await countAnswerRows(a.choiceAttemptQuestionId)).toBe(0);
   });
 
   it('400 VALIDATION_FAILED when an option id belongs to a different attempt', async (context) => {
@@ -326,6 +389,175 @@ describe('PUT /attempts/{attemptId}/answers/{attemptQuestionId} (Testcontainers)
 
     expect(res.status).toBe(400);
     expect(apiErrorEnvelopeSchema.parse(res.body).error.code).toBe(ErrorCode.VALIDATION_FAILED);
+    expect(await countAnswerRows(a.choiceAttemptQuestionId)).toBe(0);
+  });
+
+  it('400 VALIDATION_FAILED when an option id belongs to a DIFFERENT question in the SAME attempt', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+    // THE POINT: findAttemptQuestionOptionIds scopes by BOTH attemptId and
+    // attemptQuestionId — a regression that widened it to key off attemptId alone (i.e.
+    // "any option frozen anywhere in this attempt") would pass every other test in this
+    // file, because every other cross-question case here also crosses attempts.
+    const a = await startAttemptCustom('same-attempt-diff-question', [
+      'single_choice',
+      'single_choice',
+    ]);
+    const [q0, q1] = a.questions;
+    if (!q0?.options || !q1?.options) {
+      throw new Error('expected two single_choice questions');
+    }
+
+    const res = await putAnswer(a.token, a.attemptId, q1.attemptQuestionId, {
+      selectedOptionIds: [q0.options[0]!.id],
+      textAnswer: null,
+    });
+
+    expect(res.status).toBe(400);
+    expect(apiErrorEnvelopeSchema.parse(res.body).error.code).toBe(ErrorCode.VALIDATION_FAILED);
+    expect(await countAnswerRows(q1.attemptQuestionId)).toBe(0);
+  });
+
+  it('400 VALIDATION_FAILED: single_choice rejects more than one selected option, and a duplicate, in one response', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+    const a = await startAttemptCustom('shape-too-many', ['single_choice']);
+    const [q0] = a.questions;
+    if (!q0?.options) {
+      throw new Error('expected a single_choice question');
+    }
+    const optionId = q0.options[0]!.id;
+
+    const res = await putAnswer(a.token, a.attemptId, q0.attemptQuestionId, {
+      selectedOptionIds: [optionId, optionId],
+      textAnswer: null,
+    });
+
+    expect(res.status).toBe(400);
+    const body = apiErrorEnvelopeSchema.parse(res.body);
+    expect(body.error.code).toBe(ErrorCode.VALIDATION_FAILED);
+    const { fields } = validationFailedDetailsSchema.parse(body.error.details);
+    expect(fields).toEqual(
+      expect.arrayContaining([
+        { path: 'selectedOptionIds', code: 'DUPLICATE_OPTION' },
+        { path: 'selectedOptionIds', code: 'TOO_MANY_OPTIONS' },
+      ]),
+    );
+    expect(await countAnswerRows(q0.attemptQuestionId)).toBe(0);
+  });
+
+  it('400 VALIDATION_FAILED: a non-null textAnswer on a choice-type question is rejected', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+    const a = await startAttemptCustom('shape-textanswer', ['single_choice']);
+    const [q0] = a.questions;
+    if (!q0) {
+      throw new Error('expected a single_choice question');
+    }
+
+    const res = await putAnswer(a.token, a.attemptId, q0.attemptQuestionId, {
+      selectedOptionIds: [],
+      textAnswer: 'this is not a short_answer question',
+    });
+
+    expect(res.status).toBe(400);
+    const body = apiErrorEnvelopeSchema.parse(res.body);
+    expect(body.error.code).toBe(ErrorCode.VALIDATION_FAILED);
+    expect(validationFailedDetailsSchema.parse(body.error.details).fields).toEqual([
+      { path: 'textAnswer', code: 'INVALID_FOR_TYPE' },
+    ]);
+    expect(await countAnswerRows(q0.attemptQuestionId)).toBe(0);
+  });
+
+  it('400 VALIDATION_FAILED: a non-empty selectedOptionIds on short_answer is rejected BY RULE, even with a syntactically valid option id', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+    // Two questions so there is a real, frozen option id to send — proving this is rejected
+    // by the type rule itself, not merely because the id fails membership (short_answer's
+    // own frozen option set is always empty, so a naive membership-only check would reject
+    // this too, for the wrong reason).
+    const a = await startAttempt('shape-shortanswer-options');
+
+    const res = await putAnswer(a.token, a.attemptId, a.shortAnswerAttemptQuestionId, {
+      selectedOptionIds: [a.optionIds[0]],
+      textAnswer: 'Parij',
+    });
+
+    expect(res.status).toBe(400);
+    const body = apiErrorEnvelopeSchema.parse(res.body);
+    expect(body.error.code).toBe(ErrorCode.VALIDATION_FAILED);
+    expect(validationFailedDetailsSchema.parse(body.error.details).fields).toEqual([
+      { path: 'selectedOptionIds', code: 'INVALID_FOR_TYPE' },
+    ]);
+    expect(await countAnswerRows(a.shortAnswerAttemptQuestionId)).toBe(0);
+  });
+
+  it('400 VALIDATION_FAILED for a non-UUID option id', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+    const a = await startAttempt('malformed-non-uuid');
+
+    const res = await putAnswer(a.token, a.attemptId, a.choiceAttemptQuestionId, {
+      selectedOptionIds: ['not-a-uuid'],
+      textAnswer: null,
+    });
+
+    expect(res.status).toBe(400);
+    const body = apiErrorEnvelopeSchema.parse(res.body);
+    expect(body.error.code).toBe(ErrorCode.VALIDATION_FAILED);
+    const { fields } = validationFailedDetailsSchema.parse(body.error.details);
+    expect(fields.length).toBeGreaterThan(0);
+    expect(await countAnswerRows(a.choiceAttemptQuestionId)).toBe(0);
+  });
+
+  it('400 VALIDATION_FAILED for a body missing required fields entirely — the safeParse block is the ONLY thing between an arbitrary JSON body and body.selectedOptionIds.length', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+    // There is no global ValidationPipe (main.ts registers only the exception filter), so
+    // without the controller's own safeParse this `{}` reaches the service as-is and
+    // `body.selectedOptionIds.length` throws a raw TypeError — a 500, not a documented 400.
+    const a = await startAttempt('malformed-empty-body');
+
+    const res = await putAnswer(a.token, a.attemptId, a.choiceAttemptQuestionId, {});
+
+    expect(res.status).toBe(400);
+    const body = apiErrorEnvelopeSchema.parse(res.body);
+    expect(body.error.code).toBe(ErrorCode.VALIDATION_FAILED);
+    const { fields } = validationFailedDetailsSchema.parse(body.error.details);
+    expect(fields.length).toBeGreaterThan(0);
+    expect(await countAnswerRows(a.choiceAttemptQuestionId)).toBe(0);
+  });
+
+  it('400 VALIDATION_FAILED for an unknown extra key — strictObject rejects it', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+    const a = await startAttempt('malformed-extra-key');
+
+    const res = await putAnswer(a.token, a.attemptId, a.choiceAttemptQuestionId, {
+      selectedOptionIds: [],
+      textAnswer: null,
+      somethingUnexpected: 'nope',
+    });
+
+    expect(res.status).toBe(400);
+    const body = apiErrorEnvelopeSchema.parse(res.body);
+    expect(body.error.code).toBe(ErrorCode.VALIDATION_FAILED);
+    const { fields } = validationFailedDetailsSchema.parse(body.error.details);
+    expect(fields.length).toBeGreaterThan(0);
     expect(await countAnswerRows(a.choiceAttemptQuestionId)).toBe(0);
   });
 
