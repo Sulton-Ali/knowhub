@@ -703,6 +703,36 @@ describe('PUT /attempts/{attemptId}/answers/{attemptQuestionId} (Testcontainers)
     expect(await countAnswerRows(owner.choiceAttemptQuestionId)).toBe(0);
   });
 
+  it("404 NOT_FOUND writing to another student's EXPIRED attempt — ownership beats the deadline/status guards, not just the in_progress case above (docs/05-API.md precedence table, row 1)", async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+    // THE POINT: the ownership check above only exercises an `in_progress` attempt. If
+    // ownership were checked AFTER the status/deadline guards instead of before them, an
+    // intruder targeting someone else's non-in_progress attempt would get 410
+    // ATTEMPT_DEADLINE_PASSED (or 409) instead of 404 — leaking both that the attempt id
+    // exists and what state it is in. `expired` is the sharpest case: it is a GRADED
+    // terminal state (like the 410 test above), so a misordered check has somewhere to go
+    // (410) rather than erroring on missing score fields.
+    const owner = await startAttempt('ownership-expired-owner', null);
+    await dbClient.db
+      .update(test_attempts)
+      .set({ status: 'expired', scorePercent: '0.00', passed: false })
+      .where(eq(test_attempts.id, owner.attemptId));
+
+    const intruderToken = await signUpVerifiedStudent();
+
+    const res = await putAnswer(intruderToken, owner.attemptId, owner.choiceAttemptQuestionId, {
+      selectedOptionIds: [owner.optionIds[0]],
+      textAnswer: null,
+    });
+
+    expect(res.status).toBe(404);
+    expect(apiErrorEnvelopeSchema.parse(res.body).error.code).toBe(ErrorCode.NOT_FOUND);
+    expect(await countAnswerRows(owner.choiceAttemptQuestionId)).toBe(0);
+  });
+
   it('404 NOT_FOUND for a wholly unknown attemptId, same code as ownership mismatch', async (context) => {
     if (!dockerAvailable) {
       context.skip();

@@ -26,12 +26,12 @@ import { AttemptsRepository, type AttemptSafeQuestionRow } from './attempts.repo
  * must not learn "this attempt does not exist" apart from "this attempt exists but is not
  * yours" (task brief).
  *
- * Deliberately does NOT gate on `attempt.status`: an attempt already `submitted` (or, once
- * a later task builds the states, `expired`/`abandoned`) may still be resumed — the response
- * shape here never carries a correctness flag, an answer key or any grading result regardless of
- * status (`attemptResumeResponseSchema` is `strictObject` all the way down and simply has no
- * field for any of them), so there is no secret to protect by refusing the read, and a
- * student reloading the page right after submitting still needs to see what they answered.
+ * Deliberately does NOT gate on `attempt.status`: an attempt already `submitted`, `expired`
+ * or `abandoned` may still be resumed — the response shape here never carries a correctness
+ * flag, an answer key or any grading result regardless of status (`attemptResumeResponseSchema`
+ * is `strictObject` all the way down and simply has no field for any of them), so there is no
+ * secret to protect by refusing the read, and a student reloading the page right after
+ * submitting still needs to see what they answered.
  */
 @Injectable()
 export class AttemptsResumeService {
