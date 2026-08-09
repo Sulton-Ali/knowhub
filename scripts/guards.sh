@@ -146,6 +146,7 @@ secret_column_allowlist=(
   "backend/src/attempts/attempts-grading.repository.ts" # the only reads of frozen is_correct/answer_norm — grading only (T6), never in-progress
   "backend/src/attempts/attempts-snapshot-write.repository.ts" # write-only: freezes is_correct/answer_norm at attempt start (T4); no read methods
   "backend/src/attempts/attempt-snapshot-freeze.ts" # pure snapshot-write PREP (T4): merges raw secret source rows into write-row shapes only, no DB access, never returns anything else
+  "backend/src/attempts/attempt-snapshot-freeze.test.ts" # direct unit test of the pure prep above, pinning exact option-id/question-id -> secret-value attribution (2026-08-09 re-review, item 2)
   "backend/src/attempts/attempts-test-fixtures.ts" # Testcontainers fixture builder shared by the module's integration test files
   "backend/src/attempts/attempts-grading.integration.test.ts" # asserts the grading-key extraction and the missing-snapshot hard error above
 )

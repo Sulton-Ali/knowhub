@@ -24,9 +24,18 @@ import type {
  * source — so it no longer needs a `scripts/guards.sh` allow-list entry, and the guard
  * watches it again.
  *
- * Throws (loudly, synchronously) if a source row is missing for an option that should
- * have one — the same "must fail loudly, never freeze a silent gap" rule
- * docs/04-DATA-MODEL.md § 7 states for a missing translation.
+ * Throws (loudly, synchronously) if a source row is missing where one is expected — the
+ * same "must fail loudly, never freeze a silent gap" rule docs/04-DATA-MODEL.md § 7
+ * states for a missing translation. Two distinct cases, both checked: a live option with
+ * no correctness source row, and a `short_answer` question with zero answer-key source
+ * rows. The second one is NOT a special case bolted on — it closes an asymmetry the first
+ * one alone would miss: a choice-type question's completeness is implicitly checked by
+ * iterating its (authoring-guaranteed non-empty) `options` array, but `short_answer`
+ * questions always have an EMPTY `options` array by design, so that same iteration
+ * pattern gives zero opportunities to notice a missing key. Without this second check, a
+ * `short_answer` question with no key source rows would freeze silently here and only
+ * surface as `AttemptSnapshotIncompleteError` at SUBMIT — after the student has already
+ * sat the whole paper (2026-08-09 re-review, item 4).
  */
 
 export type ResolvedFreezeOption = { optionId: string; sortOrder: number; text: string };
@@ -91,7 +100,13 @@ export function buildFrozenSnapshotRows(
     }
 
     if (question.questionType === 'short_answer') {
-      for (const key of keysByQuestionId.get(question.questionId) ?? []) {
+      const keys = keysByQuestionId.get(question.questionId) ?? [];
+      if (keys.length === 0) {
+        throw new Error(
+          `attempt start freeze: short_answer question ${question.questionId} has no answer-key source rows`,
+        );
+      }
+      for (const key of keys) {
         answerKeyRows.push({
           attemptQuestionId: question.attemptQuestionId,
           matchMode: key.matchMode,
