@@ -142,29 +142,29 @@ Validation failures list every offending field at once, not just the first:
 
 ### Error code catalogue
 
-| HTTP | Code                        | Meaning                                                                                                                                                  |
-| ---- | --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 400  | `VALIDATION_FAILED`         | Body/query failed the Zod schema                                                                                                                         |
-| 400  | `INVALID_RICH_TEXT`         | ProseMirror JSON contains a disallowed node/mark (ADR-005)                                                                                               |
-| 400  | `INVALID_VIDEO_URL`         | Not a recognised YouTube/Vimeo URL                                                                                                                       |
-| 401  | `UNAUTHENTICATED`           | Missing or expired session                                                                                                                               |
-| 403  | `EMAIL_NOT_VERIFIED`        | Verified email required for this action                                                                                                                  |
-| 403  | `NOT_OWNER`                 | Authenticated, right role, wrong owner                                                                                                                   |
-| 403  | `TEACHER_NOT_VERIFIED`      | Teacher application not approved yet                                                                                                                     |
-| 403  | `ACCESS_DENIED`             | `access_level` not satisfied (no entitlement)                                                                                                            |
-| 404  | `NOT_FOUND`                 | Absent, or soft-deleted, or not visible to this caller                                                                                                   |
-| 409  | `ATTEMPT_ALREADY_ACTIVE`    | An in-progress attempt exists for this test                                                                                                              |
-| 409  | `ATTEMPT_ALREADY_SUBMITTED` | Idempotent replay returns the original result                                                                                                            |
-| 409  | `ATTEMPT_NOT_IN_PROGRESS`   | Attempt is `submitted`/`abandoned` — not writable. For `expired`, see the answer-write precedence table                                                  |
-| 409  | `DUPLICATE_LIBRARY_URL`     | Normalised URL already in the library                                                                                                                    |
-| 409  | `SLUG_TAKEN`                | Slug already used in this locale                                                                                                                         |
-| 410  | `ATTEMPT_DEADLINE_PASSED`   | Submitted after `deadline_at` + grace; also an answer write on an `expired` attempt, or an answer write past `deadline_at` (answer writes have no grace) |
-| 422  | `MAX_ATTEMPTS_REACHED`      | `attempt_no` would exceed `max_attempts`                                                                                                                 |
-| 422  | `TEST_NOT_AVAILABLE`        | Outside `available_from`/`available_to`, or unpublished                                                                                                  |
-| 422  | `POOL_TOO_SMALL`            | `question_count` exceeds the test's question pool                                                                                                        |
-| 422  | `MISSING_TRANSLATION`       | Publishing requires at least the `original_locale`                                                                                                       |
-| 429  | `RATE_LIMITED`              | See `Retry-After`                                                                                                                                        |
-| 500  | `INTERNAL_ERROR`            | Never leaks a stack trace or SQL text                                                                                                                    |
+| HTTP | Code                        | Meaning                                                                                                                                                              |
+| ---- | --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 400  | `VALIDATION_FAILED`         | Body/query failed the Zod schema                                                                                                                                     |
+| 400  | `INVALID_RICH_TEXT`         | ProseMirror JSON contains a disallowed node/mark (ADR-005)                                                                                                           |
+| 400  | `INVALID_VIDEO_URL`         | Not a recognised YouTube/Vimeo URL                                                                                                                                   |
+| 401  | `UNAUTHENTICATED`           | Missing or expired session                                                                                                                                           |
+| 403  | `EMAIL_NOT_VERIFIED`        | Verified email required for this action                                                                                                                              |
+| 403  | `NOT_OWNER`                 | Authenticated, right role, wrong owner                                                                                                                               |
+| 403  | `TEACHER_NOT_VERIFIED`      | Teacher application not approved yet                                                                                                                                 |
+| 403  | `ACCESS_DENIED`             | `access_level` not satisfied (no entitlement)                                                                                                                        |
+| 404  | `NOT_FOUND`                 | Absent, or soft-deleted, or not visible to this caller                                                                                                               |
+| 409  | `ATTEMPT_ALREADY_ACTIVE`    | An in-progress attempt exists for this test                                                                                                                          |
+| 409  | `ATTEMPT_ALREADY_SUBMITTED` | Idempotent replay returns the original result                                                                                                                        |
+| 409  | `ATTEMPT_NOT_IN_PROGRESS`   | Attempt is `submitted` — not writable. `expired`/`abandoned` are `ATTEMPT_DEADLINE_PASSED` — see the answer-write precedence table                                   |
+| 409  | `DUPLICATE_LIBRARY_URL`     | Normalised URL already in the library                                                                                                                                |
+| 409  | `SLUG_TAKEN`                | Slug already used in this locale                                                                                                                                     |
+| 410  | `ATTEMPT_DEADLINE_PASSED`   | Submitted after `deadline_at` + grace; also an answer write on an `expired`/`abandoned` attempt, or an answer write past `deadline_at` (answer writes have no grace) |
+| 422  | `MAX_ATTEMPTS_REACHED`      | `attempt_no` would exceed `max_attempts`                                                                                                                             |
+| 422  | `TEST_NOT_AVAILABLE`        | Outside `available_from`/`available_to`, or unpublished                                                                                                              |
+| 422  | `POOL_TOO_SMALL`            | `question_count` exceeds the test's question pool                                                                                                                    |
+| 422  | `MISSING_TRANSLATION`       | Publishing requires at least the `original_locale`                                                                                                                   |
+| 429  | `RATE_LIMITED`              | See `Retry-After`                                                                                                                                                    |
+| 500  | `INTERNAL_ERROR`            | Never leaks a stack trace or SQL text                                                                                                                                |
 
 ## Rate limits
 
@@ -415,16 +415,18 @@ passed; which rejection a caller gets is fixed by this precedence, checked in or
 
 | Attempt state                                    | Response                      |
 | ------------------------------------------------ | ----------------------------- |
-| `expired`                                        | `410 ATTEMPT_DEADLINE_PASSED` |
-| `submitted` or `abandoned`                       | `409 ATTEMPT_NOT_IN_PROGRESS` |
+| `expired` or `abandoned`                         | `410 ATTEMPT_DEADLINE_PASSED` |
+| `submitted`                                      | `409 ATTEMPT_NOT_IN_PROGRESS` |
 | `in_progress`, past the server-computed deadline | `410 ATTEMPT_DEADLINE_PASSED` |
 
-`expired` answers with the deadline code, not the status code, on purpose. `attempts.sweep`
-is what flips a timed-out attempt from `in_progress` to `expired`, and a student must be
-told the same thing either side of that flip — otherwise the identical situation ("my time
-ran out") returns 410 before the job ticks and 409 after, and a client that renders its
-"time is up" screen on 410 alone shows the wrong screen once the sweep lands. The sweep
-changes when the status flips, never what the student is told.
+`expired` and `abandoned` both answer with the deadline code, not the status code, on
+purpose. `attempts.sweep` is what flips a timed-out attempt to `expired`, or to `abandoned`
+when it ran past its deadline but could not be graded (`04-DATA-MODEL.md`'s definition of
+`abandoned`) — either way the student is the same timed-out student, and must be told the
+same thing whether or not the sweep has ticked yet: before the sweep runs the attempt still
+reads `in_progress` but the deadline re-check alone already returns 410; after the sweep
+runs, the status guard must return the identical 410, not 409. The sweep changes when the
+status flips, never what the student is told.
 
 The deadline is re-checked on every write from the server clock, never from a client-sent
 time. Answers may be overwritten freely until submit — the same `attemptQuestionId` upserts
