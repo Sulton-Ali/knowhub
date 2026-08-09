@@ -481,6 +481,72 @@ describe('POST /tests/{testId}/attempts (Testcontainers)', () => {
     expect(apiErrorEnvelopeSchema.parse(res.body).error.code).toBe(ErrorCode.POOL_TOO_SMALL);
   });
 
+  it('an inactive question is excluded from the sampled paper (owner ruling, 2026-08-08)', async (context) => {
+    if (!dockerAvailable || !dbClient) {
+      context.skip();
+      return;
+    }
+
+    // 3 pool questions, the last one deactivated -> exactly 2 ACTIVE questions remain.
+    // questionCount: 2 makes sampling deterministic (pool == count once inactive rows are
+    // excluded), so this is a positive proof, not a "probably excluded" one: the paper
+    // must be exactly the 2 active questions, every time.
+    const fixture = await seedAttemptStartTest(dbClient, {
+      suffix: 'inactive-excluded',
+      poolSize: 3,
+      questionCount: 2,
+      shuffleQuestions: false,
+      inactiveIndices: [2],
+    });
+    const token = await signUpVerifiedStudent();
+
+    const res = await request(app.getHttpServer())
+      .post(`/v1/tests/${fixture.testId}/attempts`)
+      .set('Authorization', `Bearer ${token}`)
+      .set('Accept-Language', 'uz')
+      .send();
+
+    expect(res.status).toBe(201);
+    const parsed = attemptStartResponseSchema.parse(res.body);
+    expect(parsed.questions).toHaveLength(2);
+
+    // The response never echoes the live questionId, only the frozen prompt — so the
+    // inactive question's identity is proven present/absent via its (unique) prompt text.
+    const returnedPrompts = parsed.questions.map((q) => q.prompt).sort();
+    expect(returnedPrompts).toEqual(
+      [fixture.questionPrompts[0]!, fixture.questionPrompts[1]!].sort(),
+    );
+    expect(returnedPrompts).not.toContain(fixture.questionPrompts[2]!);
+  });
+
+  it('422 POOL_TOO_SMALL when the ACTIVE pool falls below questionCount, even though the raw pool would be enough', async (context) => {
+    if (!dockerAvailable || !dbClient) {
+      context.skip();
+      return;
+    }
+
+    // THE POINT (owner ruling, 2026-08-08): 2 raw pool rows, 1 deactivated -> only 1
+    // ACTIVE question, short of questionCount=2. A pool-size check counting the raw row
+    // count instead of the active count would let this through and silently sample a
+    // 1-question paper instead of rejecting it.
+    const fixture = await seedAttemptStartTest(dbClient, {
+      suffix: 'inactive-poolsmall',
+      poolSize: 2,
+      questionCount: 2,
+      inactiveIndices: [1],
+    });
+    const token = await signUpVerifiedStudent();
+
+    const res = await request(app.getHttpServer())
+      .post(`/v1/tests/${fixture.testId}/attempts`)
+      .set('Authorization', `Bearer ${token}`)
+      .set('Accept-Language', 'uz')
+      .send();
+
+    expect(res.status).toBe(422);
+    expect(apiErrorEnvelopeSchema.parse(res.body).error.code).toBe(ErrorCode.POOL_TOO_SMALL);
+  });
+
   it('422 TEST_NOT_AVAILABLE before availableFrom', async (context) => {
     if (!dockerAvailable || !dbClient) {
       context.skip();

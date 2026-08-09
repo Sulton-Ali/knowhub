@@ -280,6 +280,10 @@ export type AttemptStartFixture = {
   questionIds: string[];
   /** The type cycle actually used, in the same order as `questionIds` (cycled). */
   questionTypes: QuestionType[];
+  /** The frozen `prompt` each pool question gets, same order as `questionIds` — lets a
+   * caller identify which live question ended up in (or out of) a sampled paper by its
+   * response `prompt`, since the response never echoes the live `questionId` itself. */
+  questionPrompts: string[];
   /** Sum of `OPTION_COUNT_BY_TYPE[type]` across `questionTypes` — the expected
    * `attempt_question_options` row count for an attempt sampling the WHOLE pool. */
   expectedOptionRowCount: number;
@@ -304,6 +308,10 @@ export type SeedAttemptStartTestParams = {
   originalLocale?: LocaleCode;
   /** Defaults to `[single_choice, short_answer]` (the original two-type shape). */
   questionTypeCycle?: QuestionType[];
+  /** 0-based pool positions whose `questions.is_active` is set to `false` — for the
+   * inactive-question pool-sampling exclusion (owner ruling, 2026-08-08,
+   * docs/04-DATA-MODEL.md § 6). Defaults to none. */
+  inactiveIndices?: number[];
 };
 
 export async function seedAttemptStartTest(
@@ -354,8 +362,10 @@ export async function seedAttemptStartTest(
   const testId = testRow.id;
 
   const typeCycle = params.questionTypeCycle ?? DEFAULT_QUESTION_TYPE_CYCLE;
+  const inactiveIndices = new Set(params.inactiveIndices ?? []);
   const questionIds: string[] = [];
   const questionTypes: QuestionType[] = [];
+  const questionPrompts: string[] = [];
 
   for (let i = 0; i < params.poolSize; i++) {
     const questionType = typeCycle[i % typeCycle.length]!;
@@ -363,7 +373,13 @@ export async function seedAttemptStartTest(
 
     const [question] = await client.db
       .insert(questions)
-      .values({ bankId: bank.id, authorId: teacherId, type: questionType, points: 1 })
+      .values({
+        bankId: bank.id,
+        authorId: teacherId,
+        type: questionType,
+        points: 1,
+        isActive: !inactiveIndices.has(i),
+      })
       .returning({ id: questions.id });
     if (!question) {
       throw new Error('questions insert returned no row');
@@ -371,10 +387,12 @@ export async function seedAttemptStartTest(
     const questionId = question.id;
     questionIds.push(questionId);
 
+    const prompt = `T4 savol ${params.suffix}-${i}`;
+    questionPrompts.push(prompt);
     await client.db.insert(question_translations).values({
       questionId,
       locale: originalLocale,
-      prompt: `T4 savol ${params.suffix}-${i}`,
+      prompt,
     });
 
     switch (questionType) {
@@ -473,6 +491,7 @@ export async function seedAttemptStartTest(
     categoryId: category.id,
     questionIds,
     questionTypes,
+    questionPrompts,
     expectedOptionRowCount,
     expectedAnswerKeyRowCount,
   };
