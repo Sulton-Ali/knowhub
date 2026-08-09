@@ -462,7 +462,7 @@ describe('GET /attempts/{attemptId} (Testcontainers)', () => {
   // Pinning only `submitted` above would let a later "helpful" narrowing to
   // `in_progress`-or-`submitted` slip through unnoticed. `attempt_questions.sortOrder`
   // check and the strict response schemas below both re-confirm no answer key, no
-  // `isCorrect` and no explanation leaks for these statuses either — `z.strictObject`
+  // correctness flag, and no explanation leaks for these statuses either — `z.strictObject`
   // (packages/contracts/src/attempts.ts) throws on parse if any of those show up.
   it('resume is status-agnostic: an EXPIRED attempt still resumes with 200, the identical paper, and no extra keys', async (context) => {
     if (!dockerAvailable) {
