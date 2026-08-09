@@ -35,7 +35,7 @@ import {
   type StartedInfraTestContainers,
 } from '../testing/infra-containers';
 import { IntegrationConfigModule } from '../testing/integration-config.module';
-import { seedAttemptStartTest } from './attempts-test-fixtures';
+import { OPTION_COUNT_BY_TYPE, seedAttemptStartTest } from './attempts-test-fixtures';
 
 /**
  * `POST /tests/{testId}/attempts` end to end, through the real controller/service/
@@ -487,36 +487,52 @@ describe('POST /tests/{testId}/attempts (Testcontainers)', () => {
       return;
     }
 
-    // 3 pool questions, the last one deactivated -> exactly 2 ACTIVE questions remain.
-    // questionCount: 2 makes sampling deterministic (pool == count once inactive rows are
-    // excluded), so this is a positive proof, not a "probably excluded" one: the paper
-    // must be exactly the 2 active questions, every time.
-    const fixture = await seedAttemptStartTest(dbClient, {
-      suffix: 'inactive-excluded',
-      poolSize: 3,
-      questionCount: 2,
-      shuffleQuestions: false,
-      inactiveIndices: [2],
-    });
-    const token = await signUpVerifiedStudent();
+    // 3 pool questions, the last one deactivated. Selection (which questions get sampled)
+    // is ALWAYS random when pool.length > questionCount — attempt-sampling.ts's own header
+    // says so, and `shuffleQuestions: false` below only controls display ORDER, not
+    // selection. With the is_active filter working, the pool the sampler actually sees is
+    // 2 (the active ones), so selection is trivially deterministic regardless of rng. With
+    // the filter reverted, the sampler would see all 3 and pick a genuine random 2-of-3 —
+    // which excludes the inactive question by chance roughly a third of the time even when
+    // the filter is broken, making an unpinned re-run of this test an unreliable regression
+    // check (verified: 200k simulated trials of the real algorithm land at ~33%). Math.random
+    // is pinned here (restored in `finally`) so the sampler's OWN random-selection step is
+    // deterministic for both outcomes: with the filter working, the pinned draw still lands
+    // on the 2 active questions (any draw would, since sample size == active pool size);
+    // with the filter reverted, the pinned draw is confirmed (by direct simulation of this
+    // exact rng — see the PR) to select the inactive question every time, so a regression
+    // here is red on every run, not eventually.
+    const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0);
+    try {
+      const fixture = await seedAttemptStartTest(dbClient, {
+        suffix: 'inactive-excluded',
+        poolSize: 3,
+        questionCount: 2,
+        shuffleQuestions: false,
+        inactiveIndices: [2],
+      });
+      const token = await signUpVerifiedStudent();
 
-    const res = await request(app.getHttpServer())
-      .post(`/v1/tests/${fixture.testId}/attempts`)
-      .set('Authorization', `Bearer ${token}`)
-      .set('Accept-Language', 'uz')
-      .send();
+      const res = await request(app.getHttpServer())
+        .post(`/v1/tests/${fixture.testId}/attempts`)
+        .set('Authorization', `Bearer ${token}`)
+        .set('Accept-Language', 'uz')
+        .send();
 
-    expect(res.status).toBe(201);
-    const parsed = attemptStartResponseSchema.parse(res.body);
-    expect(parsed.questions).toHaveLength(2);
+      expect(res.status).toBe(201);
+      const parsed = attemptStartResponseSchema.parse(res.body);
+      expect(parsed.questions).toHaveLength(2);
 
-    // The response never echoes the live questionId, only the frozen prompt — so the
-    // inactive question's identity is proven present/absent via its (unique) prompt text.
-    const returnedPrompts = parsed.questions.map((q) => q.prompt).sort();
-    expect(returnedPrompts).toEqual(
-      [fixture.questionPrompts[0]!, fixture.questionPrompts[1]!].sort(),
-    );
-    expect(returnedPrompts).not.toContain(fixture.questionPrompts[2]!);
+      // The response never echoes the live questionId, only the frozen prompt — so the
+      // inactive question's identity is proven present/absent via its (unique) prompt text.
+      const returnedPrompts = parsed.questions.map((q) => q.prompt).sort();
+      expect(returnedPrompts).toEqual(
+        [fixture.questionPrompts[0]!, fixture.questionPrompts[1]!].sort(),
+      );
+      expect(returnedPrompts).not.toContain(fixture.questionPrompts[2]!);
+    } finally {
+      randomSpy.mockRestore();
+    }
   });
 
   it('422 POOL_TOO_SMALL when the ACTIVE pool falls below questionCount, even though the raw pool would be enough', async (context) => {
@@ -558,6 +574,30 @@ describe('POST /tests/{testId}/attempts (Testcontainers)', () => {
       poolSize: 2,
       questionCount: 2,
       availableFrom: new Date(Date.now() + 24 * 60 * 60 * 1000),
+    });
+    const token = await signUpVerifiedStudent();
+
+    const res = await request(app.getHttpServer())
+      .post(`/v1/tests/${fixture.testId}/attempts`)
+      .set('Authorization', `Bearer ${token}`)
+      .set('Accept-Language', 'uz')
+      .send();
+
+    expect(res.status).toBe(422);
+    expect(apiErrorEnvelopeSchema.parse(res.body).error.code).toBe(ErrorCode.TEST_NOT_AVAILABLE);
+  });
+
+  it('422 TEST_NOT_AVAILABLE after availableTo (window already closed)', async (context) => {
+    if (!dockerAvailable || !dbClient) {
+      context.skip();
+      return;
+    }
+
+    const fixture = await seedAttemptStartTest(dbClient, {
+      suffix: 'window-closed',
+      poolSize: 2,
+      questionCount: 2,
+      availableTo: new Date(Date.now() - 24 * 60 * 60 * 1000),
     });
     const token = await signUpVerifiedStudent();
 
@@ -656,6 +696,24 @@ describe('POST /tests/{testId}/attempts (Testcontainers)', () => {
     expect(new Set(parsed.questions.map((q) => q.type))).toEqual(
       new Set(['single_choice', 'multi_choice', 'true_false', 'short_answer']),
     );
+
+    // THE POINT (item 6, 2026-08-09 re-review): the RESPONSE side per type, not just the
+    // DB row counts below. `attemptQuestionSchema.options` is `.optional()`, so a strict
+    // parse alone would accept a multi_choice or true_false question with no options at
+    // all — only asserting the exact length per type catches that. short_answer must OMIT
+    // the `options` key entirely (docs/05-API.md: "never an empty array standing in for
+    // it"), checked on the raw wire body, not just the parsed value.
+    for (const question of parsed.questions) {
+      if (question.type === 'short_answer') {
+        expect(question.options).toBeUndefined();
+      } else {
+        expect(question.options).toHaveLength(OPTION_COUNT_BY_TYPE[question.type]);
+      }
+    }
+    const shortAnswerRaw = res.body.questions.find(
+      (q: { type: string }) => q.type === 'short_answer',
+    );
+    expect(Object.keys(shortAnswerRaw)).not.toContain('options');
 
     // THE POINT (items B + D, 2026-08-08 re-review): every type actually froze, in the
     // right quantity — not just that the pool contained one of each. poolSize ===
