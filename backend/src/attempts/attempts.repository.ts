@@ -80,9 +80,11 @@ export type AttemptSummaryRow = {
   userId: string;
   status: AttemptStatus;
   locale: LocaleCode;
+  attemptNo: number;
   startedAt: Date;
   deadlineAt: Date | null;
   submittedAt: Date | null;
+  pointsPossible: number;
 };
 
 export type AttemptAnswerSafeRow = {
@@ -99,10 +101,11 @@ export class AttemptsRepository {
   constructor(@Inject(DRIZZLE) private readonly dbClient: DbClient) {}
 
   /**
-   * The attempt itself — status, deadline and owner — for the ownership and
-   * server-authoritative deadline checks every attempt-serving endpoint needs (ADR-007).
-   * `test_attempts` carries no secret column, so this is a plain explicit projection, no
-   * invariant to enforce.
+   * The attempt itself — status, deadline, owner, `attemptNo` and `pointsPossible` — for
+   * the ownership and server-authoritative deadline checks every attempt-serving endpoint
+   * needs (ADR-007), and for the two fields the resume response (T5) must echo back
+   * unchanged from what start returned. `test_attempts` carries no secret column, so this
+   * is a plain explicit projection, no invariant to enforce.
    */
   async findAttemptById(attemptId: string): Promise<AttemptSummaryRow | undefined> {
     const [row] = await this.dbClient.db
@@ -112,9 +115,11 @@ export class AttemptsRepository {
         userId: test_attempts.userId,
         status: test_attempts.status,
         locale: test_attempts.locale,
+        attemptNo: test_attempts.attemptNo,
         startedAt: test_attempts.startedAt,
         deadlineAt: test_attempts.deadlineAt,
         submittedAt: test_attempts.submittedAt,
+        pointsPossible: test_attempts.pointsPossible,
       })
       .from(test_attempts)
       .where(eq(test_attempts.id, attemptId));
@@ -229,6 +234,38 @@ export class AttemptsRepository {
       )
       .orderBy(asc(attempt_question_options.sortOrder));
     return rows.map((row) => row.optionId);
+  }
+
+  /**
+   * Whether `attemptQuestionId` belongs to `attemptId` at all, of ANY question type — the
+   * existence/ownership check `findAttemptQuestionOptionIds` above cannot make by itself,
+   * because it joins through `attempt_question_options` and so returns an empty result for
+   * a `short_answer` `attemptQuestionId` regardless of whether it belongs to this attempt
+   * (zero option rows either way — a legitimate short-answer question and a foreign or
+   * nonexistent id are indistinguishable through that join alone). An answer write (T5)
+   * calls this FIRST, before trusting an empty `selectedOptionIds` as "this is legitimately
+   * a short_answer question in my own paper" rather than "this attemptQuestionId belongs to
+   * someone else's attempt, or does not exist at all" — the second case would otherwise
+   * either hit the `attempt_answers.attempt_question_id` foreign key (a raw 500) or, worse,
+   * silently record an answer under my own `attemptId` for a question that never appeared
+   * on my paper (`attempt_answers` has no CHECK that `attempt_id` and `attempt_question_id`
+   * agree — docs/04-DATA-MODEL.md § 7). Selects only `id`, no secret column.
+   */
+  async attemptQuestionBelongsToAttempt(
+    attemptId: string,
+    attemptQuestionId: string,
+  ): Promise<boolean> {
+    const [row] = await this.dbClient.db
+      .select({ id: attempt_questions.id })
+      .from(attempt_questions)
+      .where(
+        and(
+          eq(attempt_questions.id, attemptQuestionId),
+          eq(attempt_questions.attemptId, attemptId),
+        ),
+      )
+      .limit(1);
+    return row !== undefined;
   }
 
   /**
