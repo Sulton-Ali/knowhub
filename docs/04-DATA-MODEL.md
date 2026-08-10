@@ -477,6 +477,23 @@ whitespace character) but `answer_norm` with SQL `trim()` inside `answerNormSql`
 bug, not something this migration introduced or fixes. Flagged for the owner as a
 follow-up; out of scope here.
 
+**Regex answer keys stay normalised — one normalisation path, not two** (owner ruling,
+2026-08-10): a `match_mode = 'regex'` key is matched against `answer_norm` exactly like
+`exact` and `contains` are (§ 7), so the pattern is compared against text that is already
+`lower(kh_unaccent(trim(...)))`. Case-insensitive matching is the entire purpose of
+`answer_norm` — a case-sensitive pattern is meaningless against it — so writing a pattern
+lowercase and unaccented costs nothing real. But `\D`, `\S`, `\W` and `\B` — the negated
+character classes — invert their meaning once the text they run against has been
+lowercased and unaccented: a class an author reasoned about against the ORIGINAL text does
+not mean the same thing against the NORMALISED text the pattern actually runs on. Ruling:
+keep exactly ONE normalisation path. A regex key must be authored lowercase and unaccented,
+and `\D`, `\S`, `\W`, `\B` must be REJECTED at authoring time, so an inverted class can
+never be saved. The only real loss is those four negated classes — never case sensitivity,
+which was never usable here in the first place. **This validation is PENDING on the
+authoring task**, the same status as the sweep rule below (§ 7) — nothing in the codebase
+today rejects `\D`/`\S`/`\W`/`\B` or checks case/accents on a regex key at authoring time;
+this is the rule that task must enforce, not an implementation of it.
+
 This table already held rows from Phase 4 authoring and XLSX import before `answer_text`
 existed, and the author's original casing is **not recoverable** for them — the only
 surviving text is `answer_norm` itself. Those rows were backfilled by copying
@@ -551,9 +568,20 @@ CREATE TABLE test_questions (            -- the pool a test samples from
   question_id uuid NOT NULL REFERENCES questions(id) ON DELETE RESTRICT,
   sort_order  int NOT NULL DEFAULT 0,
   points_override int,
-  PRIMARY KEY (test_id, question_id)
+  PRIMARY KEY (test_id, question_id),
+  CONSTRAINT points_override_positive CHECK (points_override IS NULL OR points_override > 0)
 );
 ```
+
+**`points_override_positive`** (owner ruling, 2026-08-10) mirrors `questions.points_positive`
+above: when a test overrides a pool question's points, the override must still be a
+positive integer. Zero or negative would make that question worth nothing, or subtract
+from `points_possible`, which nothing downstream — grading, `points_possible` totals, the
+partial-credit formula in § 7 — expects to see. **This constraint is PENDING** —
+`backend/src/db/schema/assessment.schema.ts` has no such CHECK today; the SQL above is the
+target shape, not the current one. Adding it — editing the Drizzle schema and running
+`pnpm drizzle-kit generate` — is T6-B's job. This is the rule T6-B must implement, not an
+implementation of it.
 
 `question_count` may be **less than** the pool size — that is the point. A 60-question
 pool sampled down to 20 means two students almost never see the same paper. The service
@@ -758,6 +786,99 @@ has shipped and proven itself, is an open question for the owner, not this migra
 one transaction at submit. Storing grading results per answer (rather than only a total)
 is what makes the post-submit review screen possible.
 
+**Multi-choice partial credit** (owner ruling, 2026-08-10):
+
+```
+pointsAwarded = floor(attempt_questions.points_possible × greatestNet / totalCorrect)
+greatestNet    = greatest(0, correctSelected − wrongSelected)
+```
+
+`correctSelected`/`wrongSelected` count the student's `selected_option_ids` against
+`attempt_question_options.is_correct` for that attempt question; `totalCorrect` is the
+number of correct options in that same frozen set; `attempt_questions.points_possible` is
+the PER-QUESTION points — not `test_attempts.points_possible`, the whole paper's total; the
+two columns share a name but not a scope, and the formula means only the former. The
+multiply happens BEFORE the divide, in that order: `points_possible × greatestNet` is exact
+integer arithmetic (both factors are small integers), and only the final division by
+`totalCorrect` floors. Evaluating the division first —
+`points_possible × (greatestNet / totalCorrect)` — is wrong even in floating point: at
+`points_possible = 90`, `totalCorrect = 10`, `greatestNet = 7`, `90 × (7/10)` rounds to
+`62.999999999999993` in double precision and floors to 62, one point low, where
+`floor(90 × 7 / 10) = 63` is exact.
+
+This is a product fact, not only an implementation detail: `points_awarded` is an integer,
+so a fractional result always rounds DOWN, never up. The true rule is: a partial credit
+shows at all only when `points_possible × greatestNet >= totalCorrect` — below that
+threshold `floor` leaves 0, whatever the individual numbers are. Because `questions.points`
+defaults to 1, the concrete consequence a teacher cares about follows directly: **at
+`points_possible = 1`, nothing partial ever shows** — `greatestNet` would have to reach
+`totalCorrect` itself, which is full marks, not partial credit. A teacher who wants partial
+credit to show must raise the question's points.
+
+Worked example, 3 correct options, question worth 1 point: all three right scores 1 (full
+marks); exactly two of the three (nothing else) scores `floor(1 × 2/3) = 0`; all three plus
+one extra wrong option also scores `floor(1 × 2/3) = 0` — the wrong pick cancels exactly one
+correct pick, no more, since both answers net `correctSelected − wrongSelected = 2`. The
+same question worth 3 points: all three right scores 3 (full marks); two of the three only
+scores `floor(3 × 2/3) = 2`; three plus one wrong ALSO scores `floor(3 × 2/3) = 2` — the same
+tie as the 1-point version, for the same reason, now visible because 3 points clears the
+threshold above. Two correct plus one wrong (nothing else) is the case that shows the
+penalty as a DISTINCT outcome rather than a tie: net `2 − 1 = 1`, so `floor(3 × 1/3) = 1` —
+neither full marks nor the same score as picking nothing extra. Rounding is deliberately
+`floor`, never round-half-up — round-half-up would give full marks to a partly wrong
+answer.
+
+`totalCorrect` is never zero at grading time only because of an authoring-time guard, not
+because this formula protects itself against it: `multi_choice` questions require at least
+one correct option — surfaced as `details.fields[].code = 'NO_CORRECT_OPTION'` under the
+`VALIDATION_FAILED` envelope (`backend/src/assessment/assessment.service.ts:264`), not a
+catalogue `ErrorCode` of its own (`05-API.md` § Errors).
+If that invariant is ever violated — a bug in that check, or a row written outside the
+service layer — grading must fail loudly on the division by zero rather than silently score
+the question; that would be a data-integrity violation, not a runtime risk to route around.
+
+**`single_choice`, `true_false` and `short_answer` are all-or-nothing** (owner ruling,
+2026-08-10): only `multi_choice` has a partial-credit formula. The other three question
+types award the FULL `attempt_questions.points_possible` when correct and `0` when not —
+each has exactly one way to be right (the one selected option matching the correct one, or
+one short-answer key matching), so there is no fractional case to compute.
+
+**`is_correct` on a partly credited answer** (owner ruling, 2026-08-10) — **scoped to
+OPTION-BASED types**: for `single_choice`, `true_false` and `multi_choice`, `is_correct` is
+true only when `selected_option_ids` exactly equals the correct set — not whenever
+`points_awarded > 0`. It feeds `questions.times_correct` and the review screen's
+`isCorrect` (`05-API.md` § Assessment — taking a test), so "correct" must not come to mean
+"half right". An answer can therefore carry `points_awarded > 0` and `is_correct = false`
+at the same time; that is by design, not a bug — worth saying here because it looks like
+one otherwise.
+
+This exact-set-match rule does not, and cannot, extend to `short_answer`: a short-answer
+answer's `selected_option_ids` is always empty by definition (§ above), and so is the
+correct set — read literally without this scope, every short answer would compare two
+empty sets and come out `is_correct = true`. For `short_answer`, `is_correct` instead comes
+from the key match below: true if any `attempt_question_answer_keys` row matched the
+student's answer, false otherwise.
+
+**A `NULL` or empty `text_answer` on a `short_answer` row scores 0 without reaching a match
+operator** (owner ruling, 2026-08-10): the answer-write shape rules (`05-API.md` §
+Assessment — taking a test) never require `textAnswer` to be non-null for `short_answer`,
+so `PUT {selectedOptionIds: [], textAnswer: null}` is a valid write and `attempt_answers`
+can hold a row with `text_answer IS NULL`. Reaching a match operator with that value is
+wrong, not merely unnecessary: `NULL = key`, `strpos(NULL, key) > 0` and `NULL ~ key` are
+all SQL `NULL`, not `false`, which would leave `is_correct` `NULL` on a fully graded
+attempt — the same value the schema uses for "not yet graded". Grading must check for an
+absent or empty `text_answer` BEFORE running `exact`/`contains`/`regex` and, when it is
+absent or empty, score `points_awarded = 0` and `is_correct = false` directly, the same
+all-or-nothing outcome as any other wrong short answer.
+
+**Unanswered questions get no `attempt_answers` row** (owner ruling, 2026-08-10): grading
+never inserts a row for a question the student never touched, even a zero-scored one.
+`answered_at` is `NOT NULL DEFAULT now()`, so inserting one at grading time would record
+the student as having answered at submit time — false — and would inflate
+`questions.times_answered` for a question nobody attempted. The review screen derives an
+empty answer for these questions from `attempt_questions LEFT JOIN attempt_answers`, not
+from a stored row.
+
 `graded_has_score` is widened from `status = 'submitted'` alone to `status IN
 ('submitted', 'expired')`: Phase 5's `attempts.sweep` job grades abandoned attempts into
 `status = 'expired'`, not `'submitted'`, and without this the database would silently
@@ -780,6 +901,238 @@ first defined and is otherwise unused; it exists for exactly this case. A sweep 
 cannot grade an attempt marks it `abandoned` and logs the failure loudly, rather than
 either leaving a lockout or writing a fabricated score. This is the rule the sweep task
 must follow, not an implementation of it.
+
+**The pass comparison** (owner ruling, 2026-08-10): `passed` is computed as
+`score_percent >= tests.pass_score_percent`, comparing the STORED, 2-decimal
+`score_percent` column — never an unrounded value computed separately in code. The number
+shown to the student and the pass/fail decision must never be able to disagree. The
+comparison is `>=`, not `>`: a student scoring exactly the pass score passes.
+
+**The `point_events` award** (owner ruling, 2026-08-10): grading inserts a `point_events`
+row only on a PASS — `source_type = 'test_attempt'`, `source_id` = the ATTEMPT id
+(`test_attempts.id`), `points = tests.points_reward`, `reason` left `NULL` (never a display
+sentence). `source_id` is the ATTEMPT, never the test — that is what makes retakes work:
+`tests.max_attempts` bounds how many attempts a student may create, but each one that
+passes has its own `source_id` and therefore its own row in the ledger, so a student who
+retakes a test and passes again earns `points_reward` again. What `idempotent_award`
+guarantees is narrower — that grading the SAME attempt a second time (a retried request, a
+sweep re-run, a resubmit) awards nothing, because that replay reuses the same `source_id`
+and collides on the same unique key. A failed attempt gets no row at all. An `expired`
+attempt that still passes awards the same reward as a `submitted` one — grading is grading
+regardless of which status triggered it, and the sweep must never be able to change the
+outcome, the same principle behind the `abandoned` ruling above.
+
+The replay guarantee rests entirely on `point_events.idempotent_award` (§ 8) — `UNIQUE
+NULLS NOT DISTINCT (user_id, source_type, source_id)` — not on any check inside the
+grading transaction itself. That means the insert must be conflict-tolerant:
+`INSERT ... ON CONFLICT ON CONSTRAINT idempotent_award DO NOTHING`. A plain `INSERT` would
+raise `23505` on a replay and ABORT the whole grading transaction, turning an idempotent
+resubmit into a failed request instead of the no-op it must be. This insert must **not**
+use the repository's existing `isUniqueViolation` helper (`assessment.repository.ts:775`)
+to catch that `23505` after the fact — that helper reads `error.code` directly and never
+matches, because Drizzle/`pg` surfaces the real Postgres error code on `error.cause.code`
+instead (the correct pattern already exists as `pgError` in
+`attempts-start.repository.ts`). `ON CONFLICT DO NOTHING` sidesteps the error happening at
+all, which is simpler than catching it and does not depend on that helper ever being fixed.
+
+**Short-answer marking runs in SQL, inside the grading transaction — never in JavaScript,
+and never as one set-based statement for every short answer in the attempt** (owner
+ruling, 2026-08-10): `exact` compares with `=`; `contains` is
+`strpos(<student answer_norm>, <key answer_norm>) > 0` — not `LIKE '%' || key || '%'`,
+because a key containing `%` or `_` would silently match far too much; `regex` matches with
+Postgres `~`. All three compare against `attempt_question_answer_keys.answer_norm`. There is
+no `attempt_answers.answer_norm` column, so the student side of the comparison is computed
+inline, in the SAME expression that builds the key's `answer_norm`:
+`lower(kh_unaccent(trim(text_answer)))` — this is the single normalisation path this
+section's title means; the student's `text_answer` is never normalised any other way. It
+shares the SQL-`trim()`-vs-JS-`.trim()` gap already flagged above (`answer_norm remains the
+ONLY column marking compares against`) as a latent Phase 4 bug — out of scope here, not
+something this ruling fixes. Three reasons the comparison itself cannot move to Node:
+`answer_norm` is `lower(kh_unaccent(trim(...)))` and `kh_unaccent` (§ 4) is a Postgres
+function with no JavaScript equivalent, so matching in JS would drift from the stored key;
+the answer key never has to enter the Node process at all, stricter than ADR-007 requires;
+and a catastrophic teacher-authored regex gets a hard statement timeout, which JS `RegExp`
+cannot provide.
+
+Each question's match runs inside its own `SAVEPOINT`, with `SET LOCAL statement_timeout =
+'250ms'` set right after entering it. That scoping is asymmetric, not automatic in both
+directions (verified against Postgres 18.4): `ROLLBACK TO SAVEPOINT` reverts a `SET LOCAL`
+change, but `RELEASE SAVEPOINT` KEEPS it. On a timeout (or any other error) the transaction
+rolls back to that question's savepoint, which DOES undo the `250ms` setting along with the
+one match attempt, scores the question 0, logs the failure loudly, and moves on to the next
+question's savepoint. On the ordinary success path, though, the savepoint is RELEASED, not
+rolled back, so the `250ms` timeout would otherwise persist into the rest of the grading
+transaction — the remaining questions' matches, the `attempt_answers` writes, the
+`test_attempts` update, the `point_events` insert — where an ordinary slow moment could then
+abort grading after the marking already succeeded. Each question's match code must
+therefore issue `SET LOCAL statement_timeout TO DEFAULT` explicitly right after `RELEASE
+SAVEPOINT`, not rely on the savepoint boundary to undo it, and not `RESET
+statement_timeout` — grading runs on a POOLED connection, and `RESET` restores whatever
+the server or role default is, which today is "no timeout" (nothing in `backend/src` or
+`infra/` sets one) but would silently strip a future pool-level `statement_timeout` from
+every connection grading touches. `SET LOCAL` stays transaction-scoped, so at COMMIT or
+ROLLBACK it reverts to whatever was in effect before the transaction began — but `TO
+DEFAULT` inside it resolves to the server or role default, not to that prior value: it
+undoes exactly the `250ms` override for the rest of this grading transaction only while no
+session-level `statement_timeout` is in play; if a connection pool ever sets one, this same
+`SET LOCAL ... TO DEFAULT` would still fall through to the server default until the
+transaction ends, not back to the pool's value. This is exactly why
+a single set-based statement scoring every short answer in the attempt at once is
+deliberately DISALLOWED: one catastrophic regex would then time out the WHOLE statement,
+not one question, leaving every short answer in the attempt unscored and the attempt
+ungradeable — which `graded_has_score` would then force the sweep to mark `abandoned` (per
+above), turning one bad key into a lost attempt instead of one wrong 0. A single bad key
+must cost that one question, never the attempt.
+
+Three sub-rules, all normative: `contains` means the STUDENT'S answer contains the KEY,
+never the reverse; multiple keys on one question are OR'd — any match marks the answer
+correct; an invalid or timed-out regex means that one key does not match, logged loudly, and
+the transaction proceeds regardless.
+
+**`score_percent`'s derivation** (owner ruling, 2026-08-10):
+
+```
+score_percent = coalesce(sum(attempt_answers.points_awarded), 0)::numeric × 100 / test_attempts.points_possible
+```
+
+Computed in SQL, inside the same grading transaction, and stored in the `numeric(5,2)`
+column. The explicit `::numeric` cast on the sum, BEFORE the multiply, is load-bearing —
+reordering the multiply ahead of the divide is NOT enough on its own, because it does not
+change the types: `sum(attempt_answers.points_awarded)` is `bigint`, `bigint × int` is
+still `bigint`, and `bigint / int` is integer division in Postgres regardless of which
+operand was multiplied first. `(17::bigint * 100) / 23::int` evaluates to `73`, not `73.91`
+(verified against Postgres 18.4) — the fractional part is destroyed by the division
+itself, before it ever reaches the `numeric(5,2)` cast on the column, so that cast has
+nothing fractional left to round. Casting the sum to `numeric` before the multiply forces
+`numeric` arithmetic through both operators, so the divide produces a real decimal value
+for the column cast to round. See the worked-value table below for the exact stored
+values this must produce.
+
+`score_percent`'s worked values, verified against Postgres 18.4 with the corrected
+expression above — **T6-D and T6-E must reproduce these exactly**, as a truth table to
+assert against in tests, not a formula to re-derive:
+
+| `sum(points_awarded)` | `points_possible` | stored `score_percent` |
+| --------------------- | ----------------- | ---------------------- |
+| 17                    | 23                | 73.91                  |
+| 17                    | 30                | 56.67                  |
+| 59                    | 99                | 59.60                  |
+| 13                    | 17                | 76.47                  |
+| 1                     | 7                 | 14.29                  |
+| 2                     | 3                 | 66.67                  |
+
+None of these divides evenly — every row exercises the rounding this formula depends on.
+The old, buggy expression (multiply-first, no `::numeric` cast) stores `73.00`, `56.00`,
+`59.00`, `76.00`, `14.00` and `66.00` for the same six rows respectively — the correct
+fractional cents are silently truncated to zero in every case. A regression in this
+formula should fail one of these six assertions, not require a fresh prose review.
+
+`coalesce(..., 0)` is not belt-and-braces here — it closes a real gap this same document
+creates two rulings above: "Unanswered questions get no `attempt_answers` row" means a
+student who starts a test and answers nothing has ZERO rows in `attempt_answers`, so
+`sum(attempt_answers.points_awarded)` over that empty set is SQL `NULL`, not `0` (verified
+against Postgres 18.4), and `NULL` propagates through the rest of the expression to a
+`NULL` `score_percent`. `graded_has_score` then refuses `status IN ('submitted','expired')`
+without a score, which would force `attempts.sweep` into the `abandoned` escape hatch and
+log a loud failure for what is really the most ordinary case there is — a student who
+opened a test and closed the tab. `coalesce` makes that attempt score an honest `0%` and
+grade `expired` normally, the way every other abandoned-but-gradeable attempt does.
+
+The rounding happens in that cast, and only because the corrected expression above
+preserves a real fractional value for it to round: `numeric(5,2)` rounds half away from
+zero, and the pass ruling above compares this already-rounded, STORED value — not an
+unrounded value kept separately in code. The rounding mode is therefore not cosmetic: it
+decides the pass/fail boundary for a student who lands near the rounding edge of
+`tests.pass_score_percent`, in both directions (both verified against Postgres 18.4):
+
+- **Rounds UP across the threshold.** `sum = 17`, `points_possible = 30` → true value
+  `56.6666…`, below a `pass_score_percent` of `56.67`. The stored `score_percent` rounds
+  UP to `56.67` — equal to the threshold, so `score_percent >= pass_score_percent` is
+  `true` and the attempt passes, even though the unrounded value never reached `56.67`.
+- **Rounds down and stays below.** `sum = 13`, `points_possible = 17` → true value
+  `76.4706…`, close to but below a `pass_score_percent` of `76.48`. The stored
+  `score_percent` rounds to `76.47` — unchanged from truncation, because the digit after
+  the hundredths place is `0`, not `>= 5`. `76.47 >= 76.48` is `false`, so the attempt
+  fails, despite landing within a hundredth of the threshold.
+
+**`score_percent` and hard rule 7** (owner ruling, 2026-08-10): hard rule 7 ("never store a
+computed percentage as truth") targets a percentage that caches data computable live at
+read time — path progress, a pass rate. `score_percent` is not that: it is the immutable
+record of a graded event, the same category as a certificate's `holder_name` (§ 8) —
+everything that produced it (`attempt_question_options.is_correct`,
+`attempt_question_answer_keys.answer_norm`, the answers the student actually gave) is
+already a frozen snapshot. The corollary is normative and is the whole point of writing
+this down: **nothing may ever recompute or overwrite `score_percent` on an existing row** —
+not a rebuild job, not a later change to the marking formula. A future "scoring rebuild"
+task must not read this column as rebuildable cache the way it reads `user_stats`; without
+this line it would silently rewrite results a student has already seen. The database
+already mandates storing it: `graded_has_score` refuses `status IN ('submitted','expired')`
+without one.
+
+**The grading write is guarded against concurrent submits, not only sequential ones**
+(owner ruling, 2026-08-10): `05-API.md`'s submit-precedence table reasons that rows for an
+already-`submitted` or already-`expired`/`abandoned` attempt exist "so grading can never run
+twice" — that holds for requests that arrive one after another, but nothing stops two
+concurrent submits on the SAME `in_progress` attempt from both passing that status check
+before either commits its status flip. The points ledger is safe regardless, via
+`idempotent_award`'s `ON CONFLICT ... DO NOTHING` (above), but nothing else stops
+`score_percent` and `status` from being written twice, which the immutability corollary
+above forbids outright. The grading transaction must therefore lock the attempt row at the
+start — `SELECT ... FROM test_attempts WHERE id = $1 FOR UPDATE` — and, the moment that
+lock is acquired, RE-CHECK the locked row's `status` BEFORE any grading write, not after.
+If that re-check finds `status` is no longer `in_progress` (the row already moved under a
+caller that committed first), the loser must abort here, having written nothing at all —
+no `attempt_answers` row, no `point_events` insert, no `test_attempts` update, no
+certificate render — and re-enter the submit-precedence table (`05-API.md`) on the status
+it actually found, not pinned to row 2: `submitted` is row 2 — re-read and return the
+WINNER's now-committed original result, `200`; `expired` or `abandoned` is row 3 — `410
+ATTEMPT_DEADLINE_PASSED`, no score in the body, never re-graded. Either way, never a `409`,
+a `500`, or a second `200` carrying the loser's own (unwritten) numbers. This is the same
+reasoning the replay guarantee already rests on, not a new case for concurrency to invent.
+
+The terminal conditional `UPDATE test_attempts SET status = ..., score_percent = ... WHERE
+id = $1 AND status = 'in_progress'` — never an unconditional `WHERE id = $1` — stays in
+place as a second, belt-and-braces guard using the SAME condition as the pre-write
+re-check above; it is not a substitute for that re-check, because by the time this
+`UPDATE` runs, a caller that skipped the re-check has already performed every write the
+re-check exists to prevent. A caller that does the pre-write re-check correctly never
+reaches a losing terminal `UPDATE` at all. This is what makes the submit-precedence
+table's reasoning true under CONCURRENT requests, not only sequential ones — the same
+category of race `one_active_attempt_per_test` (above) closes at attempt START, closed
+here at attempt END instead.
+
+This guarantee assumes READ COMMITTED — Postgres's and Drizzle's default, and the level
+this backend runs at (no `isolationLevel` override appears anywhere in `backend/src` or
+`infra/`). Under READ COMMITTED, a blocked `FOR UPDATE` re-reads the row fresh once the
+winner commits and unblocks it, so the loser's re-check sees the winner's final,
+committed status — exactly what the pre-write re-check above depends on. Under
+REPEATABLE READ or SERIALIZABLE this would instead surface as a `40001` serialization
+failure on the blocked statement, requiring a retry path this ruling does not specify; if
+the isolation level ever changes, this ruling must be revisited.
+
+`attempts.sweep` (Phase 5) is the OTHER writer of these same rows, not just "two submits":
+its `abandoned` escape hatch above is also an `in_progress →` transition, and Postgres row
+locks are caller-agnostic — this guarantee extends to a sweep-vs-submit race ONLY IF the
+sweep's grading write goes through this SAME locked, re-checked, conditionally-updated
+path (`SELECT ... FOR UPDATE`, re-check `status` before any write, terminal `UPDATE ...
+WHERE id = $1 AND status = 'in_progress'`). A sweep implementation that instead issues its
+own unconditional `UPDATE test_attempts SET status = 'expired', ... WHERE id = $1`,
+reasoning that the sweep is the only thing touching timed-out attempts, would silently
+reopen this exact race — a submit and a sweep are the most likely double-grade in
+production, since both fire near the same deadline. This is the rule `attempts.sweep`
+must follow, not an implementation of it here. The sweep's lock mode (plain `FOR UPDATE`
+versus `FOR UPDATE SKIP LOCKED` for a batch sweep that should not stall on one attempt a
+live submit already holds, the pattern `search.drain` uses above) is left to that task to
+decide.
+
+**Grading reads test config live, not from a snapshot** (owner ruling, 2026-08-10):
+`pass_score_percent`, `points_reward`, `reveal_answers` and `available_to` are read from
+the current `tests` row at grading time, not frozen onto `test_attempts` at attempt start.
+That is safe only because a published test's configuration is immutable —
+`assessment.service.ts:510`'s `assertDraftTestEditable` rejects a config edit unless
+`status = 'draft'`. If a published test's config ever becomes editable while attempts are
+in flight, these four columns must move to a snapshot on `test_attempts` taken at attempt
+start instead — otherwise a teacher could change whether a mid-exam student passes.
 
 ## 8 — Scoring, badges, certificates
 
@@ -806,6 +1159,10 @@ recomputation after a scoring-rule change, and — via `idempotent_award` — a 
 guarantee that a retried grading job cannot double-award. `UNIQUE NULLS NOT DISTINCT`
 (PostgreSQL 15+) is required here; plain `UNIQUE` treats NULLs as distinct and would let
 duplicate manual grants through.
+
+This table is the ledger's mechanics, not the rule for WHEN a test attempt writes a row
+into it. § 7's "The `point_events` award" pins that: one row per PASSING attempt,
+`source_id` = the attempt id, none on a fail.
 
 ```sql
 CREATE TABLE user_stats (            -- derived cache, safe to DROP and rebuild
