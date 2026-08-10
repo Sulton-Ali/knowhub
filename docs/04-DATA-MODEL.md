@@ -970,9 +970,13 @@ SAVEPOINT`, not rely on the savepoint boundary to undo it, and not `RESET
 statement_timeout` — grading runs on a POOLED connection, and `RESET` restores whatever
 the server or role default is, which today is "no timeout" (nothing in `backend/src` or
 `infra/` sets one) but would silently strip a future pool-level `statement_timeout` from
-every connection grading touches. `SET LOCAL` stays transaction-scoped: it undoes exactly
-the `250ms` override this grading transaction set, and nothing set outside it. This is
-exactly why
+every connection grading touches. `SET LOCAL` stays transaction-scoped, so at COMMIT or
+ROLLBACK it reverts to whatever was in effect before the transaction began — but `TO
+DEFAULT` inside it resolves to the server or role default, not to that prior value: it
+undoes exactly the `250ms` override for the rest of this grading transaction only while no
+session-level `statement_timeout` is in play; if a connection pool ever sets one, this same
+`SET LOCAL ... TO DEFAULT` would still fall through to the server default until the
+transaction ends, not back to the pool's value. This is exactly why
 a single set-based statement scoring every short answer in the attempt at once is
 deliberately DISALLOWED: one catastrophic regex would then time out the WHOLE statement,
 not one question, leaving every short answer in the attempt unscored and the attempt
@@ -1079,11 +1083,12 @@ lock is acquired, RE-CHECK the locked row's `status` BEFORE any grading write, n
 If that re-check finds `status` is no longer `in_progress` (the row already moved under a
 caller that committed first), the loser must abort here, having written nothing at all —
 no `attempt_answers` row, no `point_events` insert, no `test_attempts` update, no
-certificate render — and respond exactly as row 2 of the submit-precedence table
-(`05-API.md`) does for a sequential resubmit: re-read and return the WINNER's now-committed
-original result, `200`, never a `409`, a `500`, or a second `200` carrying the loser's own
-(unwritten) numbers. This is the same reasoning the replay guarantee already rests on, not
-a new case for concurrency to invent.
+certificate render — and re-enter the submit-precedence table (`05-API.md`) on the status
+it actually found, not pinned to row 2: `submitted` is row 2 — re-read and return the
+WINNER's now-committed original result, `200`; `expired` or `abandoned` is row 3 — `410
+ATTEMPT_DEADLINE_PASSED`, no score in the body, never re-graded. Either way, never a `409`,
+a `500`, or a second `200` carrying the loser's own (unwritten) numbers. This is the same
+reasoning the replay guarantee already rests on, not a new case for concurrency to invent.
 
 The terminal conditional `UPDATE test_attempts SET status = ..., score_percent = ... WHERE
 id = $1 AND status = 'in_progress'` — never an unconditional `WHERE id = $1` — stays in
