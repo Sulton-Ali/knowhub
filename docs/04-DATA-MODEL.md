@@ -551,9 +551,16 @@ CREATE TABLE test_questions (            -- the pool a test samples from
   question_id uuid NOT NULL REFERENCES questions(id) ON DELETE RESTRICT,
   sort_order  int NOT NULL DEFAULT 0,
   points_override int,
-  PRIMARY KEY (test_id, question_id)
+  PRIMARY KEY (test_id, question_id),
+  CONSTRAINT points_override_positive CHECK (points_override IS NULL OR points_override > 0)
 );
 ```
+
+**`points_override_positive`** (owner ruling, 2026-08-10) mirrors `questions.points_positive`
+above: when a test overrides a pool question's points, the override must still be a
+positive integer. Zero or negative would make that question worth nothing, or subtract
+from `points_possible`, which nothing downstream — grading, `points_possible` totals, the
+partial-credit formula in § 7 — expects to see.
 
 `question_count` may be **less than** the pool size — that is the point. A 60-question
 pool sampled down to 20 means two students almost never see the same paper. The service
@@ -758,6 +765,43 @@ has shipped and proven itself, is an open question for the owner, not this migra
 one transaction at submit. Storing grading results per answer (rather than only a total)
 is what makes the post-submit review screen possible.
 
+**Multi-choice partial credit** (owner ruling, 2026-08-10):
+
+```
+pointsAwarded = floor(pointsPossible × max(0, (correctSelected − wrongSelected) / totalCorrect))
+```
+
+`correctSelected`/`wrongSelected` count the student's `selected_option_ids` against
+`attempt_question_options.is_correct` for that attempt question; `totalCorrect` is the
+number of correct options in that same frozen set. This is a product fact, not only an
+implementation detail: `points_awarded` is an integer and `questions.points` defaults to
+1, so partial credit is invisible below a threshold — a question must be worth at least as
+many points as it has correct options before `floor` leaves anything above 0. A teacher who
+wants partial credit to show must raise the question's points. Worked example, 3 correct
+options: at 1 point, all three right scores 1; exactly two of the three (nothing else)
+scores `floor(1 × 2/3) = 0`; all three plus one extra wrong option also scores
+`floor(1 × 2/3) = 0` — the wrong pick cancels exactly one correct pick, no more, since both
+answers net `correctSelected − wrongSelected = 2`. The same question worth 3 points scores
+3, `floor(3 × 2/3) = 2`, and `floor(3 × 2/3) = 2` for those same three answers. Rounding is
+deliberately `floor`, never round-half-up — round-half-up would give full marks to a partly
+wrong answer.
+
+**`is_correct` on a partly credited answer** (owner ruling, 2026-08-10): `is_correct` is
+true only when `selected_option_ids` exactly equals the correct set — not whenever
+`points_awarded > 0`. It feeds `questions.times_correct` and the review screen's
+`isCorrect` (`05-API.md` § Assessment — taking a test), so "correct" must not come to mean
+"half right". An answer can therefore carry `points_awarded > 0` and `is_correct = false`
+at the same time; that is by design, not a bug — worth saying here because it looks like
+one otherwise.
+
+**Unanswered questions get no `attempt_answers` row** (owner ruling, 2026-08-10): grading
+never inserts a row for a question the student never touched, even a zero-scored one.
+`answered_at` is `NOT NULL DEFAULT now()`, so inserting one at grading time would record
+the student as having answered at submit time — false — and would inflate
+`questions.times_answered` for a question nobody attempted. The review screen derives an
+empty answer for these questions from `attempt_questions LEFT JOIN attempt_answers`, not
+from a stored row.
+
 `graded_has_score` is widened from `status = 'submitted'` alone to `status IN
 ('submitted', 'expired')`: Phase 5's `attempts.sweep` job grades abandoned attempts into
 `status = 'expired'`, not `'submitted'`, and without this the database would silently
@@ -780,6 +824,60 @@ first defined and is otherwise unused; it exists for exactly this case. A sweep 
 cannot grade an attempt marks it `abandoned` and logs the failure loudly, rather than
 either leaving a lockout or writing a fabricated score. This is the rule the sweep task
 must follow, not an implementation of it.
+
+**The pass comparison** (owner ruling, 2026-08-10): `passed` is computed as
+`score_percent >= tests.pass_score_percent`, comparing the STORED, 2-decimal
+`score_percent` column — never an unrounded value computed separately in code. The number
+shown to the student and the pass/fail decision must never be able to disagree. The
+comparison is `>=`, not `>`: a student scoring exactly the pass score passes.
+
+**The `point_events` award** (owner ruling, 2026-08-10): grading inserts a `point_events`
+row only on a PASS — `source_type = 'test_attempt'`, `points = tests.points_reward`,
+`reason` left `NULL` (never a display sentence). A failed attempt gets no row at all. An
+`expired` attempt that still passes awards the same reward as a `submitted` one — grading is
+grading regardless of which status triggered it, and the sweep must never be able to change
+the outcome, the same principle behind the `abandoned` ruling above. The replay guarantee
+against a double award rests on `point_events.idempotent_award` (§ 8), not on any check
+inside the grading transaction itself.
+
+**Short-answer marking runs in SQL, inside the grading transaction — never in JavaScript**
+(owner ruling, 2026-08-10): `exact` compares with `=`, `contains` checks that the student's
+normalised answer contains the key, `regex` matches with Postgres `~`, all against
+`attempt_question_answer_keys.answer_norm`. Each question's match is wrapped in its own
+savepoint, and `SET LOCAL statement_timeout` is set on the grading transaction. Three
+reasons this cannot move to Node: `answer_norm` is `lower(kh_unaccent(trim(...)))` and
+`kh_unaccent` (§ 4) is a Postgres function with no JavaScript equivalent, so matching in JS
+would drift from the stored key; the answer key never has to enter the Node process at
+all, stricter than ADR-007 requires; and a catastrophic teacher-authored regex gets a hard
+statement timeout, which JS `RegExp` cannot provide. Three sub-rules, all normative:
+`contains` means the STUDENT'S answer contains the KEY, never the reverse; multiple keys on
+one question are OR'd — any match marks the answer correct; an invalid or timed-out regex
+means that one key does not match — it is logged loudly and the transaction proceeds,
+because an attempt must never become ungradeable (`graded_has_score` would then force the
+sweep to mark it `abandoned`, per above).
+
+**`score_percent` and hard rule 7** (owner ruling, 2026-08-10): hard rule 7 ("never store a
+computed percentage as truth") targets a percentage that caches data computable live at
+read time — path progress, a pass rate. `score_percent` is not that: it is the immutable
+record of a graded event, the same category as a certificate's `holder_name` (§ 8) —
+everything that produced it (`attempt_question_options.is_correct`,
+`attempt_question_answer_keys.answer_norm`, the answers the student actually gave) is
+already a frozen snapshot. The corollary is normative and is the whole point of writing
+this down: **nothing may ever recompute or overwrite `score_percent` on an existing row** —
+not a rebuild job, not a later change to the marking formula. A future "scoring rebuild"
+task must not read this column as rebuildable cache the way it reads `user_stats`; without
+this line it would silently rewrite results a student has already seen. The database
+already mandates storing it: `graded_has_score` refuses `status IN ('submitted','expired')`
+without one.
+
+**Grading reads test config live, not from a snapshot** (owner ruling, 2026-08-10):
+`pass_score_percent`, `points_reward`, `reveal_answers` and `available_to` are read from
+the current `tests` row at grading time, not frozen onto `test_attempts` at attempt start.
+That is safe only because a published test's configuration is immutable —
+`assessment.service.ts:510`'s `assertDraftTestEditable` rejects a config edit unless
+`status = 'draft'`. If a published test's config ever becomes editable while attempts are
+in flight, these four columns must move to a snapshot on `test_attempts` taken at attempt
+start instead — otherwise a teacher could change whether a mid-exam student passes.
 
 ## 8 — Scoring, badges, certificates
 

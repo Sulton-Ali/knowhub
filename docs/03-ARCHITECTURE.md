@@ -136,7 +136,10 @@ The four invariants this flow exists to guarantee:
    controller — filtered in the repository query, so no future endpoint can accidentally
    leak them.
 2. **Server-authoritative time.** `deadline_at` is written at start and never trusted
-   from the client. A submit past `deadline_at + 10s` grace is scored as expired.
+   from the client. A submit past `deadline_at + 10s` grace grades the attempt into
+   `status = 'expired'` in the same request and responds `410 ATTEMPT_DEADLINE_PASSED`
+   with no score in the body (owner ruling, 2026-08-10 — `04-DATA-MODEL.md` § 7,
+   `05-API.md` § Assessment — taking a test).
 3. **Frozen question set.** Sampling and shuffling happen once, at start, and are
    snapshotted into `attempt_questions` and `attempt_question_options` — the latter carries
    the option display order (its own `sort_order`); `attempt_questions.option_order` is

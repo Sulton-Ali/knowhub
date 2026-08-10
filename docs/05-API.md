@@ -445,6 +445,9 @@ entry per offending rule:
 - `single_choice` / `true_false`: `selectedOptionIds` has at most one entry.
 - `selectedOptionIds` may not contain a duplicate id.
 - `textAnswer` must be `null` for every type except `short_answer`.
+- `textAnswer` is at most 2000 characters when present; over-length is `400
+VALIDATION_FAILED` at this same shape-validation step, before any normalisation or
+  matching (owner ruling, 2026-08-10).
 - `short_answer` must have an empty `selectedOptionIds` — it freezes no options.
 - every remaining id in `selectedOptionIds` must be one of the frozen options for THIS
   `attemptQuestionId` (not a different question, not a different attempt).
@@ -497,6 +500,16 @@ transaction, writes `point_events`, enqueues certificate rendering if earned.
 `review` is the **only** place correct answers and explanations are ever returned, and
 only after `status != 'in_progress'`. If `reveal_answers = 'never'`, `correctAnswer` and
 `explanation` are omitted here too and the response carries scores alone.
+
+**A submit received past `deadline_at` + 10s grace** (owner ruling, 2026-08-10): the
+request grades the attempt into `status = 'expired'` in the same transaction, then
+responds `410 ATTEMPT_DEADLINE_PASSED` with no score in the body — not the `200` shape
+above. The student keeps credit for every question answered before the deadline
+(`04-DATA-MODEL.md` § 7: an expired attempt is graded, not zeroed); `graded_has_score`
+holds immediately, because the score is written in the same request that flips the status;
+and leaving the attempt `in_progress` for the sweep to grade later would let
+`one_active_attempt_per_test` lock the student out of the test until the sweep next ticks.
+Grading itself runs exactly as any other submit — only the HTTP response differs.
 
 Replaying the same `Idempotency-Key`, or submitting an already-submitted attempt, returns
 the original `200` body — not `409`. Repeat submits are a network reality, not an error.
