@@ -537,12 +537,13 @@ an attempt currently `in_progress` past its deadline; row 5 is the only row that
 still on time. Every other row already has a result to return, or already has none to
 compute.
 
-Row 4's condition is silent on an untimed test, where `deadline_at IS NULL`: `now() >
-NULL + interval '10s'` evaluates to SQL `NULL`, which is not `TRUE`, so row 4 never matches
-and control falls through to row 5 — the same NULL-comparison fallthrough the answer-write
-path already relies on explicitly (`attempts-answers.service.ts:98`). This is deliberate;
-do not add an explicit `deadline_at IS NULL` check to row 4, it would only reintroduce a
-branch the SQL already resolves correctly.
+Row 4 does not apply to an untimed test, where `deadline_at IS NULL`; such a submit falls
+through to row 5 and is graded normally. The deadline comparison runs in application code,
+not in SQL, so an explicit `deadlineAt !== null` guard is REQUIRED before the comparison:
+in JavaScript `now > null` is `true` (`null` coerces to `0`), so an unguarded comparison
+would treat every untimed attempt as past its deadline. `attempts-answers.service.ts:98`
+already guards this way — `if (attempt.deadlineAt !== null && now > attempt.deadlineAt)`
+— and row 4's implementation must mirror it.
 
 Row 4's grading runs identically to row 5's — only the HTTP status and whether the body
 carries a score differ (`04-DATA-MODEL.md` § 7: an expired attempt is graded, not zeroed).
