@@ -147,29 +147,29 @@ Validation failures list every offending field at once, not just the first:
 
 ### Error code catalogue
 
-| HTTP | Code                        | Meaning                                                                                                                                                              |
-| ---- | --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 400  | `VALIDATION_FAILED`         | Body/query failed the Zod schema                                                                                                                                     |
-| 400  | `INVALID_RICH_TEXT`         | ProseMirror JSON contains a disallowed node/mark (ADR-005)                                                                                                           |
-| 400  | `INVALID_VIDEO_URL`         | Not a recognised YouTube/Vimeo URL                                                                                                                                   |
-| 401  | `UNAUTHENTICATED`           | Missing or expired session                                                                                                                                           |
-| 403  | `EMAIL_NOT_VERIFIED`        | Verified email required for this action                                                                                                                              |
-| 403  | `NOT_OWNER`                 | Authenticated, right role, wrong owner — not attempts, which are `404 NOT_FOUND` instead, see the carve-out under § Authorization                                    |
-| 403  | `TEACHER_NOT_VERIFIED`      | Teacher application not approved yet                                                                                                                                 |
-| 403  | `ACCESS_DENIED`             | `access_level` not satisfied (no entitlement)                                                                                                                        |
-| 404  | `NOT_FOUND`                 | Absent, or soft-deleted, or not visible to this caller                                                                                                               |
-| 409  | `ATTEMPT_ALREADY_ACTIVE`    | An in-progress attempt exists for this test                                                                                                                          |
-| 409  | `ATTEMPT_ALREADY_SUBMITTED` | Idempotent replay returns the original result                                                                                                                        |
-| 409  | `ATTEMPT_NOT_IN_PROGRESS`   | Attempt is `submitted` — not writable. `expired`/`abandoned` are `ATTEMPT_DEADLINE_PASSED` — see the answer-write precedence table                                   |
-| 409  | `DUPLICATE_LIBRARY_URL`     | Normalised URL already in the library                                                                                                                                |
-| 409  | `SLUG_TAKEN`                | Slug already used in this locale                                                                                                                                     |
-| 410  | `ATTEMPT_DEADLINE_PASSED`   | Submitted after `deadline_at` + grace; also an answer write on an `expired`/`abandoned` attempt, or an answer write past `deadline_at` (answer writes have no grace) |
-| 422  | `MAX_ATTEMPTS_REACHED`      | `attempt_no` would exceed `max_attempts`                                                                                                                             |
-| 422  | `TEST_NOT_AVAILABLE`        | Outside `available_from`/`available_to`, or unpublished                                                                                                              |
-| 422  | `POOL_TOO_SMALL`            | `question_count` exceeds the test's question pool                                                                                                                    |
-| 422  | `MISSING_TRANSLATION`       | Publishing requires at least the `original_locale`                                                                                                                   |
-| 429  | `RATE_LIMITED`              | See `Retry-After`                                                                                                                                                    |
-| 500  | `INTERNAL_ERROR`            | Never leaks a stack trace or SQL text                                                                                                                                |
+| HTTP | Code                        | Meaning                                                                                                                                                                                                                                                                           |
+| ---- | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 400  | `VALIDATION_FAILED`         | Body/query failed the Zod schema                                                                                                                                                                                                                                                  |
+| 400  | `INVALID_RICH_TEXT`         | ProseMirror JSON contains a disallowed node/mark (ADR-005)                                                                                                                                                                                                                        |
+| 400  | `INVALID_VIDEO_URL`         | Not a recognised YouTube/Vimeo URL                                                                                                                                                                                                                                                |
+| 401  | `UNAUTHENTICATED`           | Missing or expired session                                                                                                                                                                                                                                                        |
+| 403  | `EMAIL_NOT_VERIFIED`        | Verified email required for this action                                                                                                                                                                                                                                           |
+| 403  | `NOT_OWNER`                 | Authenticated, right role, wrong owner — not attempts, which are `404 NOT_FOUND` instead, see the carve-out under § Authorization                                                                                                                                                 |
+| 403  | `TEACHER_NOT_VERIFIED`      | Teacher application not approved yet                                                                                                                                                                                                                                              |
+| 403  | `ACCESS_DENIED`             | `access_level` not satisfied (no entitlement)                                                                                                                                                                                                                                     |
+| 404  | `NOT_FOUND`                 | Absent, or soft-deleted, or not visible to this caller                                                                                                                                                                                                                            |
+| 409  | `ATTEMPT_ALREADY_ACTIVE`    | An in-progress attempt exists for this test                                                                                                                                                                                                                                       |
+| 409  | `ATTEMPT_ALREADY_SUBMITTED` | **RESERVED** — defined in the enum, i18n and error map but not thrown by any endpoint today. A submit replay on an already-`submitted` attempt returns `200` with the original result instead, no error at all — see § Assessment — taking a test, submit precedence table, row 2 |
+| 409  | `ATTEMPT_NOT_IN_PROGRESS`   | Attempt is `submitted` — not writable. `expired`/`abandoned` are `ATTEMPT_DEADLINE_PASSED` — see the answer-write precedence table                                                                                                                                                |
+| 409  | `DUPLICATE_LIBRARY_URL`     | Normalised URL already in the library                                                                                                                                                                                                                                             |
+| 409  | `SLUG_TAKEN`                | Slug already used in this locale                                                                                                                                                                                                                                                  |
+| 410  | `ATTEMPT_DEADLINE_PASSED`   | Submitted after `deadline_at` + grace; also an answer write on an `expired`/`abandoned` attempt, or an answer write past `deadline_at` (answer writes have no grace)                                                                                                              |
+| 422  | `MAX_ATTEMPTS_REACHED`      | `attempt_no` would exceed `max_attempts`                                                                                                                                                                                                                                          |
+| 422  | `TEST_NOT_AVAILABLE`        | Outside `available_from`/`available_to`, or unpublished                                                                                                                                                                                                                           |
+| 422  | `POOL_TOO_SMALL`            | `question_count` exceeds the test's question pool                                                                                                                                                                                                                                 |
+| 422  | `MISSING_TRANSLATION`       | Publishing requires at least the `original_locale`                                                                                                                                                                                                                                |
+| 429  | `RATE_LIMITED`              | See `Retry-After`                                                                                                                                                                                                                                                                 |
+| 500  | `INTERNAL_ERROR`            | Never leaks a stack trace or SQL text                                                                                                                                                                                                                                             |
 
 ## Rate limits
 
@@ -471,7 +471,8 @@ refusing the read. A later task must not narrow this to `in_progress` only, or "
 extend it with review data — either would need its own decision, not a silent side effect.
 
 **`POST /attempts/{attemptId}/submit`** — requires `Idempotency-Key`. Grades in one
-transaction, writes `point_events`, enqueues certificate rendering if earned.
+transaction, writes `point_events` only on a PASS (`04-DATA-MODEL.md` § 7, "The
+`point_events` award"), enqueues certificate rendering if earned.
 
 `200`:
 
@@ -527,9 +528,21 @@ already-`submitted` or already-`expired`/`abandoned` attempt is short-circuited 
 already-graded attempt would fall into row 4 and grade it a second time — overwriting
 `score_percent` on an existing row, which that corollary forbids outright, and re-inserting
 into `point_events`, endangering the guarantee that a replayed submit awards points exactly
-once (`04-DATA-MODEL.md` § 7 / § 8). Row 4 is the only row that grades an attempt currently
-`in_progress` past its deadline; row 5 is the only row that grades one still on time. Every
-other row already has a result to return, or already has none to compute.
+once (`04-DATA-MODEL.md` § 7 / § 8). That reasoning holds for SEQUENTIAL requests; two
+submits that arrive concurrently on the same `in_progress` attempt both reach row 4/5
+before either commits — see `04-DATA-MODEL.md` § 7, "The grading write is guarded against
+concurrent submits, not only sequential ones", for the row-locking and conditional-update
+guard that makes rows 2 and 3 hold under concurrency too. Row 4 is the only row that grades
+an attempt currently `in_progress` past its deadline; row 5 is the only row that grades one
+still on time. Every other row already has a result to return, or already has none to
+compute.
+
+Row 4's condition is silent on an untimed test, where `deadline_at IS NULL`: `now() >
+NULL + interval '10s'` evaluates to SQL `NULL`, which is not `TRUE`, so row 4 never matches
+and control falls through to row 5 — the same NULL-comparison fallthrough the answer-write
+path already relies on explicitly (`attempts-answers.service.ts:98`). This is deliberate;
+do not add an explicit `deadline_at IS NULL` check to row 4, it would only reintroduce a
+branch the SQL already resolves correctly.
 
 Row 4's grading runs identically to row 5's — only the HTTP status and whether the body
 carries a score differ (`04-DATA-MODEL.md` § 7: an expired attempt is graded, not zeroed).
