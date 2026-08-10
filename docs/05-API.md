@@ -445,9 +445,12 @@ entry per offending rule:
 - `single_choice` / `true_false`: `selectedOptionIds` has at most one entry.
 - `selectedOptionIds` may not contain a duplicate id.
 - `textAnswer` must be `null` for every type except `short_answer`.
-- `textAnswer` is at most 2000 characters when present; over-length is `400
-VALIDATION_FAILED` at this same shape-validation step, before any normalisation or
-  matching (owner ruling, 2026-08-10).
+- `textAnswer` is at most 2000 characters when present; over-length is
+  `400 VALIDATION_FAILED` at this same shape-validation step, before any normalisation or
+  matching (owner ruling, 2026-08-10). **PENDING** — `packages/contracts/src/attempts.ts`'s
+  `putAnswerRequestSchema.textAnswer` has no `.max()` today, so this bound does not exist in
+  code yet. Adding it is T6-C's job; this is the rule T6-C must implement, not an
+  implementation of it.
 - `short_answer` must have an empty `selectedOptionIds` — it freezes no options.
 - every remaining id in `selectedOptionIds` must be one of the frozen options for THIS
   `attemptQuestionId` (not a different question, not a different attempt).
@@ -499,20 +502,46 @@ transaction, writes `point_events`, enqueues certificate rendering if earned.
 
 `review` is the **only** place correct answers and explanations are ever returned, and
 only after `status != 'in_progress'`. If `reveal_answers = 'never'`, `correctAnswer` and
-`explanation` are omitted here too and the response carries scores alone.
+`explanation` are omitted here too and the response carries scores alone. `pointsEarned` is
+always `0` when `passed` is `false` — no `point_events` row, no points
+(`04-DATA-MODEL.md` § 7, "The `point_events` award"). `packages/contracts/src/attempts.ts`
+makes the field required, so a controller must send `0` explicitly rather than omit it.
 
-**A submit received past `deadline_at` + 10s grace** (owner ruling, 2026-08-10): the
-request grades the attempt into `status = 'expired'` in the same transaction, then
-responds `410 ATTEMPT_DEADLINE_PASSED` with no score in the body — not the `200` shape
-above. The student keeps credit for every question answered before the deadline
-(`04-DATA-MODEL.md` § 7: an expired attempt is graded, not zeroed); `graded_has_score`
-holds immediately, because the score is written in the same request that flips the status;
-and leaving the attempt `in_progress` for the sweep to grade later would let
-`one_active_attempt_per_test` lock the student out of the test until the sweep next ticks.
-Grading itself runs exactly as any other submit — only the HTTP response differs.
+Submit checks the SAME attempt against exactly this precedence, in order — no row below
+re-grades an attempt another row already graded:
 
-Replaying the same `Idempotency-Key`, or submitting an already-submitted attempt, returns
-the original `200` body — not `409`. Repeat submits are a network reality, not an error.
+| Attempt state                                  | Response                                                                  |
+| ---------------------------------------------- | ------------------------------------------------------------------------- |
+| not the caller's attempt                       | `404 NOT_FOUND`                                                           |
+| `submitted`                                    | the ORIGINAL result, `200` — never re-graded                              |
+| `expired` or `abandoned`                       | `410 ATTEMPT_DEADLINE_PASSED`, no score in the body, never re-graded      |
+| `in_progress`, now > `deadline_at` + 10s grace | grade into `expired`, `410 ATTEMPT_DEADLINE_PASSED`, no score in the body |
+| `in_progress`, otherwise                       | grade into `submitted`, `200` with the result shape above                 |
+
+Row 1 is the same existence-opacity carve-out as the answer-write table above (§
+Authorization, owner ruling 2026-08-09). Rows 2 and 3 exist specifically **so grading can
+never run twice on one attempt** — this follows directly from the `score_percent`
+immutability corollary (`04-DATA-MODEL.md` § 7), not from a new decision here: an
+already-`submitted` or already-`expired`/`abandoned` attempt is short-circuited BEFORE row
+4's late-submit grading path is ever reached. Without row 2, a late retry of an
+already-graded attempt would fall into row 4 and grade it a second time — overwriting
+`score_percent` on an existing row, which that corollary forbids outright, and re-inserting
+into `point_events`, endangering the guarantee that a replayed submit awards points exactly
+once (`04-DATA-MODEL.md` § 7 / § 8). Row 4 is the only row that grades an attempt currently
+`in_progress` past its deadline; row 5 is the only row that grades one still on time. Every
+other row already has a result to return, or already has none to compute.
+
+Row 4's grading runs identically to row 5's — only the HTTP status and whether the body
+carries a score differ (`04-DATA-MODEL.md` § 7: an expired attempt is graded, not zeroed).
+Leaving the attempt `in_progress` for the sweep to grade later instead of taking row 4 here
+would let `one_active_attempt_per_test` lock the student out of the test until the sweep
+next ticks — grading it inline avoids that.
+
+Replaying the same `Idempotency-Key` on a still-`in_progress` attempt lands on row 5 twice
+and returns the identical `200` body both times; once the attempt has actually moved to
+`submitted`, row 2 covers the same replay instead. Repeat submits are a network reality,
+not an error, either way. Whether row 4's `410` path also persists an `Idempotency-Key`
+record is left to the submit task to decide — deferred here, not ruled on.
 
 ### Scoring and gamification
 
