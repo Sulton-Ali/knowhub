@@ -965,8 +965,14 @@ rolled back, so the `250ms` timeout would otherwise persist into the rest of the
 transaction — the remaining questions' matches, the `attempt_answers` writes, the
 `test_attempts` update, the `point_events` insert — where an ordinary slow moment could then
 abort grading after the marking already succeeded. Each question's match code must
-therefore issue `RESET statement_timeout` explicitly right after `RELEASE SAVEPOINT`, not
-rely on the savepoint boundary to undo it. This is exactly why
+therefore issue `SET LOCAL statement_timeout TO DEFAULT` explicitly right after `RELEASE
+SAVEPOINT`, not rely on the savepoint boundary to undo it, and not `RESET
+statement_timeout` — grading runs on a POOLED connection, and `RESET` restores whatever
+the server or role default is, which today is "no timeout" (nothing in `backend/src` or
+`infra/` sets one) but would silently strip a future pool-level `statement_timeout` from
+every connection grading touches. `SET LOCAL` stays transaction-scoped: it undoes exactly
+the `250ms` override this grading transaction set, and nothing set outside it. This is
+exactly why
 a single set-based statement scoring every short answer in the attempt at once is
 deliberately DISALLOWED: one catastrophic regex would then time out the WHOLE statement,
 not one question, leaving every short answer in the attempt unscored and the attempt
@@ -982,18 +988,40 @@ the transaction proceeds regardless.
 **`score_percent`'s derivation** (owner ruling, 2026-08-10):
 
 ```
-score_percent = coalesce(sum(attempt_answers.points_awarded), 0) × 100 / test_attempts.points_possible
+score_percent = coalesce(sum(attempt_answers.points_awarded), 0)::numeric × 100 / test_attempts.points_possible
 ```
 
 Computed in SQL, inside the same grading transaction, and stored in the `numeric(5,2)`
-column. The multiply happens BEFORE the divide, the SAME defect class as the partial-credit
-formula above and fixed the same way: `sum(attempt_answers.points_awarded)` is `bigint` and
-`test_attempts.points_possible` is `int`, so `bigint / int` is integer division in
-Postgres — dividing first truncates the whole result to 0 for every non-perfect score
-(`sum = 17`, `points_possible = 20` → `17 / 20 = 0`, then `0 × 100 = 0`), where
-`(17 × 100) / 20 = 85` is exact (verified against Postgres 18.4). `numeric(5,2)`'s cast still
-rounds the final value half away from zero; multiplying first changes what gets rounded,
-never whether rounding happens.
+column. The explicit `::numeric` cast on the sum, BEFORE the multiply, is load-bearing —
+reordering the multiply ahead of the divide is NOT enough on its own, because it does not
+change the types: `sum(attempt_answers.points_awarded)` is `bigint`, `bigint × int` is
+still `bigint`, and `bigint / int` is integer division in Postgres regardless of which
+operand was multiplied first. `(17::bigint * 100) / 23::int` evaluates to `73`, not `73.91`
+(verified against Postgres 18.4) — the fractional part is destroyed by the division
+itself, before it ever reaches the `numeric(5,2)` cast on the column, so that cast has
+nothing fractional left to round. Casting the sum to `numeric` before the multiply forces
+`numeric` arithmetic through both operators, so the divide produces a real decimal value
+for the column cast to round. See the worked-value table below for the exact stored
+values this must produce.
+
+`score_percent`'s worked values, verified against Postgres 18.4 with the corrected
+expression above — **T6-D and T6-E must reproduce these exactly**, as a truth table to
+assert against in tests, not a formula to re-derive:
+
+| `sum(points_awarded)` | `points_possible` | stored `score_percent` |
+| --------------------- | ----------------- | ---------------------- |
+| 17                    | 23                | 73.91                  |
+| 17                    | 30                | 56.67                  |
+| 59                    | 99                | 59.60                  |
+| 13                    | 17                | 76.47                  |
+| 1                     | 7                 | 14.29                  |
+| 2                     | 3                 | 66.67                  |
+
+None of these divides evenly — every row exercises the rounding this formula depends on.
+The old, buggy expression (multiply-first, no `::numeric` cast) stores `73.00`, `56.00`,
+`59.00`, `76.00`, `14.00` and `66.00` for the same six rows respectively — the correct
+fractional cents are silently truncated to zero in every case. A regression in this
+formula should fail one of these six assertions, not require a fresh prose review.
 
 `coalesce(..., 0)` is not belt-and-braces here — it closes a real gap this same document
 creates two rulings above: "Unanswered questions get no `attempt_answers` row" means a
@@ -1006,11 +1034,22 @@ log a loud failure for what is really the most ordinary case there is — a stud
 opened a test and closed the tab. `coalesce` makes that attempt score an honest `0%` and
 grade `expired` normally, the way every other abandoned-but-gradeable attempt does.
 
-The rounding happens in that cast: `numeric(5,2)` rounds half away from zero, and
-the pass ruling above compares this already-rounded, STORED value — not an unrounded value
-kept separately in code. The rounding mode is therefore not cosmetic: it is what decides
-the pass/fail boundary for a student who lands exactly on the rounding edge of
-`tests.pass_score_percent`.
+The rounding happens in that cast, and only because the corrected expression above
+preserves a real fractional value for it to round: `numeric(5,2)` rounds half away from
+zero, and the pass ruling above compares this already-rounded, STORED value — not an
+unrounded value kept separately in code. The rounding mode is therefore not cosmetic: it
+decides the pass/fail boundary for a student who lands near the rounding edge of
+`tests.pass_score_percent`, in both directions (both verified against Postgres 18.4):
+
+- **Rounds UP across the threshold.** `sum = 17`, `points_possible = 30` → true value
+  `56.6666…`, below a `pass_score_percent` of `56.67`. The stored `score_percent` rounds
+  UP to `56.67` — equal to the threshold, so `score_percent >= pass_score_percent` is
+  `true` and the attempt passes, even though the unrounded value never reached `56.67`.
+- **Rounds down and stays below.** `sum = 13`, `points_possible = 17` → true value
+  `76.4706…`, close to but below a `pass_score_percent` of `76.48`. The stored
+  `score_percent` rounds to `76.47` — unchanged from truncation, because the digit after
+  the hundredths place is `0`, not `>= 5`. `76.47 >= 76.48` is `false`, so the attempt
+  fails, despite landing within a hundredth of the threshold.
 
 **`score_percent` and hard rule 7** (owner ruling, 2026-08-10): hard rule 7 ("never store a
 computed percentage as truth") targets a percentage that caches data computable live at
@@ -1035,14 +1074,51 @@ before either commits its status flip. The points ledger is safe regardless, via
 `idempotent_award`'s `ON CONFLICT ... DO NOTHING` (above), but nothing else stops
 `score_percent` and `status` from being written twice, which the immutability corollary
 above forbids outright. The grading transaction must therefore lock the attempt row at the
-start — `SELECT ... FROM test_attempts WHERE id = $1 FOR UPDATE` — and its terminal status
-flip must be conditional on the status it is leaving, `UPDATE test_attempts SET status =
-..., score_percent = ... WHERE id = $1 AND status = 'in_progress'`, never an unconditional
-`WHERE id = $1`. The loser of a race then updates zero rows and must grade nothing — no
-`attempt_answers` write, no `point_events` insert, no certificate render. This is what makes
-the submit-precedence table's reasoning true under CONCURRENT requests, not only sequential
-ones — the same category of race `one_active_attempt_per_test` (above) closes at attempt
-START, closed here at attempt END instead.
+start — `SELECT ... FROM test_attempts WHERE id = $1 FOR UPDATE` — and, the moment that
+lock is acquired, RE-CHECK the locked row's `status` BEFORE any grading write, not after.
+If that re-check finds `status` is no longer `in_progress` (the row already moved under a
+caller that committed first), the loser must abort here, having written nothing at all —
+no `attempt_answers` row, no `point_events` insert, no `test_attempts` update, no
+certificate render — and respond exactly as row 2 of the submit-precedence table
+(`05-API.md`) does for a sequential resubmit: re-read and return the WINNER's now-committed
+original result, `200`, never a `409`, a `500`, or a second `200` carrying the loser's own
+(unwritten) numbers. This is the same reasoning the replay guarantee already rests on, not
+a new case for concurrency to invent.
+
+The terminal conditional `UPDATE test_attempts SET status = ..., score_percent = ... WHERE
+id = $1 AND status = 'in_progress'` — never an unconditional `WHERE id = $1` — stays in
+place as a second, belt-and-braces guard using the SAME condition as the pre-write
+re-check above; it is not a substitute for that re-check, because by the time this
+`UPDATE` runs, a caller that skipped the re-check has already performed every write the
+re-check exists to prevent. A caller that does the pre-write re-check correctly never
+reaches a losing terminal `UPDATE` at all. This is what makes the submit-precedence
+table's reasoning true under CONCURRENT requests, not only sequential ones — the same
+category of race `one_active_attempt_per_test` (above) closes at attempt START, closed
+here at attempt END instead.
+
+This guarantee assumes READ COMMITTED — Postgres's and Drizzle's default, and the level
+this backend runs at (no `isolationLevel` override appears anywhere in `backend/src` or
+`infra/`). Under READ COMMITTED, a blocked `FOR UPDATE` re-reads the row fresh once the
+winner commits and unblocks it, so the loser's re-check sees the winner's final,
+committed status — exactly what the pre-write re-check above depends on. Under
+REPEATABLE READ or SERIALIZABLE this would instead surface as a `40001` serialization
+failure on the blocked statement, requiring a retry path this ruling does not specify; if
+the isolation level ever changes, this ruling must be revisited.
+
+`attempts.sweep` (Phase 5) is the OTHER writer of these same rows, not just "two submits":
+its `abandoned` escape hatch above is also an `in_progress →` transition, and Postgres row
+locks are caller-agnostic — this guarantee extends to a sweep-vs-submit race ONLY IF the
+sweep's grading write goes through this SAME locked, re-checked, conditionally-updated
+path (`SELECT ... FOR UPDATE`, re-check `status` before any write, terminal `UPDATE ...
+WHERE id = $1 AND status = 'in_progress'`). A sweep implementation that instead issues its
+own unconditional `UPDATE test_attempts SET status = 'expired', ... WHERE id = $1`,
+reasoning that the sweep is the only thing touching timed-out attempts, would silently
+reopen this exact race — a submit and a sweep are the most likely double-grade in
+production, since both fire near the same deadline. This is the rule `attempts.sweep`
+must follow, not an implementation of it here. The sweep's lock mode (plain `FOR UPDATE`
+versus `FOR UPDATE SKIP LOCKED` for a batch sweep that should not stall on one attempt a
+live submit already holds, the pattern `search.drain` uses above) is left to that task to
+decide.
 
 **Grading reads test config live, not from a snapshot** (owner ruling, 2026-08-10):
 `pass_score_percent`, `points_reward`, `reveal_answers` and `available_to` are read from
