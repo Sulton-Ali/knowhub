@@ -197,5 +197,11 @@ export const test_questions = pgTable(
     sortOrder: integer('sort_order').notNull().default(0),
     pointsOverride: integer('points_override'),
   },
-  (table) => [primaryKey({ columns: [table.testId, table.questionId] })],
+  (table) => [
+    primaryKey({ columns: [table.testId, table.questionId] }),
+    check(
+      'points_override_positive',
+      sql`${table.pointsOverride} IS NULL OR ${table.pointsOverride} > 0`,
+    ),
+  ],
 );

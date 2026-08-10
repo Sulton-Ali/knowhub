@@ -1,0 +1,1 @@
+ALTER TABLE "test_questions" ADD CONSTRAINT "points_override_positive" CHECK ("test_questions"."points_override" IS NULL OR "test_questions"."points_override" > 0);
