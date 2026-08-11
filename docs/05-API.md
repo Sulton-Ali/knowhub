@@ -161,6 +161,7 @@ Validation failures list every offending field at once, not just the first:
 | 409  | `ATTEMPT_ALREADY_ACTIVE`    | An in-progress attempt exists for this test                                                                                                                                                                                                                                       |
 | 409  | `ATTEMPT_ALREADY_SUBMITTED` | **RESERVED** — defined in the enum, i18n and error map but not thrown by any endpoint today. A submit replay on an already-`submitted` attempt returns `200` with the original result instead, no error at all — see § Assessment — taking a test, submit precedence table, row 2 |
 | 409  | `ATTEMPT_NOT_IN_PROGRESS`   | Attempt is `submitted` — not writable. `expired`/`abandoned` are `ATTEMPT_DEADLINE_PASSED` — see the answer-write precedence table                                                                                                                                                |
+| 409  | `ATTEMPT_NOT_GRADED`        | **PENDING** — review requested for an attempt with no result (`in_progress`, or `abandoned`). See § Assessment — taking a test, `GET /attempts/{id}/review`                                                                                                                       |
 | 409  | `DUPLICATE_LIBRARY_URL`     | Normalised URL already in the library                                                                                                                                                                                                                                             |
 | 409  | `SLUG_TAKEN`                | Slug already used in this locale                                                                                                                                                                                                                                                  |
 | 410  | `ATTEMPT_DEADLINE_PASSED`   | Submitted after `deadline_at` + grace; also an answer write on an `expired`/`abandoned` attempt, or an answer write past `deadline_at` (answer writes have no grace)                                                                                                              |
@@ -474,6 +475,9 @@ shape as start, plus the answers already recorded, and re-derives remaining time
 response shape carries no grading result regardless, so there is nothing to protect by
 refusing the read. A later task must not narrow this to `in_progress` only, or "helpfully"
 extend it with review data — either would need its own decision, not a silent side effect.
+That decision has since been taken, and it went the other way: review data lives on its own
+endpoint, `GET /attempts/{attemptId}/review` below (owner ruling, 2026-08-11). Resume stays
+exactly as described here.
 
 **`POST /attempts/{attemptId}/submit`** — requires `Idempotency-Key`. Grades in one
 transaction, writes `point_events` only on a PASS (`04-DATA-MODEL.md` § 7, "The
@@ -506,9 +510,11 @@ transaction, writes `point_events` only on a PASS (`04-DATA-MODEL.md` § 7, "The
 }
 ```
 
-`review` is the **only** place correct answers and explanations are ever returned, and
-only after `status != 'in_progress'`. If `reveal_answers = 'never'`, `correctAnswer` and
-`explanation` are omitted here too and the response carries scores alone. `pointsEarned` is
+This `review` array and `GET /attempts/{attemptId}/review` are the **only** two places
+correct answers and explanations are ever returned, and both only once the attempt is
+graded. Both apply the identical reveal gate — see § The reveal gate below, which is
+normative for this array too: a `correctAnswer`/`explanation` that gate withholds is
+omitted here, and the response carries scores alone. `pointsEarned` is
 always `0` when `passed` is `false` — no `point_events` row, no points
 (`04-DATA-MODEL.md` § 7, "The `point_events` award"). `packages/contracts/src/attempts.ts`
 makes the field required, so a controller must send `0` explicitly rather than omit it.
@@ -561,6 +567,105 @@ and returns the identical `200` body both times; once the attempt has actually m
 `submitted`, row 2 covers the same replay instead. Repeat submits are a network reality,
 not an error, either way. Whether row 4's `410` path also persists an `Idempotency-Key`
 record is left to the submit task to decide — deferred here, not ruled on.
+
+**`GET /attempts/{attemptId}/review`** — the per-question review of a GRADED attempt. Auth:
+the owning student. **PENDING** — this endpoint is specified here and does not exist in code
+yet; the `ATTEMPT_NOT_GRADED` code below is likewise not in the `ErrorCode` enum yet. Both
+land with the task that implements this.
+
+It exists because `POST .../submit` was the only source of review data, and a student who
+runs out of time can never reach it: the sweep grades their attempt into `expired`, and a
+submit on an `expired` attempt is `410`, permanently (submit precedence table, row 3). Their
+attempt carries a real score — `graded_has_score` requires one (`04-DATA-MODEL.md` § 7) —
+and before this endpoint there was no way for them to ever see what they got wrong. Phase 5's
+**Done when** bar requires a per-question review, so that gap blocked the phase for every
+timed-out student (owner ruling, 2026-08-11).
+
+`200` — the same per-entry shape as submit's `review` array, and nothing else from submit's
+body:
+
+```json
+{
+  "attemptId": "0192…",
+  "status": "expired",
+  "scorePercent": 85.0,
+  "pointsAwarded": 17,
+  "pointsPossible": 20,
+  "passed": true,
+  "review": [
+    {
+      "attemptQuestionId": "0192…",
+      "prompt": "…",
+      "yourAnswer": ["0192…"],
+      "correctAnswer": ["0192…"],
+      "isCorrect": true,
+      "pointsAwarded": 1,
+      "explanation": "…"
+    }
+  ]
+}
+```
+
+It deliberately does NOT carry `pointsEarned`, `certificateCode` or `newBadges`. Those
+describe what submit AWARDED at grading time — a one-time event — not what the attempt
+scored. Repeating them on a re-readable endpoint invites a client to treat a second read as
+a second award. Points, certificates and badges are read from `/me/points`,
+`/me/certificates` and `/me/badges`.
+
+Questions the student never answered appear in `review` with an empty `yourAnswer` and
+`pointsAwarded: 0`, derived from `attempt_questions LEFT JOIN attempt_answers` — grading
+writes no row for them (`04-DATA-MODEL.md` § 7, "Unanswered questions get no
+`attempt_answers` row"), so the join, not a stored row, is what makes them visible.
+
+Precedence, in order:
+
+| Attempt state            | Response                                                     |
+| ------------------------ | ------------------------------------------------------------ |
+| not the caller's attempt | `404 NOT_FOUND` — same rule as every other attempts endpoint |
+| `in_progress`            | `409 ATTEMPT_NOT_GRADED`                                     |
+| `abandoned`              | `409 ATTEMPT_NOT_GRADED`                                     |
+| `submitted` or `expired` | `200` with the shape above                                   |
+
+Ownership is checked FIRST and answers `404`, never `403`, so the API cannot confirm that an
+attempt id exists to someone who does not own it (owner ruling, 2026-08-09 — § Errors).
+`abandoned` shares `in_progress`'s code because it means the same thing to a student: no
+result. It is the sweep's escape hatch for an attempt it could not grade, and
+`graded_has_score` does not constrain it, so its `score_percent` may be `NULL`
+(`04-DATA-MODEL.md` § 7) — there is nothing to review.
+
+This endpoint reads `attempt_question_options.is_correct`,
+`attempt_question_answer_keys.answer_text` and `question_translations.explanation`. That is
+allowed **only** because it is unreachable for an `in_progress` attempt, which the
+precedence table above enforces before any such read is issued. `AGENTS.md` hard rule 3
+forbids these columns in anything serving an in-progress attempt — the status check is what
+makes this endpoint not that, so the check must come before the read, not alongside it.
+Note it reads `answer_text`, the human-readable key, never `answer_norm`, which is a marking
+key and unreadable as prose (`04-DATA-MODEL.md` § 6).
+
+#### The reveal gate
+
+Normative for both `POST .../submit`'s `review` array and `GET .../review`. `tests.reveal_answers`
+is an `answer_reveal` enum with three values, and all three are honoured (owner ruling,
+2026-08-11 — `after_test_closes` had never been ruled on before):
+
+| `reveal_answers`    | `correctAnswer` and `explanation` are included when…      |
+| ------------------- | --------------------------------------------------------- |
+| `after_submit`      | always, once the attempt is graded                        |
+| `after_test_closes` | `tests.available_to IS NOT NULL AND now() > available_to` |
+| `never`             | never                                                     |
+
+The gate covers `correctAnswer` and `explanation` only. `isCorrect`, `pointsAwarded`,
+`scorePercent` and `passed` are the student's own result, not the answer key, and are
+returned under all three settings — including `never`.
+
+**`after_test_closes` with `available_to IS NULL` never reveals.** `available_to` is
+nullable, so a test can be set to reveal "after it closes" and then given no closing date; a
+test that never closes never reveals, and the outcome is identical to `never`. The
+alternative — treating a missing end date as "already closed" — would reveal immediately and
+hand a teacher who explicitly chose `after_test_closes` the exact opposite of the setting
+they picked, which is the worse failure of the two: it leaks an answer key early, and it
+does so silently. Anything gated on `available_to` compares against server time, never a
+client-supplied one (`AGENTS.md` hard rule 4).
 
 ### Scoring and gamification
 
