@@ -447,10 +447,11 @@ entry per offending rule:
 - `textAnswer` must be `null` for every type except `short_answer`.
 - `textAnswer` is at most 2000 characters when present; over-length is
   `400 VALIDATION_FAILED` at this same shape-validation step, before any normalisation or
-  matching (owner ruling, 2026-08-10). **PENDING** — `packages/contracts/src/attempts.ts`'s
-  `putAnswerRequestSchema.textAnswer` has no `.max()` today, so this bound does not exist in
-  code yet. Adding it is T6-C's job; this is the rule T6-C must implement, not an
-  implementation of it.
+  matching (owner ruling, 2026-08-10). **This bound is implemented**:
+  `packages/contracts/src/attempts.ts` bounds `putAnswerRequestSchema.textAnswer` with
+  `.max(TEXT_ANSWER_MAX_LENGTH)` (T6-C), so the controller's `safeParse` rejects it and
+  reports `{ path: 'textAnswer', code: 'TOO_BIG' }`. The bound is inclusive — exactly 2000
+  is accepted.
 - `short_answer` must have an empty `selectedOptionIds` — it freezes no options.
 - every remaining id in `selectedOptionIds` must be one of the frozen options for THIS
   `attemptQuestionId` (not a different question, not a different attempt).
