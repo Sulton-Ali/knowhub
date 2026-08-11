@@ -110,13 +110,18 @@ fi
 #     Never serves a response; the only legitimate caller is the attempt-start service
 #     (T4), which copies the values into the WRITE path above and discards them.
 #   - A PURE GRADING OUTPUT file (T6-D's `attempt-marking.ts` / `attempts-marking.service.ts`
-#     and their direct unit tests) is deliberately NOT in this list, even though it computes
-#     and returns a `pointsAwarded`/`isCorrect` result: those files have NO database access
-#     at all, so a plain allow-list entry here would blind this grep over exactly the file a
-#     future leak would be written in — the standing rule an owner review already caught
-#     once, on T4. They instead use the separate, self-revoking `pure_no_db_access_allowlist`
-#     mechanism below, which re-checks its own premise (no DB access) on every run instead of
-#     trusting it forever.
+#     and their direct unit tests) is deliberately NOT in this list, even though it trips the
+#     grep on `isCorrect`/`is_correct` — the PUBLIC post-grading output field and English
+#     prose about it, not a secret answer-key read. A plain file-level allow-list entry here
+#     would blind this grep over `answer_norm`/`answer_text` too, for the whole file — the
+#     standing rule an owner review already caught once, on T4. A first attempt at fixing
+#     that (an allow-list keyed on "no database access", detected by import/pattern matching)
+#     was proven evadable by two reviewers via the query builder, the Drizzle relational
+#     `.query.<table>` API and an injected sibling repository. It was replaced with the
+#     TOKEN-scoped `correctness_token_scoped_allowlist` mechanism below, which exempts only
+#     `isCorrect`/`is_correct` in these files — `answer_norm`/`answerNorm`/`answer_text`/
+#     `answerText`, the actual answer-key payload, stay fully live over the same files, so
+#     there is no DB-access detection to evade in the first place.
 # It does NOT qualify just because it is inconvenient to fix; a read path that could
 # ever serve an in-progress attempt must never be added here. Concretely:
 # `backend/src/attempts/attempts.repository.ts` (attempt-safe reads used by start,
@@ -166,69 +171,53 @@ secret_column_allowlist=(
   "backend/src/attempts/attempts-grading.integration.test.ts" # asserts the grading-key extraction and the missing-snapshot hard error above
 )
 
-# --- Pure, no-DB-access exemption (self-revoking) -------------------------------
-# T6-D, owner ruling 2026-08-11: `attempt-marking.ts` / `attempts-marking.service.ts` (and
-# their direct unit tests) trip secret_column_pattern below only on prose in doc comments
-# and on `isCorrect`, a PUBLIC post-grading output field — not a read of any secret column.
-# They have NO database access at all. A plain secret_column_allowlist entry was rejected
-# for them: allow-listing an attempts file permanently blinds this grep over exactly the
-# file a leak would later be written in, which an owner review already caught once, on T4
-# (see the "PURE GRADING OUTPUT" bullet above). Instead, a file below is exempt from
-# secret_column_pattern ONLY for as long as it demonstrably has no database access — this
-# check re-verifies that premise on every run, rather than trusting it forever. If a file
-# here ever gains DB access, this FAILS the gate loudly, naming the file: it must either
-# lose that access again or be argued onto secret_column_allowlist instead, with owner
-# review, same as any other file that reads a real secret column.
+# --- Token-scoped exemption for the public correctness field -------------------
+# T6-D, owner ruling 2026-08-11 (revised after review): `attempt-marking.ts` /
+# `attempts-marking.service.ts` (and their direct unit tests) trip secret_column_pattern
+# below only on `isCorrect` (the PUBLIC post-grading output field) and, in a few doc
+# comments / test descriptions, on `is_correct` used as plain English prose about that same
+# concept (e.g. "`is_correct` is an exact-set match…") — never on an actual read of
+# `answer_norm`/`answerNorm`/`answer_text`/`answerText`, which do not appear anywhere in
+# these four files (verified: `grep -noE` over all six tokens finds only `is_correct` and
+# `isCorrect`). A plain secret_column_allowlist (file-level) entry was rejected for them: it
+# would blind this grep over the answer-key tokens too, for the whole file, which an owner
+# review already caught once, on T4 (see the "PURE GRADING OUTPUT" bullet above).
 #
-# "Database access" is detected the way this codebase actually reaches Postgres — verified
-# against `attempts-grading.repository.ts`, `attempts-start.repository.ts` and
-# `attempts-snapshot-write.repository.ts`, which all inject a `DbClient` via
-# `@Inject(DRIZZLE)` and build queries with value imports from `drizzle-orm` and
-# `../db/schema/*`: a VALUE import (not `import type`) of `drizzle-orm` or of anything
-# under a `db/client`, `db/db.constants` or `db/schema` path, the `@Inject(DRIZZLE)`
-# decorator itself, or a call to `.execute(` (raw SQL via the pooled pg driver, the pattern
-# `attempts-short-answer-marking.repository.ts` and `taxonomy.repository.ts` both use).
-# `import type { DbExecutor } from '../audit/audit.repository'` — the type
-# `attempts-marking.service.ts` threads through to its DB-touching callers without ever
-# touching the database itself — is deliberately excluded by stripping `import type` lines
-# before matching; a file that only carries that type through untouched stays pure.
-pure_no_db_access_allowlist=(
-  "backend/src/attempts/attempt-marking.ts" # GRADING OUTPUT (T6-D): pure option-based marking formula (docs/04-DATA-MODEL.md § 7) — no DB access
+# A first fix tried instead exempted the file entirely while it had "no database access",
+# detected by import/pattern matching. Two independent reviewers proved that detection
+# evadable — with working synthetic files — via the Drizzle query builder
+# (`.select(`/`.insert(`/`.update(`/`.delete(`), the relational API (`.query.<table>.find…`,
+# which needs no import at all because `Db` binds it already), and an injected sibling
+# repository (this file's own architecture, see `AttemptsShortAnswerMarkingRepository`
+# above). Any of those leaves a file exempt while it silently reads a secret column.
+#
+# The fix below removes the need to detect DB access at all: the exemption is scoped to the
+# TWO correctness tokens (`isCorrect`, `is_correct`), not the file, and not the whole
+# `secret_column_pattern`. A hit on `answer_norm`, `answerNorm`, `answer_text` or
+# `answerText` in one of these four files is NEVER exempt — those are the actual answer-key
+# payload, do not legitimately appear here today, and stay live as the tripwire for any
+# future secret-column read, however it gets read (query builder, relational API, injected
+# repository, or anything else).
+correctness_token_scoped_allowlist=(
+  "backend/src/attempts/attempt-marking.ts" # GRADING OUTPUT (T6-D): returns the public isCorrect field (docs/04-DATA-MODEL.md § 7)
   "backend/src/attempts/attempt-marking.test.ts" # direct unit test of the pure computation above
-  "backend/src/attempts/attempts-marking.service.ts" # GRADING OUTPUT (T6-D): dispatches to the pure formula above and to the short-answer repository, threading its executor param through untouched
+  "backend/src/attempts/attempts-marking.service.ts" # GRADING OUTPUT (T6-D): dispatches to the pure formula above and returns isCorrect
   "backend/src/attempts/attempts-marking.service.test.ts" # unit tests for the dispatch above, with a stubbed short-answer repository
 )
 
-pure_db_access_pattern='from[[:space:]]+['\''"]drizzle-orm['\''"]|/db/(client|db\.constants|schema)|@Inject\(DRIZZLE\)|\.execute\('
-pure_db_access_violations=()
-for f in "${pure_no_db_access_allowlist[@]}"; do
-  [ -f "$f" ] || continue
-  if grep -vE '^\s*import type\b' "$f" | grep -qE "$pure_db_access_pattern"; then
-    pure_db_access_violations+=("$f")
-    echo "guards: ${f} is on pure_no_db_access_allowlist but now has database access." >&2
-    echo "guards: that list only exempts a file from the secret-column grep while it has" >&2
-    echo "guards: NO database access at all (scripts/guards.sh § Pure, no-DB-access" >&2
-    echo "guards: exemption). It must either lose that access again, or be argued onto" >&2
-    echo "guards: secret_column_allowlist instead, with owner review." >&2
-    fail=1
-  fi
-done
-
-# True only while the file is BOTH on pure_no_db_access_allowlist AND still passed the
-# purity check above this run — a file that just failed that check must not also be
-# silently exempted from the secret-column grep below.
-is_pure_and_db_access_free() {
+is_correctness_token_scoped() {
   local target="$1"
-  local candidate violated
-  for candidate in "${pure_no_db_access_allowlist[@]}"; do
-    [ "$candidate" = "$target" ] || continue
-    for violated in "${pure_db_access_violations[@]}"; do
-      [ "$violated" = "$target" ] && return 1
-    done
-    return 0
+  local candidate
+  for candidate in "${correctness_token_scoped_allowlist[@]}"; do
+    [ "$candidate" = "$target" ] && return 0
   done
   return 1
 }
+
+# The actual answer-key secret tokens — never `is_correct`/`isCorrect` — used below to
+# confirm a hit line on a token-scoped file is genuinely only the public correctness field,
+# not a real answer-key reference riding on the same line.
+answer_key_secret_pattern='answer_norm|answerNorm|answer_text|answerText'
 
 # --- Correctness-critical tests must not be skipped or exclusive ---------------
 # docs/06-ROADMAP.md Phase 5 — answer-secrecy and deadline-enforcement.
@@ -260,7 +249,7 @@ done
 secret_column_pattern='is_correct|isCorrect|answer_norm|answerNorm|answer_text|answerText'
 for dir in backend/src/attempts backend/src/assessment; do
   [ -d "$dir" ] || continue
-  while IFS=: read -r hit_file hit_line _hit_rest; do
+  while IFS=: read -r hit_file hit_line hit_content; do
     [ -n "$hit_file" ] || continue
     allowed=0
     for entry in "${secret_column_allowlist[@]}"; do
@@ -269,7 +258,8 @@ for dir in backend/src/attempts backend/src/assessment; do
         break
       fi
     done
-    if [ "$allowed" -eq 0 ] && is_pure_and_db_access_free "$hit_file"; then
+    if [ "$allowed" -eq 0 ] && is_correctness_token_scoped "$hit_file" \
+      && ! printf '%s' "$hit_content" | grep -qE "$answer_key_secret_pattern"; then
       allowed=1
     fi
     if [ "$allowed" -eq 0 ]; then
@@ -277,7 +267,7 @@ for dir in backend/src/attempts backend/src/assessment; do
       echo "guards: forbidden by ADR-007 (answer secrecy) — this must not be read by anything that" >&2
       echo "guards: can serve an in-progress attempt. Add ${hit_file} to secret_column_allowlist at" >&2
       echo "guards: the top of scripts/guards.sh only if it is on the authoring/import write path, or" >&2
-      echo "guards: to pure_no_db_access_allowlist only if it makes no database call at all." >&2
+      echo "guards: to correctness_token_scoped_allowlist only if the hit is the public isCorrect field." >&2
       fail=1
     fi
   done < <(grep -rnE "$secret_column_pattern" "$dir" 2>/dev/null || true)
