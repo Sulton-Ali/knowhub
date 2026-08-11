@@ -14,6 +14,9 @@ import { questionTypeSchema } from './assessment.js';
  * that may grow additive fields under `/v1`).
  */
 
+/** Upper bound on a `short_answer` submission, in characters (docs/05-API.md § Answer upsert). */
+export const TEXT_ANSWER_MAX_LENGTH = 2000;
+
 export const ATTEMPT_STATUSES = ['in_progress', 'submitted', 'expired', 'abandoned'] as const;
 export const attemptStatusSchema = z.enum(ATTEMPT_STATUSES);
 export type AttemptStatus = z.infer<typeof attemptStatusSchema>;
@@ -73,10 +76,17 @@ export type AttemptResumeResponse = z.infer<typeof attemptResumeResponseSchema>;
 
 // ——— Answer upsert ———
 
-/** `PUT /attempts/{attemptId}/answers/{attemptQuestionId}` — `204` on success. */
+/**
+ * `PUT /attempts/{attemptId}/answers/{attemptQuestionId}` — `204` on success.
+ *
+ * `textAnswer` is bounded at 2000 characters (owner ruling, 2026-08-10 —
+ * `docs/05-API.md` § Answer upsert). The bound belongs here, on the request schema, so
+ * over-length is a `400 VALIDATION_FAILED` at the controller's `safeParse` — before any
+ * normalisation, any short-answer key matching and any database read.
+ */
 export const putAnswerRequestSchema = z.strictObject({
   selectedOptionIds: z.array(z.uuid()),
-  textAnswer: z.string().nullable(),
+  textAnswer: z.string().max(TEXT_ANSWER_MAX_LENGTH).nullable(),
 });
 export type PutAnswerRequest = z.infer<typeof putAnswerRequestSchema>;
 

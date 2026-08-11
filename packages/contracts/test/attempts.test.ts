@@ -6,6 +6,7 @@ import {
   attemptSubmitResponseSchema,
   putAnswerRequestSchema,
   testAnalyticsResponseSchema,
+  TEXT_ANSWER_MAX_LENGTH,
 } from '../src/index.js';
 
 const attemptId = '01927e1a-0000-7000-8000-000000000010';
@@ -173,6 +174,38 @@ describe('putAnswerRequestSchema', () => {
       attemptQuestionId,
     });
     expect(parsed.success).toBe(false);
+  });
+
+  // docs/05-API.md § Answer upsert — `textAnswer` is at most 2000 characters. The bound is
+  // inclusive, so 2000 passes and 2001 fails; both edges are pinned so a later `<` / `<=`
+  // slip cannot pass silently.
+  it('accepts a textAnswer of exactly TEXT_ANSWER_MAX_LENGTH characters', () => {
+    const parsed = putAnswerRequestSchema.safeParse({
+      selectedOptionIds: [],
+      textAnswer: 'a'.repeat(TEXT_ANSWER_MAX_LENGTH),
+    });
+    expect(parsed.success).toBe(true);
+  });
+
+  it('rejects a textAnswer one character over the bound', () => {
+    const parsed = putAnswerRequestSchema.safeParse({
+      selectedOptionIds: [],
+      textAnswer: 'a'.repeat(TEXT_ANSWER_MAX_LENGTH + 1),
+    });
+    expect(parsed.success).toBe(false);
+    expect(parsed.error?.issues[0]?.path).toEqual(['textAnswer']);
+  });
+
+  it('applies the bound to the documented 2000, not some other number', () => {
+    expect(TEXT_ANSWER_MAX_LENGTH).toBe(2000);
+  });
+
+  it('still accepts a null textAnswer at any length rule — null is not a string', () => {
+    const parsed = putAnswerRequestSchema.safeParse({
+      selectedOptionIds: [optionId],
+      textAnswer: null,
+    });
+    expect(parsed.success).toBe(true);
   });
 });
 

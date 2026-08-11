@@ -13,6 +13,7 @@ import {
   apiErrorEnvelopeSchema,
   attemptStartResponseSchema,
   validationFailedDetailsSchema,
+  TEXT_ANSWER_MAX_LENGTH,
   type QuestionType,
 } from '@knowhub/contracts';
 
@@ -570,6 +571,50 @@ describe('PUT /attempts/{attemptId}/answers/{attemptQuestionId} (Testcontainers)
       { path: 'textAnswer', code: 'INVALID_FOR_TYPE' },
     ]);
     expect(await countAnswerRows(q0.attemptQuestionId)).toBe(0);
+  });
+
+  // docs/05-API.md § Answer upsert — `textAnswer` is at most 2000 characters, rejected at
+  // the shape step "before any normalisation or matching". Sent to a short_answer
+  // question, where the value WOULD otherwise be normalised and matched against the
+  // frozen answer key: the 400 therefore proves the bound runs ahead of that path, and
+  // the absent answer row proves nothing was written on the way.
+  it('400 VALIDATION_FAILED: a textAnswer over the 2000-character bound is rejected before normalisation, writing no row', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+    const a = await startAttempt('shape-textanswer-too-long');
+
+    const res = await putAnswer(a.token, a.attemptId, a.shortAnswerAttemptQuestionId, {
+      selectedOptionIds: [],
+      textAnswer: 'a'.repeat(TEXT_ANSWER_MAX_LENGTH + 1),
+    });
+
+    expect(res.status).toBe(400);
+    const body = apiErrorEnvelopeSchema.parse(res.body);
+    expect(body.error.code).toBe(ErrorCode.VALIDATION_FAILED);
+    expect(validationFailedDetailsSchema.parse(body.error.details).fields).toEqual([
+      { path: 'textAnswer', code: 'TOO_BIG' },
+    ]);
+    expect(await countAnswerRows(a.shortAnswerAttemptQuestionId)).toBe(0);
+  });
+
+  // The inclusive edge, end to end: exactly 2000 is a normal answer and is stored. Pinned
+  // opposite the case above so an off-by-one in either direction fails a test.
+  it('204: a textAnswer of exactly 2000 characters is accepted and stored', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+    const a = await startAttempt('shape-textanswer-at-bound');
+
+    const res = await putAnswer(a.token, a.attemptId, a.shortAnswerAttemptQuestionId, {
+      selectedOptionIds: [],
+      textAnswer: 'a'.repeat(TEXT_ANSWER_MAX_LENGTH),
+    });
+
+    expect(res.status).toBe(204);
+    expect(await countAnswerRows(a.shortAnswerAttemptQuestionId)).toBe(1);
   });
 
   it('400 VALIDATION_FAILED: a non-empty selectedOptionIds on short_answer is rejected BY RULE, even with a syntactically valid option id', async (context) => {

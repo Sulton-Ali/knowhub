@@ -249,6 +249,7 @@ export {
 } from './assessment.js';
 export {
   ATTEMPT_STATUSES,
+  TEXT_ANSWER_MAX_LENGTH,
   attemptStatusSchema,
   attemptQuestionOptionSchema,
   attemptQuestionSchema,
