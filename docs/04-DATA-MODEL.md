@@ -983,7 +983,15 @@ directions (verified against Postgres 18.4): `ROLLBACK TO SAVEPOINT` reverts a `
 change, but `RELEASE SAVEPOINT` KEEPS it. On a timeout (or any other error) the transaction
 rolls back to that key's savepoint, which DOES undo the `250ms` setting along with the one
 match attempt, counts that ONE key as no match, logs the failure loudly, and moves on to
-the next key's savepoint — and, once the keys run out, to the next question's. On the
+the next key's savepoint — and, once the keys run out, to the next question's. That
+`ROLLBACK TO SAVEPOINT` must be followed immediately by a `RELEASE SAVEPOINT` of the same
+name. Normative: **exactly one live savepoint per KEY — released on success, rolled back
+to and then released on failure.** Postgres drops a savepoint on `RELEASE` only, never on
+`ROLLBACK TO`, and every key reuses the same savepoint name, so omitting that `RELEASE`
+leaves the failed key's savepoint still defined and the next key's `SAVEPOINT` SHADOWS it
+instead of reusing the slot: a question with N failed keys accumulates N live savepoints,
+and a later `RELEASE`/`ROLLBACK TO` by that name only ever reaches the innermost shadow
+(verified against Postgres 18.4). On the
 ordinary success path, though, the savepoint is RELEASED, not
 rolled back, so the `250ms` timeout would otherwise persist into the rest of the grading
 transaction — the remaining questions' matches, the `attempt_answers` writes, the
