@@ -164,6 +164,7 @@ export const tests = pgTable(
       'cert_needs_template',
       sql`${table.grantsCertificate} = false OR ${table.certificateTemplateId} IS NOT NULL`,
     ),
+    check('question_count_positive', sql`${table.questionCount} > 0`),
   ],
 );
 

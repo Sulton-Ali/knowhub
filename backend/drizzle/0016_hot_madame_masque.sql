@@ -1,0 +1,1 @@
+ALTER TABLE "tests" ADD CONSTRAINT "question_count_positive" CHECK ("tests"."question_count" > 0);
