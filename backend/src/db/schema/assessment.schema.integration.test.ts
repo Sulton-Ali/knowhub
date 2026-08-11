@@ -8,7 +8,7 @@ import { closeDbClient, createDbClient, type DbClient } from '../client';
 import { seedDatabase } from '../seed';
 import { auth_user } from './auth.schema';
 import { test_translations } from './assessment.schema';
-import { question_banks, questions, test_questions } from './index';
+import { question_banks, questions, test_questions, tests } from './index';
 import { categories } from './taxonomy.schema';
 import {
   isContainerRuntimeAvailable,
@@ -194,5 +194,123 @@ describe('test_questions.points_override_positive CHECK (Testcontainers)', () =>
       .returning({ pointsOverride: test_questions.pointsOverride });
 
     expect(row).toEqual({ pointsOverride: 5 });
+  });
+});
+
+/**
+ * See docs/04-DATA-MODEL.md § 6 — Assessment, `question_count_positive` (owner ruling,
+ * 2026-08-11).
+ *
+ * A test with `question_count = 0` would freeze an empty paper at attempt start, driving
+ * `test_attempts.points_possible` to 0 and dividing by zero in the grading transaction's
+ * `score_percent` formula. Zod validates this today; the database did not. Mirrors
+ * `test_questions.points_override_positive` exactly: a strictly positive integer, nothing
+ * else — `question_count` has no NULL case (it is `NOT NULL`, unlike `points_override`).
+ */
+describe('tests.question_count_positive CHECK (Testcontainers)', () => {
+  let infra: StartedInfraTestContainers | undefined;
+  let dockerAvailable = false;
+  let client: DbClient | undefined;
+  let teacherId: string;
+  let categoryId: string;
+
+  async function insertTest(questionCount: number) {
+    if (!client) {
+      throw new Error('client not initialised');
+    }
+    return client.db
+      .insert(tests)
+      .values({
+        authorId: teacherId,
+        categoryId,
+        originalLocale: 'uz',
+        questionCount,
+      })
+      .returning({ id: tests.id });
+  }
+
+  beforeAll(async () => {
+    dockerAvailable = await isContainerRuntimeAvailable();
+    if (!dockerAvailable) {
+      return;
+    }
+
+    infra = await startInfraTestContainers();
+    client = createDbClient(infra.env.DATABASE_URL);
+    await migrate(client.db, { migrationsFolder: MIGRATIONS_FOLDER });
+    await seedDatabase(client);
+
+    const [category] = await client.db.select({ id: categories.id }).from(categories).limit(1);
+    if (!category) {
+      throw new Error('seed category missing');
+    }
+    categoryId = category.id;
+
+    const [teacher] = await client.db
+      .insert(auth_user)
+      .values({
+        id: 'assessment-schema-test-teacher-2',
+        name: 'assessment-schema-test-teacher-2',
+        email: 'assessment-schema-test-teacher-2@example.com',
+      })
+      .returning({ id: auth_user.id });
+    if (!teacher) {
+      throw new Error('failed to insert test auth_user');
+    }
+    teacherId = teacher.id;
+  }, 180_000);
+
+  afterAll(async () => {
+    if (client) {
+      await closeDbClient(client);
+    }
+    await infra?.stop();
+  });
+
+  it('rejects question_count = 0', async (context) => {
+    if (!dockerAvailable || !client) {
+      context.skip();
+      return;
+    }
+
+    let caught: unknown;
+    try {
+      await insertTest(0);
+    } catch (error) {
+      caught = error;
+    }
+
+    const pgError = pgErrorOf(caught);
+    expect(pgError?.code).toBe('23514');
+    expect(pgError?.constraint).toBe('question_count_positive');
+  });
+
+  it('rejects question_count = -1', async (context) => {
+    if (!dockerAvailable || !client) {
+      context.skip();
+      return;
+    }
+
+    let caught: unknown;
+    try {
+      await insertTest(-1);
+    } catch (error) {
+      caught = error;
+    }
+
+    const pgError = pgErrorOf(caught);
+    expect(pgError?.code).toBe('23514');
+    expect(pgError?.constraint).toBe('question_count_positive');
+  });
+
+  it('accepts a positive question_count', async (context) => {
+    if (!dockerAvailable || !client) {
+      context.skip();
+      return;
+    }
+
+    const [row] = await insertTest(20);
+
+    expect(row).toBeDefined();
   });
 });

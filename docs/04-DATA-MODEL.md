@@ -549,7 +549,8 @@ CREATE TABLE tests (
                                     OR available_to > available_from),
   CONSTRAINT cert_needs_template CHECK (
     grants_certificate = false OR certificate_template_id IS NOT NULL
-  )
+  ),
+  CONSTRAINT question_count_positive CHECK (question_count > 0)
 );
 
 CREATE TABLE test_translations (
@@ -580,6 +581,18 @@ from `points_possible`, which nothing downstream — grading, `points_possible` 
 partial-credit formula in § 7 — expects to see. **This constraint is implemented**: it is
 in `backend/src/db/schema/assessment.schema.ts`, added by migration
 `0015_redundant_captain_america` (T6-B). The SQL above matches the migration.
+
+**`question_count_positive`** (owner ruling, 2026-08-11): `question_count` must be a
+strictly positive integer. A test with `question_count = 0` freezes an empty paper at
+attempt start — `test_attempts.points_possible` lands at 0, and the grading transaction's
+`score_percent` division (§ 7) then divides by zero. Zod validates this at the API layer
+today; the database did not, and Zod is not a substitute for a database invariant a
+direct row write could still violate. The alternative — failing loudly at grading time
+instead of rejecting the row up front — was considered and rejected: rejecting the write
+is strictly better than discovering the empty paper only once a student tries to grade
+one. **This constraint is implemented**: it is in
+`backend/src/db/schema/assessment.schema.ts`, added by migration
+`0016_hot_madame_masque` (T6-F). The SQL above matches the migration.
 
 `question_count` may be **less than** the pool size — that is the point. A 60-question
 pool sampled down to 20 means two students almost never see the same paper. The service
