@@ -174,6 +174,12 @@ describe('putAnswerRequestSchema', () => {
     });
     expect(parsed.success).toBe(false);
   });
+
+  // `textAnswer` has no length cap at this schema layer (owner ruling, 2026-08-11) —
+  // `TEXT_ANSWER_MAX_LENGTH` is enforced in `AttemptsAnswersService.validateAnswerShape`
+  // instead, so it aggregates with the type-shape rules there. That coverage
+  // (`attempts-answers-shape.test.ts`, `attempts-answers.integration.test.ts`) lives in
+  // `backend/src/attempts`, the layer that now owns the rule.
 });
 
 describe('attemptSubmitResponseSchema', () => {

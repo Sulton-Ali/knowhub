@@ -1,6 +1,11 @@
 import { Injectable } from '@nestjs/common';
 
-import { ErrorCode, type PutAnswerRequest, type QuestionType } from '@knowhub/contracts';
+import {
+  ErrorCode,
+  TEXT_ANSWER_MAX_LENGTH,
+  type PutAnswerRequest,
+  type QuestionType,
+} from '@knowhub/contracts';
 
 import { throwAttemptsDomainError } from './attempts-domain.error';
 import { AttemptsAnswersRepository } from './attempts-answers.repository';
@@ -52,6 +57,10 @@ import { AttemptsRepository } from './attempts.repository';
  *    never reach the database"). Checked BEFORE option-id membership, and all at once —
  *    `VALIDATION_FAILED` lists every offending field, not just the first:
  *    - `selectedOptionIds` may not contain a duplicate id, regardless of type.
+ *    - `textAnswer` may not exceed `TEXT_ANSWER_MAX_LENGTH` characters, regardless of type
+ *      (owner ruling, 2026-08-11 — moved here from `putAnswerRequestSchema` so it
+ *      aggregates with the other rules below instead of short-circuiting them at the
+ *      controller's `safeParse`).
  *    - `single_choice` / `true_false`: at most one id in `selectedOptionIds`.
  *    - `textAnswer` must be `null` for every type except `short_answer`.
  *    - `short_answer` must have an empty `selectedOptionIds` — it freezes no options, so
@@ -150,6 +159,10 @@ export function validateAnswerShape(
 
   if (new Set(selectedOptionIds).size !== selectedOptionIds.length) {
     fields.push({ path: 'selectedOptionIds', code: 'DUPLICATE_OPTION' });
+  }
+
+  if (textAnswer !== null && textAnswer.length > TEXT_ANSWER_MAX_LENGTH) {
+    fields.push({ path: 'textAnswer', code: 'TOO_BIG' });
   }
 
   if (questionType === 'short_answer') {

@@ -10,6 +10,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import {
   ErrorCode,
+  TEXT_ANSWER_MAX_LENGTH,
   apiErrorEnvelopeSchema,
   attemptStartResponseSchema,
   validationFailedDetailsSchema,
@@ -569,6 +570,87 @@ describe('PUT /attempts/{attemptId}/answers/{attemptQuestionId} (Testcontainers)
     expect(validationFailedDetailsSchema.parse(body.error.details).fields).toEqual([
       { path: 'textAnswer', code: 'INVALID_FOR_TYPE' },
     ]);
+    expect(await countAnswerRows(q0.attemptQuestionId)).toBe(0);
+  });
+
+  // docs/05-API.md § Answer upsert — `textAnswer` is at most 2000 characters. Sent to a
+  // short_answer question so the 400 and the absent row together prove the bound runs
+  // before the database write — `PUT` never normalises (normalisation is a SQL expression
+  // in the grading transaction, not something this endpoint does).
+  it('400 VALIDATION_FAILED: a textAnswer over the 2000-character bound is rejected before the database write', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+    const a = await startAttempt('shape-textanswer-too-long');
+
+    const res = await putAnswer(a.token, a.attemptId, a.shortAnswerAttemptQuestionId, {
+      selectedOptionIds: [],
+      textAnswer: 'a'.repeat(TEXT_ANSWER_MAX_LENGTH + 1),
+    });
+
+    expect(res.status).toBe(400);
+    const body = apiErrorEnvelopeSchema.parse(res.body);
+    expect(body.error.code).toBe(ErrorCode.VALIDATION_FAILED);
+    expect(validationFailedDetailsSchema.parse(body.error.details).fields).toEqual([
+      { path: 'textAnswer', code: 'TOO_BIG' },
+    ]);
+    expect(await countAnswerRows(a.shortAnswerAttemptQuestionId)).toBe(0);
+  });
+
+  // The inclusive edge, end to end: exactly 2000 is a normal answer and is stored. Pinned
+  // opposite the case above so an off-by-one in either direction fails a test.
+  it('204: a textAnswer of exactly 2000 characters is accepted and stored', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+    const a = await startAttempt('shape-textanswer-at-bound');
+
+    const res = await putAnswer(a.token, a.attemptId, a.shortAnswerAttemptQuestionId, {
+      selectedOptionIds: [],
+      textAnswer: 'a'.repeat(TEXT_ANSWER_MAX_LENGTH),
+    });
+
+    expect(res.status).toBe(204);
+    expect(await countAnswerRows(a.shortAnswerAttemptQuestionId)).toBe(1);
+
+    // Not just the row count — a truncating write would still leave exactly one row.
+    const [row] = await dbClient.db
+      .select({ textAnswer: attempt_answers.textAnswer })
+      .from(attempt_answers)
+      .where(eq(attempt_answers.attemptQuestionId, a.shortAnswerAttemptQuestionId));
+    expect(row?.textAnswer?.length).toBe(TEXT_ANSWER_MAX_LENGTH);
+  });
+
+  it('400 VALIDATION_FAILED: an over-length textAnswer on a choice-type question reports TOO_BIG together with INVALID_FOR_TYPE, not just the first violation found', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+    const a = await startAttemptCustom('shape-textanswer-too-long-and-invalid-type', [
+      'single_choice',
+    ]);
+    const [q0] = a.questions;
+    if (!q0) {
+      throw new Error('expected a single_choice question');
+    }
+
+    const res = await putAnswer(a.token, a.attemptId, q0.attemptQuestionId, {
+      selectedOptionIds: [],
+      textAnswer: 'a'.repeat(TEXT_ANSWER_MAX_LENGTH + 1),
+    });
+
+    expect(res.status).toBe(400);
+    const body = apiErrorEnvelopeSchema.parse(res.body);
+    expect(body.error.code).toBe(ErrorCode.VALIDATION_FAILED);
+    const { fields } = validationFailedDetailsSchema.parse(body.error.details);
+    expect(fields).toEqual(
+      expect.arrayContaining([
+        { path: 'textAnswer', code: 'TOO_BIG' },
+        { path: 'textAnswer', code: 'INVALID_FOR_TYPE' },
+      ]),
+    );
     expect(await countAnswerRows(q0.attemptQuestionId)).toBe(0);
   });
 
