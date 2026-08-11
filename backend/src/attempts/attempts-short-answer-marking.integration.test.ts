@@ -181,6 +181,119 @@ describe('AttemptsShortAnswerMarkingRepository (Testcontainers)', () => {
     });
   });
 
+  it('per-key isolation: a GOOD key seeded BEFORE a bad-regex key on the same question still matches', async (context) => {
+    if (!dockerAvailable || !client || !repository || !fixture) {
+      context.skip();
+      return;
+    }
+    const attemptQuestionId = await seedShortAnswerAttemptQuestion(client, {
+      bankId: fixture.bankId,
+      teacherId: fixture.teacherId,
+      attemptId: fixture.attemptId,
+      sortOrder: 17,
+      pointsPossible: 1,
+      matchMode: 'exact',
+      keyValue: 'berlin',
+    });
+    await new AttemptsSnapshotWriteRepository(client).insertAttemptQuestionAnswerKeys([
+      { attemptQuestionId, matchMode: 'regex', answerNorm: '(', answerText: '(' },
+    ]);
+
+    await client.db.transaction(async (tx) => {
+      expect(await repository!.matchShortAnswer(tx, attemptQuestionId, 'Berlin')).toBe(true);
+    });
+  });
+
+  it('per-key isolation: a BAD-regex key seeded BEFORE the good key on the same question still matches', async (context) => {
+    if (!dockerAvailable || !client || !repository || !fixture) {
+      context.skip();
+      return;
+    }
+    // The same two keys as the test above, in the OPPOSITE insertion order — and this is
+    // the ordering that used to lose the student's point. With one `EXISTS` OR-ing every
+    // key, Postgres scans this tiny table in physical (= insertion) order, hits the
+    // unbalanced `(` first, raises 2201B before the good `berlin` key is ever evaluated,
+    // and the catch scored the WHOLE question 0. Per-key savepoints make the bad key cost
+    // only itself. Both orders are seeded, as two separate questions, precisely because
+    // neither order alone proves order-independence.
+    const attemptQuestionId = await seedShortAnswerAttemptQuestion(client, {
+      bankId: fixture.bankId,
+      teacherId: fixture.teacherId,
+      attemptId: fixture.attemptId,
+      sortOrder: 18,
+      pointsPossible: 1,
+      matchMode: 'regex',
+      keyValue: '(',
+    });
+    await new AttemptsSnapshotWriteRepository(client).insertAttemptQuestionAnswerKeys([
+      { attemptQuestionId, matchMode: 'exact', answerNorm: 'berlin', answerText: 'Berlin' },
+    ]);
+
+    await client.db.transaction(async (tx) => {
+      expect(await repository!.matchShortAnswer(tx, attemptQuestionId, 'Berlin')).toBe(true);
+    });
+    // A genuinely wrong answer is still wrong — the good key has to do real work here, not
+    // just exist.
+    await client.db.transaction(async (tx) => {
+      expect(await repository!.matchShortAnswer(tx, attemptQuestionId, 'Munich')).toBe(false);
+    });
+  });
+
+  it('per-key isolation: several bad keys plus one good key still matches', async (context) => {
+    if (!dockerAvailable || !client || !repository || !fixture) {
+      context.skip();
+      return;
+    }
+    const attemptQuestionId = await seedShortAnswerAttemptQuestion(client, {
+      bankId: fixture.bankId,
+      teacherId: fixture.teacherId,
+      attemptId: fixture.attemptId,
+      sortOrder: 19,
+      pointsPossible: 1,
+      matchMode: 'regex',
+      keyValue: '(',
+    });
+    // `[` and `*` are the other two shapes Postgres rejects at compile time: an unclosed
+    // bracket expression and a quantifier with nothing to quantify.
+    await new AttemptsSnapshotWriteRepository(client).insertAttemptQuestionAnswerKeys([
+      { attemptQuestionId, matchMode: 'regex', answerNorm: '[', answerText: '[' },
+      { attemptQuestionId, matchMode: 'regex', answerNorm: '*', answerText: '*' },
+      { attemptQuestionId, matchMode: 'exact', answerNorm: 'wien', answerText: 'Wien' },
+    ]);
+
+    await client.db.transaction(async (tx) => {
+      expect(await repository!.matchShortAnswer(tx, attemptQuestionId, 'Wien')).toBe(true);
+    });
+  });
+
+  it('per-key isolation: a question where EVERY key is bad scores no match and leaves the transaction usable', async (context) => {
+    if (!dockerAvailable || !client || !repository || !fixture) {
+      context.skip();
+      return;
+    }
+    const attemptQuestionId = await seedShortAnswerAttemptQuestion(client, {
+      bankId: fixture.bankId,
+      teacherId: fixture.teacherId,
+      attemptId: fixture.attemptId,
+      sortOrder: 20,
+      pointsPossible: 1,
+      matchMode: 'regex',
+      keyValue: '(',
+    });
+    await new AttemptsSnapshotWriteRepository(client).insertAttemptQuestionAnswerKeys([
+      { attemptQuestionId, matchMode: 'regex', answerNorm: '[', answerText: '[' },
+    ]);
+
+    await client.db.transaction(async (tx) => {
+      expect(await repository!.matchShortAnswer(tx, attemptQuestionId, 'anything')).toBe(false);
+      // Two failed keys back to back, each recovered by its own ROLLBACK TO / RELEASE pair:
+      // the SAME transaction is still usable for a different, good question afterwards.
+      expect(
+        await repository!.matchShortAnswer(tx, fixture!.shortAnswerAttemptQuestionId, 'Parij'),
+      ).toBe(true);
+    });
+  });
+
   it('an invalid regex key raises Postgres 2201B deterministically, is recovered by ROLLBACK TO SAVEPOINT, and scores no match', async (context) => {
     if (!dockerAvailable || !client || !repository || !fixture) {
       context.skip();

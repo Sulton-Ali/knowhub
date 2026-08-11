@@ -24,8 +24,25 @@ import type { DbExecutor } from '../audit/audit.repository';
  * `attempts-snapshot-write.repository.ts`): a bare `SAVEPOINT` command has nothing to
  * attach to outside a transaction and Postgres rejects it.
  *
+ * Isolation is PER KEY, not per question (docs/04-DATA-MODEL.md § 7, owner ruling
+ * 2026-08-11). `matchShortAnswer` reads the key IDS for the question — ids only, never
+ * `answer_norm`/`answer_text` — and then runs ONE match statement per key, each in its own
+ * savepoint, returning `true` at the first key that matches. A key whose match errors (an
+ * invalid regex, a timeout) costs that ONE key and nothing else; the remaining keys are
+ * still evaluated. A single OR'd `EXISTS` over every key would not do this: `EXISTS` stops
+ * at the first qualifying row, so whether a good key was reached before a bad key raised
+ * `2201B` would depend on physical row order — the same question scoring 1 or 0 for the
+ * same answer (verified against Postgres 18.4). Keys are still never batched across
+ * MULTIPLE questions in one statement, which the doc's ruling forbids for its own reason
+ * (one catastrophic regex would then time out every short answer in the attempt).
+ *
+ * Deliberate consequence: the 250ms `statement_timeout` is a PER-KEY budget, not a
+ * per-question one — a question with N keys can spend up to N × 250ms. That is the price
+ * of one bad key costing only itself, and it is bounded by the key count a teacher authors.
+ *
  * SAVEPOINT / statement_timeout mechanics (docs/04-DATA-MODEL.md § 7, verified against
- * Postgres 18.4 — read this before touching the ordering below):
+ * Postgres 18.4 — read this before touching the ordering below). "The match" below means
+ * one key's match:
  *
  * 1. `SAVEPOINT` first, then `SET LOCAL statement_timeout = '250ms'` right after entering
  *    it — never the other order.
@@ -33,24 +50,24 @@ import type { DbExecutor } from '../audit/audit.repository';
  *    DEFAULT`. `RELEASE` (unlike `ROLLBACK TO SAVEPOINT`) does NOT revert a `SET LOCAL`
  *    made inside the savepoint, so without this explicit reset the 250ms timeout would
  *    silently persist into every later statement of the SAME grading transaction — the
- *    next questions' matches, the `attempt_answers` writes, the `test_attempts` update,
- *    the `point_events` insert.
+ *    next keys' and next questions' matches, the `attempt_answers` writes, the
+ *    `test_attempts` update, the `point_events` insert.
  * 3. On failure (a timed-out or invalid regex, or any other error): `ROLLBACK TO
  *    SAVEPOINT`, THEN `RELEASE SAVEPOINT` (same name). That DOES revert the `SET LOCAL`
  *    change along with the one failed match attempt, so no explicit statement_timeout
  *    reset is needed on this path. The `RELEASE` after it is NOT optional, even though
  *    `ROLLBACK TO SAVEPOINT` already undid the failed statement: Postgres does not drop
- *    the savepoint itself on a `ROLLBACK TO` — it stays defined, so the next question's
+ *    the savepoint itself on a `ROLLBACK TO` — it stays defined, so the next key's
  *    `SAVEPOINT attempts_short_answer_match` would SHADOW it rather than reuse the slot,
  *    and a grading transaction with N failed matches would accumulate N live savepoints
  *    (verified against Postgres 18.4: a second `RELEASE` by the same name is needed after
  *    a second `ROLLBACK TO` before a third `RELEASE` reports "does not exist"). `RELEASE`
- *    right after `ROLLBACK TO` keeps exactly one savepoint per question, released or
- *    rolled back, matching docs/04-DATA-MODEL.md § 7. This question then scores no match
- *    (0 / not correct); the failure is logged loudly (attempt_question id and Postgres
- *    error code only — never the student's answer text or the key, which is exactly the
- *    secret this file exists to keep out of the log) and grading proceeds to the next
- *    question.
+ *    right after `ROLLBACK TO` keeps exactly one live savepoint at a time, released or
+ *    rolled back, matching docs/04-DATA-MODEL.md § 7. That ONE key then counts as no
+ *    match; the failure is logged loudly (attempt_question id and Postgres error code
+ *    only — never the student's answer text or the key, which is exactly the secret this
+ *    file exists to keep out of the log) and marking proceeds to the next key, then to the
+ *    next question.
  *
  *    This ROLLBACK-then-RELEASE pair is itself wrapped in an inner try/catch. If the
  *    success-path `RELEASE SAVEPOINT` (step 2) is the thing that actually failed (e.g. a
@@ -59,8 +76,8 @@ import type { DbExecutor } from '../audit/audit.repository';
  *    `ROLLBACK TO SAVEPOINT` against a savepoint that no longer exists raises Postgres
  *    `3B001` (verified against Postgres 18.4). Letting THAT escape uncaught would abort
  *    the whole grading transaction from this method alone — the exact outcome the SAVEPOINT
- *    design exists to avoid. The inner catch logs and swallows instead, so this call always
- *    resolves to `false` rather than rejecting. It cannot make Postgres un-abort a
+ *    design exists to avoid. The inner catch logs and swallows instead, so a key's match
+ *    always resolves to `false` rather than rejecting. It cannot make Postgres un-abort a
  *    transaction that a failed `ROLLBACK TO SAVEPOINT` has already put beyond this method's
  *    control — that is a structural limit of the savepoint stack, not something this file
  *    owns a fix for — but it stops this method from being the thing that turns a narrow,
@@ -69,21 +86,6 @@ import type { DbExecutor } from '../audit/audit.repository';
  *    would restore the server/role default for the WHOLE connection, silently stripping
  *    a future pool-level `statement_timeout` from every later use of that connection, not
  *    just this transaction.
- *
- * Multiple keys on one question are OR'd in a SINGLE statement (`EXISTS` over every
- * `attempt_question_answer_keys` row for this `attemptQuestionId`) inside that ONE
- * savepoint — never batched across MULTIPLE questions in one statement, which is the
- * exact thing the doc's ruling forbids (one catastrophic regex would then time out every
- * short answer in the attempt, not just one question). A consequence worth stating
- * explicitly: with this single-statement design, an error anywhere in that OR'd
- * expression (one bad key among several good ones) fails the WHOLE question's match, not
- * just that one key — the doc's "an invalid or timed-out regex means that one key does
- * not match" reads, in every worked example and fixture in the spec, as a single-key
- * question, where "that key doesn't match" and "the question doesn't match" are the same
- * outcome. True per-key fault isolation on a MULTI-key question (one bad key, one good key,
- * same question) would need nested savepoints the doc does not describe; this
- * implementation does not attempt it, and that is a deliberate, flagged simplification —
- * see the T6-D task report.
  */
 @Injectable()
 export class AttemptsShortAnswerMarkingRepository {
@@ -91,13 +93,41 @@ export class AttemptsShortAnswerMarkingRepository {
 
   /**
    * Matches `textAnswer` against every `attempt_question_answer_keys` row for
-   * `attemptQuestionId`, entirely in SQL. Caller MUST have already handled the NULL/empty
-   * `text_answer` short-circuit (docs/04-DATA-MODEL.md § 7) — `textAnswer` here is assumed
-   * non-empty; see `attempts-marking.service.ts`, the only intended caller.
+   * `attemptQuestionId`, entirely in SQL, one key at a time. Returns at the FIRST key that
+   * matches (the doc's OR), so a question is only as expensive as the keys before its
+   * match. Caller MUST have already handled the NULL/empty `text_answer` short-circuit
+   * (docs/04-DATA-MODEL.md § 7) — `textAnswer` here is assumed non-empty; see
+   * `attempts-marking.service.ts`, the only intended caller.
    */
   async matchShortAnswer(
     executor: DbExecutor,
     attemptQuestionId: string,
+    textAnswer: string,
+  ): Promise<boolean> {
+    // IDS ONLY. `answer_norm`/`answer_text` must never cross into Node (AGENTS.md hard
+    // rule 3) — the comparison stays in the per-key statement below. `ORDER BY id` only
+    // makes the evaluation order stable for logs; the OR'd result no longer depends on it.
+    const keys = await executor.execute<{ id: string }>(sql`
+      SELECT id
+      FROM attempt_question_answer_keys
+      WHERE attempt_question_id = ${attemptQuestionId}
+      ORDER BY id
+    `);
+
+    for (const key of keys.rows) {
+      if (await this.matchOneKey(executor, attemptQuestionId, key.id, textAnswer)) {
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+  /** One key, one savepoint, one 250ms budget. Never throws — a failed key is `false`. */
+  private async matchOneKey(
+    executor: DbExecutor,
+    attemptQuestionId: string,
+    answerKeyId: string,
     textAnswer: string,
   ): Promise<boolean> {
     await executor.execute(sql`SAVEPOINT attempts_short_answer_match`);
@@ -108,7 +138,7 @@ export class AttemptsShortAnswerMarkingRepository {
         SELECT EXISTS (
           SELECT 1
           FROM attempt_question_answer_keys
-          WHERE attempt_question_id = ${attemptQuestionId}
+          WHERE id = ${answerKeyId}
             AND (
               (match_mode = 'exact' AND lower(kh_unaccent(trim(${textAnswer}))) = answer_norm)
               OR (match_mode = 'contains' AND strpos(lower(kh_unaccent(trim(${textAnswer}))), answer_norm) > 0)
@@ -123,8 +153,8 @@ export class AttemptsShortAnswerMarkingRepository {
       return result.rows[0]?.matched ?? false;
     } catch (error) {
       this.logger.error(
-        `short-answer match failed for attempt_question ${attemptQuestionId} ` +
-          `(pg code ${pgErrorCode(error) ?? 'unknown'}) — scoring no match`,
+        `short-answer key match failed for attempt_question ${attemptQuestionId} ` +
+          `(pg code ${pgErrorCode(error) ?? 'unknown'}) — this key does not match`,
       );
       try {
         await executor.execute(sql`ROLLBACK TO SAVEPOINT attempts_short_answer_match`);
