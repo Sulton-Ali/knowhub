@@ -10,10 +10,10 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import {
   ErrorCode,
+  TEXT_ANSWER_MAX_LENGTH,
   apiErrorEnvelopeSchema,
   attemptStartResponseSchema,
   validationFailedDetailsSchema,
-  TEXT_ANSWER_MAX_LENGTH,
   type QuestionType,
 } from '@knowhub/contracts';
 
@@ -573,12 +573,11 @@ describe('PUT /attempts/{attemptId}/answers/{attemptQuestionId} (Testcontainers)
     expect(await countAnswerRows(q0.attemptQuestionId)).toBe(0);
   });
 
-  // docs/05-API.md § Answer upsert — `textAnswer` is at most 2000 characters, rejected at
-  // the shape step "before any normalisation or matching". Sent to a short_answer
-  // question, where the value WOULD otherwise be normalised and matched against the
-  // frozen answer key: the 400 therefore proves the bound runs ahead of that path, and
-  // the absent answer row proves nothing was written on the way.
-  it('400 VALIDATION_FAILED: a textAnswer over the 2000-character bound is rejected before normalisation, writing no row', async (context) => {
+  // docs/05-API.md § Answer upsert — `textAnswer` is at most 2000 characters. Sent to a
+  // short_answer question so the 400 and the absent row together prove the bound runs
+  // before the database write — `PUT` never normalises (normalisation is a SQL expression
+  // in the grading transaction, not something this endpoint does).
+  it('400 VALIDATION_FAILED: a textAnswer over the 2000-character bound is rejected before the database write', async (context) => {
     if (!dockerAvailable) {
       context.skip();
       return;
@@ -615,6 +614,13 @@ describe('PUT /attempts/{attemptId}/answers/{attemptQuestionId} (Testcontainers)
 
     expect(res.status).toBe(204);
     expect(await countAnswerRows(a.shortAnswerAttemptQuestionId)).toBe(1);
+
+    // Not just the row count — a truncating write would still leave exactly one row.
+    const [row] = await dbClient.db
+      .select({ textAnswer: attempt_answers.textAnswer })
+      .from(attempt_answers)
+      .where(eq(attempt_answers.attemptQuestionId, a.shortAnswerAttemptQuestionId));
+    expect(row?.textAnswer?.length).toBe(TEXT_ANSWER_MAX_LENGTH);
   });
 
   it('400 VALIDATION_FAILED: an over-length textAnswer on a choice-type question reports TOO_BIG together with INVALID_FOR_TYPE, not just the first violation found', async (context) => {
