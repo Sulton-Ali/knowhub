@@ -882,6 +882,13 @@ absent or empty `text_answer` BEFORE running `exact`/`contains`/`regex` and, whe
 absent or empty, score `points_awarded = 0` and `is_correct = false` directly, the same
 all-or-nothing outcome as any other wrong short answer.
 
+"Empty" here means empty **after trimming** (owner ruling, 2026-08-11): the answer-write
+shape rules put no `min`/trim on `textAnswer`, so a whitespace-only value such as `"   "`
+is a valid stored `text_answer`. After trimming it is the same string as `""`, and a
+`regex` key that can match the empty string (`^[0-9]*$`, `a*`, an optional group) would
+otherwise award full marks for what is really a blank answer. Grading must trim
+`text_answer` before the emptiness check above, not after.
+
 **Unanswered questions get no `attempt_answers` row** (owner ruling, 2026-08-10): grading
 never inserts a row for a question the student never touched, even a zero-scored one.
 `answered_at` is `NOT NULL DEFAULT now()`, so inserting one at grading time would record
