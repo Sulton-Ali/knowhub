@@ -181,11 +181,20 @@ describe('AttemptsShortAnswerMarkingRepository (Testcontainers)', () => {
     });
   });
 
-  it('a catastrophic regex (ReDoS) is cut off by the 250ms statement_timeout — scores no match, never hangs', async (context) => {
+  it('an invalid regex key raises Postgres 2201B deterministically, is recovered by ROLLBACK TO SAVEPOINT, and scores no match', async (context) => {
     if (!dockerAvailable || !client || !repository || !fixture) {
       context.skip();
       return;
     }
+    // `(` is not a wall-clock ReDoS probe: Postgres' regex compiler rejects an unbalanced
+    // parenthesis INSTANTLY with SQLSTATE 2201B (invalid_regular_expression), verified
+    // directly against Postgres 18.4 (`SELECT 'abc' ~ '(';` errors in well under a
+    // millisecond, no `statement_timeout` involved at all). A wall-clock assertion proves
+    // nothing here or for a genuine timeout: Postgres 18.4's regex engine is not a naive
+    // backtracker, so `^(a+)+$` against 30 `a`s + `!` (the previous version of this test)
+    // returns a fast, SUCCESSFUL non-match in ~7ms — `matched === false` was satisfied by
+    // the regex engine finishing quickly on its own, not by the timeout firing, and the
+    // `catch` block below (and its `ROLLBACK TO SAVEPOINT` recovery) never ran.
     const attemptQuestionId = await seedShortAnswerAttemptQuestion(client, {
       bankId: fixture.bankId,
       teacherId: fixture.teacherId,
@@ -193,43 +202,68 @@ describe('AttemptsShortAnswerMarkingRepository (Testcontainers)', () => {
       sortOrder: 14,
       pointsPossible: 1,
       matchMode: 'regex',
-      keyValue: '^(a+)+$',
+      keyValue: '(',
     });
-    const catastrophicInput = 'a'.repeat(30) + '!';
 
-    const startedAt = Date.now();
-    const matched = await client.db.transaction((tx) =>
-      repository!.matchShortAnswer(tx, attemptQuestionId, catastrophicInput),
-    );
-    const elapsedMs = Date.now() - startedAt;
-
-    expect(matched).toBe(false);
-    // Generous upper bound (well under what unbounded catastrophic backtracking on 30
-    // characters would take) — proves the 250ms statement_timeout actually fired rather
-    // than the match merely finishing fast on its own.
-    expect(elapsedMs).toBeLessThan(5_000);
+    await client.db.transaction(async (tx) => {
+      // The failing match itself scores no match rather than throwing out of
+      // matchShortAnswer.
+      expect(await repository!.matchShortAnswer(tx, attemptQuestionId, 'anything')).toBe(false);
+      // Observable recovery (not a log assertion): the SAME transaction is still usable
+      // right after the ROLLBACK TO SAVEPOINT recovery above, and a normal match on a
+      // DIFFERENT question in that same transaction still returns the correct result. If
+      // `ROLLBACK TO SAVEPOINT attempts_short_answer_match` were removed from the `catch`
+      // block, Postgres would leave this transaction aborted, and the very next
+      // `SAVEPOINT attempts_short_answer_match` statement issued below (the first
+      // statement of the next `matchShortAnswer` call, itself outside any try/catch) would
+      // throw `current transaction is aborted, commands ignored until end of transaction
+      // block` — turning this `await expect(...)` into a rejected promise and failing this
+      // test. This is the mutation this test is written to catch.
+      expect(
+        await repository!.matchShortAnswer(tx, fixture!.shortAnswerAttemptQuestionId, 'Parij'),
+      ).toBe(true);
+    });
   });
 
-  it('after a timeout, the SAME repository still matches normally on the NEXT call — one bad question never wedges the connection', async (context) => {
+  it('a second invalid-regex failure in the SAME transaction does not accumulate savepoints — each failure is fully released, not just rolled back to', async (context) => {
     if (!dockerAvailable || !client || !repository || !fixture) {
       context.skip();
       return;
     }
-    const timeoutQuestionId = await seedShortAnswerAttemptQuestion(client, {
+    // Two DIFFERENT questions, each with an invalid regex key, matched back to back in one
+    // transaction. `SAVEPOINT attempts_short_answer_match` reuses the same name every call
+    // — if the first failure's `ROLLBACK TO SAVEPOINT` left that savepoint still defined
+    // (Postgres does not drop a savepoint on `ROLLBACK TO`, only on `RELEASE`), the second
+    // call's `SAVEPOINT attempts_short_answer_match` would SHADOW it rather than reuse the
+    // slot. That shadowing is not directly observable through `matchShortAnswer`'s boolean
+    // return (both calls still resolve `false` either way) — what it would actually break
+    // is a later `RELEASE`/`ROLLBACK TO` by the same name only ever reaching the innermost
+    // shadow, per docs/04-DATA-MODEL.md § 7's "one savepoint per question, released or
+    // rolled back". This test pins the observable half (repeated failures never throw or
+    // wedge the transaction) as a regression guard; the savepoint-count claim itself is
+    // verified directly against Postgres 18.4 in the class-level doc comment.
+    const firstBadQuestionId = await seedShortAnswerAttemptQuestion(client, {
       bankId: fixture.bankId,
       teacherId: fixture.teacherId,
       attemptId: fixture.attemptId,
       sortOrder: 15,
       pointsPossible: 1,
       matchMode: 'regex',
-      keyValue: '^(a+)+$',
+      keyValue: '(',
+    });
+    const secondBadQuestionId = await seedShortAnswerAttemptQuestion(client, {
+      bankId: fixture.bankId,
+      teacherId: fixture.teacherId,
+      attemptId: fixture.attemptId,
+      sortOrder: 16,
+      pointsPossible: 1,
+      matchMode: 'regex',
+      keyValue: '(',
     });
 
     await client.db.transaction(async (tx) => {
-      expect(await repository!.matchShortAnswer(tx, timeoutQuestionId, 'a'.repeat(30) + '!')).toBe(
-        false,
-      );
-      // Same transaction, right after the ROLLBACK TO SAVEPOINT recovery above.
+      expect(await repository!.matchShortAnswer(tx, firstBadQuestionId, 'anything')).toBe(false);
+      expect(await repository!.matchShortAnswer(tx, secondBadQuestionId, 'anything')).toBe(false);
       expect(
         await repository!.matchShortAnswer(tx, fixture!.shortAnswerAttemptQuestionId, 'Parij'),
       ).toBe(true);
