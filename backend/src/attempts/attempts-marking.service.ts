@@ -15,9 +15,9 @@ import { AttemptsShortAnswerMarkingRepository } from './attempts-short-answer-ma
  * Dispatches on `questionType`:
  *   - `single_choice` / `true_false` / `multi_choice` -> pure computation
  *     (`attempt-marking.ts`), no DB access.
- *   - `short_answer` -> the NULL/empty `text_answer` short-circuit (docs/04-DATA-MODEL.md
- *     § 7: "reaching a match operator with that value is wrong, not merely unnecessary")
- *     BEFORE ever touching the database, then the SQL-only match
+ *   - `short_answer` -> the NULL/empty (trimmed) `text_answer` short-circuit
+ *     (docs/04-DATA-MODEL.md § 7: "reaching a match operator with that value is wrong,
+ *     not merely unnecessary") BEFORE ever touching the database, then the SQL-only match
  *     (`AttemptsShortAnswerMarkingRepository`) for anything else. All-or-nothing, same as
  *     `single_choice`/`true_false` — `short_answer` has no partial-credit formula.
  */
@@ -76,8 +76,11 @@ export class AttemptsMarkingService {
     // NULL or empty text_answer scores 0 WITHOUT reaching a match operator
     // (docs/04-DATA-MODEL.md § 7) — NULL/empty compared with `=`, `strpos` or `~` in SQL
     // all produce SQL NULL, not `false`, which would leave `is_correct` NULL on a fully
-    // graded attempt, the same value the schema uses for "not yet graded".
-    if (textAnswer === null || textAnswer === '') {
+    // graded attempt, the same value the schema uses for "not yet graded". "Empty" means
+    // empty AFTER trimming: a whitespace-only answer such as "   " is a valid stored
+    // value, and a `regex` key that matches the empty string (e.g. `^[0-9]*$`) would
+    // otherwise award full marks for a blank answer once SQL `trim()` reduces it to "".
+    if (textAnswer === null || textAnswer.trim() === '') {
       return { pointsAwarded: 0, isCorrect: false };
     }
 

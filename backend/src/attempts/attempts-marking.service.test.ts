@@ -82,6 +82,32 @@ describe('AttemptsMarkingService', () => {
     expect(shortAnswerRepository.matchShortAnswer).not.toHaveBeenCalled();
   });
 
+  it('short_answer: whitespace-only text_answer scores 0 without ever calling the SQL match', async () => {
+    const result = await service.markQuestion(FAKE_EXECUTOR, {
+      attemptQuestionId: 'aq-1',
+      questionType: 'short_answer',
+      pointsPossible: 4,
+      correctOptionIds: [],
+      selectedOptionIds: [],
+      textAnswer: '   ',
+    });
+    expect(result).toEqual({ pointsAwarded: 0, isCorrect: false });
+    expect(shortAnswerRepository.matchShortAnswer).not.toHaveBeenCalled();
+  });
+
+  it('short_answer: tab/newline-only text_answer scores 0 without ever calling the SQL match', async () => {
+    const result = await service.markQuestion(FAKE_EXECUTOR, {
+      attemptQuestionId: 'aq-1',
+      questionType: 'short_answer',
+      pointsPossible: 4,
+      correctOptionIds: [],
+      selectedOptionIds: [],
+      textAnswer: '\t\n',
+    });
+    expect(result).toEqual({ pointsAwarded: 0, isCorrect: false });
+    expect(shortAnswerRepository.matchShortAnswer).not.toHaveBeenCalled();
+  });
+
   it('short_answer: a real answer delegates to the SQL match and awards full points all-or-nothing on a hit', async () => {
     vi.mocked(shortAnswerRepository.matchShortAnswer).mockResolvedValue(true);
 
