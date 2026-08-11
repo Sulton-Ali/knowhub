@@ -4,6 +4,7 @@ import { sql } from 'drizzle-orm';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import type { DbExecutor } from '../audit/audit.repository';
 import { closeDbClient, createDbClient, type DbClient } from '../db/client';
 import { seedDatabase } from '../db/seed';
 import {
@@ -11,6 +12,7 @@ import {
   startInfraTestContainers,
   type StartedInfraTestContainers,
 } from '../testing/infra-containers';
+import { AttemptsMarkingService } from './attempts-marking.service';
 import { AttemptsShortAnswerMarkingRepository } from './attempts-short-answer-marking.repository';
 import { AttemptsSnapshotWriteRepository } from './attempts-snapshot-write.repository';
 import {
@@ -34,6 +36,7 @@ describe('AttemptsShortAnswerMarkingRepository (Testcontainers)', () => {
   let dockerAvailable = false;
   let client: DbClient | undefined;
   let repository: AttemptsShortAnswerMarkingRepository | undefined;
+  let markingService: AttemptsMarkingService | undefined;
   let fixture: AttemptsFixture | undefined;
 
   beforeAll(async () => {
@@ -48,6 +51,7 @@ describe('AttemptsShortAnswerMarkingRepository (Testcontainers)', () => {
     await seedDatabase(client);
 
     repository = new AttemptsShortAnswerMarkingRepository();
+    markingService = new AttemptsMarkingService(repository);
     fixture = await seedAttemptsFixture(client);
   }, 180_000);
 
@@ -151,6 +155,79 @@ describe('AttemptsShortAnswerMarkingRepository (Testcontainers)', () => {
     });
   });
 
+  it('kh_unaccent is load-bearing in all three modes — an accented student answer still matches an unaccented key', async (context) => {
+    if (!dockerAvailable || !client || !repository || !fixture) {
+      context.skip();
+      return;
+    }
+    // docs/04-DATA-MODEL.md § 7 names `kh_unaccent`'s absence from JavaScript as the FIRST
+    // reason the comparison cannot move to Node, yet nothing else in this file carries an
+    // accent, so `lower(kh_unaccent(trim(...)))` could be reduced to `lower(trim(...))`
+    // with every other test still green. Verified against Postgres 18.4:
+    // `lower(kh_unaccent(trim('Parìj')))` is `parij`, `lower(trim('Parìj'))` is `parìj`.
+    const containsQuestionId = await seedShortAnswerAttemptQuestion(client, {
+      bankId: fixture.bankId,
+      teacherId: fixture.teacherId,
+      attemptId: fixture.attemptId,
+      sortOrder: 21,
+      pointsPossible: 1,
+      matchMode: 'contains',
+      keyValue: 'parij',
+    });
+    const regexQuestionId = await seedShortAnswerAttemptQuestion(client, {
+      bankId: fixture.bankId,
+      teacherId: fixture.teacherId,
+      attemptId: fixture.attemptId,
+      sortOrder: 22,
+      pointsPossible: 1,
+      matchMode: 'regex',
+      keyValue: '^parij$',
+    });
+
+    // `exact`, against the shared fixture question's frozen `parij` key.
+    await client.db.transaction(async (tx) => {
+      expect(
+        await repository!.matchShortAnswer(tx, fixture!.shortAnswerAttemptQuestionId, 'Parìj'),
+      ).toBe(true);
+    });
+    await client.db.transaction(async (tx) => {
+      expect(await repository!.matchShortAnswer(tx, containsQuestionId, 'Bu Parìj shahri')).toBe(
+        true,
+      );
+    });
+    await client.db.transaction(async (tx) => {
+      expect(await repository!.matchShortAnswer(tx, regexQuestionId, 'Parìj')).toBe(true);
+    });
+  });
+
+  it('a NON-regex key made of regex metacharacters is a literal, not a pattern — an exact key of "(" matches "(" and raises no 2201B', async (context) => {
+    if (!dockerAvailable || !client || !repository || !fixture) {
+      context.skip();
+      return;
+    }
+    // Safe today only because each branch of the match expression is guarded by its own
+    // `match_mode = ...` conjunct, so `~` never sees a key a teacher authored as `exact`.
+    // Nothing pinned that: a refactor that hoisted the comparison out of the CASE-like OR
+    // would turn this key into an invalid regex, and `matchShortAnswer` would answer
+    // `false` through the 2201B recovery path instead of `true`.
+    const attemptQuestionId = await seedShortAnswerAttemptQuestion(client, {
+      bankId: fixture.bankId,
+      teacherId: fixture.teacherId,
+      attemptId: fixture.attemptId,
+      sortOrder: 23,
+      pointsPossible: 1,
+      matchMode: 'exact',
+      keyValue: '(',
+    });
+
+    await client.db.transaction(async (tx) => {
+      expect(await repository!.matchShortAnswer(tx, attemptQuestionId, '(')).toBe(true);
+      // Still a real comparison, not a blanket true — and the transaction is untouched,
+      // which it would not be had the key been compiled as a regex.
+      expect(await repository!.matchShortAnswer(tx, attemptQuestionId, ')')).toBe(false);
+    });
+  });
+
   it("multiple keys on one question are OR'd — any match marks the answer correct", async (context) => {
     if (!dockerAvailable || !client || !repository || !fixture) {
       context.skip();
@@ -181,7 +258,7 @@ describe('AttemptsShortAnswerMarkingRepository (Testcontainers)', () => {
     });
   });
 
-  it('per-key isolation: a GOOD key seeded BEFORE a bad-regex key on the same question still matches', async (context) => {
+  it('per-key isolation: a good key INSERTED first, alongside a bad-regex key on the same question, still matches', async (context) => {
     if (!dockerAvailable || !client || !repository || !fixture) {
       context.skip();
       return;
@@ -204,18 +281,23 @@ describe('AttemptsShortAnswerMarkingRepository (Testcontainers)', () => {
     });
   });
 
-  it('per-key isolation: a BAD-regex key seeded BEFORE the good key on the same question still matches', async (context) => {
+  it('per-key isolation: a bad-regex key INSERTED first, alongside the good key on the same question, still matches', async (context) => {
     if (!dockerAvailable || !client || !repository || !fixture) {
       context.skip();
       return;
     }
-    // The same two keys as the test above, in the OPPOSITE insertion order — and this is
-    // the ordering that used to lose the student's point. With one `EXISTS` OR-ing every
-    // key, Postgres scans this tiny table in physical (= insertion) order, hits the
-    // unbalanced `(` first, raises 2201B before the good `berlin` key is ever evaluated,
-    // and the catch scored the WHOLE question 0. Per-key savepoints make the bad key cost
-    // only itself. Both orders are seeded, as two separate questions, precisely because
-    // neither order alone proves order-independence.
+    // The same two keys as the test above, in the OPPOSITE insertion order. Under the old
+    // single `EXISTS` OR-ing every key, THIS was the ordering that lost the student's
+    // point: Postgres scanned this tiny table in physical (= insertion) order, hit the
+    // unbalanced `(` first, raised 2201B before the good `berlin` key was ever evaluated,
+    // and the catch scored the WHOLE question 0. Both insertion orders are seeded, as two
+    // separate questions, precisely because neither alone proves order-independence.
+    //
+    // Neither test's title describes the CURRENT evaluation order, and deliberately so.
+    // `matchShortAnswer` reads the keys `ORDER BY id`, and `id` is a random UUID, so the
+    // per-key loop visits them in an order unrelated to insertion. That is the point:
+    // per-key savepoints make a bad key cost only itself, so the order stopped mattering
+    // at all and either arrangement must return the same answer.
     const attemptQuestionId = await seedShortAnswerAttemptQuestion(client, {
       bankId: fixture.bankId,
       teacherId: fixture.teacherId,
@@ -338,23 +420,73 @@ describe('AttemptsShortAnswerMarkingRepository (Testcontainers)', () => {
     });
   });
 
-  it('a second invalid-regex failure in the SAME transaction does not accumulate savepoints — each failure is fully released, not just rolled back to', async (context) => {
+  it('the 250ms statement_timeout actually FIRES — a key that would match given ~1.5s is killed and scores no match, and the transaction survives', async (context) => {
+    if (!dockerAvailable || !client || !repository || !fixture) {
+      context.skip();
+      return;
+    }
+    // The one test that pins `SET LOCAL statement_timeout = '250ms'` itself. Every other
+    // test here passes with that line deleted, which would quietly remove the hard timeout
+    // docs/04-DATA-MODEL.md § 7 names as the THIRD reason matching cannot move to Node.
+    //
+    // The probe is chosen so the CAP, not the regex engine, decides the answer. Measured
+    // against Postgres 18.4 (the pinned server), `lower(kh_unaccent(trim(<2000 'a's>))) ~
+    // '^((a{1,30}){1,30}){1,30}\1?$'` returns TRUE in 1.5–1.9s uncapped: the back-reference
+    // forces the backtracking engine, and the triple-nested bounded quantifier is the
+    // largest NFA Postgres will build before it errors out instead ({1,40} raises "invalid
+    // memory alloc request size", {1,60} raises 2201B "too complex"). Under the 250ms cap
+    // the same statement is cancelled with SQLSTATE 57014 and the key scores no match.
+    //
+    // So `false` here is only reachable THROUGH the timeout — no wall-clock assertion is
+    // involved, and none should be. This deliberately does not repeat the mistake the
+    // 2201B test's comment documents: `^(a+)+$` against 30 `a`s returned a fast, SUCCESSFUL
+    // non-match, so `false` was satisfied without the timeout ever firing. Here, deleting
+    // the cap flips this assertion to `true`.
+    //
+    // 2000 characters is the T6-C `textAnswer` bound — the longest answer this repository
+    // can ever be handed in production.
+    const attemptQuestionId = await seedShortAnswerAttemptQuestion(client, {
+      bankId: fixture.bankId,
+      teacherId: fixture.teacherId,
+      attemptId: fixture.attemptId,
+      sortOrder: 24,
+      pointsPossible: 1,
+      matchMode: 'regex',
+      keyValue: '^((a{1,30}){1,30}){1,30}\\1?$',
+    });
+
+    await client.db.transaction(async (tx) => {
+      expect(await repository!.matchShortAnswer(tx, attemptQuestionId, 'a'.repeat(2000))).toBe(
+        false,
+      );
+      // Observable recovery, exactly as in the 2201B test above: a cancelled statement
+      // aborts the transaction unless the catch's ROLLBACK TO SAVEPOINT undoes it, so a
+      // normal match on a different question in the SAME transaction still works.
+      expect(
+        await repository!.matchShortAnswer(tx, fixture!.shortAnswerAttemptQuestionId, 'Parij'),
+      ).toBe(true);
+    });
+  }, 30_000);
+
+  it('two invalid-regex failures back to back in ONE transaction leave NO live savepoint behind — each failure is released, not merely rolled back to', async (context) => {
     if (!dockerAvailable || !client || !repository || !fixture) {
       context.skip();
       return;
     }
     // Two DIFFERENT questions, each with an invalid regex key, matched back to back in one
     // transaction. `SAVEPOINT attempts_short_answer_match` reuses the same name every call
-    // — if the first failure's `ROLLBACK TO SAVEPOINT` left that savepoint still defined
-    // (Postgres does not drop a savepoint on `ROLLBACK TO`, only on `RELEASE`), the second
-    // call's `SAVEPOINT attempts_short_answer_match` would SHADOW it rather than reuse the
-    // slot. That shadowing is not directly observable through `matchShortAnswer`'s boolean
-    // return (both calls still resolve `false` either way) — what it would actually break
-    // is a later `RELEASE`/`ROLLBACK TO` by the same name only ever reaching the innermost
-    // shadow, per docs/04-DATA-MODEL.md § 7's "one savepoint per question, released or
-    // rolled back". This test pins the observable half (repeated failures never throw or
-    // wedge the transaction) as a regression guard; the savepoint-count claim itself is
-    // verified directly against Postgres 18.4 in the class-level doc comment.
+    // — if a failure's `ROLLBACK TO SAVEPOINT` left that savepoint still defined (Postgres
+    // drops a savepoint on `RELEASE` only, never on `ROLLBACK TO`), the next call's
+    // `SAVEPOINT attempts_short_answer_match` would SHADOW it rather than reuse the slot,
+    // and a later `RELEASE`/`ROLLBACK TO` by that name would only ever reach the innermost
+    // shadow. docs/04-DATA-MODEL.md § 7 makes the rule normative: "exactly one live
+    // savepoint per KEY — released on success, rolled back to and then released on
+    // failure".
+    //
+    // That leak is invisible in `matchShortAnswer`'s boolean (every call still resolves
+    // `false` either way), so the two halves are asserted separately below: first that
+    // repeated failures never throw and never wedge the transaction, then — via
+    // `expectNoLiveMatchSavepoint` — that no savepoint of that name survives them at all.
     const firstBadQuestionId = await seedShortAnswerAttemptQuestion(client, {
       bankId: fixture.bankId,
       teacherId: fixture.teacherId,
@@ -380,6 +512,8 @@ describe('AttemptsShortAnswerMarkingRepository (Testcontainers)', () => {
       expect(
         await repository!.matchShortAnswer(tx, fixture!.shortAnswerAttemptQuestionId, 'Parij'),
       ).toBe(true);
+      // Two failed keys and one successful one: all three savepoints must be gone.
+      await expectNoLiveMatchSavepoint(tx);
     });
   });
 
@@ -401,4 +535,97 @@ describe('AttemptsShortAnswerMarkingRepository (Testcontainers)', () => {
       expect(result.rows).toHaveLength(1);
     });
   });
+
+  it('a whitespace-only answer against a regex key that matches the empty string scores 0 — and the SQL match, reached directly, proves it would otherwise have scored full marks', async (context) => {
+    if (!dockerAvailable || !client || !repository || !markingService || !fixture) {
+      context.skip();
+      return;
+    }
+    // The end-to-end witness for the whitespace short-circuit in
+    // `attempts-marking.service.ts` (docs/04-DATA-MODEL.md § 7). That short-circuit is
+    // otherwise proved only against a mock, which asserts the repository is NOT called —
+    // and a mock cannot show what the real SQL would have answered if it had been.
+    const attemptQuestionId = await seedShortAnswerAttemptQuestion(client, {
+      bankId: fixture.bankId,
+      teacherId: fixture.teacherId,
+      attemptId: fixture.attemptId,
+      sortOrder: 25,
+      pointsPossible: 3,
+      matchMode: 'regex',
+      keyValue: '^[0-9]*$',
+    });
+
+    await client.db.transaction(async (tx) => {
+      // The counterfactual, straight at the repository: SQL `trim()` reduces "   " to "",
+      // and `^[0-9]*$` matches the empty string, so the match really does say `true`. This
+      // is the full-marks answer the service must never reach.
+      expect(await repository!.matchShortAnswer(tx, attemptQuestionId, '   ')).toBe(true);
+
+      // Through the real service, the same blank answer scores 0 and is not correct.
+      expect(
+        await markingService!.markQuestion(tx, {
+          attemptQuestionId,
+          questionType: 'short_answer',
+          pointsPossible: 3,
+          correctOptionIds: [],
+          selectedOptionIds: [],
+          textAnswer: '   ',
+        }),
+      ).toEqual({ pointsAwarded: 0, isCorrect: false });
+
+      // The key is not inert — a genuine digits answer still earns the question's points
+      // through the very same service call.
+      expect(
+        await markingService!.markQuestion(tx, {
+          attemptQuestionId,
+          questionType: 'short_answer',
+          pointsPossible: 3,
+          correctOptionIds: [],
+          selectedOptionIds: [],
+          textAnswer: '2026',
+        }),
+      ).toEqual({ pointsAwarded: 3, isCorrect: true });
+    });
+  });
 });
+
+/**
+ * Asserts docs/04-DATA-MODEL.md § 7's "exactly one live savepoint per KEY — released on
+ * success, rolled back to and then released on failure" directly, from OUTSIDE the
+ * repository: after `matchShortAnswer` returns, no savepoint named
+ * `attempts_short_answer_match` may still be defined in `tx`.
+ *
+ * Postgres exposes no catalogue of live savepoints, so the probe is the `RELEASE` itself.
+ * Verified against Postgres 18.4:
+ *   - released correctly -> `RELEASE SAVEPOINT attempts_short_answer_match` raises SQLSTATE
+ *     `3B001` (invalid_savepoint_specification, "savepoint ... does not exist"), which
+ *     aborts `tx` — hence the private `probe` savepoint taken first, so the caller's
+ *     transaction is handed back usable.
+ *   - leaked (the error path's `RELEASE` deleted, leaving `ROLLBACK TO` alone) -> the same
+ *     statement SUCCEEDS, and this helper fails the test.
+ *
+ * A leaked outer savepoint is also destroyed by that successful `RELEASE`, taking `probe`
+ * with it — which is why the leak branch reports immediately instead of trying to recover.
+ */
+async function expectNoLiveMatchSavepoint(tx: DbExecutor): Promise<void> {
+  await tx.execute(sql`SAVEPOINT attempts_short_answer_match_probe`);
+  let releaseSucceeded = false;
+  try {
+    await tx.execute(sql`RELEASE SAVEPOINT attempts_short_answer_match`);
+    releaseSucceeded = true;
+  } catch (error) {
+    expect(pgCode(error)).toBe('3B001');
+    await tx.execute(sql`ROLLBACK TO SAVEPOINT attempts_short_answer_match_probe`);
+    await tx.execute(sql`RELEASE SAVEPOINT attempts_short_answer_match_probe`);
+  }
+  expect(
+    releaseSucceeded,
+    'a savepoint named attempts_short_answer_match is still live — a failed key was rolled back to but never released',
+  ).toBe(false);
+}
+
+/** Same `error.cause.code` shape the repository's own `pgErrorCode` reads. */
+function pgCode(error: unknown): string | undefined {
+  const cause = (error as { cause?: { code?: unknown } } | null)?.cause;
+  return typeof cause?.code === 'string' ? cause.code : undefined;
+}
