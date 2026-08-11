@@ -95,35 +95,44 @@ export class SearchDrainService {
     );
   }
 
+  /**
+   * Claims a batch in ONE statement: the marker write, the eligibility re-check and the
+   * row lock all happen together.
+   *
+   * A SELECT ... FOR UPDATE SKIP LOCKED followed by a separate UPDATE is NOT exclusive,
+   * however tight the transaction. Under READ COMMITTED the second drain's SELECT can take
+   * its snapshot before the first drain's marker commits — seeing `last_error` still NULL,
+   * so eligible — and then reach its lock attempt after that transaction has committed and
+   * released the lock, so there is nothing left to skip. Both drains then claim the same
+   * row. Keying the UPDATE on ids alone let it through, because the ids still matched: the
+   * marker was never part of what the write re-checked.
+   *
+   * Repeating `outboxEligibleForClaim` on the UPDATE itself is what closes it. When two
+   * claims collide, the loser blocks on the row lock, then re-evaluates this predicate
+   * against the winner's committed version, sees the claim marker, and updates nothing.
+   */
   private async claimBatch(batchSize: number, maxAttempts: number): Promise<SearchOutboxRow[]> {
     const staleClaimBeforeMs = Date.now() - OUTBOX_CLAIM_LEASE_MS;
+    const marker = outboxClaimMarker();
 
-    return this.dbClient.db.transaction(async (tx) => {
-      const rows = await tx
-        .select()
-        .from(search_outbox)
-        .where(this.outboxEligibleForClaim(maxAttempts, staleClaimBeforeMs))
-        .orderBy(search_outbox.id)
-        .limit(batchSize)
-        .for('update', { skipLocked: true });
+    const candidateIds = this.dbClient.db
+      .select({ id: search_outbox.id })
+      .from(search_outbox)
+      .where(this.outboxEligibleForClaim(maxAttempts, staleClaimBeforeMs))
+      .orderBy(search_outbox.id)
+      .limit(batchSize)
+      .for('update', { skipLocked: true });
 
-      if (rows.length === 0) {
-        return [];
-      }
-
-      const marker = outboxClaimMarker();
-      await tx
-        .update(search_outbox)
-        .set({ lastError: marker })
-        .where(
-          inArray(
-            search_outbox.id,
-            rows.map((row) => row.id),
-          ),
-        );
-
-      return rows.map((row) => ({ ...row, lastError: marker }));
-    });
+    return this.dbClient.db
+      .update(search_outbox)
+      .set({ lastError: marker })
+      .where(
+        and(
+          inArray(search_outbox.id, candidateIds),
+          this.outboxEligibleForClaim(maxAttempts, staleClaimBeforeMs),
+        ),
+      )
+      .returning();
   }
 
   private async releaseClaimMarkers(ids: number[]): Promise<void> {
