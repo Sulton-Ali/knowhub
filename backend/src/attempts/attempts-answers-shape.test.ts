@@ -105,4 +105,40 @@ describe('validateAnswerShape', () => {
       { path: 'selectedOptionIds', code: 'TOO_MANY_OPTIONS' },
     ]);
   });
+
+  // The 2000/2001 numbers are literal here, not derived from TEXT_ANSWER_MAX_LENGTH — this
+  // pins the actual bound docs/05-API.md promises, not just whatever the constant happens
+  // to say (a slip in the constant's own value would otherwise still pass).
+  it('accepts a textAnswer of exactly 2000 characters, on a type that allows textAnswer', () => {
+    expect(
+      validateAnswerShape('short_answer', {
+        selectedOptionIds: [],
+        textAnswer: 'a'.repeat(2000),
+      }),
+    ).toEqual([]);
+  });
+
+  it('rejects a textAnswer of 2001 characters — one over the bound', () => {
+    expect(
+      validateAnswerShape('short_answer', {
+        selectedOptionIds: [],
+        textAnswer: 'a'.repeat(2001),
+      }),
+    ).toEqual([{ path: 'textAnswer', code: 'TOO_BIG' }]);
+  });
+
+  // The MAJOR this bound was moved out of the request schema for: an over-length
+  // textAnswer sent to a type that ALSO forbids textAnswer outright must report both
+  // violations, not just whichever one a short-circuiting check happens to find first.
+  it('reports TOO_BIG together with INVALID_FOR_TYPE for an over-length textAnswer on a choice-type question', () => {
+    expect(
+      validateAnswerShape('single_choice', {
+        selectedOptionIds: [],
+        textAnswer: 'a'.repeat(2001),
+      }),
+    ).toEqual([
+      { path: 'textAnswer', code: 'TOO_BIG' },
+      { path: 'textAnswer', code: 'INVALID_FOR_TYPE' },
+    ]);
+  });
 });

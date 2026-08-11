@@ -14,7 +14,15 @@ import { questionTypeSchema } from './assessment.js';
  * that may grow additive fields under `/v1`).
  */
 
-/** Upper bound on a `short_answer` submission, in characters (docs/05-API.md § Answer upsert). */
+/**
+ * Upper bound on a `short_answer` submission, in UTF-16 code units — the same unit
+ * `String.prototype.length` and Zod's `.max()` both count in, so a codepoint outside the
+ * BMP (e.g. most emoji) costs 2 units, not 1 (docs/05-API.md § Answer upsert).
+ *
+ * Enforced in `AttemptsAnswersService.validateAnswerShape` (`backend/src/attempts`), not
+ * on `putAnswerRequestSchema` below — see that schema's doc comment. This constant stays
+ * exported from here regardless, as the single source of the number.
+ */
 export const TEXT_ANSWER_MAX_LENGTH = 2000;
 
 export const ATTEMPT_STATUSES = ['in_progress', 'submitted', 'expired', 'abandoned'] as const;
@@ -79,14 +87,17 @@ export type AttemptResumeResponse = z.infer<typeof attemptResumeResponseSchema>;
 /**
  * `PUT /attempts/{attemptId}/answers/{attemptQuestionId}` — `204` on success.
  *
- * `textAnswer` is bounded at 2000 characters (owner ruling, 2026-08-10 —
- * `docs/05-API.md` § Answer upsert). The bound belongs here, on the request schema, so
- * over-length is a `400 VALIDATION_FAILED` at the controller's `safeParse` — before any
- * normalisation, any short-answer key matching and any database read.
+ * `textAnswer` has no length cap at this schema layer, deliberately (owner ruling,
+ * 2026-08-11 — `docs/05-API.md` § Answer upsert). The `TEXT_ANSWER_MAX_LENGTH` bound is
+ * enforced in `AttemptsAnswersService.validateAnswerShape` instead, so it aggregates with
+ * the type-shape rules that also live there: an over-length `textAnswer` sent to a
+ * question type that separately forbids `textAnswer` altogether reports BOTH violations
+ * in one `400 VALIDATION_FAILED`, rather than a schema-level bound here short-circuiting
+ * `safeParse` before the type rule ever runs.
  */
 export const putAnswerRequestSchema = z.strictObject({
   selectedOptionIds: z.array(z.uuid()),
-  textAnswer: z.string().max(TEXT_ANSWER_MAX_LENGTH).nullable(),
+  textAnswer: z.string().nullable(),
 });
 export type PutAnswerRequest = z.infer<typeof putAnswerRequestSchema>;
 

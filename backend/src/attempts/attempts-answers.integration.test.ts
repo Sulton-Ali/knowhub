@@ -617,6 +617,37 @@ describe('PUT /attempts/{attemptId}/answers/{attemptQuestionId} (Testcontainers)
     expect(await countAnswerRows(a.shortAnswerAttemptQuestionId)).toBe(1);
   });
 
+  it('400 VALIDATION_FAILED: an over-length textAnswer on a choice-type question reports TOO_BIG together with INVALID_FOR_TYPE, not just the first violation found', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+    const a = await startAttemptCustom('shape-textanswer-too-long-and-invalid-type', [
+      'single_choice',
+    ]);
+    const [q0] = a.questions;
+    if (!q0) {
+      throw new Error('expected a single_choice question');
+    }
+
+    const res = await putAnswer(a.token, a.attemptId, q0.attemptQuestionId, {
+      selectedOptionIds: [],
+      textAnswer: 'a'.repeat(TEXT_ANSWER_MAX_LENGTH + 1),
+    });
+
+    expect(res.status).toBe(400);
+    const body = apiErrorEnvelopeSchema.parse(res.body);
+    expect(body.error.code).toBe(ErrorCode.VALIDATION_FAILED);
+    const { fields } = validationFailedDetailsSchema.parse(body.error.details);
+    expect(fields).toEqual(
+      expect.arrayContaining([
+        { path: 'textAnswer', code: 'TOO_BIG' },
+        { path: 'textAnswer', code: 'INVALID_FOR_TYPE' },
+      ]),
+    );
+    expect(await countAnswerRows(q0.attemptQuestionId)).toBe(0);
+  });
+
   it('400 VALIDATION_FAILED: a non-empty selectedOptionIds on short_answer is rejected BY RULE, even with a syntactically valid option id', async (context) => {
     if (!dockerAvailable) {
       context.skip();
