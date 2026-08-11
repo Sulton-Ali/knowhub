@@ -445,13 +445,17 @@ entry per offending rule:
 - `single_choice` / `true_false`: `selectedOptionIds` has at most one entry.
 - `selectedOptionIds` may not contain a duplicate id.
 - `textAnswer` must be `null` for every type except `short_answer`.
-- `textAnswer` is at most 2000 characters when present; over-length is
-  `400 VALIDATION_FAILED` at this same shape-validation step, before any normalisation or
-  matching (owner ruling, 2026-08-10). **This bound is implemented**:
-  `packages/contracts/src/attempts.ts` bounds `putAnswerRequestSchema.textAnswer` with
-  `.max(TEXT_ANSWER_MAX_LENGTH)` (T6-C), so the controller's `safeParse` rejects it and
-  reports `{ path: 'textAnswer', code: 'TOO_BIG' }`. The bound is inclusive — exactly 2000
-  is accepted.
+- `textAnswer` is at most 2000 characters when present, counted in UTF-16 code units
+  (`String.prototype.length`) — a codepoint outside the Basic Multilingual Plane (e.g.
+  most emoji) costs 2 units, not 1. Over-length reports
+  `{ path: 'textAnswer', code: 'TOO_BIG' }`, aggregated in the same `400
+VALIDATION_FAILED` as any other offending rule above — a too-long `textAnswer` sent to a
+  type that also forbids `textAnswer` outright reports BOTH `TOO_BIG` and
+  `INVALID_FOR_TYPE` (owner ruling, 2026-08-11). **This bound is implemented**:
+  `AttemptsAnswersService.validateAnswerShape` (`backend/src/attempts/attempts-answers.service.ts`)
+  enforces it using `TEXT_ANSWER_MAX_LENGTH`, exported from
+  `packages/contracts/src/attempts.ts` (T6-C) as the single source of the number. The
+  bound is inclusive — exactly 2000 is accepted.
 - `short_answer` must have an empty `selectedOptionIds` — it freezes no options.
 - every remaining id in `selectedOptionIds` must be one of the frozen options for THIS
   `attemptQuestionId` (not a different question, not a different attempt).
