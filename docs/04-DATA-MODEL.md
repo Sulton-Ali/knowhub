@@ -577,11 +577,9 @@ CREATE TABLE test_questions (            -- the pool a test samples from
 above: when a test overrides a pool question's points, the override must still be a
 positive integer. Zero or negative would make that question worth nothing, or subtract
 from `points_possible`, which nothing downstream — grading, `points_possible` totals, the
-partial-credit formula in § 7 — expects to see. **This constraint is PENDING** —
-`backend/src/db/schema/assessment.schema.ts` has no such CHECK today; the SQL above is the
-target shape, not the current one. Adding it — editing the Drizzle schema and running
-`pnpm drizzle-kit generate` — is T6-B's job. This is the rule T6-B must implement, not an
-implementation of it.
+partial-credit formula in § 7 — expects to see. **This constraint is implemented**: it is
+in `backend/src/db/schema/assessment.schema.ts`, added by migration
+`0015_redundant_captain_america` (T6-B). The SQL above matches the migration.
 
 `question_count` may be **less than** the pool size — that is the point. A 60-question
 pool sampled down to 20 means two students almost never see the same paper. The service
