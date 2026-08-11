@@ -139,6 +139,11 @@ describe('search.drain (Testcontainers Postgres + Meilisearch)', () => {
     return item.id;
   }
 
+  async function outboxRowCount(): Promise<number> {
+    const rows = await client.db.select({ id: search_outbox.id }).from(search_outbox);
+    return rows.length;
+  }
+
   async function outboxCountForEntity(entityId: string): Promise<number> {
     const rows = await client.db
       .select({ id: search_outbox.id })
@@ -167,6 +172,49 @@ describe('search.drain (Testcontainers Postgres + Meilisearch)', () => {
     expect(totalDeleted).toBe(1);
     expect(await outboxCountForEntity(contentId)).toBe(0);
   });
+
+  /**
+   * Exclusivity under real contention: eight drains, one pool, several rows, repeated.
+   *
+   * Read this as a regression net, NOT as proof of the claim's correctness. The
+   * two-drain race above reproduced the old SELECT-then-UPDATE bug in roughly half of
+   * full-suite runs but never once when its file ran alone, so no amount of repetition
+   * in isolation is a reliable detector — the losing interleaving needs a loaded host.
+   * Eight-way contention over ten rows widens the window this can catch; it does not
+   * close it. What actually establishes the fix is that the claim is now a single
+   * statement that re-checks eligibility as it locks, so the two-statement window the
+   * old code raced in no longer exists.
+   *
+   * The invariant is the strong one either way: across all drains, every row is claimed
+   * exactly once, and no id is claimed twice.
+   */
+  it('eight concurrent drains claim every row exactly once, and none of them twice', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+
+    const rowsPerRound = 10;
+    const drains = 8;
+
+    for (let round = 0; round < 3; round += 1) {
+      await client.db.delete(search_outbox);
+
+      for (let i = 0; i < rowsPerRound; i += 1) {
+        const contentId = await insertDraftContent(`Exclusive drain ${round}-${i}`);
+        await contentRepository.publishItem(contentId, new Date());
+      }
+      expect(await outboxRowCount()).toBe(rowsPerRound);
+
+      const results = await Promise.all(
+        Array.from({ length: drains }, () => createDrainService().drainOnce()),
+      );
+
+      const totalClaimed = results.reduce((sum, result) => sum + result.claimed, 0);
+      expect(totalClaimed).toBe(rowsPerRound);
+      expect(await outboxRowCount()).toBe(0);
+    }
+  }, 300_000);
 
   it('library publish → drain indexes document in library index', async (context) => {
     if (!dockerAvailable) {
