@@ -187,6 +187,7 @@ here as non-negotiable.
 - [ ] Idempotent submit keyed by `Idempotency-Key`; replay returns the original result
 - [ ] `attempts.sweep` scheduled job — expire and grade abandoned attempts
 - [ ] `reveal_answers` honoured (`never` / `after_submit` / `after_test_closes`)
+- [ ] `GET /attempts/{id}/review` — per-question review of a graded attempt, so a student whose attempt expired can still see it
 - [ ] `web/`: test-taking UI — countdown, per-question navigation, offline-tolerant autosave
 - [ ] **Integration test: no response before submit contains `isCorrect`, an answer key, or an explanation**
 - [ ] **Integration test: a submit past `deadline_at + grace` is rejected regardless of client-sent time**
