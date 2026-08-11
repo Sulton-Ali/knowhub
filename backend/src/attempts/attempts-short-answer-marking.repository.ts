@@ -36,13 +36,35 @@ import type { DbExecutor } from '../audit/audit.repository';
  *    next questions' matches, the `attempt_answers` writes, the `test_attempts` update,
  *    the `point_events` insert.
  * 3. On failure (a timed-out or invalid regex, or any other error): `ROLLBACK TO
- *    SAVEPOINT`. That DOES revert the `SET LOCAL` change along with the one failed match
- *    attempt, so no explicit reset is needed on this path — issuing one anyway would be
- *    redundant, not wrong, but is deliberately omitted here to keep the two paths
- *    distinguishable in the code. This question then scores no match (0 / not correct);
- *    the failure is logged loudly (attempt_question id and Postgres error code only —
- *    never the student's answer text or the key, which is exactly the secret this file
- *    exists to keep out of the log) and grading proceeds to the next question.
+ *    SAVEPOINT`, THEN `RELEASE SAVEPOINT` (same name). That DOES revert the `SET LOCAL`
+ *    change along with the one failed match attempt, so no explicit statement_timeout
+ *    reset is needed on this path. The `RELEASE` after it is NOT optional, even though
+ *    `ROLLBACK TO SAVEPOINT` already undid the failed statement: Postgres does not drop
+ *    the savepoint itself on a `ROLLBACK TO` — it stays defined, so the next question's
+ *    `SAVEPOINT attempts_short_answer_match` would SHADOW it rather than reuse the slot,
+ *    and a grading transaction with N failed matches would accumulate N live savepoints
+ *    (verified against Postgres 18.4: a second `RELEASE` by the same name is needed after
+ *    a second `ROLLBACK TO` before a third `RELEASE` reports "does not exist"). `RELEASE`
+ *    right after `ROLLBACK TO` keeps exactly one savepoint per question, released or
+ *    rolled back, matching docs/04-DATA-MODEL.md § 7. This question then scores no match
+ *    (0 / not correct); the failure is logged loudly (attempt_question id and Postgres
+ *    error code only — never the student's answer text or the key, which is exactly the
+ *    secret this file exists to keep out of the log) and grading proceeds to the next
+ *    question.
+ *
+ *    This ROLLBACK-then-RELEASE pair is itself wrapped in an inner try/catch. If the
+ *    success-path `RELEASE SAVEPOINT` (step 2) is the thing that actually failed (e.g. a
+ *    RELEASE cancelled mid-flight by the still-active 250ms timeout — narrow, but
+ *    possible), the savepoint may already be gone by the time this catch block runs, and
+ *    `ROLLBACK TO SAVEPOINT` against a savepoint that no longer exists raises Postgres
+ *    `3B001` (verified against Postgres 18.4). Letting THAT escape uncaught would abort
+ *    the whole grading transaction from this method alone — the exact outcome the SAVEPOINT
+ *    design exists to avoid. The inner catch logs and swallows instead, so this call always
+ *    resolves to `false` rather than rejecting. It cannot make Postgres un-abort a
+ *    transaction that a failed `ROLLBACK TO SAVEPOINT` has already put beyond this method's
+ *    control — that is a structural limit of the savepoint stack, not something this file
+ *    owns a fix for — but it stops this method from being the thing that turns a narrow,
+ *    already-bad situation into an unhandled rejection.
  * 4. Never `RESET statement_timeout` — grading runs on a POOLED connection, and `RESET`
  *    would restore the server/role default for the WHOLE connection, silently stripping
  *    a future pool-level `statement_timeout` from every later use of that connection, not
@@ -104,7 +126,17 @@ export class AttemptsShortAnswerMarkingRepository {
         `short-answer match failed for attempt_question ${attemptQuestionId} ` +
           `(pg code ${pgErrorCode(error) ?? 'unknown'}) — scoring no match`,
       );
-      await executor.execute(sql`ROLLBACK TO SAVEPOINT attempts_short_answer_match`);
+      try {
+        await executor.execute(sql`ROLLBACK TO SAVEPOINT attempts_short_answer_match`);
+        await executor.execute(sql`RELEASE SAVEPOINT attempts_short_answer_match`);
+      } catch (recoveryError) {
+        // The savepoint may already be gone (e.g. the success-path RELEASE above is what
+        // actually failed) — see the class-level doc comment for why this must not rethrow.
+        this.logger.error(
+          `short-answer savepoint recovery failed for attempt_question ${attemptQuestionId} ` +
+            `(pg code ${pgErrorCode(recoveryError) ?? 'unknown'})`,
+        );
+      }
       return false;
     }
   }
