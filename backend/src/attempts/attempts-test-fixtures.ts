@@ -1,4 +1,4 @@
-import type { LocaleCode, QuestionType } from '@knowhub/contracts';
+import type { LocaleCode, MatchMode, QuestionType } from '@knowhub/contracts';
 
 import type { DbClient } from '../db/client';
 import { auth_user } from '../db/schema/auth.schema';
@@ -36,6 +36,7 @@ export type AttemptsFixture = {
   testId: string;
   teacherId: string;
   studentId: string;
+  bankId: string;
   choiceQuestionId: string;
   correctOptionId: string;
   wrongOptionId: string;
@@ -233,6 +234,7 @@ export async function seedAttemptsFixture(client: DbClient): Promise<AttemptsFix
     testId,
     teacherId,
     studentId,
+    bankId: bank.id,
     choiceQuestionId,
     correctOptionId,
     wrongOptionId,
@@ -241,6 +243,66 @@ export async function seedAttemptsFixture(client: DbClient): Promise<AttemptsFix
     choiceAttemptQuestionId,
     shortAnswerAttemptQuestionId,
   };
+}
+
+/**
+ * T6-D fixture: one extra frozen `short_answer` `attempt_question`, with a caller-chosen
+ * `matchMode`/key value — for `attempts-short-answer-marking.integration.test.ts`'s
+ * exact/contains/regex/timeout matrix, which `seedAttemptsFixture`'s single `exact` key
+ * does not cover. Deliberately minimal: no live `question_translations` row (nothing reads
+ * `attempt_questions.prompt` in these tests), matching the "broken choice" fixture pattern
+ * already used inline in `attempts-grading.integration.test.ts`.
+ */
+export async function seedShortAnswerAttemptQuestion(
+  client: DbClient,
+  params: {
+    bankId: string;
+    teacherId: string;
+    attemptId: string;
+    sortOrder: number;
+    pointsPossible: number;
+    matchMode: MatchMode;
+    keyValue: string;
+  },
+): Promise<string> {
+  const [question] = await client.db
+    .insert(questions)
+    .values({
+      bankId: params.bankId,
+      authorId: params.teacherId,
+      type: 'short_answer',
+      points: params.pointsPossible,
+    })
+    .returning({ id: questions.id });
+  if (!question) {
+    throw new Error('questions insert returned no row');
+  }
+
+  const [attemptQuestion] = await client.db
+    .insert(attempt_questions)
+    .values({
+      attemptId: params.attemptId,
+      questionId: question.id,
+      sortOrder: params.sortOrder,
+      pointsPossible: params.pointsPossible,
+      prompt: `short-answer marking fixture prompt ${params.sortOrder}`,
+    })
+    .returning({ id: attempt_questions.id });
+  if (!attemptQuestion) {
+    throw new Error('attempt_questions insert returned no row');
+  }
+
+  const snapshotWrites = new AttemptsSnapshotWriteRepository(client);
+  await snapshotWrites.insertAttemptQuestionAnswerKeys([
+    {
+      attemptQuestionId: attemptQuestion.id,
+      matchMode: params.matchMode,
+      answerNorm: params.keyValue,
+      answerText: params.keyValue,
+    },
+  ]);
+
+  return attemptQuestion.id;
 }
 
 /**

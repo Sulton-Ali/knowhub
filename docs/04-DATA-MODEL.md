@@ -882,6 +882,13 @@ absent or empty `text_answer` BEFORE running `exact`/`contains`/`regex` and, whe
 absent or empty, score `points_awarded = 0` and `is_correct = false` directly, the same
 all-or-nothing outcome as any other wrong short answer.
 
+"Empty" here means empty **after trimming** (owner ruling, 2026-08-11): the answer-write
+shape rules put no `min`/trim on `textAnswer`, so a whitespace-only value such as `"   "`
+is a valid stored `text_answer`. After trimming it is the same string as `""`, and a
+`regex` key that can match the empty string (`^[0-9]*$`, `a*`, an optional group) would
+otherwise award full marks for what is really a blank answer. Grading must trim
+`text_answer` before the emptiness check above, not after.
+
 **Unanswered questions get no `attempt_answers` row** (owner ruling, 2026-08-10): grading
 never inserts a row for a question the student never touched, even a zero-scored one.
 `answered_at` is `NOT NULL DEFAULT now()`, so inserting one at grading time would record
@@ -965,17 +972,31 @@ the answer key never has to enter the Node process at all, stricter than ADR-007
 and a catastrophic teacher-authored regex gets a hard statement timeout, which JS `RegExp`
 cannot provide.
 
-Each question's match runs inside its own `SAVEPOINT`, with `SET LOCAL statement_timeout =
-'250ms'` set right after entering it. That scoping is asymmetric, not automatic in both
+Each KEY's match runs as its own statement inside its own `SAVEPOINT` (owner ruling,
+2026-08-11), with `SET LOCAL statement_timeout = '250ms'` set right after entering it. A
+question with N keys therefore costs one ids-only read of its `attempt_question_answer_keys`
+rows (`answer_norm`/`answer_text` still never leave Postgres) plus one savepointed match
+statement per key, stopping at the first key that matches. The 250ms budget is per key, not
+per question — a deliberate consequence: N keys may spend up to N × 250ms, which is the
+price of one bad key costing only itself. That scoping is asymmetric, not automatic in both
 directions (verified against Postgres 18.4): `ROLLBACK TO SAVEPOINT` reverts a `SET LOCAL`
 change, but `RELEASE SAVEPOINT` KEEPS it. On a timeout (or any other error) the transaction
-rolls back to that question's savepoint, which DOES undo the `250ms` setting along with the
-one match attempt, scores the question 0, logs the failure loudly, and moves on to the next
-question's savepoint. On the ordinary success path, though, the savepoint is RELEASED, not
+rolls back to that key's savepoint, which DOES undo the `250ms` setting along with the one
+match attempt, counts that ONE key as no match, logs the failure loudly, and moves on to
+the next key's savepoint — and, once the keys run out, to the next question's. That
+`ROLLBACK TO SAVEPOINT` must be followed immediately by a `RELEASE SAVEPOINT` of the same
+name. Normative: **exactly one live savepoint per KEY — released on success, rolled back
+to and then released on failure.** Postgres drops a savepoint on `RELEASE` only, never on
+`ROLLBACK TO`, and every key reuses the same savepoint name, so omitting that `RELEASE`
+leaves the failed key's savepoint still defined and the next key's `SAVEPOINT` SHADOWS it
+instead of reusing the slot: a question with N failed keys accumulates N live savepoints,
+and a later `RELEASE`/`ROLLBACK TO` by that name only ever reaches the innermost shadow
+(verified against Postgres 18.4). On the
+ordinary success path, though, the savepoint is RELEASED, not
 rolled back, so the `250ms` timeout would otherwise persist into the rest of the grading
 transaction — the remaining questions' matches, the `attempt_answers` writes, the
 `test_attempts` update, the `point_events` insert — where an ordinary slow moment could then
-abort grading after the marking already succeeded. Each question's match code must
+abort grading after the marking already succeeded. Each key's match code must
 therefore issue `SET LOCAL statement_timeout TO DEFAULT` explicitly right after `RELEASE
 SAVEPOINT`, not rely on the savepoint boundary to undo it, and not `RESET
 statement_timeout` — grading runs on a POOLED connection, and `RESET` restores whatever
@@ -994,6 +1015,15 @@ not one question, leaving every short answer in the attempt unscored and the att
 ungradeable — which `graded_has_score` would then force the sweep to mark `abandoned` (per
 above), turning one bad key into a lost attempt instead of one wrong 0. A single bad key
 must cost that one question, never the attempt.
+
+Splitting the keys of ONE question across statements is required for a second, independent
+reason: a single `EXISTS` OR-ing every key of a question stops at the first qualifying row,
+so a question carrying one good key and one invalid-regex key would score 1 or 0 purely on
+physical row order — good key scanned first, the bad regex is never evaluated and the
+answer is correct; bad key scanned first, `2201B` aborts the statement and the whole
+question scores 0 (verified against Postgres 18.4). One savepointed statement per key
+removes that ordering dependence and makes the per-key sub-rule below literal rather than
+approximate. A single bad key must cost that one key, never the question.
 
 Three sub-rules, all normative: `contains` means the STUDENT'S answer contains the KEY,
 never the reverse; multiple keys on one question are OR'd — any match marks the answer

@@ -22,6 +22,25 @@ export class AttemptSnapshotIncompleteError extends Error {
 }
 
 /**
+ * Multi-choice partial credit (docs/04-DATA-MODEL.md § 7, owner ruling 2026-08-10) divides
+ * by `totalCorrect`. `totalCorrect` is never zero at grading time only because of an
+ * authoring-time guard (`NO_CORRECT_OPTION`, `assessment.service.ts:264`), not because the
+ * formula protects itself — the ruling is explicit that reaching zero here "must fail
+ * loudly ... rather than silently score the question", the same category as
+ * `AttemptSnapshotIncompleteError` above: nothing the client did causes this, so there is
+ * nothing in the documented `ErrorCode` catalogue for it, and the global exception filter
+ * maps any undocumented thrown `Error` to `500 INTERNAL_ERROR`.
+ */
+export class MultiChoiceNoCorrectOptionsError extends Error {
+  constructor(attemptQuestionId: string) {
+    super(
+      `multi_choice attempt_question ${attemptQuestionId} has zero correct options (totalCorrect = 0) — data-integrity violation, refusing to divide`,
+    );
+    this.name = 'MultiChoiceNoCorrectOptionsError';
+  }
+}
+
+/**
  * The client-triggered counterpart to the error above: a plain `Error` carrying a
  * documented `ErrorCode` (duck-typed — `docs/05-API.md` § Response conventions), mapped
  * to its HTTP status by `backend/src/http/domain-error.ts`. Same shape as every other
