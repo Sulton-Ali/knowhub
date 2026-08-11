@@ -62,8 +62,10 @@ import type { DbExecutor } from '../audit/audit.repository';
  *    and a grading transaction with N failed matches would accumulate N live savepoints
  *    (verified against Postgres 18.4: a second `RELEASE` by the same name is needed after
  *    a second `ROLLBACK TO` before a third `RELEASE` reports "does not exist"). `RELEASE`
- *    right after `ROLLBACK TO` keeps exactly one live savepoint at a time, released or
- *    rolled back, matching docs/04-DATA-MODEL.md § 7. That ONE key then counts as no
+ *    right after `ROLLBACK TO` is what implements docs/04-DATA-MODEL.md § 7's normative
+ *    "exactly one live savepoint per KEY — released on success, rolled back to and then
+ *    released on failure" (asserted end to end by `expectNoLiveMatchSavepoint` in this
+ *    file's integration test). That ONE key then counts as no
  *    match; the failure is logged loudly (attempt_question id and Postgres error code
  *    only — never the student's answer text or the key, which is exactly the secret this
  *    file exists to keep out of the log) and marking proceeds to the next key, then to the
@@ -76,8 +78,8 @@ import type { DbExecutor } from '../audit/audit.repository';
  *    `ROLLBACK TO SAVEPOINT` against a savepoint that no longer exists raises Postgres
  *    `3B001` (verified against Postgres 18.4). Letting THAT escape uncaught would abort
  *    the whole grading transaction from this method alone — the exact outcome the SAVEPOINT
- *    design exists to avoid. The inner catch logs and swallows instead, so a key's match
- *    always resolves to `false` rather than rejecting. It cannot make Postgres un-abort a
+ *    design exists to avoid. The inner catch logs and swallows instead, so a key whose match
+ *    fails resolves to `false` rather than rejecting. It cannot make Postgres un-abort a
  *    transaction that a failed `ROLLBACK TO SAVEPOINT` has already put beyond this method's
  *    control — that is a structural limit of the savepoint stack, not something this file
  *    owns a fix for — but it stops this method from being the thing that turns a narrow,
@@ -86,6 +88,20 @@ import type { DbExecutor } from '../audit/audit.repository';
  *    would restore the server/role default for the WHOLE connection, silently stripping
  *    a future pool-level `statement_timeout` from every later use of that connection, not
  *    just this transaction.
+ *
+ * THROW CONTRACT (T6-E is written against this — see `matchOneKey` for the detail). A key
+ * whose own match fails costs that ONE key and nothing more: the error is logged, the key
+ * scores no match, and the remaining keys still run. `matchShortAnswer` is NOT
+ * unconditionally non-throwing, though. The ids read, the `SAVEPOINT` and the `SET LOCAL`
+ * all sit outside the try/catch, so if the enclosing transaction is ALREADY aborted when
+ * this method is entered — reachable when an earlier key's savepoint recovery itself failed
+ * — the first statement raises `25P02` and that rejection reaches the caller. Deliberate
+ * (owner ruling, 2026-08-11), not an oversight: Postgres rejects EVERY command in an
+ * aborted transaction, `SAVEPOINT`, `SET LOCAL` and a bare `SELECT 1` alike (verified
+ * against Postgres 18.4), so swallowing it would only let grading grind on over a dead
+ * transaction and fail later and more confusingly at the `attempt_answers` /
+ * `test_attempts` / `point_events` writes. Failing loudly, at the first statement that
+ * cannot work, is the contract.
  */
 @Injectable()
 export class AttemptsShortAnswerMarkingRepository {
@@ -98,6 +114,9 @@ export class AttemptsShortAnswerMarkingRepository {
    * match. Caller MUST have already handled the NULL/empty `text_answer` short-circuit
    * (docs/04-DATA-MODEL.md § 7) — `textAnswer` here is assumed non-empty; see
    * `attempts-marking.service.ts`, the only intended caller.
+   *
+   * Rejects only in the one case the class-level THROW CONTRACT names: an enclosing
+   * transaction already aborted before this call. A failing KEY never rejects.
    */
   async matchShortAnswer(
     executor: DbExecutor,
@@ -123,7 +142,16 @@ export class AttemptsShortAnswerMarkingRepository {
     return false;
   }
 
-  /** One key, one savepoint, one 250ms budget. Never throws — a failed key is `false`. */
+  /**
+   * One key, one savepoint, one 250ms budget. A key whose MATCH fails — an invalid regex, a
+   * timeout, anything the statement itself raises — is logged, recovered by `ROLLBACK TO
+   * SAVEPOINT` + `RELEASE SAVEPOINT`, and returns `false`; it costs that one key.
+   *
+   * It does NOT follow that this method never rejects. `SAVEPOINT` and `SET LOCAL` run
+   * BEFORE the `try`, so an enclosing transaction that is already aborted on entry (see the
+   * class-level THROW CONTRACT) makes the very first statement raise `25P02`, and that
+   * error propagates out of `matchShortAnswer` to the caller. By design.
+   */
   private async matchOneKey(
     executor: DbExecutor,
     attemptQuestionId: string,
