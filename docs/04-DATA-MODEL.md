@@ -1483,7 +1483,9 @@ CREATE TABLE search_outbox (
   created_at  timestamptz NOT NULL DEFAULT now()
 );
 
--- The drain reads in insertion order; SKIP LOCKED lets it scale past one consumer.
+-- The drain claims in insertion order. Skip-locked reads alone are not exclusive under
+-- READ COMMITTED, so the claim is one UPDATE that re-checks eligibility as it locks and
+-- stamps a lease marker into last_error — see 03-ARCHITECTURE.md, the outbox drain.
 CREATE INDEX search_outbox_drain ON search_outbox (id);
 
 -- Poison-message isolation: rows that have failed repeatedly stop blocking the queue
