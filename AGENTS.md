@@ -215,8 +215,10 @@ pnpm typecheck
 pnpm test
 ```
 
-Current roadmap phase: first unchecked box in `docs/06-ROADMAP.md` (**Phase 4** as of
-2026-08-06).
+Current roadmap phase: first unchecked box in `docs/06-ROADMAP.md` (**Phase 5 — Attempts &
+grading** as of 2026-08-20). Phase 5's boxes stay unchecked until `/phase-done` runs, so
+the roadmap understates how far the phase has got — read `git log --oneline` for what has
+actually merged.
 
 ## MCP
 
