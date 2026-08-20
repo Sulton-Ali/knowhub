@@ -22,6 +22,7 @@ import { createMeilisearchClient } from './meilisearch.client';
 import { meiliIndexUid } from './index-settings';
 import { searchDocumentId } from './search-document-id';
 import { SearchDrainDocumentBuilder } from './search-drain-document.builder';
+import { OUTBOX_CLAIM_LEASE_MS, OUTBOX_CLAIM_PREFIX } from './search-drain.constants';
 import { SearchDrainService } from './search-drain.service';
 import {
   isContainerRuntimeAvailable,
@@ -215,6 +216,69 @@ describe('search.drain (Testcontainers Postgres + Meilisearch)', () => {
       expect(await outboxRowCount()).toBe(0);
     }
   }, 300_000);
+
+  /**
+   * The lease check reads the claim's timestamp out of the marker text. Both tests below
+   * pin a marker value chosen so that the POSIX-regex overload of `substring` — what a
+   * bare bound parameter selects — gives the WRONG answer, in opposite directions. Neither
+   * passes against a `substring(last_error from $n)` without the `::int` cast.
+   */
+  it('a claim made moments ago is never read as an expired lease', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+
+    await client.db.delete(search_outbox);
+    const contentId = await insertDraftContent('Fresh claim marker');
+    await contentRepository.publishItem(contentId, new Date());
+
+    // Adversarial by construction: minted now, and its milliseconds contain "22". Under
+    // the regex overload `substring` matches that "22" and yields the bigint 22, which is
+    // below every real `staleClaimBeforeMs` — so this fresh claim reads as expired and
+    // any number of drains re-claim the row.
+    const freshTsContaining22 = Math.floor(Date.now() / 100) * 100 + 22;
+    expect(String(freshTsContaining22)).toContain('22');
+    expect(Date.now() - freshTsContaining22).toBeLessThan(OUTBOX_CLAIM_LEASE_MS);
+    await client.db
+      .update(search_outbox)
+      .set({ lastError: `${OUTBOX_CLAIM_PREFIX}${freshTsContaining22}` })
+      .where(eq(search_outbox.entityId, contentId));
+
+    const result = await drainService.drainOnce();
+
+    expect(result.claimed).toBe(0);
+    expect(await outboxCountForEntity(contentId)).toBe(1);
+  });
+
+  it('a claim older than the lease is reclaimed', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+
+    await client.db.delete(search_outbox);
+    const contentId = await insertDraftContent('Expired claim marker');
+    await contentRepository.publishItem(contentId, new Date());
+
+    // The mirror case: expired, and its milliseconds contain no "22". The regex overload
+    // finds no match and returns NULL, so the branch is NULL rather than true and the row
+    // is never aged out — a stuck claim would be stranded until it aged past max attempts.
+    let expiredTs = Date.now() - OUTBOX_CLAIM_LEASE_MS - 60_000;
+    while (String(expiredTs).includes('22')) {
+      expiredTs -= 1;
+    }
+    expect(String(expiredTs)).not.toContain('22');
+    await client.db
+      .update(search_outbox)
+      .set({ lastError: `${OUTBOX_CLAIM_PREFIX}${expiredTs}` })
+      .where(eq(search_outbox.entityId, contentId));
+
+    const result = await drainService.drainOnce();
+
+    expect(result.claimed).toBe(1);
+    expect(await outboxCountForEntity(contentId)).toBe(0);
+  });
 
   it('library publish → drain indexes document in library index', async (context) => {
     if (!dockerAvailable) {
