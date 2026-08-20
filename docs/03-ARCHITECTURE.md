@@ -224,7 +224,7 @@ sequenceDiagram
   S->>PG: INSERT INTO search_outbox (entity, entity_id, locale, op)
   end
   S->>Q: enqueue search.drain (best effort — a lost enqueue is harmless)
-  W->>PG: SELECT … FROM search_outbox ORDER BY id FOR UPDATE SKIP LOCKED LIMIT 200
+  W->>PG: UPDATE search_outbox SET last_error = <claim marker> WHERE id IN (SELECT … ORDER BY id FOR UPDATE SKIP LOCKED LIMIT 200) AND <still eligible> RETURNING *
   W->>PG: build documents (join translations, tags, category, author)
   W->>MS: addDocuments / deleteDocuments (batched)
   MS-->>W: taskUid
@@ -240,8 +240,21 @@ Why each piece is there:
 - **The BullMQ enqueue is best-effort on purpose.** It only makes draining prompt. A
   scheduled sweep drains the outbox anyway, so a lost enqueue costs latency, not
   correctness.
-- **`FOR UPDATE SKIP LOCKED`** lets the drain scale to more than one consumer without two
-  workers fighting over the same rows.
+- **The claim is ONE statement**, not a `SELECT` followed by an `UPDATE`. Skip-locked
+  reads let the drain scale past one consumer, but on their own they are not exclusive: under
+  READ COMMITTED a second drain's `SELECT` can take its snapshot before the first drain's
+  claim commits and reach its lock attempt after that lock is released, so both claim the
+  same row. Repeating the eligibility predicate on the outer `UPDATE` is what closes it —
+  the loser blocks on the row lock, re-evaluates against the winner's committed version,
+  sees the claim marker and updates nothing.
+- **A claim marker in `last_error` gives each claim a lease.** The marker is
+  `__search_drain_claim:<epoch-ms>`, and a row is claimable again once that timestamp is
+  older than the lease (`OUTBOX_CLAIM_LEASE_MS`, 150 s), so a drain that dies mid-batch
+  cannot strand its rows forever. Reading the timestamp back out of the marker is
+  deliberately `substring(last_error from <pos>::int)` — **the `::int` is load-bearing.**
+  Bound as a bare parameter the position selects `substring(text, text)`, the POSIX-_regex_
+  overload, which searches the marker for that pattern instead of reading from that
+  position; the lease then expires instantly or never, depending on the marker's digits.
 - **Outbox rows are deleted only after `waitForTask` confirms** Meilisearch accepted the
   batch. Deleting on send would lose documents whenever Meilisearch rejects a batch.
 - **A nightly `search.reindex` job rebuilds every index from Postgres** into a new index
@@ -385,8 +398,10 @@ drift is a real failure mode and "we'll just call the API after commit" does not
 So it is solved properly:
 
 1. A `search_outbox` row is written **in the same transaction** as the data change.
-2. A single worker drains the outbox with `FOR UPDATE SKIP LOCKED` and deletes rows only
-   after Meilisearch confirms the task.
+2. A worker claims outbox rows in one atomic statement — an `UPDATE` whose candidates come
+   from a skip-locked read and whose `WHERE` re-checks eligibility as it locks — holding
+   each claim under a 150 s lease, and deletes rows only after Meilisearch confirms the
+   task.
 3. A nightly full reindex rebuilds every index from Postgres and swaps atomically,
    bounding any undetected drift at 24 hours.
 4. If Meilisearch is down, `SearchPort` degrades to a `pg_trgm` title query and flags the
