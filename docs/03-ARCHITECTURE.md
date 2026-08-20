@@ -224,7 +224,7 @@ sequenceDiagram
   S->>PG: INSERT INTO search_outbox (entity, entity_id, locale, op)
   end
   S->>Q: enqueue search.drain (best effort — a lost enqueue is harmless)
-  W->>PG: UPDATE search_outbox SET last_error = <claim marker> WHERE id IN (SELECT … ORDER BY id FOR UPDATE SKIP LOCKED LIMIT 200) AND <still eligible> RETURNING *
+  W->>PG: claim a batch in one UPDATE — stamps a claim marker, candidates from ORDER BY id LIMIT 200 FOR UPDATE SKIP LOCKED, eligibility re-checked as it locks
   W->>PG: build documents (join translations, tags, category, author)
   W->>MS: addDocuments / deleteDocuments (batched)
   MS-->>W: taskUid
@@ -250,7 +250,9 @@ Why each piece is there:
 - **A claim marker in `last_error` gives each claim a lease.** The marker is
   `__search_drain_claim:<epoch-ms>`, and a row is claimable again once that timestamp is
   older than the lease (`OUTBOX_CLAIM_LEASE_MS`, 150 s), so a drain that dies mid-batch
-  cannot strand its rows forever. Reading the timestamp back out of the marker is
+  cannot strand its rows forever. A drain that fails normally does not wait for the lease:
+  `recordBatchFailure` overwrites `last_error` with the real error, which no longer matches
+  the claim prefix and so frees the row at once. Reading the timestamp back out of the marker is
   deliberately `substring(last_error from <pos>::int)` — **the `::int` is load-bearing.**
   Bound as a bare parameter the position selects `substring(text, text)`, the POSIX-_regex_
   overload, which searches the marker for that pattern instead of reading from that
