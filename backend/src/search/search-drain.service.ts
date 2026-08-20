@@ -78,6 +78,20 @@ export class SearchDrainService {
     }
   }
 
+  /**
+   * A row is claimable when it is unclaimed, carries a non-claim error, or holds a claim
+   * marker whose lease has expired.
+   *
+   * `${claimTsStart}::int` is load-bearing — do not drop the cast. Bound as a bare
+   * parameter, `substring(text from $n)` resolves to `substring(text, text)`, the POSIX
+   * *regex* overload: it searches the marker for the pattern `22` instead of reading the
+   * timestamp from character 22. A marker whose milliseconds contain "22" then yields the
+   * bigint 22, which is below any real `staleClaimBeforeMs`, so a claim made one
+   * millisecond ago reads as an expired lease and every concurrent drain re-claims the
+   * row. When the digits happen not to contain "22" the expression is NULL instead, so a
+   * genuinely stuck claim is never aged out either. The cast forces the intended
+   * `substring(text from int)`.
+   */
   private outboxEligibleForClaim(maxAttempts: number, staleClaimBeforeMs: number) {
     const claimPattern = `${OUTBOX_CLAIM_PREFIX}%`;
     const claimTsStart = OUTBOX_CLAIM_PREFIX.length + 1;
@@ -89,7 +103,7 @@ export class SearchDrainService {
         notLike(search_outbox.lastError, claimPattern),
         sql`(
           ${search_outbox.lastError} LIKE ${claimPattern}
-          AND substring(${search_outbox.lastError} from ${claimTsStart})::bigint < ${staleClaimBeforeMs}
+          AND substring(${search_outbox.lastError} from ${claimTsStart}::int)::bigint < ${staleClaimBeforeMs}
         )`,
       ),
     );
