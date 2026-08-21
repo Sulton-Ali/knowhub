@@ -1,0 +1,220 @@
+import { Inject, Injectable } from '@nestjs/common';
+
+import { ErrorCode, type AttemptStatus } from '@knowhub/contracts';
+
+import type { DbClient } from '../db/client';
+import { DRIZZLE } from '../db/db.constants';
+import { throwAttemptsDomainError } from './attempts-domain.error';
+import {
+  AttemptsGradingReadRepository,
+  type GradingAnswerRow,
+} from './attempts-grading-read.repository';
+import {
+  AttemptsGradingWriteRepository,
+  type MarkAnswerRow,
+} from './attempts-grading-write.repository';
+import { AttemptsMarkingService } from './attempts-marking.service';
+
+/**
+ * T6-E2 — the ONE grading transaction: lock, re-check, read the frozen paper/answers,
+ * mark every answered question through `AttemptsMarkingService`, write the marks, total
+ * the score, and award points on a pass. Everything this loop calls (the four SQL
+ * statements in `attempts-grading-write.repository.ts`, the per-question dispatch in
+ * `attempts-marking.service.ts`, the safe reads in `attempts-grading-read.repository.ts`)
+ * is built and documented elsewhere; this file only drives them, in order, on one
+ * executor.
+ *
+ * NOT built here (owner scope split, see this change's PR report): `POST
+ * /attempts/{id}/submit` itself, its `Idempotency-Key` handling, and the submit-precedence
+ * decision of WHICH terminal `status` an on-time vs late submit grades into
+ * (docs/05-API.md submit-precedence table) — that decision is `gradeAttempt`'s CALLER's
+ * job and arrives here already made, via `GradeAttemptParams.status`. Likewise
+ * `attempts.sweep` (the deadline-sweep job) is not built here; `markSubmitted` and
+ * `userId: null` below exist so that job can call this same service unchanged once it
+ * lands (task instruction — "design for that, but do not write it").
+ */
+
+export type GradeAttemptParams = {
+  attemptId: string;
+  /**
+   * The caller's user id, for the ownership check this service performs itself — the
+   * write repository's `lockAttemptForGrading` deliberately does not (see its own doc
+   * comment). A mismatch maps to the SAME `NOT_FOUND` as every other attempts endpoint's
+   * existence-opacity rule (docs/05-API.md § Errors) — never a `403`, so a caller cannot
+   * learn "this attempt exists but is not yours" apart from "this attempt does not exist".
+   *
+   * `null` for a caller with no per-user request context — design decision, not a docs
+   * ruling (the docs are silent on how `attempts.sweep` calls this service): the sweep
+   * grades attempts on nobody's request, so there is no "owner" to check against, and
+   * `null` skips the check entirely rather than being compared against a real user id it
+   * could never equal.
+   */
+  userId: string | null;
+  /**
+   * The terminal status THIS grading write lands on. `finaliseAttempt` accepts exactly
+   * `'submitted' | 'expired'` — see its own doc comment for why the two callers (an
+   * on-time/late submit, and the sweep) cannot share that decision inside this service.
+   */
+  status: Extract<AttemptStatus, 'submitted' | 'expired'>;
+  /** Forwarded verbatim to `finaliseAttempt` — see its doc comment for what
+   * `submitted_at` vs `graded_at` means and why this is the caller's decision, not this
+   * service's. */
+  markSubmitted: boolean;
+};
+
+export type GradedOutcome = {
+  outcome: 'graded';
+  status: AttemptStatus;
+  pointsAwarded: number;
+  /** The raw stored `numeric(5,2)` string — see `FinalisedAttemptRow.scorePercent`. */
+  scorePercent: string;
+  passed: boolean;
+  /** Points added to the ledger by THIS call — `tests.points_reward` on a first pass,
+   * `0` on a fail (docs/04-DATA-MODEL.md § 7, "`pointsEarned` is always `0` when `passed`
+   * is `false`") and `0` if `awardPoints` found an award already there
+   * (`inserted: false` — see its own doc comment for why that should not be reachable
+   * through THIS service's own status re-check, and is still handled honestly rather
+   * than assumed away). */
+  pointsEarned: number;
+};
+
+export type AlreadyFinalisedOutcome = {
+  /** The attempt was not `in_progress` when the lock resolved — either it was already
+   * graded before this call started, or a concurrent grader committed first while this
+   * call was blocked on `FOR UPDATE`. Nothing was written; `status` is the attempt's
+   * CURRENT status, for a caller (submit's row 2/3, docs/05-API.md) to build "the
+   * ORIGINAL result" from instead of re-grading. */
+  outcome: 'already_finalised';
+  status: AttemptStatus;
+};
+
+export type GradeAttemptResult = GradedOutcome | AlreadyFinalisedOutcome;
+
+/**
+ * `markAnswers` (T6-E1) updated fewer rows than this loop gave it. Its own doc comment is
+ * explicit that a short count means a row vanished mid-transaction and that the METHOD
+ * does not guess what to do about it — this class is this SERVICE's deliberate answer:
+ * fail the whole grading transaction loudly rather than finalise a score built from a
+ * mark that silently never landed. Nothing the client did causes this, so there is no
+ * documented `ErrorCode` for it and the global exception filter maps it to
+ * `500 INTERNAL_ERROR` — the same category as `AttemptSnapshotIncompleteError` and
+ * `MultiChoiceNoCorrectOptionsError` (`attempts-domain.error.ts`).
+ */
+export class GradingAnswerRowVanishedError extends Error {
+  constructor(attemptId: string, expected: number, actual: number) {
+    super(
+      `gradeAttempt ${attemptId}: markAnswers updated ${actual} row(s), expected ${expected} — a row vanished mid-transaction`,
+    );
+    this.name = 'GradingAnswerRowVanishedError';
+  }
+}
+
+/**
+ * `finaliseAttempt` returned no row even though this service's OWN re-check, moments
+ * earlier in the SAME transaction, found the attempt still `in_progress`. That should be
+ * impossible: `lockAttemptForGrading`'s `FOR UPDATE` lock is held continuously from the
+ * re-check to this call, and nothing in between changes `test_attempts.status`. A
+ * data-integrity bug, not a client condition — no `ErrorCode`, mapped `500
+ * INTERNAL_ERROR`, same category as the error above.
+ */
+export class GradingFinaliseRaceError extends Error {
+  constructor(attemptId: string) {
+    super(
+      `gradeAttempt ${attemptId}: finaliseAttempt returned no row despite the in_progress re-check inside the same locked transaction`,
+    );
+    this.name = 'GradingFinaliseRaceError';
+  }
+}
+
+@Injectable()
+export class AttemptsGradingService {
+  constructor(
+    @Inject(DRIZZLE) private readonly dbClient: DbClient,
+    private readonly writeRepository: AttemptsGradingWriteRepository,
+    private readonly readRepository: AttemptsGradingReadRepository,
+    private readonly markingService: AttemptsMarkingService,
+  ) {}
+
+  async gradeAttempt(params: GradeAttemptParams): Promise<GradeAttemptResult> {
+    return this.dbClient.db.transaction(async (tx) => {
+      const locked = await this.writeRepository.lockAttemptForGrading(tx, params.attemptId);
+      if (!locked || (params.userId !== null && locked.userId !== params.userId)) {
+        throwAttemptsDomainError(ErrorCode.NOT_FOUND);
+      }
+
+      // The load-bearing half of the concurrency guard — see
+      // `attempts-grading-write.repository.ts#lockAttemptForGrading`'s own doc comment.
+      // A grader that reaches this point after another one committed first sees the
+      // winner's FINAL status here, never the stale `in_progress` it started from, and
+      // must stop rather than write over an already-graded attempt.
+      if (locked.status !== 'in_progress') {
+        return { outcome: 'already_finalised', status: locked.status };
+      }
+
+      const [paper, answers] = await Promise.all([
+        this.readRepository.findGradingPaper(tx, params.attemptId),
+        this.readRepository.findRecordedAnswers(tx, params.attemptId),
+      ]);
+
+      const answersByQuestion = new Map<string, GradingAnswerRow>(
+        answers.map((answer) => [answer.attemptQuestionId, answer]),
+      );
+
+      const markRows: MarkAnswerRow[] = [];
+      for (const question of paper) {
+        const answer = answersByQuestion.get(question.attemptQuestionId);
+        // Unanswered — no `attempt_answers` row to mark, and none is written here
+        // (docs/04-DATA-MODEL.md § 7, "Unanswered questions get no `attempt_answers`
+        // row"). It still contributes 0 to the score: `finaliseAttempt` sums only the
+        // rows that exist.
+        if (!answer) {
+          continue;
+        }
+
+        const result = await this.markingService.markQuestion(tx, {
+          attemptQuestionId: question.attemptQuestionId,
+          questionType: question.questionType,
+          pointsPossible: question.pointsPossible,
+          correctOptionIds: question.correctOptionIds,
+          selectedOptionIds: answer.selectedOptionIds,
+          textAnswer: answer.textAnswer,
+        });
+
+        markRows.push({
+          attemptQuestionId: question.attemptQuestionId,
+          isCorrect: result.isCorrect,
+          pointsAwarded: result.pointsAwarded,
+        });
+      }
+
+      const updatedCount = await this.writeRepository.markAnswers(tx, params.attemptId, markRows);
+      if (updatedCount !== markRows.length) {
+        throw new GradingAnswerRowVanishedError(params.attemptId, markRows.length, updatedCount);
+      }
+
+      const finalised = await this.writeRepository.finaliseAttempt(tx, {
+        attemptId: params.attemptId,
+        status: params.status,
+        markSubmitted: params.markSubmitted,
+      });
+      if (!finalised) {
+        throw new GradingFinaliseRaceError(params.attemptId);
+      }
+
+      let pointsEarned = 0;
+      if (finalised.passed) {
+        const award = await this.writeRepository.awardPoints(tx, params.attemptId);
+        pointsEarned = award.inserted ? award.points : 0;
+      }
+
+      return {
+        outcome: 'graded',
+        status: finalised.status,
+        pointsAwarded: finalised.pointsAwarded,
+        scorePercent: finalised.scorePercent,
+        passed: finalised.passed,
+        pointsEarned,
+      };
+    });
+  }
+}
