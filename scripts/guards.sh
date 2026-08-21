@@ -212,15 +212,27 @@ secret_column_allowlist=(
 # `guards: OK`. A per-line "does the line also name the table" tweak does not fix it either:
 # a multi-line query puts the table and the token on different lines.
 #
-# The premise is therefore restored at the level a read cannot avoid — the TABLE. A column
-# cannot be read without its table being named SOMEWHERE in the file, whether through raw
-# SQL (`FROM attempt_question_options`), the query builder (`.from(attempt_question_options)`)
-# or the relational API (`db.query.attempt_question_options.…`), which is exactly the set of
-# routes that defeated the earlier no-database-access detection. So a listed file keeps its
-# token exemption only while it names NONE of the protected tables below, re-checked on every
-# run: name one and the exemption is revoked loudly, naming the file, instead of staying
-# silently in place. An injected sibling repository does not evade this — the sibling is a
-# different file and needs its own allow-list entry to reference those tables at all.
+# The premise is therefore narrowed to the TABLE: a listed file keeps its token exemption
+# only while it names NONE of the protected tables below, re-checked on every run. Name one
+# and the exemption is revoked loudly, by file and line, instead of staying silently in
+# place. That closes the two routes both T6-E1 reviewers demonstrated — a direct read added
+# to a listed file, and the same column named on a different line from its table.
+#
+# WHAT THIS DOES NOT CLOSE — do not restate this mechanism as complete (owner ruling,
+# 2026-08-21, after a round-2 reviewer falsified an earlier version of this comment that
+# claimed it was). The check runs only over the files ON this list, so an injected SIBLING
+# repository still reaches a protected column: a non-listed file doing `select()` with NO
+# projection names the protected table but no secret column token, so the grep below never
+# fires on it and this table check never runs on it either — and the listed file then reads
+# `.isCorrect` off the returned rows under its own exemption. Verified, not theorised.
+#
+# That hole PRE-DATES the token-scoped mechanism and is not closable by widening this list:
+# `attempts.repository.ts`, `assessment-attempt-safe.repository.ts` and four others
+# legitimately name these tables while reading only safe columns, and allow-listing them
+# would blind the grep over exactly the files it exists to watch — the T4 regression an owner
+# review already caught once. Closing it properly needs a different design and is tracked as
+# its own owner-scoped harness task. Until then this is a real backstop against the two
+# demonstrated routes, and NOT a proof that a secret column cannot be read.
 protected_table_pattern='attempt_question_options|attempt_question_answer_keys|question_options|short_answer_keys|question_translations'
 
 correctness_token_scoped_allowlist=(
@@ -246,13 +258,25 @@ is_correctness_token_scoped() {
   return 1
 }
 
-# Report a revoked exemption ONCE per file, loudly and by name, rather than letting it
-# surface as a confusing per-hit secret-column error from the loop below. A file that trips
-# this has not necessarily leaked anything — but it has stopped qualifying for an exemption
-# that was granted on the strength of it never touching these tables, and that is an owner
+# Name a revoked exemption once, up front and by file, IN ADDITION TO the per-hit
+# secret-column errors the loop below then reports for that file (the exemption is gone, so
+# every hit in it trips normally). Without this block the only output would be those per-hit
+# errors, which say nothing about WHY a previously-passing file suddenly fails. A file that
+# trips this has not necessarily leaked anything — but it has stopped qualifying for an
+# exemption granted on the strength of it never touching these tables, and that is an owner
 # decision (AGENTS.md § Escalate to the owner — answer secrecy), not a list edit.
+#
+# A listed path that no longer exists is itself a failure, not something to skip: a renamed
+# or deleted file leaves an entry that silently exempts a path nothing checks, and the next
+# file to take that name inherits an exemption nobody granted it.
 for candidate in "${correctness_token_scoped_allowlist[@]}"; do
-  [ -f "$candidate" ] || continue
+  if [ ! -f "$candidate" ]; then
+    echo "guards: ${candidate} is on correctness_token_scoped_allowlist but does not exist." >&2
+    echo "guards: Remove the stale entry — an exemption for a path nothing checks is one the" >&2
+    echo "guards: next file to take that name would inherit unreviewed." >&2
+    fail=1
+    continue
+  fi
   if grep -qE "$protected_table_pattern" "$candidate" 2>/dev/null; then
     echo "guards: ${candidate} is on correctness_token_scoped_allowlist but now references a" >&2
     echo "guards: protected table. That exemption is granted only to files that cannot reach" >&2

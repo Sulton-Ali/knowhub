@@ -4,6 +4,7 @@ import { eq } from 'drizzle-orm';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import type { DbExecutor } from '../audit/audit.repository';
 import { closeDbClient, createDbClient, type Db, type DbClient } from '../db/client';
 import { seedDatabase } from '../db/seed';
 import { questions, tests } from '../db/schema/assessment.schema';
@@ -15,15 +16,22 @@ import {
   startInfraTestContainers,
   type StartedInfraTestContainers,
 } from '../testing/infra-containers';
-import { DuplicateAnswerMarkError, GradingAwardAttemptMissingError } from './attempts-domain.error';
+import {
+  DuplicateAnswerMarkError,
+  GradingAwardAmbiguousError,
+  GradingAwardAttemptMissingError,
+} from './attempts-domain.error';
 import { AttemptsGradingWriteRepository } from './attempts-grading-write.repository';
 import { insertUser, seedAttemptsFixture, type AttemptsFixture } from './attempts-test-fixtures';
 
 /**
  * T6-E1 — the four grading statements, against real Postgres. Every assertion here is about
  * SQL semantics (integer vs `numeric` division, `numeric(5,2)` rounding, `sum()` over an
- * empty set, `ON CONFLICT`, `FOR UPDATE` ordering), none of which a mock can reproduce, so
- * there is no unit-test half of this file.
+ * empty set, `ON CONFLICT`, `FOR UPDATE` ordering), none of which a mock can reproduce.
+ *
+ * The one exception is the last test, which stubs the executor. It pins a check that NO
+ * data state can reach — see there for why that is the honest way to cover it, rather than
+ * a live-Postgres test that would only appear to.
  *
  * The centrepiece is the `score_percent` truth table below. docs/04-DATA-MODEL.md § 7 pins
  * six worked values precisely so a regression in that expression fails an assertion instead
@@ -310,11 +318,37 @@ describe('AttemptsGradingWriteRepository (Testcontainers)', () => {
       attemptQuestionId: wrongAttemptQuestion.id,
     });
 
-    // A THIRD frozen question with no answer row — the student never reached it.
+    // A THIRD answered question, partially credited: isCorrect=false WITH points > 0.
+    const [partialQuestion] = await db
+      .insert(questions)
+      .values({ bankId: fx.bankId, authorId: fx.teacherId, type: 'multi_choice', points: 3 })
+      .returning({ id: questions.id });
+    if (!partialQuestion) {
+      throw new Error('questions insert returned no row');
+    }
+    const [partialAttemptQuestion] = await db
+      .insert(attempt_questions)
+      .values({
+        attemptId: seeded.attemptId,
+        questionId: partialQuestion.id,
+        sortOrder: 2,
+        pointsPossible: 3,
+        prompt: 'partially credited',
+      })
+      .returning({ id: attempt_questions.id });
+    if (!partialAttemptQuestion) {
+      throw new Error('attempt_questions insert returned no row');
+    }
+    await db.insert(attempt_answers).values({
+      attemptId: seeded.attemptId,
+      attemptQuestionId: partialAttemptQuestion.id,
+    });
+
+    // A FOURTH frozen question with no answer row — the student never reached it.
     await db.insert(attempt_questions).values({
       attemptId: seeded.attemptId,
       questionId: fx.shortAnswerQuestionId,
-      sortOrder: 2,
+      sortOrder: 3,
       pointsPossible: 2,
       prompt: 'never reached',
     });
@@ -323,10 +357,16 @@ describe('AttemptsGradingWriteRepository (Testcontainers)', () => {
       repo.markAnswers(tx, seeded.attemptId, [
         { attemptQuestionId: seeded.attemptQuestionId, isCorrect: true, pointsAwarded: 4 },
         { attemptQuestionId: wrongAttemptQuestion.id, isCorrect: false, pointsAwarded: 0 },
+        // The partial-credit row, and the reason two rows are not enough: with only true/4
+        // and false/0, `is_correct` is perfectly correlated with `points_awarded > 0`, and
+        // a mutation deriving one from the other passes. `attempt-marking.ts` documents
+        // this pair as legitimate for `multi_choice` — partial marks on a wrong set
+        // (docs/04-DATA-MODEL.md § 7). Found by round-2 review as a surviving mutation.
+        { attemptQuestionId: partialAttemptQuestion.id, isCorrect: false, pointsAwarded: 2 },
       ]),
     );
 
-    expect(updated).toBe(2);
+    expect(updated).toBe(3);
 
     const rows = await db
       .select({
@@ -339,8 +379,8 @@ describe('AttemptsGradingWriteRepository (Testcontainers)', () => {
 
     const byQuestion = new Map(rows.map((row) => [row.attemptQuestionId, row]));
 
-    // Still exactly two rows — the unreached question did NOT gain one.
-    expect(rows).toHaveLength(2);
+    // Still exactly three rows — the unreached question did NOT gain one.
+    expect(rows).toHaveLength(3);
     expect(byQuestion.get(seeded.attemptQuestionId)).toEqual({
       attemptQuestionId: seeded.attemptQuestionId,
       isCorrect: true,
@@ -350,6 +390,11 @@ describe('AttemptsGradingWriteRepository (Testcontainers)', () => {
       attemptQuestionId: wrongAttemptQuestion.id,
       isCorrect: false,
       pointsAwarded: 0,
+    });
+    expect(byQuestion.get(partialAttemptQuestion.id)).toEqual({
+      attemptQuestionId: partialAttemptQuestion.id,
+      isCorrect: false,
+      pointsAwarded: 2,
     });
   });
 
@@ -645,6 +690,73 @@ describe('AttemptsGradingWriteRepository (Testcontainers)', () => {
     expect(stored?.submittedAt).toBeInstanceOf(Date);
   });
 
+  it('finaliseAttempt: an already-set submitted_at is never overwritten', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+    const { db, repo } = ready();
+
+    const seeded = await seedGradableAttempt({ pointsPossible: 10, pointsAwarded: 5 });
+
+    // Seeded directly, bypassing the normal write path: the status guard means
+    // finaliseAttempt only ever succeeds once per attempt, so this state cannot be reached
+    // by calling it twice. Without seeding it, `coalesce(ta.submitted_at, now())` could be
+    // replaced by a bare `now()` with the whole suite still green — a round-2 reviewer
+    // found exactly that mutation surviving.
+    const earlier = new Date('2026-08-20T10:00:00.000Z');
+    await db
+      .update(test_attempts)
+      .set({ submittedAt: earlier })
+      .where(eq(test_attempts.id, seeded.attemptId));
+
+    await db.transaction((tx) =>
+      repo.finaliseAttempt(tx, {
+        attemptId: seeded.attemptId,
+        status: 'submitted',
+        markSubmitted: true,
+      }),
+    );
+
+    const [stored] = await db
+      .select({ submittedAt: test_attempts.submittedAt })
+      .from(test_attempts)
+      .where(eq(test_attempts.id, seeded.attemptId));
+    expect(stored?.submittedAt).toEqual(earlier);
+  });
+
+  it('finaliseAttempt: a LATE submit grades into expired and still stamps submitted_at', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+    const { db, repo } = ready();
+
+    // The one combination the docs single out: docs/05-API.md submit-precedence row 4 and
+    // docs/04-DATA-MODEL.md § 7 both turn on `expired` WITH markSubmitted — "a late submit
+    // is still a submit". The parameter is orthogonal to status in the SQL, so this pins
+    // the documented case rather than a suspected bug.
+    const seeded = await seedGradableAttempt({ pointsPossible: 10, pointsAwarded: 9 });
+
+    const finalised = await db.transaction((tx) =>
+      repo.finaliseAttempt(tx, {
+        attemptId: seeded.attemptId,
+        status: 'expired',
+        markSubmitted: true,
+      }),
+    );
+
+    expect(finalised?.status).toBe('expired');
+    expect(finalised?.scorePercent).toBe('90.00');
+
+    const [stored] = await db
+      .select({ submittedAt: test_attempts.submittedAt, gradedAt: test_attempts.gradedAt })
+      .from(test_attempts)
+      .where(eq(test_attempts.id, seeded.attemptId));
+    expect(stored?.submittedAt).toBeInstanceOf(Date);
+    expect(stored?.gradedAt).toBeInstanceOf(Date);
+  });
+
   // ——— awardPoints ———
 
   it('awardPoints: writes one ledger row keyed on the ATTEMPT id, with tests.points_reward and a NULL reason', async (context) => {
@@ -791,6 +903,36 @@ describe('AttemptsGradingWriteRepository (Testcontainers)', () => {
 
     expect(first).toEqual({ points: 41, inserted: true });
     expect(replay).toEqual({ points: 41, inserted: false });
+  });
+
+  it('awardPoints: refuses to return an arbitrary award if the read-back ever matches two rows', async () => {
+    // NO Docker guard and no database, deliberately: this check is unreachable through the
+    // real query, so a live test cannot exercise it. The read-back pins user_id, source_type
+    // and source_id — exactly the three columns `idempotent_award` is UNIQUE over — so at
+    // most one row can ever qualify. That is the point of the check: it fires only when a
+    // FILTER HAS BEEN LOST, which is a code regression, not a data state.
+    //
+    // Round-2 review flagged that deleting the check left the suite green. It cannot be
+    // pinned by seeding rows (the constraint forbids the second one) or by mutating a
+    // predicate (that proves the predicate, not the check), so the executor is stubbed to
+    // return the state a lost filter would produce. Anything else here would be a test that
+    // looks like a pin and is not — the exact mistake this branch already made once, with a
+    // decoy test that depended on scan order.
+    const repo = new AttemptsGradingWriteRepository();
+    let call = 0;
+    const stubExecutor = {
+      execute: () => {
+        call += 1;
+        // 1: the INSERT … ON CONFLICT DO NOTHING RETURNING — no row, so this was a replay.
+        // 2: the read-back, returning the two rows only a lost filter could produce.
+        return Promise.resolve({ rows: call === 1 ? [] : [{ points: 10 }, { points: 999 }] });
+      },
+    } as unknown as DbExecutor;
+
+    await expect(
+      repo.awardPoints(stubExecutor, '00000000-0000-0000-0000-000000000001'),
+    ).rejects.toBeInstanceOf(GradingAwardAmbiguousError);
+    expect(call).toBe(2);
   });
 
   it('awardPoints: throws for an attempt that does not exist rather than silently reporting zero points', async (context) => {
