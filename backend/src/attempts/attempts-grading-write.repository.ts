@@ -105,7 +105,13 @@ export class AttemptsGradingWriteRepository {
       test_id: string;
       status: AttemptStatus;
       points_possible: number;
-      deadline_at: Date | null;
+      // Postgres TEXT, not a parsed Date: this raw `.execute()` path overrides drizzle's
+      // TIMESTAMPTZ parser to identity (`drizzle-orm/node-postgres/session.js`), unlike the
+      // query builder — `attempts.repository.ts:85` selects this same column and gets a real
+      // `Date` back. Converted below. Contrast `score_percent` on `FinalisedAttemptRow`,
+      // which stays a raw string ON PURPOSE (the exact stored decimal, never a float) — do
+      // not "fix" that one to match this.
+      deadline_at: string | null;
     }>(sql`
       SELECT id, user_id, test_id, status, points_possible, deadline_at
       FROM test_attempts
@@ -124,7 +130,7 @@ export class AttemptsGradingWriteRepository {
       testId: row.test_id,
       status: row.status,
       pointsPossible: row.points_possible,
-      deadlineAt: row.deadline_at,
+      deadlineAt: row.deadline_at === null ? null : new Date(row.deadline_at),
     };
   }
 

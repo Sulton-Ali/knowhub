@@ -253,10 +253,12 @@ describe('AttemptsGradingWriteRepository (Testcontainers)', () => {
 
     const locked = await db.transaction((tx) => repo.lockAttemptForGrading(tx, seeded.attemptId));
 
-    // Compared as a Date, not as the raw driver value, so the assertion is about the
-    // INSTANT the column holds rather than whichever text format the wire happens to use.
-    expect(locked?.deadlineAt).not.toBeNull();
-    expect(new Date(locked!.deadlineAt!)).toEqual(deadline);
+    // BOTH checks matter: `instanceof Date` pins that the repository converts the raw
+    // Postgres text itself (a test that only compared instants would pass just as well if
+    // `deadlineAt` were still the driver's string — `new Date(theString)` would equal
+    // `deadline` too, and this pin would not exist).
+    expect(locked?.deadlineAt).toBeInstanceOf(Date);
+    expect(locked?.deadlineAt).toEqual(deadline);
   });
 
   it('lockAttemptForGrading: a second grader BLOCKS on the lock and then reads the winner-committed status, not the stale in_progress it would have re-graded', async (context) => {
