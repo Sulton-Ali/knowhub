@@ -247,8 +247,10 @@ describe('AttemptsGradingWriteRepository (Testcontainers)', () => {
 
     // Fixed and far in the future, so it satisfies `deadline_after_start` (deadline_at must
     // be AFTER started_at, which defaults to now()) regardless of when this suite runs, and
-    // so the assertion cannot pass by accident of timing.
-    const deadline = new Date('2030-01-01T00:00:00.000Z');
+    // so the assertion cannot pass by accident of timing. A non-midnight time of day WITH
+    // non-zero milliseconds, deliberately — a round UTC midnight would let a conversion that
+    // discards the time of day, or the sub-second precision, walk straight through this pin.
+    const deadline = new Date('2030-07-04T23:59:59.437Z');
     const seeded = await seedGradableAttempt({ pointsPossible: 20, deadlineAt: deadline });
 
     const locked = await db.transaction((tx) => repo.lockAttemptForGrading(tx, seeded.attemptId));
