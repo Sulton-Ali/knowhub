@@ -920,6 +920,30 @@ cannot grade an attempt marks it `abandoned` and logs the failure loudly, rather
 either leaving a lockout or writing a fabricated score. This is the rule the sweep task
 must follow, not an implementation of it.
 
+**`submitted_at` records that the STUDENT submitted; `graded_at` records that grading
+ran** (owner ruling, 2026-08-21). The two are stamped by the same terminal `UPDATE` and are
+deliberately not the same fact:
+
+- `graded_at` is stamped on EVERY grading write, whichever status the attempt lands on and
+  whoever triggered it — a submit, a late submit, or `attempts.sweep`. An attempt that
+  carries a score carries the time that score was computed.
+- `submitted_at` is stamped only when a student actually submitted. Both grading rows of
+  `POST /attempts/{id}/submit` set it, INCLUDING the late one that grades into `expired`
+  (`05-API.md`, submit-precedence row 4) — a late submit is still a submit, and the row is
+  `expired` only because of when it arrived, not because nobody sent it. An attempt that
+  `attempts.sweep` expires without a submit leaves `submitted_at` `NULL`.
+
+So `submitted_at IS NULL` on a graded attempt means "the student never pressed submit — this
+was swept", and that is the ONLY thing it means. It is not a "finished" flag: `status` and
+`graded_at` already carry that, and `graded_has_score` is what the database enforces.
+Nothing may infer completion, eligibility or ordering from `submitted_at` alone, because a
+legitimately graded, fully scored `expired` attempt can have it `NULL`.
+
+This is a data-model ruling, not a repository detail: the terminal `UPDATE` lives in one
+place, but the two callers that reach it — submit and the sweep — pass opposite answers, so
+neither of them owns the meaning. Recording it here is what stops the second caller written
+from picking the other convention and silently redefining the column under the first.
+
 **The pass comparison** (owner ruling, 2026-08-10): `passed` is computed as
 `score_percent >= tests.pass_score_percent`, comparing the STORED, 2-decimal
 `score_percent` column — never an unrounded value computed separately in code. The number
