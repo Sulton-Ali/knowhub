@@ -5,6 +5,7 @@ import { DbModule } from '../db/db.module';
 import { AttemptsAnswersController } from './attempts-answers.controller';
 import { AttemptsAnswersRepository } from './attempts-answers.repository';
 import { AttemptsAnswersService } from './attempts-answers.service';
+import { AttemptsGradingWriteRepository } from './attempts-grading-write.repository';
 import { AttemptsGradingRepository } from './attempts-grading.repository';
 import { AttemptsMarkingService } from './attempts-marking.service';
 import { AttemptsResumeController } from './attempts-resume.controller';
@@ -31,16 +32,18 @@ import { AttemptsRepository } from './attempts.repository';
  * (`AttemptsStartService`/`AttemptsStartController`,
  * `AttemptsAnswersService`/`AttemptsAnswersController`,
  * `AttemptsResumeService`/`AttemptsResumeController`) are exported/registered as the public
- * surface. `AttemptsGradingRepository`, `AttemptsSnapshotWriteRepository`,
- * `AttemptsStartRepository`, `AttemptsAnswersRepository`, `AttemptsMarkingService` and
- * `AttemptsShortAnswerMarkingRepository` stay unexported — nothing outside this module has
- * a legitimate reason to inject any of them, and not exporting is a structural constraint a
- * comment is not.
+ * surface. `AttemptsGradingRepository`, `AttemptsGradingWriteRepository`,
+ * `AttemptsSnapshotWriteRepository`, `AttemptsStartRepository`, `AttemptsAnswersRepository`,
+ * `AttemptsMarkingService` and `AttemptsShortAnswerMarkingRepository` stay unexported —
+ * nothing outside this module has a legitimate reason to inject any of them, and not
+ * exporting is a structural constraint a comment is not.
  *
- * `AttemptsMarkingService` (T6-D) decides ONE question's marks — the grading loop, total
- * and `attempt_answers`/`test_attempts`/`point_events` writes are T6-E, a still-unbuilt
- * sibling provider in this same module that will inject `AttemptsMarkingService` directly
- * (same-module injection needs no export).
+ * `AttemptsMarkingService` (T6-D) decides ONE question's marks.
+ * `AttemptsGradingWriteRepository` (T6-E1) owns the four statements the grading transaction
+ * is built from — the attempt row lock, the `attempt_answers` mark update, the
+ * `score_percent` + terminal `test_attempts` update, and the `point_events` award. The LOOP
+ * that drives both is T6-E2, a still-unbuilt sibling service in this same module that will
+ * inject them directly (same-module injection needs no export).
  */
 @Module({
   imports: [DbModule, AssessmentModule],
@@ -48,6 +51,7 @@ import { AttemptsRepository } from './attempts.repository';
   providers: [
     AttemptsRepository,
     AttemptsGradingRepository,
+    AttemptsGradingWriteRepository,
     AttemptsSnapshotWriteRepository,
     AttemptsStartRepository,
     AttemptsStartService,
