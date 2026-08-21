@@ -4,6 +4,11 @@ import { sql } from 'drizzle-orm';
 import type { AttemptStatus } from '@knowhub/contracts';
 
 import type { DbExecutor } from '../audit/audit.repository';
+import {
+  DuplicateAnswerMarkError,
+  GradingAwardAmbiguousError,
+  GradingAwardAttemptMissingError,
+} from './attempts-domain.error';
 
 /**
  * T6-E1: the four SQL statements the grading transaction is built from. Each one is a
@@ -25,14 +30,19 @@ import type { DbExecutor } from '../audit/audit.repository';
  * because it legitimately extracts the frozen answer key. Nothing here reads any of it.
  * This file writes `attempt_answers.is_correct` — the STUDENT'S OWN marks, which is not one
  * of the columns AGENTS.md hard rule 3 protects — so it goes on the narrower
- * `correctness_token_scoped_allowlist` instead, which exempts only the `isCorrect` /
- * `is_correct` token and leaves the answer-key tokens live as a tripwire over this file.
- * Merging the two files would blanket-exempt this one over the answer key for no reason.
+ * `correctness_token_scoped_allowlist` instead. Merging the two files would blanket-exempt
+ * this one over the answer key for no reason.
  *
- * That tripwire is armed, not theoretical: naming the answer-key columns even in a comment
- * on this line would fail the gate. If a future change here genuinely needs them, that is
- * the signal to put the read in the grading READ repository and call it, not to widen the
- * exemption.
+ * That exemption is conditional and re-checked on every gate run: it holds only while this
+ * file names NONE of the protected tables (`protected_table_pattern` in `scripts/guards.sh`).
+ * Both T6-E1 reviewers proved the earlier, purely token-scoped version let a genuine
+ * forbidden read through here — the token is identical whether it qualifies the student's
+ * marks or an answer key, and this file, unlike the pure marking files already on that list,
+ * can reach the database. So the premise moved to the table, which a read cannot avoid
+ * naming. Concretely: adding a read of a protected table to this file fails the gate, by
+ * name and by line, rather than passing silently. If a future change here genuinely needs
+ * one, that is the signal to put the read in the grading READ repository and call it — never
+ * to widen the allow-list.
  */
 
 export type GradingAttemptLockRow = {
@@ -140,7 +150,10 @@ export class AttemptsGradingWriteRepository {
    * Returns the number of rows actually updated. The caller passes only questions it found
    * an answer row for, so a count below `rows.length` means a row vanished mid-transaction
    * and the attempt is being scored against a paper that changed — the caller decides what
-   * to do about it; this method does not guess.
+   * to do about it; this method does not guess. That count is only an honest signal because
+   * duplicates are rejected below: `UPDATE … FROM (VALUES …)` with a repeated key applies
+   * one row arbitrarily and still reports `1`, so without the check a duplicate would look
+   * to the caller exactly like a vanished row and invite the wrong diagnosis.
    */
   async markAnswers(
     executor: DbExecutor,
@@ -149,6 +162,14 @@ export class AttemptsGradingWriteRepository {
   ): Promise<number> {
     if (rows.length === 0) {
       return 0;
+    }
+
+    const seen = new Set<string>();
+    for (const row of rows) {
+      if (seen.has(row.attemptQuestionId)) {
+        throw new DuplicateAnswerMarkError(row.attemptQuestionId);
+      }
+      seen.add(row.attemptQuestionId);
     }
 
     const values = sql.join(
@@ -217,11 +238,12 @@ export class AttemptsGradingWriteRepository {
    * `undefined` when the condition matched nothing — the attempt moved under a caller that
    * committed first.
    *
-   * `markSubmitted` decides whether `submitted_at` is stamped. The docs rule on `graded_at`
-   * (always) but not on `submitted_at`, so the decision belongs to the caller that knows
-   * whether a student actually submitted: `POST /attempts/{id}/submit` passes `true` on
-   * both of its grading rows (a late submit is still a submit), and `attempts.sweep`, which
-   * grades attempts nobody submitted, passes `false`. Already-set values are never
+   * `markSubmitted` decides whether `submitted_at` is stamped; `graded_at` is stamped
+   * unconditionally. What each column MEANS, and therefore what each caller passes, is
+   * docs/04-DATA-MODEL.md § 7's ruling ("`submitted_at` records that the STUDENT
+   * submitted"), not this comment's to define — a repository that writes a column is the
+   * wrong place to fix its semantics for the two callers that disagree about it. This
+   * parameter only carries the caller's answer down. Already-set values are never
    * overwritten.
    */
   async finaliseAttempt(
@@ -322,11 +344,17 @@ export class AttemptsGradingWriteRepository {
         AND pe.source_type = 'test_attempt'
     `);
 
+    // `idempotent_award` is UNIQUE over exactly the three columns this query filters on, so
+    // more than one row means a filter was lost — and rows[0] would then be an arbitrary
+    // award (a badge, or another student's) reported as this student's test reward. Assert
+    // the invariant rather than trust row order; see GradingAwardAmbiguousError.
+    if (existing.rows.length > 1) {
+      throw new GradingAwardAmbiguousError(attemptId, existing.rows.length);
+    }
+
     const existingRow = existing.rows[0];
     if (!existingRow) {
-      throw new Error(
-        `awardPoints: no point_events row inserted or found for attempt ${attemptId} — the attempt does not exist`,
-      );
+      throw new GradingAwardAttemptMissingError(attemptId);
     }
 
     return { points: existingRow.points, inserted: false };

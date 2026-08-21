@@ -200,13 +200,29 @@ secret_column_allowlist=(
 # repository, or anything else).
 #
 # T6-E1 adds a second category to this same mechanism: `attempts-grading-write.repository.ts`
-# DOES have database access, and that is fine here in a way it would not be for a file-level
-# entry. Its `is_correct` hits are WRITES to `attempt_answers.is_correct` — the student's own
-# marks, which AGENTS.md hard rule 3 does not protect; the columns it does protect are
-# `attempt_question_options.is_correct` and `attempt_question_answer_keys.answer_norm`/
-# `.answer_text`, none of which this file names. Because the exemption is token-scoped rather
-# than file-scoped, the answer-key tripwire stays armed over it even though it queries the
-# database, which is exactly the property the DB-access-detection version failed to provide.
+# DOES have database access. Its `is_correct` hits are WRITES to the student's own marks on
+# `attempt_answers`, which AGENTS.md hard rule 3 does not protect.
+#
+# That broke the premise. Token scoping alone was sound for T6-D's four files ONLY because
+# none of them can reach the database — for a file that queries, `isCorrect`/`is_correct` is
+# the same token whether it names the student's own marks or a genuinely forbidden column, so
+# a real forbidden read passed clean. BOTH reviewers of T6-E1 proved this independently, with
+# different probes: a real `SELECT option_id, is_correct FROM attempt_question_options …`
+# added as a method, and a comment naming the same qualified column — each returned
+# `guards: OK`. A per-line "does the line also name the table" tweak does not fix it either:
+# a multi-line query puts the table and the token on different lines.
+#
+# The premise is therefore restored at the level a read cannot avoid — the TABLE. A column
+# cannot be read without its table being named SOMEWHERE in the file, whether through raw
+# SQL (`FROM attempt_question_options`), the query builder (`.from(attempt_question_options)`)
+# or the relational API (`db.query.attempt_question_options.…`), which is exactly the set of
+# routes that defeated the earlier no-database-access detection. So a listed file keeps its
+# token exemption only while it names NONE of the protected tables below, re-checked on every
+# run: name one and the exemption is revoked loudly, naming the file, instead of staying
+# silently in place. An injected sibling repository does not evade this — the sibling is a
+# different file and needs its own allow-list entry to reference those tables at all.
+protected_table_pattern='attempt_question_options|attempt_question_answer_keys|question_options|short_answer_keys|question_translations'
+
 correctness_token_scoped_allowlist=(
   "backend/src/attempts/attempt-marking.ts" # GRADING OUTPUT (T6-D): returns the public isCorrect field (docs/04-DATA-MODEL.md § 7)
   "backend/src/attempts/attempt-marking.test.ts" # direct unit test of the pure computation above
@@ -216,14 +232,38 @@ correctness_token_scoped_allowlist=(
   "backend/src/attempts/attempts-grading-write.integration.test.ts" # direct integration test of the four write statements above
 )
 
+# Exempt only while the file's premise still holds — see protected_table_pattern above.
+# The premise is re-tested here, per hit, rather than trusted from the list membership.
 is_correctness_token_scoped() {
   local target="$1"
   local candidate
   for candidate in "${correctness_token_scoped_allowlist[@]}"; do
-    [ "$candidate" = "$target" ] && return 0
+    if [ "$candidate" = "$target" ]; then
+      grep -qE "$protected_table_pattern" "$target" 2>/dev/null && return 1
+      return 0
+    fi
   done
   return 1
 }
+
+# Report a revoked exemption ONCE per file, loudly and by name, rather than letting it
+# surface as a confusing per-hit secret-column error from the loop below. A file that trips
+# this has not necessarily leaked anything — but it has stopped qualifying for an exemption
+# that was granted on the strength of it never touching these tables, and that is an owner
+# decision (AGENTS.md § Escalate to the owner — answer secrecy), not a list edit.
+for candidate in "${correctness_token_scoped_allowlist[@]}"; do
+  [ -f "$candidate" ] || continue
+  if grep -qE "$protected_table_pattern" "$candidate" 2>/dev/null; then
+    echo "guards: ${candidate} is on correctness_token_scoped_allowlist but now references a" >&2
+    echo "guards: protected table. That exemption is granted only to files that cannot reach" >&2
+    echo "guards: a protected column, so it is REVOKED here rather than left silently in" >&2
+    echo "guards: place. Move the read into the grading read repository and call it — or, if" >&2
+    echo "guards: this file genuinely needs it, take the change to the owner. Do not widen" >&2
+    echo "guards: the allow-list to make this pass." >&2
+    grep -nE "$protected_table_pattern" "$candidate" >&2 || true
+    fail=1
+  fi
+done
 
 # The actual answer-key secret tokens — never `is_correct`/`isCorrect` — used below to
 # confirm a hit line on a token-scoped file is genuinely only the public correctness field,

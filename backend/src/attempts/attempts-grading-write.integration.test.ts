@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { closeDbClient, createDbClient, type Db, type DbClient } from '../db/client';
 import { seedDatabase } from '../db/seed';
-import { tests } from '../db/schema/assessment.schema';
+import { questions, tests } from '../db/schema/assessment.schema';
 import { attempt_answers, attempt_questions, test_attempts } from '../db/schema/attempts.schema';
 import { point_events } from '../db/schema/scoring.schema';
 import { categories } from '../db/schema/taxonomy.schema';
@@ -15,6 +15,7 @@ import {
   startInfraTestContainers,
   type StartedInfraTestContainers,
 } from '../testing/infra-containers';
+import { DuplicateAnswerMarkError, GradingAwardAttemptMissingError } from './attempts-domain.error';
 import { AttemptsGradingWriteRepository } from './attempts-grading-write.repository';
 import { insertUser, seedAttemptsFixture, type AttemptsFixture } from './attempts-test-fixtures';
 
@@ -95,6 +96,7 @@ describe('AttemptsGradingWriteRepository (Testcontainers)', () => {
   /** Narrows every `beforeAll`-assigned handle once, so no test repeats the guard clauses. */
   function ready(): {
     db: Db;
+    dbClient: DbClient;
     repo: AttemptsGradingWriteRepository;
     fx: AttemptsFixture;
     category: string;
@@ -105,6 +107,7 @@ describe('AttemptsGradingWriteRepository (Testcontainers)', () => {
     }
     return {
       db: client.db,
+      dbClient: client,
       repo: repository,
       fx: fixture,
       category: categoryId,
@@ -270,42 +273,116 @@ describe('AttemptsGradingWriteRepository (Testcontainers)', () => {
 
   // ——— markAnswers ———
 
-  it('markAnswers: writes marks onto the rows the student created and inserts nothing for a question the student never reached', async (context) => {
+  it('markAnswers: writes BOTH marks — is_correct and points_awarded — and inserts nothing for a question the student never reached', async (context) => {
     if (!dockerAvailable) {
       context.skip();
       return;
     }
     const { db, repo, fx } = ready();
 
-    const seeded = await seedGradableAttempt({ pointsPossible: 4, pointsAwarded: null });
+    const seeded = await seedGradableAttempt({ pointsPossible: 6, pointsAwarded: null });
 
-    // A second frozen question on the SAME attempt with no answer row.
+    // A SECOND answered question, so the call carries one isCorrect=true and one
+    // isCorrect=false. One row alone would pass against a constant, and against the
+    // column not being written at all — both of which review proved this suite missed.
+    const [extraQuestion] = await db
+      .insert(questions)
+      .values({ bankId: fx.bankId, authorId: fx.teacherId, type: 'single_choice', points: 1 })
+      .returning({ id: questions.id });
+    if (!extraQuestion) {
+      throw new Error('questions insert returned no row');
+    }
+    const [wrongAttemptQuestion] = await db
+      .insert(attempt_questions)
+      .values({
+        attemptId: seeded.attemptId,
+        questionId: extraQuestion.id,
+        sortOrder: 1,
+        pointsPossible: 2,
+        prompt: 'answered, but wrong',
+      })
+      .returning({ id: attempt_questions.id });
+    if (!wrongAttemptQuestion) {
+      throw new Error('attempt_questions insert returned no row');
+    }
+    await db.insert(attempt_answers).values({
+      attemptId: seeded.attemptId,
+      attemptQuestionId: wrongAttemptQuestion.id,
+    });
+
+    // A THIRD frozen question with no answer row — the student never reached it.
     await db.insert(attempt_questions).values({
       attemptId: seeded.attemptId,
       questionId: fx.shortAnswerQuestionId,
-      sortOrder: 1,
+      sortOrder: 2,
       pointsPossible: 2,
       prompt: 'never reached',
     });
 
     const updated = await db.transaction((tx) =>
       repo.markAnswers(tx, seeded.attemptId, [
-        { attemptQuestionId: seeded.attemptQuestionId, isCorrect: true, pointsAwarded: 3 },
+        { attemptQuestionId: seeded.attemptQuestionId, isCorrect: true, pointsAwarded: 4 },
+        { attemptQuestionId: wrongAttemptQuestion.id, isCorrect: false, pointsAwarded: 0 },
       ]),
     );
 
-    expect(updated).toBe(1);
+    expect(updated).toBe(2);
 
     const rows = await db
       .select({
         attemptQuestionId: attempt_answers.attemptQuestionId,
+        isCorrect: attempt_answers.isCorrect,
         pointsAwarded: attempt_answers.pointsAwarded,
       })
       .from(attempt_answers)
       .where(eq(attempt_answers.attemptId, seeded.attemptId));
 
-    // Still exactly one row — the unreached question did NOT gain one.
-    expect(rows).toEqual([{ attemptQuestionId: seeded.attemptQuestionId, pointsAwarded: 3 }]);
+    const byQuestion = new Map(rows.map((row) => [row.attemptQuestionId, row]));
+
+    // Still exactly two rows — the unreached question did NOT gain one.
+    expect(rows).toHaveLength(2);
+    expect(byQuestion.get(seeded.attemptQuestionId)).toEqual({
+      attemptQuestionId: seeded.attemptQuestionId,
+      isCorrect: true,
+      pointsAwarded: 4,
+    });
+    expect(byQuestion.get(wrongAttemptQuestion.id)).toEqual({
+      attemptQuestionId: wrongAttemptQuestion.id,
+      isCorrect: false,
+      pointsAwarded: 0,
+    });
+  });
+
+  it('markAnswers: rejects the same attempt_question twice in one call rather than letting row order pick the mark', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+    const { db, repo } = ready();
+
+    const seeded = await seedGradableAttempt({ pointsPossible: 5, pointsAwarded: null });
+
+    // Postgres does NOT reject this: UPDATE … FROM (VALUES …) with a repeated key applies
+    // one row arbitrarily and still reports a count of 1, so the caller would see 1 < 2 and
+    // diagnose a vanished row.
+    await expect(
+      db.transaction((tx) =>
+        repo.markAnswers(tx, seeded.attemptId, [
+          { attemptQuestionId: seeded.attemptQuestionId, isCorrect: true, pointsAwarded: 5 },
+          { attemptQuestionId: seeded.attemptQuestionId, isCorrect: false, pointsAwarded: 0 },
+        ]),
+      ),
+    ).rejects.toBeInstanceOf(DuplicateAnswerMarkError);
+
+    // Nothing was written — the check runs before the statement is built.
+    const [row] = await db
+      .select({
+        isCorrect: attempt_answers.isCorrect,
+        pointsAwarded: attempt_answers.pointsAwarded,
+      })
+      .from(attempt_answers)
+      .where(eq(attempt_answers.attemptQuestionId, seeded.attemptQuestionId));
+    expect(row).toEqual({ isCorrect: null, pointsAwarded: null });
   });
 
   it('markAnswers: updates nothing when the attempt id does not own the attempt question — one attempt can never mark another attempt answers', async (context) => {
@@ -671,6 +748,51 @@ describe('AttemptsGradingWriteRepository (Testcontainers)', () => {
     expect(ledger).toHaveLength(1);
   });
 
+  it('awardPoints: the conflict read-back ignores decoy ledger rows sharing the source_id', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+    const { db, dbClient, repo, student } = ready();
+
+    const seeded = await seedGradableAttempt({
+      pointsPossible: 20,
+      pointsAwarded: 17,
+      pointsReward: 41,
+    });
+
+    // Both decoys are legal: idempotent_award is UNIQUE (user_id, source_type, source_id),
+    // so a different user or a different source_type may reuse this source_id. Dropping
+    // either read-back predicate makes BOTH the decoy and the real award qualify, which the
+    // method rejects outright — the assertion does not depend on which one a scan reaches
+    // first. An earlier version of this test DID depend on that, and a mutation survived it:
+    // the planner used point_events_user rather than a seq scan, so the real award came back
+    // first and the missing filter went unnoticed.
+    const otherStudent = await insertUser(
+      dbClient,
+      `grading-write-decoy-${seq}`,
+      `grading-write-decoy-${seq}@example.com`,
+    );
+    await db.insert(point_events).values({
+      userId: otherStudent,
+      sourceType: 'test_attempt',
+      sourceId: seeded.attemptId,
+      points: 999,
+    });
+    await db.insert(point_events).values({
+      userId: student,
+      sourceType: 'badge',
+      sourceId: seeded.attemptId,
+      points: 777,
+    });
+
+    const first = await db.transaction((tx) => repo.awardPoints(tx, seeded.attemptId));
+    const replay = await db.transaction((tx) => repo.awardPoints(tx, seeded.attemptId));
+
+    expect(first).toEqual({ points: 41, inserted: true });
+    expect(replay).toEqual({ points: 41, inserted: false });
+  });
+
   it('awardPoints: throws for an attempt that does not exist rather than silently reporting zero points', async (context) => {
     if (!dockerAvailable) {
       context.skip();
@@ -678,8 +800,10 @@ describe('AttemptsGradingWriteRepository (Testcontainers)', () => {
     }
     const { db, repo } = ready();
 
+    // Matching the class, not the message — rewording the message must not be able to
+    // turn this into an assertion that passes for the wrong reason.
     await expect(
       db.transaction((tx) => repo.awardPoints(tx, '00000000-0000-0000-0000-000000000000')),
-    ).rejects.toThrow(/does not exist/);
+    ).rejects.toBeInstanceOf(GradingAwardAttemptMissingError);
   });
 });
