@@ -194,15 +194,26 @@ secret_column_allowlist=(
 # The fix below removes the need to detect DB access at all: the exemption is scoped to the
 # TWO correctness tokens (`isCorrect`, `is_correct`), not the file, and not the whole
 # `secret_column_pattern`. A hit on `answer_norm`, `answerNorm`, `answer_text` or
-# `answerText` in one of these four files is NEVER exempt — those are the actual answer-key
-# payload, do not legitimately appear here today, and stay live as the tripwire for any
-# future secret-column read, however it gets read (query builder, relational API, injected
+# `answerText` in a listed file is NEVER exempt — those are the actual answer-key payload,
+# do not legitimately appear here today, and stay live as the tripwire for any future
+# secret-column read, however it gets read (query builder, relational API, injected
 # repository, or anything else).
+#
+# T6-E1 adds a second category to this same mechanism: `attempts-grading-write.repository.ts`
+# DOES have database access, and that is fine here in a way it would not be for a file-level
+# entry. Its `is_correct` hits are WRITES to `attempt_answers.is_correct` — the student's own
+# marks, which AGENTS.md hard rule 3 does not protect; the columns it does protect are
+# `attempt_question_options.is_correct` and `attempt_question_answer_keys.answer_norm`/
+# `.answer_text`, none of which this file names. Because the exemption is token-scoped rather
+# than file-scoped, the answer-key tripwire stays armed over it even though it queries the
+# database, which is exactly the property the DB-access-detection version failed to provide.
 correctness_token_scoped_allowlist=(
   "backend/src/attempts/attempt-marking.ts" # GRADING OUTPUT (T6-D): returns the public isCorrect field (docs/04-DATA-MODEL.md § 7)
   "backend/src/attempts/attempt-marking.test.ts" # direct unit test of the pure computation above
   "backend/src/attempts/attempts-marking.service.ts" # GRADING OUTPUT (T6-D): dispatches to the pure formula above and returns isCorrect
   "backend/src/attempts/attempts-marking.service.test.ts" # unit tests for the dispatch above, with a stubbed short-answer repository
+  "backend/src/attempts/attempts-grading-write.repository.ts" # GRADING RESULT WRITE (T6-E1): writes attempt_answers.is_correct, the STUDENT'S own result
+  "backend/src/attempts/attempts-grading-write.integration.test.ts" # direct integration test of the four write statements above
 )
 
 is_correctness_token_scoped() {
