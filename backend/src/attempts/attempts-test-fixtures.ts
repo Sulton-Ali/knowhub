@@ -1,4 +1,6 @@
-import type { LocaleCode, MatchMode, QuestionType } from '@knowhub/contracts';
+import { randomUUID } from 'node:crypto';
+
+import type { AttemptStatus, LocaleCode, MatchMode, QuestionType } from '@knowhub/contracts';
 
 import type { DbClient } from '../db/client';
 import { auth_user } from '../db/schema/auth.schema';
@@ -12,7 +14,7 @@ import {
   test_questions,
   tests,
 } from '../db/schema/assessment.schema';
-import { attempt_questions, test_attempts } from '../db/schema/attempts.schema';
+import { attempt_answers, attempt_questions, test_attempts } from '../db/schema/attempts.schema';
 import { categories } from '../db/schema/taxonomy.schema';
 import { AttemptsSnapshotWriteRepository } from './attempts-snapshot-write.repository';
 
@@ -557,4 +559,220 @@ export async function seedAttemptStartTest(
     expectedOptionRowCount,
     expectedAnswerKeyRowCount,
   };
+}
+
+/**
+ * T6-E2 fixture: a fresh gradable test + attempt, with a caller-chosen list of frozen
+ * questions and (optionally) the student's own recorded answer for each — everything
+ * `AttemptsGradingService.gradeAttempt`'s integration suite needs seeded ahead of a real
+ * grading run. Added here, not inline in that suite's own test file, for the same reason
+ * `seedShortAnswerAttemptQuestion` above was: this file is already on
+ * `scripts/guards.sh`'s `secret_column_allowlist` as the module's shared fixture builder,
+ * so a NEW fixture shape that legitimately needs to freeze real
+ * `attempt_question_options.isCorrect` / `attempt_question_answer_keys.answer_norm`
+ * values belongs here, not in a new file the grep guard would then have to be widened to
+ * cover.
+ *
+ * Live `question_options` rows are deliberately NOT created for choice-based questions —
+ * `attempt_question_options.optionId` carries no foreign key back to `question_options.id`
+ * (`attempts.schema.ts`, `attempt_question_options`'s own header explains why), so a
+ * grading test has no reason to seed the live authoring row a frozen option never
+ * references. Option ids here are freshly generated (`randomUUID()`), never reused from
+ * `question_options`.
+ */
+
+export type GradingFixtureQuestionSpec = {
+  type: QuestionType;
+  pointsPossible: number;
+  /** Choice-based types only (`single_choice`/`true_false`/`multi_choice`): correctness
+   * per frozen option, in sort order. Ignored for `short_answer`. */
+  options?: boolean[];
+  /** `short_answer` only. */
+  matchMode?: MatchMode;
+  keyValue?: string;
+  /** Omit entirely to leave the question UNANSWERED — no `attempt_answers` row at all
+   * (docs/04-DATA-MODEL.md § 7, "Unanswered questions get no `attempt_answers` row"). */
+  answer?: {
+    /** Indexes into `options` the student selected. Choice-based only. */
+    selectedOptionIndexes?: number[];
+    /** `short_answer` only. `undefined` here still inserts a row with a NULL
+     * `text_answer` — pass `null` explicitly for that, or a string (including
+     * whitespace-only) for a real answer. */
+    textAnswer?: string | null;
+  };
+};
+
+export type GradingFixtureAttemptQuestion = {
+  attemptQuestionId: string;
+  /** Frozen option ids, same order as the spec's `options` array. Empty for
+   * `short_answer`. */
+  optionIds: string[];
+};
+
+export type GradingFixture = {
+  testId: string;
+  attemptId: string;
+  studentId: string;
+  /** Same order as the input `questions` array. */
+  questions: GradingFixtureAttemptQuestion[];
+};
+
+export async function seedGradingFixture(
+  client: DbClient,
+  params: {
+    /** Unique-ish fragment for emails/bank names across tests in the same suite run. */
+    suffix: string;
+    passScorePercent?: string;
+    pointsReward?: number;
+    /** Defaults to `in_progress`. A non-`in_progress` status seeds `scorePercent`/`passed`
+     * too, to satisfy `graded_has_score` on the way in — same as
+     * `attempts-grading-write.integration.test.ts`'s own `seedGradableAttempt`. */
+    status?: AttemptStatus;
+    questions: GradingFixtureQuestionSpec[];
+  },
+): Promise<GradingFixture> {
+  const [category] = await client.db.select({ id: categories.id }).from(categories).limit(1);
+  if (!category) {
+    throw new Error('seed category missing');
+  }
+
+  const teacherId = await insertUser(
+    client,
+    `grading-fixture-teacher-${params.suffix}`,
+    `grading-fixture-teacher-${params.suffix}@example.com`,
+  );
+  const studentId = await insertUser(
+    client,
+    `grading-fixture-student-${params.suffix}`,
+    `grading-fixture-student-${params.suffix}@example.com`,
+  );
+
+  const [bank] = await client.db
+    .insert(question_banks)
+    .values({
+      ownerId: teacherId,
+      categoryId: category.id,
+      name: `T6-E2 grading fixture bank ${params.suffix}`,
+    })
+    .returning({ id: question_banks.id });
+  if (!bank) {
+    throw new Error('question_banks insert returned no row');
+  }
+
+  const pointsPossible = params.questions.reduce((sum, q) => sum + q.pointsPossible, 0);
+
+  const [testRow] = await client.db
+    .insert(tests)
+    .values({
+      authorId: teacherId,
+      categoryId: category.id,
+      originalLocale: 'uz',
+      questionCount: params.questions.length,
+      passScorePercent: params.passScorePercent ?? '60.00',
+      pointsReward: params.pointsReward ?? 10,
+    })
+    .returning({ id: tests.id });
+  if (!testRow) {
+    throw new Error('tests insert returned no row');
+  }
+  const testId = testRow.id;
+
+  const status = params.status ?? 'in_progress';
+  const [attempt] = await client.db
+    .insert(test_attempts)
+    .values({
+      testId,
+      userId: studentId,
+      attemptNo: 1,
+      status,
+      locale: 'uz',
+      pointsPossible,
+      ...(status !== 'in_progress' ? { scorePercent: '0.00', passed: false } : {}),
+    })
+    .returning({ id: test_attempts.id });
+  if (!attempt) {
+    throw new Error('test_attempts insert returned no row');
+  }
+  const attemptId = attempt.id;
+
+  const snapshotWrites = new AttemptsSnapshotWriteRepository(client);
+  const resultQuestions: GradingFixtureAttemptQuestion[] = [];
+
+  for (let index = 0; index < params.questions.length; index++) {
+    const spec = params.questions[index]!;
+
+    const [question] = await client.db
+      .insert(questions)
+      .values({
+        bankId: bank.id,
+        authorId: teacherId,
+        type: spec.type,
+        points: spec.pointsPossible,
+      })
+      .returning({ id: questions.id });
+    if (!question) {
+      throw new Error('questions insert returned no row');
+    }
+
+    const [attemptQuestion] = await client.db
+      .insert(attempt_questions)
+      .values({
+        attemptId,
+        questionId: question.id,
+        sortOrder: index,
+        pointsPossible: spec.pointsPossible,
+        prompt: `grading fixture ${params.suffix} question ${index}`,
+      })
+      .returning({ id: attempt_questions.id });
+    if (!attemptQuestion) {
+      throw new Error('attempt_questions insert returned no row');
+    }
+    const attemptQuestionId = attemptQuestion.id;
+
+    let optionIds: string[] = [];
+    if (spec.type === 'short_answer') {
+      if (spec.matchMode === undefined || spec.keyValue === undefined) {
+        throw new Error(
+          `seedGradingFixture: question ${index} is short_answer but has no matchMode/keyValue`,
+        );
+      }
+      await snapshotWrites.insertAttemptQuestionAnswerKeys([
+        {
+          attemptQuestionId,
+          matchMode: spec.matchMode,
+          answerNorm: spec.keyValue,
+          answerText: spec.keyValue,
+        },
+      ]);
+    } else {
+      if (!spec.options) {
+        throw new Error(`seedGradingFixture: question ${index} (${spec.type}) has no options`);
+      }
+      optionIds = spec.options.map(() => randomUUID());
+      await snapshotWrites.insertAttemptQuestionOptions(
+        spec.options.map((isCorrect, optionIndex) => ({
+          attemptQuestionId,
+          optionId: optionIds[optionIndex]!,
+          sortOrder: optionIndex,
+          text: `option ${optionIndex}`,
+          isCorrect,
+        })),
+      );
+    }
+
+    if (spec.answer !== undefined) {
+      await client.db.insert(attempt_answers).values({
+        attemptId,
+        attemptQuestionId,
+        selectedOptionIds: (spec.answer.selectedOptionIndexes ?? []).map(
+          (optionIndex) => optionIds[optionIndex]!,
+        ),
+        textAnswer: spec.answer.textAnswer ?? null,
+      });
+    }
+
+    resultQuestions.push({ attemptQuestionId, optionIds });
+  }
+
+  return { testId, attemptId, studentId, questions: resultQuestions };
 }
