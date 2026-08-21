@@ -132,6 +132,9 @@ describe('AttemptsGradingWriteRepository (Testcontainers)', () => {
    *
    * Omitting `pointsAwarded` seeds NO answer row at all — that is the `coalesce` case.
    * Passing `null` seeds an unmarked row, which is what `markAnswers` is given.
+   *
+   * Omitting `deadlineAt` leaves the column NULL — most cases here are untimed tests, and
+   * `lockAttemptForGrading`'s own NULL case relies on that default.
    */
   async function seedGradableAttempt(params: {
     pointsPossible: number;
@@ -139,6 +142,7 @@ describe('AttemptsGradingWriteRepository (Testcontainers)', () => {
     passScorePercent?: string;
     pointsReward?: number;
     status?: 'in_progress' | 'submitted';
+    deadlineAt?: Date;
   }): Promise<SeededAttempt> {
     const { db, fx, category, student } = ready();
     seq += 1;
@@ -167,6 +171,7 @@ describe('AttemptsGradingWriteRepository (Testcontainers)', () => {
         status: params.status ?? 'in_progress',
         locale: 'uz',
         pointsPossible: params.pointsPossible,
+        ...(params.deadlineAt !== undefined ? { deadlineAt: params.deadlineAt } : {}),
         // `graded_has_score` demands a score for a `submitted` row, so a case that seeds
         // an already-graded attempt must satisfy the constraint on the way in.
         ...(params.status === 'submitted' ? { scorePercent: '0.00', passed: false } : {}),
@@ -231,6 +236,27 @@ describe('AttemptsGradingWriteRepository (Testcontainers)', () => {
       repo.lockAttemptForGrading(tx, '00000000-0000-0000-0000-000000000000'),
     );
     expect(missing).toBeUndefined();
+  });
+
+  it('lockAttemptForGrading: a stored deadline_at comes back as that exact instant, not NULL — the sole input to the late-submit grace check', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+    const { db, repo } = ready();
+
+    // Fixed and far in the future, so it satisfies `deadline_after_start` (deadline_at must
+    // be AFTER started_at, which defaults to now()) regardless of when this suite runs, and
+    // so the assertion cannot pass by accident of timing.
+    const deadline = new Date('2030-01-01T00:00:00.000Z');
+    const seeded = await seedGradableAttempt({ pointsPossible: 20, deadlineAt: deadline });
+
+    const locked = await db.transaction((tx) => repo.lockAttemptForGrading(tx, seeded.attemptId));
+
+    // Compared as a Date, not as the raw driver value, so the assertion is about the
+    // INSTANT the column holds rather than whichever text format the wire happens to use.
+    expect(locked?.deadlineAt).not.toBeNull();
+    expect(new Date(locked!.deadlineAt!)).toEqual(deadline);
   });
 
   it('lockAttemptForGrading: a second grader BLOCKS on the lock and then reads the winner-committed status, not the stale in_progress it would have re-graded', async (context) => {
