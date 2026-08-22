@@ -1,10 +1,10 @@
 import path from 'node:path';
 
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { ErrorCode } from '@knowhub/contracts';
+import { ErrorCode, type AttemptStatus } from '@knowhub/contracts';
 
 import type { DbExecutor } from '../audit/audit.repository';
 import { closeDbClient, createDbClient, type DbClient } from '../db/client';
@@ -25,7 +25,9 @@ import { AttemptsGradingRepository } from './attempts-grading.repository';
 import {
   AttemptsGradingService,
   GradingCorrectOptionsMissingError,
+  type GradeAttemptOwner,
   type GradeAttemptParams,
+  type GradeAttemptResult,
 } from './attempts-grading.service';
 import { AttemptsMarkingService } from './attempts-marking.service';
 import { AttemptsShortAnswerMarkingRepository } from './attempts-short-answer-marking.repository';
@@ -68,18 +70,77 @@ class LockHoldingWriteRepository extends AttemptsGradingWriteRepository {
   }
 }
 
+/** Sentinel thrown by `RollbackAfterAwardWriteRepository` — never a real failure mode. */
+class DeliberateRollbackError extends Error {
+  constructor() {
+    super('deliberate rollback, after every write of the grading transaction has run');
+    this.name = 'DeliberateRollbackError';
+  }
+}
+
+/**
+ * Review round 2, item 1: the "all as ONE transaction" claim in this file's header was
+ * pure prose — moving BOTH `markAnswers` and `awardPoints` off `tx` onto
+ * `this.dbClient.db` left the whole suite green, because every other test only ever
+ * observes the OUTCOME of a grade that succeeds, and a successful grade looks identical
+ * whether its writes shared a transaction or not.
+ *
+ * The only thing that tells them apart is a ROLLBACK. This subclass calls the real
+ * `awardPoints` through — so `markAnswers`, `finaliseAttempt` and the award have all
+ * genuinely run and written their rows — and only then throws. If every one of them is on
+ * `tx`, the rollback erases all three. Any write that was issued on `this.dbClient.db`
+ * instead ran outside the transaction, auto-committed, and SURVIVES the rollback — which
+ * is precisely what the assertions below look for. This asserts the transaction BOUNDARY,
+ * not the grade.
+ */
+class RollbackAfterAwardWriteRepository extends AttemptsGradingWriteRepository {
+  override async awardPoints(
+    executor: DbExecutor,
+    attemptId: string,
+  ): Promise<{ points: number; inserted: boolean }> {
+    await super.awardPoints(executor, attemptId);
+    throw new DeliberateRollbackError();
+  }
+}
+
 async function waitUntil(
-  predicate: () => boolean,
+  predicate: () => boolean | Promise<boolean>,
   timeoutMs = 5000,
   intervalMs = 10,
 ): Promise<void> {
   const deadline = Date.now() + timeoutMs;
-  while (!predicate()) {
+  while (!(await predicate())) {
     if (Date.now() > deadline) {
       throw new Error('waitUntil: condition never became true within the timeout');
     }
     await new Promise((resolve) => setTimeout(resolve, intervalMs));
   }
+}
+
+/**
+ * Review round 2, item 7: the lock test used to prove "blocked" NEGATIVELY — sleep 500 ms,
+ * assert the loser has not settled. That reasoning is backwards on a loaded machine: a
+ * loser that is not blocked at all can still be slow, so the assertion could pass for the
+ * wrong reason and the test would silently stop guarding anything. This asks Postgres
+ * directly instead, for POSITIVE evidence: a backend of THIS test's own database that is
+ * waiting on a heavyweight lock and has at least one blocker. Under the executor mutation
+ * no such backend ever appears and `waitUntil` times out, so the test still fails — but it
+ * now fails because the lock wait is absent, not because a stopwatch ran out.
+ *
+ * The Testcontainers Postgres is started in this file's own `beforeAll`, so no other suite
+ * shares it and no unrelated lock wait can satisfy this.
+ */
+async function waitForBlockedOnLock(db: DbClient['db']): Promise<void> {
+  await waitUntil(async () => {
+    const blocked = await db.execute<{ pid: number }>(sql`
+      SELECT pid
+      FROM pg_stat_activity
+      WHERE datname = current_database()
+        AND wait_event_type = 'Lock'
+        AND cardinality(pg_blocking_pids(pid)) > 0
+    `);
+    return blocked.rows.length > 0;
+  });
 }
 
 /**
@@ -132,10 +193,18 @@ describe('AttemptsGradingService.gradeAttempt (Testcontainers)', () => {
     return { db: client.db, dbClient: client, svc: service };
   }
 
+  /**
+   * Review round 2, item 5: `owner` is REQUIRED here on purpose. It used to default to
+   * `'unchecked'`, which is exactly the silent default the service itself was changed to
+   * refuse — so almost every test skipped the ownership comparison without saying so, and
+   * a guard mutation survived the suite. Every call now states which of the two it means.
+   * `status`/`markSubmitted` keep their defaults: they are ordinary parameters, not a
+   * security decision.
+   */
   function gradeParams(
-    overrides: Partial<GradeAttemptParams> & { attemptId: string },
+    overrides: Partial<GradeAttemptParams> & { attemptId: string; owner: GradeAttemptOwner },
   ): GradeAttemptParams {
-    return { owner: 'unchecked', status: 'submitted', markSubmitted: true, ...overrides };
+    return { status: 'submitted', markSubmitted: true, ...overrides };
   }
 
   it('happy path: grades a mixed paper, writes both marks, totals a numeric-division score, and ties the pass threshold exactly', async (context) => {
@@ -178,7 +247,12 @@ describe('AttemptsGradingService.gradeAttempt (Testcontainers)', () => {
     });
 
     const result = await svc.gradeAttempt(
-      gradeParams({ attemptId: fixture.attemptId, status: 'submitted', markSubmitted: true }),
+      gradeParams({
+        attemptId: fixture.attemptId,
+        owner: 'unchecked',
+        status: 'submitted',
+        markSubmitted: true,
+      }),
     );
 
     expect(result).toEqual({
@@ -274,7 +348,12 @@ describe('AttemptsGradingService.gradeAttempt (Testcontainers)', () => {
     });
 
     const result = await svc.gradeAttempt(
-      gradeParams({ attemptId: fixture.attemptId, status: 'submitted', markSubmitted: true }),
+      gradeParams({
+        attemptId: fixture.attemptId,
+        owner: 'unchecked',
+        status: 'submitted',
+        markSubmitted: true,
+      }),
     );
 
     expect(result).toMatchObject({
@@ -332,61 +411,93 @@ describe('AttemptsGradingService.gradeAttempt (Testcontainers)', () => {
 
     await expect(
       svc.gradeAttempt(
-        gradeParams({ attemptId: fixture.attemptId, status: 'submitted', markSubmitted: true }),
+        gradeParams({
+          attemptId: fixture.attemptId,
+          owner: 'unchecked',
+          status: 'submitted',
+          markSubmitted: true,
+        }),
       ),
     ).rejects.toBeInstanceOf(GradingCorrectOptionsMissingError);
   });
 
-  it('an attempt no longer in_progress at lock time is reported as already_finalised and nothing is written', async (context) => {
-    if (!dockerAvailable) {
-      context.skip();
-      return;
+  // Review round 2, item 2: `already_finalised` must report the status the attempt is
+  // ALREADY in (`locked.status`), never the status this call was asking to move it to
+  // (`params.status`). The suite only ever seeded `submitted` and only ever passed
+  // `status: 'submitted'`, so the two were indistinguishable and a
+  // `status: locked.status` -> `status: params.status` mutation survived it. `expired`
+  // and `abandoned` differ from the requested `submitted`, so they tell them apart.
+  async function expectAlreadyFinalisedReportsSeededStatus(seeded: AttemptStatus): Promise<void> {
+    {
+      const { db, dbClient, svc } = ready();
+
+      const fixture = await seedGradingFixture(dbClient, {
+        suffix: `already-finalised-${seeded}`,
+        status: seeded,
+        questions: [
+          {
+            type: 'single_choice',
+            pointsPossible: 5,
+            options: [true, false],
+            answer: { selectedOptionIndexes: [0] },
+          },
+        ],
+      });
+
+      // The REQUESTED status is always `submitted`; for the `expired`/`abandoned` cases
+      // it therefore differs from what the row already holds.
+      const result = await svc.gradeAttempt(
+        gradeParams({
+          attemptId: fixture.attemptId,
+          owner: 'unchecked',
+          status: 'submitted',
+          markSubmitted: true,
+        }),
+      );
+
+      expect(result).toEqual({ outcome: 'already_finalised', status: seeded });
+
+      // The row is untouched: the status it already had, the seeded stub score, no
+      // `graded_at` — nothing re-graded it and nothing rewrote its status either.
+      const [attemptRow] = await db
+        .select({
+          status: test_attempts.status,
+          scorePercent: test_attempts.scorePercent,
+          gradedAt: test_attempts.gradedAt,
+        })
+        .from(test_attempts)
+        .where(eq(test_attempts.id, fixture.attemptId));
+      expect(attemptRow?.status).toBe(seeded);
+      expect(attemptRow?.scorePercent).toBe('0.00');
+      expect(attemptRow?.gradedAt).toBeNull();
+
+      // The already-recorded answer's marks were never written.
+      const [answerRow] = await db
+        .select({
+          isCorrect: attempt_answers.isCorrect,
+          pointsAwarded: attempt_answers.pointsAwarded,
+        })
+        .from(attempt_answers)
+        .where(eq(attempt_answers.attemptId, fixture.attemptId));
+      expect(answerRow).toEqual({ isCorrect: null, pointsAwarded: null });
+
+      const ledger = await db
+        .select({ id: point_events.id })
+        .from(point_events)
+        .where(eq(point_events.sourceId, fixture.attemptId));
+      expect(ledger).toHaveLength(0);
     }
-    const { db, dbClient, svc } = ready();
+  }
 
-    const fixture = await seedGradingFixture(dbClient, {
-      suffix: 'already-finalised',
-      status: 'submitted',
-      questions: [
-        {
-          type: 'single_choice',
-          pointsPossible: 5,
-          options: [true, false],
-          answer: { selectedOptionIndexes: [0] },
-        },
-      ],
+  for (const seeded of ['submitted', 'expired', 'abandoned'] as const) {
+    it(`an attempt already ${seeded} at lock time is reported as already_finalised WITH THAT status, not the requested one, and nothing is written`, async (context) => {
+      if (!dockerAvailable) {
+        context.skip();
+        return;
+      }
+      await expectAlreadyFinalisedReportsSeededStatus(seeded);
     });
-
-    const result = await svc.gradeAttempt(
-      gradeParams({ attemptId: fixture.attemptId, status: 'submitted', markSubmitted: true }),
-    );
-
-    expect(result).toEqual({ outcome: 'already_finalised', status: 'submitted' });
-
-    // The seeded stub score survives untouched — nothing re-graded it.
-    const [attemptRow] = await db
-      .select({ scorePercent: test_attempts.scorePercent, gradedAt: test_attempts.gradedAt })
-      .from(test_attempts)
-      .where(eq(test_attempts.id, fixture.attemptId));
-    expect(attemptRow?.scorePercent).toBe('0.00');
-    expect(attemptRow?.gradedAt).toBeNull();
-
-    // The already-recorded answer's marks were never written.
-    const [answerRow] = await db
-      .select({
-        isCorrect: attempt_answers.isCorrect,
-        pointsAwarded: attempt_answers.pointsAwarded,
-      })
-      .from(attempt_answers)
-      .where(eq(attempt_answers.attemptId, fixture.attemptId));
-    expect(answerRow).toEqual({ isCorrect: null, pointsAwarded: null });
-
-    const ledger = await db
-      .select({ id: point_events.id })
-      .from(point_events)
-      .where(eq(point_events.sourceId, fixture.attemptId));
-    expect(ledger).toHaveLength(0);
-  });
+  }
 
   // MAJOR A (review round 1): a mutation swapping the lock's executor from `tx` to
   // `this.dbClient.db` passed the whole suite before this test existed, because every
@@ -394,7 +505,7 @@ describe('AttemptsGradingService.gradeAttempt (Testcontainers)', () => {
   // overlap, so nothing distinguishes "serialised by the lock" from "never raced at all".
   // This test forces genuine, timed overlap across TWO real Postgres connections and
   // proves the second call BLOCKS until the first commits.
-  it('MAJOR A: a second gradeAttempt call is genuinely BLOCKED by the row lock until the first commits, then sees already_finalised and awards nothing', async (context) => {
+  it('a second gradeAttempt call is genuinely BLOCKED by the row lock until the first commits, then sees already_finalised and awards nothing', async (context) => {
     if (!dockerAvailable) {
       context.skip();
       return;
@@ -425,34 +536,52 @@ describe('AttemptsGradingService.gradeAttempt (Testcontainers)', () => {
     );
 
     const winnerPromise = winnerService.gradeAttempt(
-      gradeParams({ attemptId: fixture.attemptId, status: 'submitted', markSubmitted: true }),
+      gradeParams({
+        attemptId: fixture.attemptId,
+        owner: 'unchecked',
+        status: 'submitted',
+        markSubmitted: true,
+      }),
     );
 
-    // Wait for the winner's OWN lock query to actually resolve — not a fixed sleep — so
-    // the test cannot race ahead of the winner ever reaching the lock at all.
-    await waitUntil(() => holdingWriteRepository.hasAcquiredLock());
-
     let loserSettled = false;
-    const loserPromise = svc
-      .gradeAttempt(
-        gradeParams({ attemptId: fixture.attemptId, status: 'submitted', markSubmitted: true }),
-      )
-      .then((result) => {
-        loserSettled = true;
-        return result;
-      });
+    let loserPromise: Promise<GradeAttemptResult> | undefined;
 
-    // The winner is paused indefinitely (until `release()` below), holding whatever lock
-    // its `lockAttemptForGrading` call actually took. 500ms is comfortably longer than a
-    // one-question grade cycle against local Postgres (a handful of round trips, each
-    // low single-digit milliseconds) — if the lock is genuinely held on `tx`, the loser
-    // cannot possibly finish within this window. If MAJOR A's mutation is applied, the
-    // loser is NOT blocked at all and finishes almost immediately, well inside it.
-    await new Promise((resolve) => setTimeout(resolve, 500));
-    expect(loserSettled).toBe(false);
+    // Review round 2, item 6: `release()` MUST run even if an assertion below throws.
+    // Without this, a failing assertion left the winner's transaction paused forever, the
+    // `afterAll` teardown hung on the open connection, and the suite died with a hook
+    // timeout that hid the real failure completely.
+    try {
+      // Wait for the winner's OWN lock query to actually resolve — not a fixed sleep — so
+      // the test cannot race ahead of the winner ever reaching the lock at all.
+      await waitUntil(() => holdingWriteRepository.hasAcquiredLock());
 
-    holdingWriteRepository.release();
-    const [winnerResult, loserResult] = await Promise.all([winnerPromise, loserPromise]);
+      loserPromise = svc
+        .gradeAttempt(
+          gradeParams({
+            attemptId: fixture.attemptId,
+            owner: 'unchecked',
+            status: 'submitted',
+            markSubmitted: true,
+          }),
+        )
+        .then((result) => {
+          loserSettled = true;
+          return result;
+        });
+
+      // The winner is paused indefinitely (until `release()` below), holding whatever lock
+      // its `lockAttemptForGrading` call actually took. Ask Postgres to confirm the loser
+      // really is parked on a lock — see `waitForBlockedOnLock` for why this replaced a
+      // 500 ms stopwatch. Under the executor mutation the loser is not blocked at all, no
+      // lock wait ever appears, and this times out.
+      await waitForBlockedOnLock(dbClient.db);
+      expect(loserSettled).toBe(false);
+    } finally {
+      holdingWriteRepository.release();
+    }
+
+    const [winnerResult, loserResult] = await Promise.all([winnerPromise, loserPromise!]);
 
     expect(winnerResult).toMatchObject({ outcome: 'graded', pointsAwarded: 5 });
     expect(loserResult).toEqual({ outcome: 'already_finalised', status: 'submitted' });
@@ -463,6 +592,89 @@ describe('AttemptsGradingService.gradeAttempt (Testcontainers)', () => {
       .from(point_events)
       .where(eq(point_events.sourceId, fixture.attemptId));
     expect(ledger).toHaveLength(1);
+  });
+
+  // Review round 2, item 1 — see `RollbackAfterAwardWriteRepository` for the full
+  // argument. In short: a grade that succeeds cannot distinguish "one transaction" from
+  // "three autocommits", so this one is made to fail after every write has run, and then
+  // checks that Postgres took all three back.
+  it('every write of a grade shares ONE transaction: a failure after the award rolls back the marks, the totals AND the ledger together', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+    const { db, dbClient } = ready();
+
+    const fixture = await seedGradingFixture(dbClient, {
+      // A PASSING attempt, so `awardPoints` is actually reached — on a fail the service
+      // skips it and this test would prove nothing about the ledger.
+      suffix: 'one-transaction',
+      passScorePercent: '50.00',
+      pointsReward: 11,
+      questions: [
+        {
+          type: 'single_choice',
+          pointsPossible: 6,
+          options: [true, false],
+          answer: { selectedOptionIndexes: [0] },
+        },
+      ],
+    });
+
+    const rollingBackService = new AttemptsGradingService(
+      dbClient,
+      new RollbackAfterAwardWriteRepository(),
+      new AttemptsGradingReadRepository(),
+      new AttemptsGradingRepository(dbClient),
+      new AttemptsMarkingService(new AttemptsShortAnswerMarkingRepository()),
+    );
+
+    await expect(
+      rollingBackService.gradeAttempt(
+        gradeParams({
+          attemptId: fixture.attemptId,
+          owner: 'unchecked',
+          status: 'submitted',
+          markSubmitted: true,
+        }),
+      ),
+    ).rejects.toBeInstanceOf(DeliberateRollbackError);
+
+    // 1. `markAnswers` — the mark it wrote is gone.
+    const [answerRow] = await db
+      .select({
+        isCorrect: attempt_answers.isCorrect,
+        pointsAwarded: attempt_answers.pointsAwarded,
+      })
+      .from(attempt_answers)
+      .where(eq(attempt_answers.attemptId, fixture.attemptId));
+    expect(answerRow).toEqual({ isCorrect: null, pointsAwarded: null });
+
+    // 2. `finaliseAttempt` — the status, score and graded_at it wrote are gone.
+    const [attemptRow] = await db
+      .select({
+        status: test_attempts.status,
+        pointsAwarded: test_attempts.pointsAwarded,
+        gradedAt: test_attempts.gradedAt,
+        submittedAt: test_attempts.submittedAt,
+      })
+      .from(test_attempts)
+      .where(eq(test_attempts.id, fixture.attemptId));
+    expect(attemptRow?.status).toBe('in_progress');
+    // NULL, not 0 — the seeded in_progress row has never been totalled, so this pins that
+    // `finaliseAttempt`'s write was taken back rather than merely re-zeroed.
+    expect(attemptRow?.pointsAwarded).toBeNull();
+    expect(attemptRow?.gradedAt).toBeNull();
+    expect(attemptRow?.submittedAt).toBeNull();
+
+    // 3. `awardPoints` — the ledger row it really did insert is gone. Points are an
+    // append-only ledger (AGENTS.md hard rule 6): a row that survives here is a permanent
+    // award for a grade that never happened.
+    const ledger = await db
+      .select({ id: point_events.id })
+      .from(point_events)
+      .where(eq(point_events.sourceId, fixture.attemptId));
+    expect(ledger).toHaveLength(0);
   });
 
   it('a fail awards no points at all', async (context) => {
@@ -487,7 +699,12 @@ describe('AttemptsGradingService.gradeAttempt (Testcontainers)', () => {
     });
 
     const result = await svc.gradeAttempt(
-      gradeParams({ attemptId: fixture.attemptId, status: 'submitted', markSubmitted: true }),
+      gradeParams({
+        attemptId: fixture.attemptId,
+        owner: 'unchecked',
+        status: 'submitted',
+        markSubmitted: true,
+      }),
     );
 
     expect(result).toEqual({
@@ -529,6 +746,7 @@ describe('AttemptsGradingService.gradeAttempt (Testcontainers)', () => {
 
     const params = gradeParams({
       attemptId: fixture.attemptId,
+      owner: 'unchecked',
       status: 'submitted',
       markSubmitted: true,
     });
@@ -573,7 +791,12 @@ describe('AttemptsGradingService.gradeAttempt (Testcontainers)', () => {
     });
 
     const result = await svc.gradeAttempt(
-      gradeParams({ attemptId: fixture.attemptId, status: 'submitted', markSubmitted: true }),
+      gradeParams({
+        attemptId: fixture.attemptId,
+        owner: 'unchecked',
+        status: 'submitted',
+        markSubmitted: true,
+      }),
     );
 
     // 6 / 10 possible = 60.00 — the unreached question's 4 points count toward the
@@ -612,7 +835,12 @@ describe('AttemptsGradingService.gradeAttempt (Testcontainers)', () => {
     });
 
     const result = await svc.gradeAttempt(
-      gradeParams({ attemptId: fixture.attemptId, status: 'submitted', markSubmitted: true }),
+      gradeParams({
+        attemptId: fixture.attemptId,
+        owner: 'unchecked',
+        status: 'submitted',
+        markSubmitted: true,
+      }),
     );
 
     expect(result).toMatchObject({
@@ -711,6 +939,7 @@ describe('AttemptsGradingService.gradeAttempt (Testcontainers)', () => {
       svc.gradeAttempt(
         gradeParams({
           attemptId: '00000000-0000-0000-0000-000000000000',
+          owner: 'unchecked',
           status: 'submitted',
           markSubmitted: true,
         }),
