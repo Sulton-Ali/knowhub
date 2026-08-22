@@ -154,8 +154,13 @@ export class GradingFinaliseRaceError extends Error {
  * `multi_choice` already refuses this exact input via `MultiChoiceNoCorrectOptionsError`
  * (docs/04-DATA-MODEL.md § 7: grading "must fail loudly … rather than silently score the
  * question"); this class applies the SAME principle uniformly, in the SERVICE, to all
- * three option-based types, before any of them ever reaches the pure marking formula —
- * owner ruling, 2026-08-22 (review round 2, item 3).
+ * three option-based types, before any of them ever reaches the pure marking formula.
+ *
+ * Provenance, stated exactly: the `multi_choice` half is the owner's 2026-08-10 ruling.
+ * Extending it to `single_choice`/`true_false` was a REVIEW-ROUND decision (T6-E2 round 2,
+ * 2026-08-22, item 3), derived from the exact-set rule the owner did rule on — it is NOT
+ * itself an owner ruling, and docs/04-DATA-MODEL.md § 7 says so in the same words. Confirm
+ * or reverse it before Phase 5 closes; do not let a later reader promote it by citation.
  *
  * Deliberately NOT thrown for `short_answer`: that type legitimately has zero frozen
  * options (its correctness lives in the frozen answer key instead), so a missing entry
