@@ -44,14 +44,17 @@ import { AttemptsRepository } from './attempts.repository';
  * `AttemptsGradingWriteRepository` (T6-E1) owns the four statements the grading transaction
  * is built from — the attempt row lock, the `attempt_answers` mark update, the
  * `score_percent` + terminal `test_attempts` update, and the `point_events` award.
- * `AttemptsGradingReadRepository` (T6-E2) is the transaction-scoped counterpart: the frozen
- * paper, the student's recorded answers, and the correct-option-id set, all read on the
- * SAME executor as the row lock — never `AttemptsGradingRepository`, whose reads are not
- * executor-scoped and so cannot run inside this transaction (see both files' own headers).
- * `AttemptsGradingService` (T6-E2) is the loop that drives all of them — lock, re-check,
- * read, mark each question, write, total, award on a pass. The still-unbuilt `POST
- * /attempts/{id}/submit` controller (T7) will inject it directly (same-module injection
- * needs no export); neither it nor the future `attempts.sweep` job is registered here yet.
+ * `AttemptsGradingReadRepository` (T6-E2) is the transaction-scoped SAFE counterpart: the
+ * frozen paper's shape and the student's recorded answers, on the SAME executor as the row
+ * lock, holding no protected column at all. `AttemptsGradingRepository`'s
+ * `findCorrectOptionIds` (T6-E2, added beside its pre-existing T6-A methods) is the ONE
+ * genuinely secret read the grading loop needs — it lives there, executor-scoped, because
+ * that file is already authorised for the frozen answer key (owner ruling, 2026-08-22; see
+ * both files' own headers). `AttemptsGradingService` (T6-E2) is the loop that drives all of
+ * them — lock, re-check, read both repositories, mark each question, write, total, award on
+ * a pass. The still-unbuilt `POST /attempts/{id}/submit` controller (T7) will inject it
+ * directly (same-module injection needs no export); neither it nor the future
+ * `attempts.sweep` job is registered here yet.
  */
 @Module({
   imports: [DbModule, AssessmentModule],

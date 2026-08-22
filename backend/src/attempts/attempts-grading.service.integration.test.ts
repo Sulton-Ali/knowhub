@@ -17,6 +17,7 @@ import {
 } from '../testing/infra-containers';
 import { AttemptsGradingReadRepository } from './attempts-grading-read.repository';
 import { AttemptsGradingWriteRepository } from './attempts-grading-write.repository';
+import { AttemptsGradingRepository } from './attempts-grading.repository';
 import { AttemptsGradingService, type GradeAttemptParams } from './attempts-grading.service';
 import { AttemptsMarkingService } from './attempts-marking.service';
 import { AttemptsShortAnswerMarkingRepository } from './attempts-short-answer-marking.repository';
@@ -53,6 +54,7 @@ describe('AttemptsGradingService.gradeAttempt (Testcontainers)', () => {
       client,
       new AttemptsGradingWriteRepository(),
       new AttemptsGradingReadRepository(),
+      new AttemptsGradingRepository(client),
       new AttemptsMarkingService(shortAnswerRepository),
     );
   }, 180_000);

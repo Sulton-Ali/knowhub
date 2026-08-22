@@ -13,16 +13,24 @@ import {
   AttemptsGradingWriteRepository,
   type MarkAnswerRow,
 } from './attempts-grading-write.repository';
+import { AttemptsGradingRepository } from './attempts-grading.repository';
 import { AttemptsMarkingService } from './attempts-marking.service';
 
 /**
- * T6-E2 — the ONE grading transaction: lock, re-check, read the frozen paper/answers,
- * mark every answered question through `AttemptsMarkingService`, write the marks, total
- * the score, and award points on a pass. Everything this loop calls (the four SQL
- * statements in `attempts-grading-write.repository.ts`, the per-question dispatch in
- * `attempts-marking.service.ts`, the safe reads in `attempts-grading-read.repository.ts`)
- * is built and documented elsewhere; this file only drives them, in order, on one
- * executor.
+ * T6-E2 — the ONE grading transaction: lock, re-check, read the frozen paper/answers/
+ * correct-option-id set, mark every answered question through `AttemptsMarkingService`,
+ * write the marks, total the score, and award points on a pass. Everything this loop
+ * calls (the four SQL statements in `attempts-grading-write.repository.ts`, the
+ * per-question dispatch in `attempts-marking.service.ts`, the safe reads in
+ * `attempts-grading-read.repository.ts`) is built and documented elsewhere; this file
+ * only drives them, in order, on one executor.
+ *
+ * Reads the paper's shape from `AttemptsGradingReadRepository` (safe — no protected
+ * column) and the correct-option-id set from `AttemptsGradingRepository#findCorrectOptionIds`
+ * (the one genuinely secret read this loop needs, on the SAME executor) and merges the
+ * two by `attemptQuestionId` before handing each question to `AttemptsMarkingService`
+ * (owner ruling, 2026-08-22 — see both repositories' own headers for why the secret read
+ * lives in the file already authorised for it rather than in the safe one).
  *
  * NOT built here (owner scope split, see this change's PR report): `POST
  * /attempts/{id}/submit` itself, its `Idempotency-Key` handling, and the submit-precedence
@@ -132,6 +140,7 @@ export class AttemptsGradingService {
     @Inject(DRIZZLE) private readonly dbClient: DbClient,
     private readonly writeRepository: AttemptsGradingWriteRepository,
     private readonly readRepository: AttemptsGradingReadRepository,
+    private readonly gradingRepository: AttemptsGradingRepository,
     private readonly markingService: AttemptsMarkingService,
   ) {}
 
@@ -156,6 +165,17 @@ export class AttemptsGradingService {
         this.readRepository.findRecordedAnswers(tx, params.attemptId),
       ]);
 
+      // The ONE secret read this loop needs — see this class's own header for why it
+      // lives in `AttemptsGradingRepository` rather than in the safe read repository
+      // above, on the SAME executor as everything else in this transaction.
+      const correctOptionRows = await this.gradingRepository.findCorrectOptionIds(
+        tx,
+        paper.map((question) => question.attemptQuestionId),
+      );
+      const correctOptionsByQuestion = new Map<string, string[]>(
+        correctOptionRows.map((row) => [row.attemptQuestionId, row.correctOptionIds]),
+      );
+
       const answersByQuestion = new Map<string, GradingAnswerRow>(
         answers.map((answer) => [answer.attemptQuestionId, answer]),
       );
@@ -175,7 +195,7 @@ export class AttemptsGradingService {
           attemptQuestionId: question.attemptQuestionId,
           questionType: question.questionType,
           pointsPossible: question.pointsPossible,
-          correctOptionIds: question.correctOptionIds,
+          correctOptionIds: correctOptionsByQuestion.get(question.attemptQuestionId) ?? [],
           selectedOptionIds: answer.selectedOptionIds,
           textAnswer: answer.textAnswer,
         });

@@ -49,12 +49,14 @@ describe('AttemptsGradingService (unit — stubbed dependencies)', () => {
       findGradingPaper: vi.fn().mockResolvedValue([]),
       findRecordedAnswers: vi.fn().mockResolvedValue([]),
     };
+    const gradingRepository = { findCorrectOptionIds: vi.fn().mockResolvedValue([]) };
     const markingService = { markQuestion: vi.fn() };
 
     const service = new AttemptsGradingService(
       stubDbClient() as never,
       writeRepository as never,
       readRepository as never,
+      gradingRepository as never,
       markingService as never,
     );
 
@@ -93,12 +95,14 @@ describe('AttemptsGradingService (unit — stubbed dependencies)', () => {
       findGradingPaper: vi.fn().mockResolvedValue([]),
       findRecordedAnswers: vi.fn().mockResolvedValue([]),
     };
+    const gradingRepository = { findCorrectOptionIds: vi.fn().mockResolvedValue([]) };
     const markingService = { markQuestion: vi.fn() };
 
     const service = new AttemptsGradingService(
       stubDbClient() as never,
       writeRepository as never,
       readRepository as never,
+      gradingRepository as never,
       markingService as never,
     );
 

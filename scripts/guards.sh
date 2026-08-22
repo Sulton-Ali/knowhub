@@ -242,6 +242,8 @@ correctness_token_scoped_allowlist=(
   "backend/src/attempts/attempts-marking.service.test.ts" # unit tests for the dispatch above, with a stubbed short-answer repository
   "backend/src/attempts/attempts-grading-write.repository.ts" # GRADING RESULT WRITE (T6-E1): writes attempt_answers.is_correct, the STUDENT'S own result
   "backend/src/attempts/attempts-grading-write.integration.test.ts" # direct integration test of the four write statements above
+  "backend/src/attempts/attempts-grading.service.ts" # GRADING OUTPUT (T6-E2): dispatches to AttemptsMarkingService and carries the returned isCorrect into markAnswers, same category as attempts-marking.service.ts above
+  "backend/src/attempts/attempts-grading.service.integration.test.ts" # GRADING RESULT WRITE assertions (T6-E2): reads back attempt_answers.is_correct, the STUDENT'S own result, same category as attempts-grading-write.integration.test.ts above
 )
 
 # Exempt only while the file's premise still holds — see protected_table_pattern above.
