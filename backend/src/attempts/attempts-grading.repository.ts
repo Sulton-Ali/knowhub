@@ -1,8 +1,9 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 
 import type { LocaleCode, MatchMode, QuestionType } from '@knowhub/contracts';
 
+import type { DbExecutor } from '../audit/audit.repository';
 import type { DbClient } from '../db/client';
 import { DRIZZLE } from '../db/db.constants';
 import { question_translations, questions } from '../db/schema/assessment.schema';
@@ -14,14 +15,27 @@ import {
 import { assertSnapshotComplete } from './attempts-snapshot-invariant';
 
 /**
- * The ONLY repository methods anywhere permitted to read the frozen answer key or the
- * explanation text (ADR-007 / AGENTS.md hard rule 3) — hence this file, and only this
- * file, is on the `scripts/guards.sh` secret column allow-list. A caller may only reach
- * this repository from the grading transaction (T6) or a post-submit review read, both of
- * which run after `status != 'in_progress'` — never from attempt start, resume or answer
- * validation, which all use `attempts.repository.ts` instead. Freezing the secret columns
- * at attempt start is a WRITE, not a read, and goes through
- * `attempts-snapshot-write.repository.ts` instead — never through here.
+ * The ONLY repository methods anywhere permitted to read the frozen answer key, the
+ * frozen option-correctness flag, or the explanation text (ADR-007 / AGENTS.md hard rule
+ * 3) — hence this file, and only this file, is on the `scripts/guards.sh` secret column
+ * allow-list. A caller may only reach this repository from the grading transaction (T6)
+ * or a post-submit review read, both of which run after `status != 'in_progress'` — never
+ * from attempt start, resume or answer validation, which all use `attempts.repository.ts`
+ * instead. Freezing the secret columns at attempt start is a WRITE, not a read, and goes
+ * through `attempts-snapshot-write.repository.ts` instead — never through here.
+ *
+ * `findCorrectOptionIds` (T6-E2) is the ONE method here that takes an `executor` — the
+ * others below predate the grading transaction's executor-scoping requirement and are
+ * unaffected by it (see the class's other two methods for why: `findGradingKeysForAttemptQuestionIds`
+ * also returns the short-answer key, which `AttemptsMarkingService` already resolves
+ * SQL-only through its own repository instead — a tension flagged, not this task's to fix
+ * — and `findExplanationsForQuestionIds` only ever serves the POST-submit review read,
+ * which needs no transaction). `findCorrectOptionIds` lives here rather than in
+ * `attempts-grading-read.repository.ts` (the sibling file for the grading transaction's
+ * SAFE reads) precisely BECAUSE it reads a protected column: this file is already
+ * authorised for exactly that, so adding it here creates no new blanket-exempt file, and
+ * `attempts-grading-read.repository.ts` stays genuinely safe — no protected token at all,
+ * so `scripts/guards.sh`'s grep still watches it in full (owner ruling, 2026-08-22).
  */
 
 export type AttemptGradingKey = {
@@ -36,6 +50,17 @@ export type QuestionExplanationRow = {
   questionId: string;
   locale: LocaleCode;
   explanation: string | null;
+};
+
+export type CorrectOptionIdsRow = {
+  attemptQuestionId: string;
+  /** Never empty — an `attemptQuestionId` with zero correct options is simply absent
+   * from the returned array. The caller must NOT read that absence as an empty correct
+   * set: for an option-based type it means the frozen snapshot is corrupt, and an empty
+   * set would mark a cleared answer CORRECT with full points. T6-E2's grading loop throws
+   * `GradingCorrectOptionsMissingError` instead, and only excuses `short_answer`, which
+   * has no options by construction. */
+  correctOptionIds: string[];
 };
 
 @Injectable()
@@ -139,5 +164,62 @@ export class AttemptsGradingRepository {
       })
       .from(question_translations)
       .where(inArray(question_translations.questionId, questionIds));
+  }
+
+  /**
+   * T6-E2: the frozen correct-option-id set for a batch of attempt_question ids, the ONE
+   * piece of secret data `AttemptsGradingService`'s grading loop needs in Node —
+   * `attempt-marking.ts`'s pure `markOptionBasedAnswer` compares it against the student's
+   * `selectedOptionIds` (ADR-007 permits this in Node during grading; unlike short-answer
+   * matching, this comparison is not SQL-only). Reads ONLY `attempt_question_options`, by
+   * design: it never touches `attempt_question_answer_keys`, so a short-answer question's
+   * key value never has a reason to reach this method's caller — that stays exclusively
+   * `AttemptsShortAnswerMarkingRepository`'s job (docs/04-DATA-MODEL.md § 7, "the answer
+   * key never has to enter the Node process at all").
+   *
+   * Takes `executor` with NO default, unlike this class's other two methods — the caller
+   * is `AttemptsGradingService`'s ONE grading transaction, and a read on a different
+   * pooled connection from `lockAttemptForGrading`'s row lock is not protected by it (same
+   * reasoning as `attempts-grading-write.repository.ts` and
+   * `attempts-grading-read.repository.ts`).
+   *
+   * Does NOT throw on a missing or incomplete snapshot — that invariant
+   * (`AttemptSnapshotIncompleteError`) is `AttemptsGradingReadRepository#findGradingPaper`'s
+   * job, which already runs an existence-only check over the same table before this method
+   * is ever called. This method only resolves WHICH options are correct, for questions
+   * already known to have frozen option rows.
+   */
+  async findCorrectOptionIds(
+    executor: DbExecutor,
+    attemptQuestionIds: string[],
+  ): Promise<CorrectOptionIdsRow[]> {
+    if (attemptQuestionIds.length === 0) {
+      return [];
+    }
+
+    const rows = await executor
+      .select({
+        attemptQuestionId: attempt_question_options.attemptQuestionId,
+        optionId: attempt_question_options.optionId,
+      })
+      .from(attempt_question_options)
+      .where(
+        and(
+          inArray(attempt_question_options.attemptQuestionId, attemptQuestionIds),
+          eq(attempt_question_options.isCorrect, true),
+        ),
+      );
+
+    const byAttemptQuestion = new Map<string, string[]>();
+    for (const row of rows) {
+      const list = byAttemptQuestion.get(row.attemptQuestionId) ?? [];
+      list.push(row.optionId);
+      byAttemptQuestion.set(row.attemptQuestionId, list);
+    }
+
+    return [...byAttemptQuestion.entries()].map(([attemptQuestionId, correctOptionIds]) => ({
+      attemptQuestionId,
+      correctOptionIds,
+    }));
   }
 }

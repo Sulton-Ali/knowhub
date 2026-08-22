@@ -135,4 +135,53 @@ describe('AttemptsGradingRepository (Testcontainers)', () => {
       },
     ]);
   });
+
+  // T6-E2 (owner ruling, 2026-08-22): findCorrectOptionIds is the ONE secret read
+  // AttemptsGradingService's grading loop needs, added here rather than in the sibling
+  // safe read repository precisely because this file is already authorised for it.
+  it('findCorrectOptionIds: resolves the correct option id for a choice question, on the caller-supplied executor', async (context) => {
+    if (!dockerAvailable || !client || !repository || !fixture) {
+      context.skip();
+      return;
+    }
+    const db = client.db;
+    const repo = repository;
+    const fx = fixture;
+
+    const rows = await db.transaction((tx) =>
+      repo.findCorrectOptionIds(tx, [fx.choiceAttemptQuestionId]),
+    );
+
+    expect(rows).toEqual([
+      { attemptQuestionId: fx.choiceAttemptQuestionId, correctOptionIds: [fx.correctOptionId] },
+    ]);
+  });
+
+  it('findCorrectOptionIds: a short_answer question has zero frozen options, so it is simply absent from the result', async (context) => {
+    if (!dockerAvailable || !client || !repository || !fixture) {
+      context.skip();
+      return;
+    }
+    const db = client.db;
+    const repo = repository;
+    const fx = fixture;
+
+    const rows = await db.transaction((tx) =>
+      repo.findCorrectOptionIds(tx, [fx.shortAnswerAttemptQuestionId]),
+    );
+
+    expect(rows).toEqual([]);
+  });
+
+  it('findCorrectOptionIds: an empty input list issues no query and returns empty', async (context) => {
+    if (!dockerAvailable || !client || !repository) {
+      context.skip();
+      return;
+    }
+    const db = client.db;
+    const repo = repository;
+
+    const rows = await db.transaction((tx) => repo.findCorrectOptionIds(tx, []));
+    expect(rows).toEqual([]);
+  });
 });

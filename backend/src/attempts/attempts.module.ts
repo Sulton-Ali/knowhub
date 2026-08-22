@@ -5,8 +5,10 @@ import { DbModule } from '../db/db.module';
 import { AttemptsAnswersController } from './attempts-answers.controller';
 import { AttemptsAnswersRepository } from './attempts-answers.repository';
 import { AttemptsAnswersService } from './attempts-answers.service';
+import { AttemptsGradingReadRepository } from './attempts-grading-read.repository';
 import { AttemptsGradingWriteRepository } from './attempts-grading-write.repository';
 import { AttemptsGradingRepository } from './attempts-grading.repository';
+import { AttemptsGradingService } from './attempts-grading.service';
 import { AttemptsMarkingService } from './attempts-marking.service';
 import { AttemptsResumeController } from './attempts-resume.controller';
 import { AttemptsResumeService } from './attempts-resume.service';
@@ -41,9 +43,18 @@ import { AttemptsRepository } from './attempts.repository';
  * `AttemptsMarkingService` (T6-D) decides ONE question's marks.
  * `AttemptsGradingWriteRepository` (T6-E1) owns the four statements the grading transaction
  * is built from — the attempt row lock, the `attempt_answers` mark update, the
- * `score_percent` + terminal `test_attempts` update, and the `point_events` award. The LOOP
- * that drives both is T6-E2, a still-unbuilt sibling service in this same module that will
- * inject them directly (same-module injection needs no export).
+ * `score_percent` + terminal `test_attempts` update, and the `point_events` award.
+ * `AttemptsGradingReadRepository` (T6-E2) is the transaction-scoped SAFE counterpart: the
+ * frozen paper's shape and the student's recorded answers, on the SAME executor as the row
+ * lock, holding no protected column at all. `AttemptsGradingRepository`'s
+ * `findCorrectOptionIds` (T6-E2, added beside its pre-existing T6-A methods) is the ONE
+ * genuinely secret read the grading loop needs — it lives there, executor-scoped, because
+ * that file is already authorised for the frozen answer key (owner ruling, 2026-08-22; see
+ * both files' own headers). `AttemptsGradingService` (T6-E2) is the loop that drives all of
+ * them — lock, re-check, read both repositories, mark each question, write, total, award on
+ * a pass. The still-unbuilt `POST /attempts/{id}/submit` controller (T7) will inject it
+ * directly (same-module injection needs no export); neither it nor the future
+ * `attempts.sweep` job is registered here yet.
  */
 @Module({
   imports: [DbModule, AssessmentModule],
@@ -51,7 +62,9 @@ import { AttemptsRepository } from './attempts.repository';
   providers: [
     AttemptsRepository,
     AttemptsGradingRepository,
+    AttemptsGradingReadRepository,
     AttemptsGradingWriteRepository,
+    AttemptsGradingService,
     AttemptsSnapshotWriteRepository,
     AttemptsStartRepository,
     AttemptsStartService,

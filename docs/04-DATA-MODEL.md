@@ -848,6 +848,31 @@ If that invariant is ever violated — a bug in that check, or a row written out
 service layer — grading must fail loudly on the division by zero rather than silently score
 the question; that would be a data-integrity violation, not a runtime risk to route around.
 
+**The same corruption on `single_choice` and `true_false` is more dangerous, not less, and
+grading refuses it too.** Those two types have no division to blow up on: the correct set is
+compared to the selected set for exact equality (the rule below), so a frozen paper whose
+option rows exist with NONE marked correct compares an empty correct set against an empty
+selected set — and empty equals empty. A student who cleared their answer would be marked
+`is_correct = true` and awarded the FULL `points_possible`, silently, with nothing in any log.
+This is the same "two empty sets compare true" trap already called out for `short_answer`
+below; it simply bites harder here, because for these two types clearing an answer is an
+ordinary write rather than an impossible state.
+
+So grading treats "this option-based question has frozen options but no correct one" as a
+hard error for **all three** option-based types, thrown in the service before the marking
+formula is reached, and never as an empty correct set. `short_answer` is excused by
+construction: it legitimately has zero options, its correctness living in
+`attempt_question_answer_keys` instead, so "no correct option" is its normal state and not a
+corruption signal. Like the `multi_choice` case above, this is a data-integrity violation
+with no catalogue `ErrorCode` — it is nothing the client did, so it surfaces as
+`500 INTERNAL_ERROR`.
+
+_Provenance:_ the `multi_choice` half is the 2026-08-10 ruling above. Extending it to
+`single_choice` and `true_false` was proposed in T6-E2 review round 2 (2026-08-22) as a
+consequence of the exact-set rule below, and the owner confirmed it the same day. All three
+option-based types refuse by owner ruling; this is not an inference a later reader may
+re-derive, narrow or drop.
+
 **`single_choice`, `true_false` and `short_answer` are all-or-nothing** (owner ruling,
 2026-08-10): only `multi_choice` has a partial-credit formula. The other three question
 types award the FULL `attempt_questions.points_possible` when correct and `0` when not —
