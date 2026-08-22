@@ -106,7 +106,8 @@ class RollbackAfterAwardWriteRepository extends AttemptsGradingWriteRepository {
 /**
  * Review round 3, found INDEPENDENTLY BY BOTH REVIEWERS: "every read runs on the SAME
  * executor as the row lock" was asserted by three separate file headers and pinned by
- * nothing. Moving all three reads from `tx` onto `this.dbClient.db` left 29 tests green,
+ * nothing. Moving all three reads from `tx` onto `this.dbClient.db` left the four grading
+ * test files green (`vitest run src/attempts/attempts-grading`, 29 tests at the time),
  * because a grade that succeeds looks identical either way — the same shape of unproven
  * claim round 2 rejected on the WRITE side, which the rollback subclass above then fixed.
  *
@@ -456,7 +457,7 @@ describe('AttemptsGradingService.gradeAttempt (Testcontainers)', () => {
   //
   // Round 3, found INDEPENDENTLY BY BOTH REVIEWERS: this was pinned for `single_choice`
   // alone, so narrowing the service's check to `=== 'single_choice'` left the whole
-  // attempts suite green — 208 tests, nothing bit. `true_false` is the type that needs it
+  // attempts suite green (`vitest run src/attempts/`, 208 tests at the time) — nothing bit. `true_false` is the type that needs it
   // most: `multi_choice` would still trip `MultiChoiceNoCorrectOptionsError` inside the
   // marking formula, so `true_false` is the only one with no backstop at all behind this
   // check. Each type gets its own case, and each asserts

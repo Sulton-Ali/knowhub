@@ -175,6 +175,50 @@ describe('AttemptsGradingReadRepository (Testcontainers)', () => {
     ).rejects.toBeInstanceOf(AttemptSnapshotIncompleteError);
   });
 
+  // Review round 4: the two fixture guards added to close both reviewers' MINORs are
+  // themselves new code, and a guard nobody proves fires is the very defect this task
+  // keeps paying for. Both are refusals, so both are pinned by asserting the throw.
+  it('seedGradingFixture: refuses a short_answer spec that both suppresses and supplies the key', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+    const { dbClient } = ready();
+
+    await expect(
+      seedGradingFixture(dbClient, {
+        suffix: 'contradictory-answer-key',
+        questions: [
+          {
+            type: 'short_answer',
+            pointsPossible: 1,
+            freezeAnswerKey: false,
+            matchMode: 'exact',
+            keyValue: 'parij',
+          },
+        ],
+      }),
+    ).rejects.toThrow(/freezeAnswerKey: false but also supplies matchMode\/keyValue/);
+  });
+
+  it('seedGradingFixture: refuses a duplicate sortOrder, which would make ORDER BY a nondeterministic tie', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+    const { dbClient } = ready();
+
+    await expect(
+      seedGradingFixture(dbClient, {
+        suffix: 'duplicate-sort-order',
+        questions: [
+          { type: 'single_choice', pointsPossible: 1, options: [true, false], sortOrder: 0 },
+          { type: 'single_choice', pointsPossible: 1, options: [true, false], sortOrder: 0 },
+        ],
+      }),
+    ).rejects.toThrow(/duplicate sortOrder 0/);
+  });
+
   it('findRecordedAnswers: returns only the questions the student actually answered', async (context) => {
     if (!dockerAvailable) {
       context.skip();

@@ -640,6 +640,22 @@ export async function seedGradingFixture(
     questions: GradingFixtureQuestionSpec[];
   },
 ): Promise<GradingFixture> {
+  // Review round 4, reviewer 1: `attempt_questions` is unique on (attempt_id, question_id)
+  // only, so nothing in the DB stops two questions sharing a sort_order — and `ORDER BY
+  // sort_order` with a tie is nondeterministic. A pin built on a tie would go FLAKY rather
+  // than fail, so the contradiction is refused here, the one place that can see every spec
+  // at once.
+  const sortOrders = params.questions
+    .map((spec, index) => spec.sortOrder ?? index)
+    .sort((a, b) => a - b);
+  for (let i = 1; i < sortOrders.length; i++) {
+    if (sortOrders[i] === sortOrders[i - 1]) {
+      throw new Error(
+        `seedGradingFixture: duplicate sortOrder ${sortOrders[i]} — sort order must be unique within an attempt, or ORDER BY sort_order is a tie`,
+      );
+    }
+  }
+
   const [category] = await client.db.select({ id: categories.id }).from(categories).limit(1);
   if (!category) {
     throw new Error('seed category missing');
@@ -739,9 +755,24 @@ export async function seedGradingFixture(
     const attemptQuestionId = attemptQuestion.id;
 
     let optionIds: string[] = [];
+    if (spec.freezeAnswerKey !== undefined && spec.type !== 'short_answer') {
+      throw new Error(
+        `seedGradingFixture: question ${index} is ${spec.type}, which has no answer key — freezeAnswerKey applies to short_answer only`,
+      );
+    }
+
     if (spec.type === 'short_answer') {
       if (spec.freezeAnswerKey === false) {
-        // Deliberately no key row — the caller is building a corrupt snapshot.
+        // Deliberately no key row — the caller is building a corrupt snapshot. Review
+        // round 4, BOTH reviewers: this branch used to win outright, so a spec that also
+        // supplied matchMode/keyValue got a keyless fixture with no complaint. Silently
+        // ignoring half a spec is how a LATER test passes for the wrong reason, so the
+        // contradiction is refused instead of resolved.
+        if (spec.matchMode !== undefined || spec.keyValue !== undefined) {
+          throw new Error(
+            `seedGradingFixture: question ${index} sets freezeAnswerKey: false but also supplies matchMode/keyValue — say one or the other`,
+          );
+        }
       } else if (spec.matchMode === undefined || spec.keyValue === undefined) {
         throw new Error(
           `seedGradingFixture: question ${index} is short_answer but has no matchMode/keyValue`,
