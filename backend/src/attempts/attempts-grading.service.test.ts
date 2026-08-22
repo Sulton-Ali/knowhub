@@ -63,7 +63,7 @@ describe('AttemptsGradingService (unit — stubbed dependencies)', () => {
     await expect(
       service.gradeAttempt({
         attemptId: 'attempt-1',
-        userId: 'user-1',
+        owner: { userId: 'user-1' },
         status: 'submitted',
         markSubmitted: true,
       }),
@@ -109,7 +109,7 @@ describe('AttemptsGradingService (unit — stubbed dependencies)', () => {
     await expect(
       service.gradeAttempt({
         attemptId: 'attempt-1',
-        userId: 'user-1',
+        owner: { userId: 'user-1' },
         status: 'submitted',
         markSubmitted: true,
       }),

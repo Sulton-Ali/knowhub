@@ -37,27 +37,35 @@ import { AttemptsMarkingService } from './attempts-marking.service';
  * decision of WHICH terminal `status` an on-time vs late submit grades into
  * (docs/05-API.md submit-precedence table) — that decision is `gradeAttempt`'s CALLER's
  * job and arrives here already made, via `GradeAttemptParams.status`. Likewise
- * `attempts.sweep` (the deadline-sweep job) is not built here; `markSubmitted` and
- * `userId: null` below exist so that job can call this same service unchanged once it
- * lands (task instruction — "design for that, but do not write it").
+ * `attempts.sweep` (the deadline-sweep job) is not built here; `markSubmitted` and the
+ * `owner: 'unchecked'` case below exist so that job can call this same service unchanged
+ * once it lands (task instruction — "design for that, but do not write it").
  */
+
+export type GradeAttemptOwner = { userId: string } | 'unchecked';
 
 export type GradeAttemptParams = {
   attemptId: string;
   /**
-   * The caller's user id, for the ownership check this service performs itself — the
-   * write repository's `lockAttemptForGrading` deliberately does not (see its own doc
-   * comment). A mismatch maps to the SAME `NOT_FOUND` as every other attempts endpoint's
-   * existence-opacity rule (docs/05-API.md § Errors) — never a `403`, so a caller cannot
-   * learn "this attempt exists but is not yours" apart from "this attempt does not exist".
+   * The ownership check this service performs itself — the write repository's
+   * `lockAttemptForGrading` deliberately does not (see its own doc comment). A mismatch
+   * maps to the SAME `NOT_FOUND` as every other attempts endpoint's existence-opacity rule
+   * (docs/05-API.md § Errors) — never a `403`, so a caller cannot learn "this attempt
+   * exists but is not yours" apart from "this attempt does not exist".
    *
-   * `null` for a caller with no per-user request context — design decision, not a docs
-   * ruling (the docs are silent on how `attempts.sweep` calls this service): the sweep
-   * grades attempts on nobody's request, so there is no "owner" to check against, and
-   * `null` skips the check entirely rather than being compared against a real user id it
-   * could never equal.
+   * A discriminated union, not `string | null` (owner ruling, 2026-08-22, review round 1
+   * MAJOR C): `null` is what an expired session, a refactor, or a stale
+   * `req.user?.id ?? null` copy-paste produces BY ACCIDENT, and nothing in `string | null`
+   * distinguishes "no owner to check, on purpose" from "I forgot to pass one" — a caller
+   * that silently drops the check would ship a submit endpoint that grades anyone's
+   * attempt as if it owned it. `'unchecked'` cannot arise by accident the same way: it is
+   * a literal a caller must type deliberately, so skipping the check is a visible,
+   * grep-able decision at the call site rather than a value optional chaining can produce
+   * on its own. `attempts.sweep` (not built by this task) is the one caller expected to
+   * use `'unchecked'` — it grades attempts on nobody's request, so there is no owner to
+   * check against.
    */
-  userId: string | null;
+  owner: GradeAttemptOwner;
   /**
    * The terminal status THIS grading write lands on. `finaliseAttempt` accepts exactly
    * `'submitted' | 'expired'` — see its own doc comment for why the two callers (an
@@ -147,7 +155,7 @@ export class AttemptsGradingService {
   async gradeAttempt(params: GradeAttemptParams): Promise<GradeAttemptResult> {
     return this.dbClient.db.transaction(async (tx) => {
       const locked = await this.writeRepository.lockAttemptForGrading(tx, params.attemptId);
-      if (!locked || (params.userId !== null && locked.userId !== params.userId)) {
+      if (!locked || (params.owner !== 'unchecked' && locked.userId !== params.owner.userId)) {
         throwAttemptsDomainError(ErrorCode.NOT_FOUND);
       }
 
