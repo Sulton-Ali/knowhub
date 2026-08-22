@@ -144,8 +144,8 @@ export class GradingFinaliseRaceError extends Error {
 
 /**
  * `findCorrectOptionIds` (T6-E2) returned no entry for an ANSWERED `single_choice`,
- * `true_false` or `multi_choice` question — its frozen `attempt_question_options` rows
- * exist (`findGradingPaper` already checked that), but none of them is marked correct.
+ * `true_false` or `multi_choice` question — its frozen option rows exist
+ * (`findGradingPaper` already checked that), but none of them is marked correct.
  * Falling back to an empty correct-option set here would be wrong, not merely
  * unnecessary: `attempt-marking.ts`'s exact-set comparison treats "0 selected" against
  * "0 correct" as a MATCH, so a student who cleared their answer (an ordinary write for
@@ -158,9 +158,15 @@ export class GradingFinaliseRaceError extends Error {
  * owner ruling, 2026-08-22 (review round 2, item 3).
  *
  * Deliberately NOT thrown for `short_answer`: that type legitimately has zero frozen
- * options (its correctness lives in `attempt_question_answer_keys` instead), so a missing
- * entry there is the NORMAL case, not a corruption signal — `findCorrectOptionIds` never
+ * options (its correctness lives in the frozen answer key instead), so a missing entry
+ * there is the NORMAL case, not a corruption signal — `findCorrectOptionIds` never
  * returns an entry for it at all, by construction.
+ *
+ * The two frozen tables involved are named in `attempts-grading.repository.ts`, the file
+ * authorised to read them. This one deliberately does NOT name them, even in prose:
+ * `scripts/guards.sh` grants it only the token-scoped exemption, which self-revokes the
+ * moment the file mentions a protected table — and that revocation is the guard working,
+ * not a false positive to be widened away.
  *
  * Nothing the client did causes this — a teacher-authoring bug or a snapshot-freeze bug,
  * not a client condition — so there is no documented `ErrorCode` and the global exception
