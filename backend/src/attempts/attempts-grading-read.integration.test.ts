@@ -53,7 +53,7 @@ describe('AttemptsGradingReadRepository (Testcontainers)', () => {
     return { db: client.db, dbClient: client, repo: repository };
   }
 
-  it('findGradingPaper: resolves the correct-option-id set per question, in sort order, and reports no correct set for short_answer', async (context) => {
+  it('findGradingPaper: resolves question type and per-question points, in sort order, for every question type', async (context) => {
     if (!dockerAvailable) {
       context.skip();
       return;
@@ -87,19 +87,16 @@ describe('AttemptsGradingReadRepository (Testcontainers)', () => {
       attemptQuestionId: fixture.questions[0]!.attemptQuestionId,
       questionType: 'single_choice',
       pointsPossible: 4,
-      correctOptionIds: [fixture.questions[0]!.optionIds[0]],
     });
     expect(paper[1]).toEqual({
       attemptQuestionId: fixture.questions[1]!.attemptQuestionId,
       questionType: 'multi_choice',
       pointsPossible: 9,
-      correctOptionIds: [fixture.questions[1]!.optionIds[0], fixture.questions[1]!.optionIds[1]],
     });
     expect(paper[2]).toEqual({
       attemptQuestionId: fixture.questions[2]!.attemptQuestionId,
       questionType: 'short_answer',
       pointsPossible: 2,
-      correctOptionIds: [],
     });
   });
 

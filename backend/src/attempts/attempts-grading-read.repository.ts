@@ -14,38 +14,28 @@ import {
 import { assertSnapshotComplete } from './attempts-snapshot-invariant';
 
 /**
- * T6-E2's grading READ path — the three reads the grading TRANSACTION needs, once the
- * attempt row is locked (`AttemptsGradingWriteRepository.lockAttemptForGrading`). Every
- * method here takes an `executor` with NO default, same reasoning as
- * `attempts-grading-write.repository.ts` right next to it: a read that runs on a
- * different pooled connection from the row lock is not protected by it, and the frozen
- * paper / recorded answers / correct-option-id set this file returns must reflect
- * exactly the state the lock is holding steady, not an earlier or later snapshot read on
- * a different connection.
+ * T6-E2's grading READ path — the SAFE reads the grading TRANSACTION needs, once the
+ * attempt row is locked (`AttemptsGradingWriteRepository.lockAttemptForGrading`): the
+ * frozen paper's shape and the student's own recorded answers. Every method here takes an
+ * `executor` with NO default, same reasoning as `attempts-grading-write.repository.ts`
+ * right next to it: a read that runs on a different pooled connection from the row lock
+ * is not protected by it.
  *
- * **NOT `attempts-grading.repository.ts`.** That file is the ANSWER KEY read — the
- * short-answer match value and mode — used by the post-submit review read. It also does
- * not take an executor, which is exactly why it cannot serve this transaction: a read
- * outside the grading transaction is not the read the lock is protecting. This file never
- * selects the short-answer key's stored value, and never calls anything that does —
- * short-answer matching stays entirely inside `AttemptsShortAnswerMarkingRepository`
- * (docs/04-DATA-MODEL.md § 7: "the answer key never has to enter the Node process at
- * all"). `findGradingPaper` below reads the frozen short-answer-key TABLE only far enough
- * to confirm a key row EXISTS for a `short_answer` question (an existence-only projection
- * of `attemptQuestionId`, the same pattern `attempts.repository.ts#findAttemptPaper`
- * already uses) — never the key's stored value.
+ * This file holds NO protected column (owner ruling, 2026-08-22 — see
+ * `attempts-grading.repository.ts`'s header for the sibling that does). It never selects
+ * the frozen option-correctness flag, and never reads anything from the frozen
+ * short-answer-key table beyond an existence-only projection of `attemptQuestionId`
+ * (confirms a key row was frozen, never reads its stored value or match mode). This file
+ * deliberately names none of the six answer-secrecy tokens `scripts/guards.sh` greps for,
+ * anywhere — not even in prose — so it stays off every allow-list there and that grep
+ * watches it in full.
  *
- * `findGradingPaper` DOES read the frozen option-correctness flag — the correct-option-id
- * set `attempt-marking.ts`'s pure `markOptionBasedAnswer` needs as plain JS data (unlike
- * short-answer matching, this comparison is NOT SQL-only; ADR-007 permits it in Node
- * during grading, same as `attempts-grading.repository.ts` already does for the identical
- * column). That is a genuine grading-only secret read, so it is not a mistake that it
- * trips `scripts/guards.sh`'s answer-secrecy grep — this file is deliberately kept OFF
- * every allow-list there rather than widened onto one, per this task's own scope
- * instructions, so the grep still watches this file's OTHER reads. See this change's PR
- * report for why that leaves the grep guard failing on this one file (one hit, in
- * `findGradingPaper`'s option query below), and why that is flagged rather than silently
- * resolved by editing `scripts/guards.sh` (out of this task's file scope).
+ * The correct-option-id set `attempt-marking.ts`'s pure `markOptionBasedAnswer` needs
+ * comes from `AttemptsGradingRepository#findCorrectOptionIds` instead — that file is
+ * already on the secret-column allow-list because it legitimately extracts the frozen
+ * answer key, so the ONE genuinely secret read this grading loop needs lives there, not
+ * here. `AttemptsGradingService` calls both repositories, on the SAME executor, and
+ * merges their results — see its own header for why.
  */
 
 export type GradingPaperQuestionRow = {
@@ -53,8 +43,6 @@ export type GradingPaperQuestionRow = {
   questionType: QuestionType;
   /** `attempt_questions.points_possible` — PER-QUESTION, never the paper's total. */
   pointsPossible: number;
-  /** The frozen correct option id set. Empty for `short_answer`. */
-  correctOptionIds: string[];
 };
 
 export type GradingAnswerRow = {
@@ -66,13 +54,19 @@ export type GradingAnswerRow = {
 @Injectable()
 export class AttemptsGradingReadRepository {
   /**
-   * The frozen paper for one attempt, in sort order, with the correct-option-id set
-   * resolved per question. Throws `AttemptSnapshotIncompleteError` (shared with
+   * The frozen paper for one attempt, in sort order — question type and per-question
+   * points, nothing secret. Throws `AttemptSnapshotIncompleteError` (shared with
    * `attempts.repository.ts#findAttemptPaper` and `attempts-grading.repository.ts` via
    * `assertSnapshotComplete`) if a choice/true_false question has zero frozen option
    * rows, or a short_answer question has zero frozen key rows — a snapshot write that
-   * missed a question type must surface as a hard error here, never as a silent
-   * `correctOptionIds: []` that grades the question against an empty correct set.
+   * missed a question type must surface as a hard error here, never as a silent gap the
+   * caller discovers only when `findCorrectOptionIds` comes back empty for it.
+   *
+   * The existence checks below read the frozen option table and the frozen
+   * short-answer-key table, but ONLY for row existence — `attemptQuestionId` alone from
+   * each, never the match mode, the key's stored value, or which option is correct.
+   * Naming a protected table is not itself a secret-column read; `scripts/guards.sh`'s
+   * grep fires on the six answer-secrecy tokens, not on a table name alone.
    */
   async findGradingPaper(
     executor: DbExecutor,
@@ -94,12 +88,10 @@ export class AttemptsGradingReadRepository {
       return [];
     }
 
+    // Existence-only projection — confirms an option row was frozen for this
+    // attempt_question WITHOUT reading which one is correct.
     const optionRows = await executor
-      .select({
-        attemptQuestionId: attempt_question_options.attemptQuestionId,
-        optionId: attempt_question_options.optionId,
-        correct: attempt_question_options.isCorrect,
-      })
+      .select({ attemptQuestionId: attempt_question_options.attemptQuestionId })
       .from(attempt_question_options)
       .where(inArray(attempt_question_options.attemptQuestionId, attemptQuestionIds));
 
@@ -111,18 +103,7 @@ export class AttemptsGradingReadRepository {
       .from(attempt_question_answer_keys)
       .where(inArray(attempt_question_answer_keys.attemptQuestionId, attemptQuestionIds));
 
-    const correctOptionsByAttemptQuestion = new Map<string, string[]>();
-    const optionRowExistsFor = new Set<string>();
-    for (const row of optionRows) {
-      optionRowExistsFor.add(row.attemptQuestionId);
-      if (!row.correct) {
-        continue;
-      }
-      const list = correctOptionsByAttemptQuestion.get(row.attemptQuestionId) ?? [];
-      list.push(row.optionId);
-      correctOptionsByAttemptQuestion.set(row.attemptQuestionId, list);
-    }
-
+    const optionRowExistsFor = new Set(optionRows.map((row) => row.attemptQuestionId));
     const answerKeyExistsFor = new Set(answerKeyRows.map((row) => row.attemptQuestionId));
 
     return questionRows.map((row) => {
@@ -138,7 +119,6 @@ export class AttemptsGradingReadRepository {
         attemptQuestionId: row.id,
         questionType,
         pointsPossible: row.pointsPossible,
-        correctOptionIds: correctOptionsByAttemptQuestion.get(row.id) ?? [],
       };
     });
   }
