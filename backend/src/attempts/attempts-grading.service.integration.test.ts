@@ -22,7 +22,11 @@ import {
   type GradingAttemptLockRow,
 } from './attempts-grading-write.repository';
 import { AttemptsGradingRepository } from './attempts-grading.repository';
-import { AttemptsGradingService, type GradeAttemptParams } from './attempts-grading.service';
+import {
+  AttemptsGradingService,
+  GradingCorrectOptionsMissingError,
+  type GradeAttemptParams,
+} from './attempts-grading.service';
 import { AttemptsMarkingService } from './attempts-marking.service';
 import { AttemptsShortAnswerMarkingRepository } from './attempts-short-answer-marking.repository';
 import { seedGradingFixture, type GradingFixtureQuestionSpec } from './attempts-test-fixtures';
@@ -298,6 +302,39 @@ describe('AttemptsGradingService.gradeAttempt (Testcontainers)', () => {
       isCorrect: false,
       pointsAwarded: 4,
     });
+  });
+
+  // Review round 2, item 3: a corrupted frozen snapshot — option ROWS exist for a
+  // single_choice question, but NONE is marked correct (a teacher-authoring or
+  // snapshot-freeze bug, never a client condition). `?? []` would let a student who
+  // cleared their answer (selectedOptionIds: []) score isCorrect: true with FULL marks,
+  // because 0 selected === 0 correct. Grading must fail loudly instead.
+  it('a single_choice question with frozen options but none marked correct fails loudly instead of awarding full marks to a cleared answer', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+    const { dbClient, svc } = ready();
+
+    const fixture = await seedGradingFixture(dbClient, {
+      suffix: 'corrupt-no-correct-option',
+      questions: [
+        {
+          type: 'single_choice',
+          pointsPossible: 5,
+          // Two frozen options, NEITHER marked correct — the corrupt case.
+          options: [false, false],
+          // The student cleared their answer — an ordinary write for this type.
+          answer: { selectedOptionIndexes: [] },
+        },
+      ],
+    });
+
+    await expect(
+      svc.gradeAttempt(
+        gradeParams({ attemptId: fixture.attemptId, status: 'submitted', markSubmitted: true }),
+      ),
+    ).rejects.toBeInstanceOf(GradingCorrectOptionsMissingError);
   });
 
   it('an attempt no longer in_progress at lock time is reported as already_finalised and nothing is written', async (context) => {

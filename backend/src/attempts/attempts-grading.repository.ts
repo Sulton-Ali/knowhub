@@ -55,8 +55,11 @@ export type QuestionExplanationRow = {
 export type CorrectOptionIdsRow = {
   attemptQuestionId: string;
   /** Never empty — an `attemptQuestionId` with zero correct options is simply absent
-   * from the returned array; the caller (T6-E2's grading loop) treats a missing entry as
-   * an empty set. */
+   * from the returned array. The caller must NOT read that absence as an empty correct
+   * set: for an option-based type it means the frozen snapshot is corrupt, and an empty
+   * set would mark a cleared answer CORRECT with full points. T6-E2's grading loop throws
+   * `GradingCorrectOptionsMissingError` instead, and only excuses `short_answer`, which
+   * has no options by construction. */
   correctOptionIds: string[];
 };
 

@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 
-import { ErrorCode, type AttemptStatus } from '@knowhub/contracts';
+import { ErrorCode, type AttemptStatus, type QuestionType } from '@knowhub/contracts';
 
 import type { DbClient } from '../db/client';
 import { DRIZZLE } from '../db/db.constants';
@@ -142,6 +142,39 @@ export class GradingFinaliseRaceError extends Error {
   }
 }
 
+/**
+ * `findCorrectOptionIds` (T6-E2) returned no entry for an ANSWERED `single_choice`,
+ * `true_false` or `multi_choice` question — its frozen `attempt_question_options` rows
+ * exist (`findGradingPaper` already checked that), but none of them is marked correct.
+ * Falling back to an empty correct-option set here would be wrong, not merely
+ * unnecessary: `attempt-marking.ts`'s exact-set comparison treats "0 selected" against
+ * "0 correct" as a MATCH, so a student who cleared their answer (an ordinary write for
+ * these types) would be silently marked `isCorrect: true` with FULL points — a wrong
+ * grade in the student's favour, from corrupted authoring data, with no signal anywhere.
+ * `multi_choice` already refuses this exact input via `MultiChoiceNoCorrectOptionsError`
+ * (docs/04-DATA-MODEL.md § 7: grading "must fail loudly … rather than silently score the
+ * question"); this class applies the SAME principle uniformly, in the SERVICE, to all
+ * three option-based types, before any of them ever reaches the pure marking formula —
+ * owner ruling, 2026-08-22 (review round 2, item 3).
+ *
+ * Deliberately NOT thrown for `short_answer`: that type legitimately has zero frozen
+ * options (its correctness lives in `attempt_question_answer_keys` instead), so a missing
+ * entry there is the NORMAL case, not a corruption signal — `findCorrectOptionIds` never
+ * returns an entry for it at all, by construction.
+ *
+ * Nothing the client did causes this — a teacher-authoring bug or a snapshot-freeze bug,
+ * not a client condition — so there is no documented `ErrorCode` and the global exception
+ * filter maps it to `500 INTERNAL_ERROR`, same category as the two errors above.
+ */
+export class GradingCorrectOptionsMissingError extends Error {
+  constructor(attemptQuestionId: string, questionType: QuestionType) {
+    super(
+      `gradeAttempt: attempt_question ${attemptQuestionId} (type=${questionType}) has frozen options but none marked correct — refusing to grade an answered question against an empty correct set`,
+    );
+    this.name = 'GradingCorrectOptionsMissingError';
+  }
+}
+
 @Injectable()
 export class AttemptsGradingService {
   constructor(
@@ -199,11 +232,25 @@ export class AttemptsGradingService {
           continue;
         }
 
+        const correctOptionIds = correctOptionsByQuestion.get(question.attemptQuestionId);
+        // A missing entry for an OPTION-BASED type means the frozen options exist (see
+        // findGradingPaper's own existence check) but none is marked correct — `?? []`
+        // would silently award full marks to a cleared answer (review round 2, item 3;
+        // see GradingCorrectOptionsMissingError's own doc comment). `short_answer`
+        // legitimately has no entry here at all — its correctness lives in the answer
+        // key, not in options — so it is excluded from this check on purpose.
+        if (correctOptionIds === undefined && question.questionType !== 'short_answer') {
+          throw new GradingCorrectOptionsMissingError(
+            question.attemptQuestionId,
+            question.questionType,
+          );
+        }
+
         const result = await this.markingService.markQuestion(tx, {
           attemptQuestionId: question.attemptQuestionId,
           questionType: question.questionType,
           pointsPossible: question.pointsPossible,
-          correctOptionIds: correctOptionsByQuestion.get(question.attemptQuestionId) ?? [],
+          correctOptionIds: correctOptionIds ?? [],
           selectedOptionIds: answer.selectedOptionIds,
           textAnswer: answer.textAnswer,
         });
