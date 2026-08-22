@@ -100,6 +100,41 @@ describe('AttemptsGradingReadRepository (Testcontainers)', () => {
     });
   });
 
+  // Review round 3, reviewer 1: the test above asserts an order, but its fixture inserted
+  // the questions IN sort order, so Postgres returned them that way from the heap whether
+  // the query ordered them or not — deleting `.orderBy(asc(sortOrder))` left it green.
+  // Here `sort_order` is deliberately the REVERSE of insertion order, so heap order and
+  // sort order disagree and only a real ORDER BY can produce the expected list.
+  it('findGradingPaper: returns questions in sort_order, not in the order they were inserted', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+    const { dbClient, repo } = ready();
+
+    const fixture = await seedGradingFixture(dbClient, {
+      suffix: 'paper-sort-order',
+      questions: [
+        { type: 'single_choice', pointsPossible: 1, options: [true, false], sortOrder: 2 },
+        { type: 'single_choice', pointsPossible: 2, options: [true, false], sortOrder: 1 },
+        { type: 'single_choice', pointsPossible: 3, options: [true, false], sortOrder: 0 },
+      ],
+    });
+
+    const paper = await dbClient.db.transaction((tx) =>
+      repo.findGradingPaper(tx, fixture.attemptId),
+    );
+
+    expect(paper.map((q) => q.attemptQuestionId)).toEqual([
+      fixture.questions[2]!.attemptQuestionId,
+      fixture.questions[1]!.attemptQuestionId,
+      fixture.questions[0]!.attemptQuestionId,
+    ]);
+    // The points differ per question, so a list that is merely the right LENGTH in the
+    // wrong order cannot satisfy this.
+    expect(paper.map((q) => q.pointsPossible)).toEqual([3, 2, 1]);
+  });
+
   it('findGradingPaper: throws AttemptSnapshotIncompleteError for a choice question with zero frozen option rows', async (context) => {
     if (!dockerAvailable) {
       context.skip();
@@ -112,6 +147,27 @@ describe('AttemptsGradingReadRepository (Testcontainers)', () => {
     const fixture = await seedGradingFixture(dbClient, {
       suffix: 'paper-broken',
       questions: [{ type: 'single_choice', pointsPossible: 1, options: [] }],
+    });
+
+    await expect(
+      dbClient.db.transaction((tx) => repo.findGradingPaper(tx, fixture.attemptId)),
+    ).rejects.toBeInstanceOf(AttemptSnapshotIncompleteError);
+  });
+
+  // Review round 3, reviewer 1: `assertSnapshotComplete` has TWO branches, and only the
+  // choice one above was reachable from this suite — the fixture refused to build a
+  // short_answer question without a key. So the short_answer half of the invariant, which
+  // `findGradingPaper` depends on just as much, had no coverage at all.
+  it('findGradingPaper: throws AttemptSnapshotIncompleteError for a short_answer question with zero frozen key rows', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+    const { dbClient, repo } = ready();
+
+    const fixture = await seedGradingFixture(dbClient, {
+      suffix: 'paper-broken-short-answer',
+      questions: [{ type: 'short_answer', pointsPossible: 1, freezeAnswerKey: false }],
     });
 
     await expect(

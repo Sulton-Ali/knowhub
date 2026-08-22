@@ -564,12 +564,22 @@ export async function seedAttemptStartTest(
 export type GradingFixtureQuestionSpec = {
   type: QuestionType;
   pointsPossible: number;
+  /** Defaults to the question's index in the input array. Pass it explicitly to make the
+   * frozen paper's `sort_order` DIFFER from insertion order — the only way to tell a real
+   * `ORDER BY sort_order` apart from Postgres happening to return rows in heap order
+   * (review round 3, reviewer 1). */
+  sortOrder?: number;
   /** Choice-based types only (`single_choice`/`true_false`/`multi_choice`): correctness
    * per frozen option, in sort order. Ignored for `short_answer`. */
   options?: boolean[];
-  /** `short_answer` only. */
+  /** `short_answer` only. Both are required unless `freezeAnswerKey: false` says the key
+   * row is deliberately absent. */
   matchMode?: MatchMode;
   keyValue?: string;
+  /** `short_answer` only. `false` freezes the attempt_question with NO key row at all —
+   * the short-answer half of a corrupt snapshot, mirroring what `options: []` already
+   * expresses for the choice types (review round 3, reviewer 1). */
+  freezeAnswerKey?: boolean;
   /** Omit entirely to leave the question UNANSWERED — no `attempt_answers` row at all
    * (docs/04-DATA-MODEL.md § 7, "Unanswered questions get no `attempt_answers` row"). */
   answer?: {
@@ -718,7 +728,7 @@ export async function seedGradingFixture(
       .values({
         attemptId,
         questionId: question.id,
-        sortOrder: index,
+        sortOrder: spec.sortOrder ?? index,
         pointsPossible: spec.pointsPossible,
         prompt: `grading fixture ${params.suffix} question ${index}`,
       })
@@ -730,19 +740,22 @@ export async function seedGradingFixture(
 
     let optionIds: string[] = [];
     if (spec.type === 'short_answer') {
-      if (spec.matchMode === undefined || spec.keyValue === undefined) {
+      if (spec.freezeAnswerKey === false) {
+        // Deliberately no key row — the caller is building a corrupt snapshot.
+      } else if (spec.matchMode === undefined || spec.keyValue === undefined) {
         throw new Error(
           `seedGradingFixture: question ${index} is short_answer but has no matchMode/keyValue`,
         );
+      } else {
+        await snapshotWrites.insertAttemptQuestionAnswerKeys([
+          {
+            attemptQuestionId,
+            matchMode: spec.matchMode,
+            answerNorm: spec.keyValue,
+            answerText: spec.keyValue,
+          },
+        ]);
       }
-      await snapshotWrites.insertAttemptQuestionAnswerKeys([
-        {
-          attemptQuestionId,
-          matchMode: spec.matchMode,
-          answerNorm: spec.keyValue,
-          answerText: spec.keyValue,
-        },
-      ]);
     } else {
       if (!spec.options) {
         throw new Error(`seedGradingFixture: question ${index} (${spec.type}) has no options`);

@@ -4,7 +4,7 @@ import { eq, sql } from 'drizzle-orm';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { ErrorCode, type AttemptStatus } from '@knowhub/contracts';
+import { ErrorCode, type AttemptStatus, type QuestionType } from '@knowhub/contracts';
 
 import type { DbExecutor } from '../audit/audit.repository';
 import { closeDbClient, createDbClient, type DbClient } from '../db/client';
@@ -100,6 +100,70 @@ class RollbackAfterAwardWriteRepository extends AttemptsGradingWriteRepository {
   ): Promise<{ points: number; inserted: boolean }> {
     await super.awardPoints(executor, attemptId);
     throw new DeliberateRollbackError();
+  }
+}
+
+/**
+ * Review round 3, found INDEPENDENTLY BY BOTH REVIEWERS: "every read runs on the SAME
+ * executor as the row lock" was asserted by three separate file headers and pinned by
+ * nothing. Moving all three reads from `tx` onto `this.dbClient.db` left 29 tests green,
+ * because a grade that succeeds looks identical either way — the same shape of unproven
+ * claim round 2 rejected on the WRITE side, which the rollback subclass above then fixed.
+ *
+ * The rollback trick does not transfer: reads leave no rows to survive a rollback. So this
+ * asks Postgres what "the same executor" actually MEANS — the same backend process. Each
+ * repository records `pg_backend_pid()` AS OBSERVED BY THE EXECUTOR IT WAS HANDED, so the
+ * recorded pid is the connection the real query would have run on, not one the test chose.
+ *
+ * The evidence is positive, and the mutation cannot survive it: while the grading
+ * transaction holds its connection, a query issued on `this.dbClient.db` MUST be given a
+ * different pooled connection (the transaction's is checked out), so its pid differs and
+ * the assertion fails. If the pool has nothing spare it blocks instead and the test times
+ * out — a failure either way, never a false pass.
+ */
+function recordBackendPid(record: number[]) {
+  return async (executor: DbExecutor): Promise<void> => {
+    const result = await executor.execute<{ pid: number }>(sql`SELECT pg_backend_pid() AS pid`);
+    const pid = result.rows[0]?.pid;
+    if (pid === undefined) {
+      throw new Error('recordBackendPid: pg_backend_pid() returned no row');
+    }
+    record.push(Number(pid));
+  };
+}
+
+class PidRecordingWriteRepository extends AttemptsGradingWriteRepository {
+  readonly lockPids: number[] = [];
+
+  override async lockAttemptForGrading(
+    executor: DbExecutor,
+    attemptId: string,
+  ): Promise<GradingAttemptLockRow | undefined> {
+    await recordBackendPid(this.lockPids)(executor);
+    return super.lockAttemptForGrading(executor, attemptId);
+  }
+}
+
+class PidRecordingReadRepository extends AttemptsGradingReadRepository {
+  readonly readPids: number[] = [];
+
+  override async findGradingPaper(executor: DbExecutor, attemptId: string) {
+    await recordBackendPid(this.readPids)(executor);
+    return super.findGradingPaper(executor, attemptId);
+  }
+
+  override async findRecordedAnswers(executor: DbExecutor, attemptId: string) {
+    await recordBackendPid(this.readPids)(executor);
+    return super.findRecordedAnswers(executor, attemptId);
+  }
+}
+
+class PidRecordingGradingRepository extends AttemptsGradingRepository {
+  readonly readPids: number[] = [];
+
+  override async findCorrectOptionIds(executor: DbExecutor, attemptQuestionIds: string[]) {
+    await recordBackendPid(this.readPids)(executor);
+    return super.findCorrectOptionIds(executor, attemptQuestionIds);
   }
 }
 
@@ -383,23 +447,29 @@ describe('AttemptsGradingService.gradeAttempt (Testcontainers)', () => {
     });
   });
 
-  // Review round 2, item 3: a corrupted frozen snapshot — option ROWS exist for a
-  // single_choice question, but NONE is marked correct (a teacher-authoring or
+  // Review round 2, item 3, extended to ALL THREE option-based types by the owner's
+  // 2026-08-22 ruling (docs/04-DATA-MODEL.md § 7): a corrupted frozen snapshot — option
+  // ROWS exist for the question, but NONE is marked correct (a teacher-authoring or
   // snapshot-freeze bug, never a client condition). `?? []` would let a student who
   // cleared their answer (selectedOptionIds: []) score isCorrect: true with FULL marks,
   // because 0 selected === 0 correct. Grading must fail loudly instead.
-  it('a single_choice question with frozen options but none marked correct fails loudly instead of awarding full marks to a cleared answer', async (context) => {
-    if (!dockerAvailable) {
-      context.skip();
-      return;
-    }
+  //
+  // Round 3, found INDEPENDENTLY BY BOTH REVIEWERS: this was pinned for `single_choice`
+  // alone, so narrowing the service's check to `=== 'single_choice'` left the whole
+  // attempts suite green — 208 tests, nothing bit. `true_false` is the type that needs it
+  // most: `multi_choice` would still trip `MultiChoiceNoCorrectOptionsError` inside the
+  // marking formula, so `true_false` is the only one with no backstop at all behind this
+  // check. Each type gets its own case, and each asserts
+  // `GradingCorrectOptionsMissingError` SPECIFICALLY rather than merely "throws", so
+  // `multi_choice` cannot pass on the marking formula's different error instead.
+  async function expectCorruptOptionSnapshotRefused(questionType: QuestionType): Promise<void> {
     const { dbClient, svc } = ready();
 
     const fixture = await seedGradingFixture(dbClient, {
-      suffix: 'corrupt-no-correct-option',
+      suffix: `corrupt-no-correct-option-${questionType}`,
       questions: [
         {
-          type: 'single_choice',
+          type: questionType,
           pointsPossible: 5,
           // Two frozen options, NEITHER marked correct — the corrupt case.
           options: [false, false],
@@ -419,6 +489,30 @@ describe('AttemptsGradingService.gradeAttempt (Testcontainers)', () => {
         }),
       ),
     ).rejects.toBeInstanceOf(GradingCorrectOptionsMissingError);
+  }
+
+  it('a single_choice question with frozen options but none marked correct fails loudly instead of awarding full marks to a cleared answer', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+    await expectCorruptOptionSnapshotRefused('single_choice');
+  });
+
+  it('a true_false question with frozen options but none marked correct fails loudly instead of awarding full marks to a cleared answer', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+    await expectCorruptOptionSnapshotRefused('true_false');
+  });
+
+  it('a multi_choice question with frozen options but none marked correct fails loudly in the service, before the marking formula is reached', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+    await expectCorruptOptionSnapshotRefused('multi_choice');
   });
 
   // Review round 2, item 2: `already_finalised` must report the status the attempt is
@@ -888,6 +982,101 @@ describe('AttemptsGradingService.gradeAttempt (Testcontainers)', () => {
       .from(test_attempts)
       .where(eq(test_attempts.id, fixture.attemptId));
     expect(attemptRow?.status).toBe('in_progress');
+  });
+
+  // Review round 3, both reviewers: see `PidRecordingReadRepository`'s own doc comment
+  // above for why a rollback cannot pin a READ, and why the backend pid is the honest
+  // discriminator. Reads AND the lock must all report the same Postgres backend, because
+  // a read on a different pooled connection is not protected by the `FOR UPDATE` this
+  // transaction took.
+  it('runs the frozen-paper, recorded-answer and correct-option reads on the same Postgres backend as the row lock', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+    const { dbClient } = ready();
+
+    const fixture = await seedGradingFixture(dbClient, {
+      suffix: 'read-executor-pid',
+      questions: [
+        {
+          type: 'single_choice',
+          pointsPossible: 3,
+          options: [true, false],
+          answer: { selectedOptionIndexes: [0] },
+        },
+      ],
+    });
+
+    const writeRepository = new PidRecordingWriteRepository();
+    const readRepository = new PidRecordingReadRepository();
+    const gradingRepository = new PidRecordingGradingRepository(dbClient);
+    const pidRecordingService = new AttemptsGradingService(
+      dbClient,
+      writeRepository,
+      readRepository,
+      gradingRepository,
+      new AttemptsMarkingService(new AttemptsShortAnswerMarkingRepository()),
+    );
+
+    const result = await pidRecordingService.gradeAttempt(
+      gradeParams({
+        attemptId: fixture.attemptId,
+        owner: 'unchecked',
+        status: 'submitted',
+        markSubmitted: true,
+      }),
+    );
+    expect(result).toMatchObject({ outcome: 'graded' });
+
+    // Guard the guard: if a call stopped happening, the equality below would hold
+    // vacuously over an empty list and this test would pass while proving nothing.
+    expect(writeRepository.lockPids).toHaveLength(1);
+    expect(readRepository.readPids).toHaveLength(2);
+    expect(gradingRepository.readPids).toHaveLength(1);
+
+    const lockPid = writeRepository.lockPids[0];
+    expect(lockPid).toBeTypeOf('number');
+    expect([...readRepository.readPids, ...gradingRepository.readPids]).toEqual([
+      lockPid,
+      lockPid,
+      lockPid,
+    ]);
+  });
+
+  // Review round 3, reviewer 1: the ownership check must run BEFORE the
+  // `already_finalised` return, and no test held the two in the same fixture. Every
+  // ownership test above seeds `in_progress`; every `already_finalised` test uses
+  // `owner: 'unchecked'`. So hoisting the status check above the owner comparison left
+  // 20 tests green — and handed a caller who is not the owner
+  // `{ outcome: 'already_finalised', status: 'submitted' }` for someone else's attempt,
+  // which is precisely the existence leak docs/05-API.md § Errors forbids (its
+  // submit-precedence table puts "not the caller's attempt -> 404 NOT_FOUND" ABOVE the
+  // terminal-status rows for this reason). This case sits at the intersection: a
+  // FINALISED attempt AND a mismatched owner, which must still be NOT_FOUND.
+  it('rejects an ownership mismatch as NOT_FOUND even when the attempt is already finalised', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+    const { dbClient, svc } = ready();
+
+    const fixture = await seedGradingFixture(dbClient, {
+      suffix: 'ownership-mismatch-finalised',
+      status: 'submitted',
+      questions: [{ type: 'single_choice', pointsPossible: 1, options: [true, false] }],
+    });
+
+    await expect(
+      svc.gradeAttempt(
+        gradeParams({
+          attemptId: fixture.attemptId,
+          owner: { userId: 'someone-else' },
+          status: 'submitted',
+          markSubmitted: true,
+        }),
+      ),
+    ).rejects.toMatchObject({ code: ErrorCode.NOT_FOUND });
   });
 
   // MAJOR B (review round 1): the ownership check's SUCCESS path — a real, matching,

@@ -186,6 +186,29 @@ export class GradingCorrectOptionsMissingError extends Error {
   }
 }
 
+/**
+ * Exhaustive over `QuestionType` on purpose, matching `attempts-snapshot-invariant.ts`'s
+ * own reasoning for the same decision: a fifth question type added later and left
+ * unhandled here is a COMPILE error (`questionType satisfies never`), not a silent
+ * pass-through. The negative form this replaces (`!== 'short_answer'`) would have
+ * absorbed a new type into the refusing branch with nothing to notice it — and the check
+ * it gates is the owner's 2026-08-22 ruling, which is exactly the kind of rule a later
+ * reader must not be able to narrow by accident (review round 3, both reviewers).
+ */
+function isOptionBased(questionType: QuestionType): boolean {
+  switch (questionType) {
+    case 'single_choice':
+    case 'multi_choice':
+    case 'true_false':
+      return true;
+    case 'short_answer':
+      return false;
+    default:
+      questionType satisfies never;
+      throw new Error(`isOptionBased: unhandled question type ${String(questionType)}`);
+  }
+}
+
 @Injectable()
 export class AttemptsGradingService {
   constructor(
@@ -250,7 +273,7 @@ export class AttemptsGradingService {
         // see GradingCorrectOptionsMissingError's own doc comment). `short_answer`
         // legitimately has no entry here at all — its correctness lives in the answer
         // key, not in options — so it is excluded from this check on purpose.
-        if (correctOptionIds === undefined && question.questionType !== 'short_answer') {
+        if (correctOptionIds === undefined && isOptionBased(question.questionType)) {
           throw new GradingCorrectOptionsMissingError(
             question.attemptQuestionId,
             question.questionType,
