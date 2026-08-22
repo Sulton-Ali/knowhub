@@ -157,10 +157,10 @@ export class GradingFinaliseRaceError extends Error {
  * three option-based types, before any of them ever reaches the pure marking formula.
  *
  * Provenance, stated exactly: the `multi_choice` half is the owner's 2026-08-10 ruling.
- * Extending it to `single_choice`/`true_false` was a REVIEW-ROUND decision (T6-E2 round 2,
- * 2026-08-22, item 3), derived from the exact-set rule the owner did rule on — it is NOT
- * itself an owner ruling, and docs/04-DATA-MODEL.md § 7 says so in the same words. Confirm
- * or reverse it before Phase 5 closes; do not let a later reader promote it by citation.
+ * Extending it to `single_choice`/`true_false` was PROPOSED in a review round (T6-E2
+ * round 2, 2026-08-22, item 3), derived from the exact-set rule the owner had already
+ * ruled on, and the owner CONFIRMED it on 2026-08-22. All three option-based types now
+ * refuse by owner ruling, and docs/04-DATA-MODEL.md § 7 says so in the same words.
  *
  * Deliberately NOT thrown for `short_answer`: that type legitimately has zero frozen
  * options (its correctness lives in the frozen answer key instead), so a missing entry

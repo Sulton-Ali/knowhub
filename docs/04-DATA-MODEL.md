@@ -868,9 +868,10 @@ with no catalogue `ErrorCode` — it is nothing the client did, so it surfaces a
 `500 INTERNAL_ERROR`.
 
 _Provenance:_ the `multi_choice` half is the 2026-08-10 ruling above. Extending it to
-`single_choice` and `true_false` was decided in T6-E2 review round 2 (2026-08-22) as a
-consequence of the exact-set rule below, and has NOT been separately ruled on by the owner —
-confirm or reverse it before Phase 5 closes.
+`single_choice` and `true_false` was proposed in T6-E2 review round 2 (2026-08-22) as a
+consequence of the exact-set rule below, and the owner confirmed it the same day. All three
+option-based types refuse by owner ruling; this is not an inference a later reader may
+re-derive, narrow or drop.
 
 **`single_choice`, `true_false` and `short_answer` are all-or-nothing** (owner ruling,
 2026-08-10): only `multi_choice` has a partial-credit formula. The other three question
