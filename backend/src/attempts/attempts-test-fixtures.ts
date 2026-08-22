@@ -561,26 +561,6 @@ export async function seedAttemptStartTest(
   };
 }
 
-/**
- * T6-E2 fixture: a fresh gradable test + attempt, with a caller-chosen list of frozen
- * questions and (optionally) the student's own recorded answer for each — everything
- * `AttemptsGradingService.gradeAttempt`'s integration suite needs seeded ahead of a real
- * grading run. Added here, not inline in that suite's own test file, for the same reason
- * `seedShortAnswerAttemptQuestion` above was: this file is already on
- * `scripts/guards.sh`'s `secret_column_allowlist` as the module's shared fixture builder,
- * so a NEW fixture shape that legitimately needs to freeze real
- * `attempt_question_options.isCorrect` / `attempt_question_answer_keys.answer_norm`
- * values belongs here, not in a new file the grep guard would then have to be widened to
- * cover.
- *
- * Live `question_options` rows are deliberately NOT created for choice-based questions —
- * `attempt_question_options.optionId` carries no foreign key back to `question_options.id`
- * (`attempts.schema.ts`, `attempt_question_options`'s own header explains why), so a
- * grading test has no reason to seed the live authoring row a frozen option never
- * references. Option ids here are freshly generated (`randomUUID()`), never reused from
- * `question_options`.
- */
-
 export type GradingFixtureQuestionSpec = {
   type: QuestionType;
   pointsPossible: number;
@@ -617,6 +597,25 @@ export type GradingFixture = {
   questions: GradingFixtureAttemptQuestion[];
 };
 
+/**
+ * T6-E2 fixture: a fresh gradable test + attempt, with a caller-chosen list of frozen
+ * questions and (optionally) the student's own recorded answer for each — everything
+ * `AttemptsGradingService.gradeAttempt`'s integration suite needs seeded ahead of a real
+ * grading run. Added here, not inline in that suite's own test file, for the same reason
+ * `seedShortAnswerAttemptQuestion` above was: this file is already on
+ * `scripts/guards.sh`'s `secret_column_allowlist` as the module's shared fixture builder,
+ * so a NEW fixture shape that legitimately needs to freeze real
+ * `attempt_question_options.isCorrect` / `attempt_question_answer_keys.answer_norm`
+ * values belongs here, not in a new file the grep guard would then have to be widened to
+ * cover.
+ *
+ * Live `question_options` rows are deliberately NOT created for choice-based questions —
+ * `attempt_question_options.optionId` carries no foreign key back to `question_options.id`
+ * (`attempts.schema.ts`, `attempt_question_options`'s own header explains why), so a
+ * grading test has no reason to seed the live authoring row a frozen option never
+ * references. Option ids here are freshly generated (`randomUUID()`), never reused from
+ * `question_options`.
+ */
 export async function seedGradingFixture(
   client: DbClient,
   params: {

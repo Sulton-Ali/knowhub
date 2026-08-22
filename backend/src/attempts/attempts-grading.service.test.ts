@@ -117,4 +117,75 @@ describe('AttemptsGradingService (unit — stubbed dependencies)', () => {
 
     expect(writeRepository.awardPoints).not.toHaveBeenCalled();
   });
+
+  /**
+   * Review round 2, item 4: `pointsEarned = award.inserted ? award.points : 0`. The
+   * `inserted: false` half is `awardPoints`'s `ON CONFLICT ... DO NOTHING` branch, meaning
+   * a ledger row for this attempt already existed. Live, that cannot happen on this path:
+   * the service only reaches `awardPoints` for an attempt it just moved OUT of
+   * `in_progress` under its own `FOR UPDATE` lock, so no earlier award can exist — the
+   * replay/second-grader scenarios all stop at `already_finalised` and never call it at
+   * all. So the branch is stubbed here, for the same honest-coverage reason as the two
+   * above, rather than faked with a live test that would only appear to reach it.
+   *
+   * Both directions are pinned: without the `inserted: true` case an
+   * `award.inserted ? 0 : award.points` inversion survives, and without the
+   * `inserted: false` case a bare `award.points` survives.
+   */
+  it.each([
+    { inserted: true, expectedPointsEarned: 15 },
+    { inserted: false, expectedPointsEarned: 0 },
+  ])(
+    'reports pointsEarned from the award only when it was actually inserted (inserted=$inserted -> $expectedPointsEarned)',
+    async ({ inserted, expectedPointsEarned }) => {
+      const writeRepository = {
+        lockAttemptForGrading: vi.fn().mockResolvedValue({
+          id: 'attempt-1',
+          userId: 'user-1',
+          testId: 'test-1',
+          status: 'in_progress',
+          pointsPossible: 10,
+          deadlineAt: null,
+        }),
+        markAnswers: vi.fn().mockResolvedValue(0),
+        finaliseAttempt: vi.fn().mockResolvedValue({
+          status: 'submitted',
+          pointsAwarded: 10,
+          scorePercent: '100.00',
+          passed: true,
+        }),
+        // Same `points` either way, so ONLY the `inserted` flag can explain the
+        // difference between the two cases below.
+        awardPoints: vi.fn().mockResolvedValue({ points: 15, inserted }),
+      };
+      const readRepository = {
+        findGradingPaper: vi.fn().mockResolvedValue([]),
+        findRecordedAnswers: vi.fn().mockResolvedValue([]),
+      };
+      const gradingRepository = { findCorrectOptionIds: vi.fn().mockResolvedValue([]) };
+      const markingService = { markQuestion: vi.fn() };
+
+      const service = new AttemptsGradingService(
+        stubDbClient() as never,
+        writeRepository as never,
+        readRepository as never,
+        gradingRepository as never,
+        markingService as never,
+      );
+
+      const result = await service.gradeAttempt({
+        attemptId: 'attempt-1',
+        owner: { userId: 'user-1' },
+        status: 'submitted',
+        markSubmitted: true,
+      });
+
+      expect(writeRepository.awardPoints).toHaveBeenCalledTimes(1);
+      expect(result).toMatchObject({
+        outcome: 'graded',
+        passed: true,
+        pointsEarned: expectedPointsEarned,
+      });
+    },
+  );
 });
