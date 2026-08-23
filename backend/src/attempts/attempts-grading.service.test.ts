@@ -27,6 +27,19 @@ function stubDbClient() {
   return { db: { transaction: (cb: (tx: unknown) => unknown) => cb({}) } };
 }
 
+/** Answers only the one key `gradeAttempt` reads; throws on any other, so a service that
+ * starts reading a second setting fails loudly here instead of receiving `undefined`. */
+function stubConfig(graceSeconds = 10) {
+  return {
+    get(key: string) {
+      if (key !== 'ATTEMPT_SUBMIT_GRACE_SECONDS') {
+        throw new Error(`stubConfig: unexpected config key ${key}`);
+      }
+      return graceSeconds;
+    },
+  };
+}
+
 describe('AttemptsGradingService (unit — stubbed dependencies)', () => {
   it('throws GradingAnswerRowVanishedError when markAnswers reports a count that disagrees with what it was given', async () => {
     const writeRepository = {
@@ -58,14 +71,14 @@ describe('AttemptsGradingService (unit — stubbed dependencies)', () => {
       readRepository as never,
       gradingRepository as never,
       markingService as never,
+      stubConfig() as never,
     );
 
     await expect(
       service.gradeAttempt({
         attemptId: 'attempt-1',
         owner: { userId: 'user-1' },
-        status: 'submitted',
-        markSubmitted: true,
+        trigger: 'submit',
       }),
     ).rejects.toBeInstanceOf(GradingAnswerRowVanishedError);
 
@@ -104,14 +117,14 @@ describe('AttemptsGradingService (unit — stubbed dependencies)', () => {
       readRepository as never,
       gradingRepository as never,
       markingService as never,
+      stubConfig() as never,
     );
 
     await expect(
       service.gradeAttempt({
         attemptId: 'attempt-1',
         owner: { userId: 'user-1' },
-        status: 'submitted',
-        markSubmitted: true,
+        trigger: 'submit',
       }),
     ).rejects.toBeInstanceOf(GradingFinaliseRaceError);
 
@@ -171,13 +184,13 @@ describe('AttemptsGradingService (unit — stubbed dependencies)', () => {
         readRepository as never,
         gradingRepository as never,
         markingService as never,
+        stubConfig() as never,
       );
 
       const result = await service.gradeAttempt({
         attemptId: 'attempt-1',
         owner: { userId: 'user-1' },
-        status: 'submitted',
-        markSubmitted: true,
+        trigger: 'submit',
       });
 
       expect(writeRepository.awardPoints).toHaveBeenCalledTimes(1);
