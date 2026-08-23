@@ -52,6 +52,19 @@ export type QuestionExplanationRow = {
   explanation: string | null;
 };
 
+export type AttemptReviewCorrectAnswer = {
+  attemptQuestionId: string;
+  /**
+   * What `AttemptSubmitResponse.review[].correctAnswer` shows, ALREADY RESOLVED: frozen
+   * option ids for the three option-based types, and the teacher's readable key text for
+   * `short_answer`. Resolved here rather than in the caller on purpose — which column a
+   * type's correct answer lives in is answer-key knowledge, and this is the one file
+   * authorised to hold it (ADR-007). A caller that had to choose between two fields would
+   * be a caller that could choose wrong, and would have to name the columns to do it.
+   */
+  correctAnswer: string[];
+};
+
 export type CorrectOptionIdsRow = {
   attemptQuestionId: string;
   /** Never empty — an `attemptQuestionId` with zero correct options is simply absent
@@ -164,6 +177,80 @@ export class AttemptsGradingRepository {
       })
       .from(question_translations)
       .where(inArray(question_translations.questionId, questionIds));
+  }
+
+  /**
+   * T7-A: the REVIEW half of the frozen answer key — which options were correct, and the
+   * answer key's READABLE text — for a batch of attempt_question ids. Feeds
+   * `AttemptSubmitResponse.review[].correctAnswer`, which docs/05-API.md and
+   * `GET /attempts/{id}/review` are the only two places a correct answer is ever returned,
+   * and only once the attempt is graded.
+   *
+   * Reads `answer_text`, NEVER `answer_norm` (docs/05-API.md § the review endpoint, and
+   * docs/04-DATA-MODEL.md § 6): `answer_norm` is a MARKING key — case-folded, accent
+   * stripped, whitespace collapsed — and showing it to a student displays a mangled version
+   * of the teacher's answer as if it were the answer. `findGradingKeysForAttemptQuestionIds`
+   * above returns `answer_norm` precisely because it feeds MARKING; the two must not be
+   * swapped, which is why this is a separate method rather than a flag on that one.
+   *
+   * Unlike `findCorrectOptionIds`, this takes no executor and binds to `this.dbClient.db`:
+   * its caller reads an attempt that is already terminal, so there is no in-flight
+   * transaction whose row lock it must share. Nothing it reads can change under it —
+   * everything here was frozen at attempt start.
+   *
+   * **Reaching this method at all is a caller-side promise that the attempt is not
+   * `in_progress`.** docs/05-API.md is explicit that the status check comes BEFORE the read,
+   * not alongside it; `AttemptsSubmitService` is where that check lives.
+   */
+  async findReviewCorrectAnswers(
+    attemptQuestionIds: string[],
+  ): Promise<AttemptReviewCorrectAnswer[]> {
+    if (attemptQuestionIds.length === 0) {
+      return [];
+    }
+
+    const optionRows = await this.dbClient.db
+      .select({
+        attemptQuestionId: attempt_question_options.attemptQuestionId,
+        optionId: attempt_question_options.optionId,
+      })
+      .from(attempt_question_options)
+      .where(
+        and(
+          inArray(attempt_question_options.attemptQuestionId, attemptQuestionIds),
+          eq(attempt_question_options.isCorrect, true),
+        ),
+      );
+
+    const keyRows = await this.dbClient.db
+      .select({
+        attemptQuestionId: attempt_question_answer_keys.attemptQuestionId,
+        answerText: attempt_question_answer_keys.answerText,
+      })
+      .from(attempt_question_answer_keys)
+      .where(inArray(attempt_question_answer_keys.attemptQuestionId, attemptQuestionIds));
+
+    const byAttemptQuestion = new Map<string, string[]>();
+    const push = (id: string, value: string): void => {
+      const list = byAttemptQuestion.get(id) ?? [];
+      list.push(value);
+      byAttemptQuestion.set(id, list);
+    };
+
+    // An attempt_question is one type or the other, never both, so these two loops cannot
+    // contribute to the same entry — `assertSnapshotComplete` (called by the grading reads
+    // on the same tables) is what rules out a row that has neither.
+    for (const row of optionRows) {
+      push(row.attemptQuestionId, row.optionId);
+    }
+    for (const row of keyRows) {
+      push(row.attemptQuestionId, row.answerText);
+    }
+
+    return [...byAttemptQuestion.entries()].map(([attemptQuestionId, correctAnswer]) => ({
+      attemptQuestionId,
+      correctAnswer,
+    }));
   }
 
   /**

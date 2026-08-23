@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
+import { eq } from 'drizzle-orm';
+
 import type { AttemptStatus, LocaleCode, MatchMode, QuestionType } from '@knowhub/contracts';
 
 import type { DbClient } from '../db/client';
@@ -575,7 +577,14 @@ export type GradingFixtureQuestionSpec = {
   /** `short_answer` only. Both are required unless `freezeAnswerKey: false` says the key
    * row is deliberately absent. */
   matchMode?: MatchMode;
+  /** The NORMALISED marking key (`answer_norm`) — stored verbatim, so give it already
+   * normalised (lower case, unaccented). Marking normalises the STUDENT'S text and
+   * compares it to this; it does not normalise this. */
   keyValue?: string;
+  /** The READABLE key (`answer_text`) shown in a review, defaulting to `keyValue`. Set it
+   * DIFFERENTLY from `keyValue` to tell the two columns apart: a test that leaves them
+   * equal cannot detect a read of the marking key where the readable one belongs (T7-A). */
+  keyText?: string;
   /** `short_answer` only. `false` freezes the attempt_question with NO key row at all —
    * the short-answer half of a corrupt snapshot, mirroring what `options: []` already
    * expresses for the choice types (review round 3, reviewer 1). */
@@ -768,9 +777,13 @@ export async function seedGradingFixture(
         // supplied matchMode/keyValue got a keyless fixture with no complaint. Silently
         // ignoring half a spec is how a LATER test passes for the wrong reason, so the
         // contradiction is refused instead of resolved.
-        if (spec.matchMode !== undefined || spec.keyValue !== undefined) {
+        if (
+          spec.matchMode !== undefined ||
+          spec.keyValue !== undefined ||
+          spec.keyText !== undefined
+        ) {
           throw new Error(
-            `seedGradingFixture: question ${index} sets freezeAnswerKey: false but also supplies matchMode/keyValue — say one or the other`,
+            `seedGradingFixture: question ${index} sets freezeAnswerKey: false but also supplies matchMode/keyValue/keyText — say one or the other`,
           );
         }
       } else if (spec.matchMode === undefined || spec.keyValue === undefined) {
@@ -783,7 +796,7 @@ export async function seedGradingFixture(
             attemptQuestionId,
             matchMode: spec.matchMode,
             answerNorm: spec.keyValue,
-            answerText: spec.keyValue,
+            answerText: spec.keyText ?? spec.keyValue,
           },
         ]);
       }
@@ -818,4 +831,46 @@ export async function seedGradingFixture(
   }
 
   return { testId, attemptId, studentId, questions: resultQuestions };
+}
+
+/**
+ * Seeds a live `question_translations` explanation for one frozen attempt_question, for the
+ * T7-A reveal-gate tests.
+ *
+ * It lives HERE rather than in that suite because `question_translations` is one of
+ * `scripts/guards.sh`'s protected tables: naming it in the test file would revoke that
+ * file's token-scoped exemption (which it holds only for the student's own `isCorrect`),
+ * and the fix for that is never to widen the allow-list. This file is already on
+ * `secret_column_allowlist` as the module's shared fixture builder — exactly the case its
+ * own header describes.
+ *
+ * The live `questionId` is looked up from the frozen row so callers pass only what they
+ * already have.
+ */
+export async function seedQuestionExplanation(
+  client: DbClient,
+  params: { attemptQuestionId: string; locale: LocaleCode; explanation: string },
+): Promise<void> {
+  const [row] = await client.db
+    .select({ questionId: attempt_questions.questionId })
+    .from(attempt_questions)
+    .where(eq(attempt_questions.id, params.attemptQuestionId));
+  if (!row) {
+    throw new Error(`seedQuestionExplanation: no attempt_question ${params.attemptQuestionId}`);
+  }
+
+  await client.db
+    .insert(question_translations)
+    .values({
+      questionId: row.questionId,
+      locale: params.locale,
+      // Never what a review shows — the frozen `attempt_questions.prompt` is. Deliberately
+      // distinct text so a read of the LIVE prompt would be visible in an assertion.
+      prompt: 'live prompt — a review must never show this',
+      explanation: params.explanation,
+    })
+    .onConflictDoUpdate({
+      target: [question_translations.questionId, question_translations.locale],
+      set: { explanation: params.explanation },
+    });
 }
