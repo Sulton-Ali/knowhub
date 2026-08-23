@@ -3,6 +3,7 @@ import { and, asc, eq, inArray } from 'drizzle-orm';
 
 import type { AttemptStatus, LocaleCode, QuestionType } from '@knowhub/contracts';
 
+import type { DbExecutor } from '../audit/audit.repository';
 import type { DbClient } from '../db/client';
 import { DRIZZLE } from '../db/db.constants';
 import { questions } from '../db/schema/assessment.schema';
@@ -214,12 +215,19 @@ export class AttemptsRepository {
    * (docs/04-DATA-MODEL.md § 7), so taking `attemptId` here — not just
    * `attemptQuestionId` — makes an ownership mismatch return no valid options instead of
    * relying on a separate check nobody is forced to write.
+   *
+   * Takes an `executor` with NO default: its only caller is the answer write, which now
+   * runs entirely inside one transaction holding the attempt's row lock (see
+   * `attempts-answers.repository.ts#lockAttemptForAnswerWrite`). A read issued on the pool
+   * instead would take a SECOND connection while that transaction holds one, which is both
+   * pointless and the exact pattern the grading path's pid pin exists to forbid.
    */
   async findAttemptQuestionOptionIds(
+    executor: DbExecutor,
     attemptId: string,
     attemptQuestionId: string,
   ): Promise<string[]> {
-    const rows = await this.dbClient.db
+    const rows = await executor
       .select({ optionId: attempt_question_options.optionId })
       .from(attempt_question_options)
       .innerJoin(
@@ -264,12 +272,19 @@ export class AttemptsRepository {
    * 2. `attempt_questions.questionId` is `onDelete: 'restrict'` (db/schema/attempts.schema.ts),
    *    so the `innerJoin` can never lose the row. Were it `cascade` or `set null`, deleting a
    *    bank question would turn a question ON THE STUDENT'S OWN PAPER into a `404`.
+   *
+   * Takes an `executor` with NO default: its only caller is the answer write, which now
+   * runs entirely inside one transaction holding the attempt's row lock (see
+   * `attempts-answers.repository.ts#lockAttemptForAnswerWrite`). A read issued on the pool
+   * instead would take a SECOND connection while that transaction holds one, which is both
+   * pointless and the exact pattern the grading path's pid pin exists to forbid.
    */
   async findAttemptQuestionType(
+    executor: DbExecutor,
     attemptId: string,
     attemptQuestionId: string,
   ): Promise<QuestionType | undefined> {
-    const [row] = await this.dbClient.db
+    const [row] = await executor
       .select({ questionType: questions.type })
       .from(attempt_questions)
       .innerJoin(questions, eq(attempt_questions.questionId, questions.id))

@@ -299,12 +299,13 @@ describe('AttemptsRepository (Testcontainers)', () => {
   });
 
   it('findAttemptQuestionOptionIds: returns exactly the frozen option ids, in sort order, for the owning attempt', async (context) => {
-    if (!dockerAvailable || !repository || !fixture) {
+    if (!dockerAvailable || !repository || !fixture || !client) {
       context.skip();
       return;
     }
 
     const optionIds = await repository.findAttemptQuestionOptionIds(
+      client.db,
       fixture.attemptId,
       fixture.choiceAttemptQuestionId,
     );
@@ -312,7 +313,7 @@ describe('AttemptsRepository (Testcontainers)', () => {
   });
 
   it('findAttemptQuestionOptionIds: returns empty when the attempt_question does not belong to the given attempt', async (context) => {
-    if (!dockerAvailable || !repository || !fixture) {
+    if (!dockerAvailable || !repository || !fixture || !client) {
       context.skip();
       return;
     }
@@ -320,6 +321,7 @@ describe('AttemptsRepository (Testcontainers)', () => {
     // The ownership-mismatch case item 5 exists for: a real attempt_question id, but
     // paired with an attemptId it does not belong to.
     const optionIds = await repository.findAttemptQuestionOptionIds(
+      client.db,
       '00000000-0000-4000-8000-000000000000',
       fixture.choiceAttemptQuestionId,
     );
@@ -327,12 +329,13 @@ describe('AttemptsRepository (Testcontainers)', () => {
   });
 
   it('findAttemptQuestionOptionIds: returns empty for a short_answer attempt_question', async (context) => {
-    if (!dockerAvailable || !repository || !fixture) {
+    if (!dockerAvailable || !repository || !fixture || !client) {
       context.skip();
       return;
     }
 
     const optionIds = await repository.findAttemptQuestionOptionIds(
+      client.db,
       fixture.attemptId,
       fixture.shortAnswerAttemptQuestionId,
     );
