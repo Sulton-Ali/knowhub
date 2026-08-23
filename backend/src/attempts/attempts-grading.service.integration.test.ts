@@ -2,9 +2,12 @@ import path from 'node:path';
 
 import { eq, sql } from 'drizzle-orm';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
+import type { ConfigService } from '@nestjs/config';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { ErrorCode, type AttemptStatus, type QuestionType } from '@knowhub/contracts';
+
+import type { Env } from '../config/env.schema';
 
 import type { DbExecutor } from '../audit/audit.repository';
 import { closeDbClient, createDbClient, type DbClient } from '../db/client';
@@ -32,6 +35,27 @@ import {
 import { AttemptsMarkingService } from './attempts-marking.service';
 import { AttemptsShortAnswerMarkingRepository } from './attempts-short-answer-marking.repository';
 import { seedGradingFixture, type GradingFixtureQuestionSpec } from './attempts-test-fixtures';
+
+/**
+ * The grace window is the ONE piece of configuration `gradeAttempt` reads, and the timing
+ * tests below need it small enough to cross inside a test. This stub answers exactly that
+ * key and THROWS on any other, so a service that starts reading a second setting fails
+ * here loudly instead of silently receiving `undefined` — the same reasoning that made
+ * `owner` required in `gradeParams` above.
+ */
+function graceConfig(graceSeconds: number): ConfigService<Env, true> {
+  return {
+    get(key: string) {
+      if (key !== 'ATTEMPT_SUBMIT_GRACE_SECONDS') {
+        throw new Error(`graceConfig: unexpected config key ${key}`);
+      }
+      return graceSeconds;
+    },
+  } as unknown as ConfigService<Env, true>;
+}
+
+/** The real default from `infra/.env.example` / `env.schema.ts` — what production runs. */
+const DEFAULT_GRACE_SECONDS = 10;
 
 /**
  * MAJOR A (review round 1): a genuine two-connection lock-pin. Subclasses the REAL write
@@ -241,6 +265,7 @@ describe('AttemptsGradingService.gradeAttempt (Testcontainers)', () => {
       new AttemptsGradingReadRepository(),
       new AttemptsGradingRepository(client),
       new AttemptsMarkingService(shortAnswerRepository),
+      graceConfig(DEFAULT_GRACE_SECONDS),
     );
   }, 180_000);
 
@@ -263,13 +288,13 @@ describe('AttemptsGradingService.gradeAttempt (Testcontainers)', () => {
    * `'unchecked'`, which is exactly the silent default the service itself was changed to
    * refuse — so almost every test skipped the ownership comparison without saying so, and
    * a guard mutation survived the suite. Every call now states which of the two it means.
-   * `status`/`markSubmitted` keep their defaults: they are ordinary parameters, not a
-   * security decision.
+   * `trigger` keeps a default: it selects a POLICY (which terminal status, and whether
+   * `submitted_at` is stamped), and the timing tests that care state it explicitly.
    */
   function gradeParams(
     overrides: Partial<GradeAttemptParams> & { attemptId: string; owner: GradeAttemptOwner },
   ): GradeAttemptParams {
-    return { status: 'submitted', markSubmitted: true, ...overrides };
+    return { trigger: 'submit', ...overrides };
   }
 
   it('happy path: grades a mixed paper, writes both marks, totals a numeric-division score, and ties the pass threshold exactly', async (context) => {
@@ -315,8 +340,7 @@ describe('AttemptsGradingService.gradeAttempt (Testcontainers)', () => {
       gradeParams({
         attemptId: fixture.attemptId,
         owner: 'unchecked',
-        status: 'submitted',
-        markSubmitted: true,
+        trigger: 'submit',
       }),
     );
 
@@ -416,8 +440,7 @@ describe('AttemptsGradingService.gradeAttempt (Testcontainers)', () => {
       gradeParams({
         attemptId: fixture.attemptId,
         owner: 'unchecked',
-        status: 'submitted',
-        markSubmitted: true,
+        trigger: 'submit',
       }),
     );
 
@@ -485,8 +508,7 @@ describe('AttemptsGradingService.gradeAttempt (Testcontainers)', () => {
         gradeParams({
           attemptId: fixture.attemptId,
           owner: 'unchecked',
-          status: 'submitted',
-          markSubmitted: true,
+          trigger: 'submit',
         }),
       ),
     ).rejects.toBeInstanceOf(GradingCorrectOptionsMissingError);
@@ -545,8 +567,7 @@ describe('AttemptsGradingService.gradeAttempt (Testcontainers)', () => {
         gradeParams({
           attemptId: fixture.attemptId,
           owner: 'unchecked',
-          status: 'submitted',
-          markSubmitted: true,
+          trigger: 'submit',
         }),
       );
 
@@ -628,14 +649,14 @@ describe('AttemptsGradingService.gradeAttempt (Testcontainers)', () => {
       new AttemptsGradingReadRepository(),
       new AttemptsGradingRepository(dbClient),
       new AttemptsMarkingService(new AttemptsShortAnswerMarkingRepository()),
+      graceConfig(DEFAULT_GRACE_SECONDS),
     );
 
     const winnerPromise = winnerService.gradeAttempt(
       gradeParams({
         attemptId: fixture.attemptId,
         owner: 'unchecked',
-        status: 'submitted',
-        markSubmitted: true,
+        trigger: 'submit',
       }),
     );
 
@@ -656,8 +677,7 @@ describe('AttemptsGradingService.gradeAttempt (Testcontainers)', () => {
           gradeParams({
             attemptId: fixture.attemptId,
             owner: 'unchecked',
-            status: 'submitted',
-            markSubmitted: true,
+            trigger: 'submit',
           }),
         )
         .then((result) => {
@@ -722,6 +742,7 @@ describe('AttemptsGradingService.gradeAttempt (Testcontainers)', () => {
       new AttemptsGradingReadRepository(),
       new AttemptsGradingRepository(dbClient),
       new AttemptsMarkingService(new AttemptsShortAnswerMarkingRepository()),
+      graceConfig(DEFAULT_GRACE_SECONDS),
     );
 
     await expect(
@@ -729,8 +750,7 @@ describe('AttemptsGradingService.gradeAttempt (Testcontainers)', () => {
         gradeParams({
           attemptId: fixture.attemptId,
           owner: 'unchecked',
-          status: 'submitted',
-          markSubmitted: true,
+          trigger: 'submit',
         }),
       ),
     ).rejects.toBeInstanceOf(DeliberateRollbackError);
@@ -797,8 +817,7 @@ describe('AttemptsGradingService.gradeAttempt (Testcontainers)', () => {
       gradeParams({
         attemptId: fixture.attemptId,
         owner: 'unchecked',
-        status: 'submitted',
-        markSubmitted: true,
+        trigger: 'submit',
       }),
     );
 
@@ -842,8 +861,7 @@ describe('AttemptsGradingService.gradeAttempt (Testcontainers)', () => {
     const params = gradeParams({
       attemptId: fixture.attemptId,
       owner: 'unchecked',
-      status: 'submitted',
-      markSubmitted: true,
+      trigger: 'submit',
     });
     const first = await svc.gradeAttempt(params);
     const second = await svc.gradeAttempt(params);
@@ -889,8 +907,7 @@ describe('AttemptsGradingService.gradeAttempt (Testcontainers)', () => {
       gradeParams({
         attemptId: fixture.attemptId,
         owner: 'unchecked',
-        status: 'submitted',
-        markSubmitted: true,
+        trigger: 'submit',
       }),
     );
 
@@ -933,8 +950,7 @@ describe('AttemptsGradingService.gradeAttempt (Testcontainers)', () => {
       gradeParams({
         attemptId: fixture.attemptId,
         owner: 'unchecked',
-        status: 'submitted',
-        markSubmitted: true,
+        trigger: 'submit',
       }),
     );
 
@@ -972,8 +988,7 @@ describe('AttemptsGradingService.gradeAttempt (Testcontainers)', () => {
         gradeParams({
           attemptId: fixture.attemptId,
           owner: { userId: 'someone-else' },
-          status: 'submitted',
-          markSubmitted: true,
+          trigger: 'submit',
         }),
       ),
     ).rejects.toMatchObject({ code: ErrorCode.NOT_FOUND });
@@ -1018,14 +1033,14 @@ describe('AttemptsGradingService.gradeAttempt (Testcontainers)', () => {
       readRepository,
       gradingRepository,
       new AttemptsMarkingService(new AttemptsShortAnswerMarkingRepository()),
+      graceConfig(DEFAULT_GRACE_SECONDS),
     );
 
     const result = await pidRecordingService.gradeAttempt(
       gradeParams({
         attemptId: fixture.attemptId,
         owner: 'unchecked',
-        status: 'submitted',
-        markSubmitted: true,
+        trigger: 'submit',
       }),
     );
     expect(result).toMatchObject({ outcome: 'graded' });
@@ -1073,8 +1088,7 @@ describe('AttemptsGradingService.gradeAttempt (Testcontainers)', () => {
         gradeParams({
           attemptId: fixture.attemptId,
           owner: { userId: 'someone-else' },
-          status: 'submitted',
-          markSubmitted: true,
+          trigger: 'submit',
         }),
       ),
     ).rejects.toMatchObject({ code: ErrorCode.NOT_FOUND });
@@ -1110,8 +1124,7 @@ describe('AttemptsGradingService.gradeAttempt (Testcontainers)', () => {
       gradeParams({
         attemptId: fixture.attemptId,
         owner: { userId: fixture.studentId },
-        status: 'submitted',
-        markSubmitted: true,
+        trigger: 'submit',
       }),
     );
 
@@ -1130,8 +1143,7 @@ describe('AttemptsGradingService.gradeAttempt (Testcontainers)', () => {
         gradeParams({
           attemptId: '00000000-0000-0000-0000-000000000000',
           owner: 'unchecked',
-          status: 'submitted',
-          markSubmitted: true,
+          trigger: 'submit',
         }),
       ),
     ).rejects.toMatchObject({ code: ErrorCode.NOT_FOUND });
@@ -1164,12 +1176,312 @@ describe('AttemptsGradingService.gradeAttempt (Testcontainers)', () => {
       gradeParams({
         attemptId: fixture.attemptId,
         owner: 'unchecked',
-        status: 'expired',
-        markSubmitted: false,
+        trigger: 'sweep',
       }),
     );
 
     expect(result).toMatchObject({ outcome: 'graded', status: 'expired' });
+
+    const [attemptRow] = await db
+      .select({ submittedAt: test_attempts.submittedAt, gradedAt: test_attempts.gradedAt })
+      .from(test_attempts)
+      .where(eq(test_attempts.id, fixture.attemptId));
+    expect(attemptRow?.submittedAt).toBeNull();
+    expect(attemptRow?.gradedAt).toBeInstanceOf(Date);
+  });
+
+  /**
+   * Holds a genuine `FOR UPDATE` row lock on one attempt from a SEPARATE connection, then
+   * rolls back — so the attempt is still `in_progress` and untouched when the lock frees.
+   * That distinction is the whole point: `LockHoldingWriteRepository` above holds the lock
+   * of a grader that goes on to GRADE, so whoever was blocked behind it wakes to
+   * `already_finalised` and never reaches the deadline decision at all. This one blocks a
+   * grader and then lets it proceed for real.
+   */
+  async function holdRowLock(
+    client: DbClient,
+    attemptId: string,
+  ): Promise<{ release: () => void; settled: Promise<void> }> {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let acquired = false;
+
+    const settled = client.db
+      .transaction(async (tx) => {
+        await tx.execute(sql`SELECT id FROM test_attempts WHERE id = ${attemptId} FOR UPDATE`);
+        acquired = true;
+        await gate;
+        // Roll back: this holder exists only to occupy the lock, never to change the row.
+        throw new DeliberateRollbackError();
+      })
+      .then(
+        () => {
+          throw new Error('holdRowLock: transaction resolved, expected a deliberate rollback');
+        },
+        (error: unknown) => {
+          if (!(error instanceof DeliberateRollbackError)) {
+            throw error;
+          }
+        },
+      );
+
+    await waitUntil(() => acquired);
+    return { release, settled };
+  }
+
+  /**
+   * Sets `deadline_at` directly. Deliberately NOT a `seedGradingFixture` option: only the
+   * handful of timing tests below care, and the fixture already refuses contradictory
+   * specs precisely because shared surface is where a wrong spec hides.
+   *
+   * `started_at` moves with it because `test_attempts` carries a `deadline_after_start`
+   * CHECK constraint, and the fixture starts every attempt at `now()` — so a deadline in
+   * the PAST is rejected outright unless the start moves further back. That constraint is
+   * real and worth respecting rather than routing around: an attempt whose deadline
+   * precedes its own start is not a state production can reach, so a test built on one
+   * would be pinning a fiction.
+   */
+  async function setDeadline(
+    db: DbClient['db'],
+    attemptId: string,
+    deadlineAt: Date | null,
+  ): Promise<void> {
+    await db
+      .update(test_attempts)
+      .set({
+        deadlineAt,
+        ...(deadlineAt !== null
+          ? { startedAt: new Date(deadlineAt.getTime() - 60 * 60 * 1000) }
+          : {}),
+      })
+      .where(eq(test_attempts.id, attemptId));
+  }
+
+  async function seedOneQuestionAttempt(
+    client: DbClient,
+    suffix: string,
+  ): ReturnType<typeof seedGradingFixture> {
+    return seedGradingFixture(client, {
+      suffix,
+      passScorePercent: '1.00',
+      pointsReward: 7,
+      questions: [
+        {
+          type: 'single_choice',
+          pointsPossible: 5,
+          options: [true, false],
+          answer: { selectedOptionIndexes: [0] },
+        },
+      ],
+    });
+  }
+
+  /**
+   * THE POINT OF THIS TASK. Round 3 (reviewer 1) found that `gradeAttempt` read
+   * `locked.deadlineAt` under the `FOR UPDATE` and threw it away, while the terminal
+   * `status` arrived as a caller-supplied parameter. A submit that was genuinely on time
+   * when it started, but sat blocked on the row lock until after `deadline_at + grace`,
+   * would then be graded `submitted` — AGENTS.md hard rule 4 says the deadline is
+   * re-checked AT the write, and it was not.
+   *
+   * The attempt below is on time when `gradeAttempt` is called and late by the time its
+   * lock resolves, which is a state ONLY a real lock wait can produce. With the decision
+   * made under the lock the attempt grades into `expired`; with it made by the caller
+   * beforehand — the shipped behaviour before this change — it grades into `submitted`.
+   */
+  it('a submit that is on time when it starts but late when its lock resolves grades into expired, not submitted', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+    const { db, dbClient } = ready();
+
+    const fixture = await seedOneQuestionAttempt(dbClient, 'late-by-lock-wait');
+
+    // Grace 0 so the window is crossable inside a test; the boundary tests below pin that
+    // a non-zero grace is actually applied, so shortening it here hides nothing.
+    const svc = new AttemptsGradingService(
+      dbClient,
+      new AttemptsGradingWriteRepository(),
+      new AttemptsGradingReadRepository(),
+      new AttemptsGradingRepository(dbClient),
+      new AttemptsMarkingService(new AttemptsShortAnswerMarkingRepository()),
+      graceConfig(0),
+    );
+
+    // Comfortably in the future when the call below is made...
+    const deadlineAt = new Date(Date.now() + 400);
+    await setDeadline(db, fixture.attemptId, deadlineAt);
+
+    const holder = await holdRowLock(dbClient, fixture.attemptId);
+
+    let gradePromise: Promise<GradeAttemptResult>;
+    try {
+      gradePromise = svc.gradeAttempt(
+        gradeParams({ attemptId: fixture.attemptId, owner: 'unchecked', trigger: 'submit' }),
+      );
+      // Positive evidence that the grader really is parked on the lock, not merely slow —
+      // same reasoning as `waitForBlockedOnLock`'s own doc comment.
+      await waitForBlockedOnLock(db);
+      // ...and past by the time the lock is handed over.
+      await waitUntil(() => Date.now() > deadlineAt.getTime());
+    } finally {
+      holder.release();
+    }
+    await holder.settled;
+
+    const result = await gradePromise;
+    expect(result).toMatchObject({ outcome: 'graded', status: 'expired' });
+
+    const [attemptRow] = await db
+      .select({
+        status: test_attempts.status,
+        submittedAt: test_attempts.submittedAt,
+        gradedAt: test_attempts.gradedAt,
+      })
+      .from(test_attempts)
+      .where(eq(test_attempts.id, fixture.attemptId));
+    expect(attemptRow?.status).toBe('expired');
+    // A late submit is STILL a submit (docs/04-DATA-MODEL.md § 7, owner ruling
+    // 2026-08-21) — `expired` here describes when it arrived, not that nobody sent it.
+    expect(attemptRow?.submittedAt).toBeInstanceOf(Date);
+    expect(attemptRow?.gradedAt).toBeInstanceOf(Date);
+  });
+
+  /**
+   * The control for the test above: same lock wait, same grace, deadline far enough out
+   * that it does NOT pass while blocked. Without this, a mutation hard-coding `'expired'`
+   * for every submit would satisfy the race test and nothing would notice.
+   */
+  it('a submit blocked on the lock but still inside its deadline grades into submitted', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+    const { db, dbClient } = ready();
+
+    const fixture = await seedOneQuestionAttempt(dbClient, 'on-time-after-lock-wait');
+
+    const svc = new AttemptsGradingService(
+      dbClient,
+      new AttemptsGradingWriteRepository(),
+      new AttemptsGradingReadRepository(),
+      new AttemptsGradingRepository(dbClient),
+      new AttemptsMarkingService(new AttemptsShortAnswerMarkingRepository()),
+      graceConfig(0),
+    );
+
+    await setDeadline(db, fixture.attemptId, new Date(Date.now() + 60_000));
+
+    const holder = await holdRowLock(dbClient, fixture.attemptId);
+    let gradePromise: Promise<GradeAttemptResult>;
+    try {
+      gradePromise = svc.gradeAttempt(
+        gradeParams({ attemptId: fixture.attemptId, owner: 'unchecked', trigger: 'submit' }),
+      );
+      await waitForBlockedOnLock(db);
+    } finally {
+      holder.release();
+    }
+    await holder.settled;
+
+    expect(await gradePromise).toMatchObject({ outcome: 'graded', status: 'submitted' });
+  });
+
+  /**
+   * The grace window is applied at all. Two attempts either side of `now - grace`: dropping
+   * `+ graceMs` from the comparison expires the first one too, so this kills that mutation.
+   *
+   * It does NOT pin `>` versus `>=` at the exact boundary, and no wall-clock test can — the
+   * two differ only when `now` equals `deadline + grace` to the millisecond. Saying so here
+   * rather than implying coverage this does not have.
+   */
+  it('an attempt past its deadline but inside the grace window still grades into submitted; past the grace it expires', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+    const { db, dbClient } = ready();
+
+    const svc = new AttemptsGradingService(
+      dbClient,
+      new AttemptsGradingWriteRepository(),
+      new AttemptsGradingReadRepository(),
+      new AttemptsGradingRepository(dbClient),
+      new AttemptsMarkingService(new AttemptsShortAnswerMarkingRepository()),
+      graceConfig(DEFAULT_GRACE_SECONDS),
+    );
+
+    const insideGrace = await seedOneQuestionAttempt(dbClient, 'inside-grace');
+    // 4s past the deadline, with a 10s grace — late, but forgiven.
+    await setDeadline(db, insideGrace.attemptId, new Date(Date.now() - 4_000));
+
+    const pastGrace = await seedOneQuestionAttempt(dbClient, 'past-grace');
+    // 30s past the deadline — beyond any grace.
+    await setDeadline(db, pastGrace.attemptId, new Date(Date.now() - 30_000));
+
+    expect(
+      await svc.gradeAttempt(
+        gradeParams({ attemptId: insideGrace.attemptId, owner: 'unchecked', trigger: 'submit' }),
+      ),
+    ).toMatchObject({ outcome: 'graded', status: 'submitted' });
+
+    expect(
+      await svc.gradeAttempt(
+        gradeParams({ attemptId: pastGrace.attemptId, owner: 'unchecked', trigger: 'submit' }),
+      ),
+    ).toMatchObject({ outcome: 'graded', status: 'expired' });
+  });
+
+  /**
+   * `deadline_at IS NULL` is an UNTIMED test, never "deadline at the epoch". In JavaScript
+   * `now > null` coerces `null` to `0` and is always true, so an unguarded comparison
+   * expires every untimed attempt (docs/05-API.md, submit-precedence row 4: "an explicit
+   * `deadlineAt !== null` guard is REQUIRED"). Every OTHER test in this file happens to
+   * seed a NULL deadline, so removing the guard fails most of the suite — but it fails it
+   * for a reason no failure message would name. This one names it.
+   */
+  it('an untimed attempt (deadline_at IS NULL) grades into submitted and is never treated as past its deadline', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+    const { db, dbClient, svc } = ready();
+
+    const fixture = await seedOneQuestionAttempt(dbClient, 'untimed-submit');
+    await setDeadline(db, fixture.attemptId, null);
+
+    expect(
+      await svc.gradeAttempt(
+        gradeParams({ attemptId: fixture.attemptId, owner: 'unchecked', trigger: 'submit' }),
+      ),
+    ).toMatchObject({ outcome: 'graded', status: 'submitted' });
+  });
+
+  /**
+   * The sweep's half of the trigger: it expires an attempt whose deadline has NOT passed at
+   * all, and never stamps `submitted_at`. Seeding a deadline comfortably in the FUTURE is
+   * the load-bearing part — it proves `'sweep'` decides the status by trigger and not by
+   * the same deadline comparison a submit uses, so a mutation collapsing the two into one
+   * branch fails here.
+   */
+  it('a sweep grades an attempt whose deadline has not passed into expired, and leaves submitted_at NULL', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+    const { db, dbClient, svc } = ready();
+
+    const fixture = await seedOneQuestionAttempt(dbClient, 'sweep-before-deadline');
+    await setDeadline(db, fixture.attemptId, new Date(Date.now() + 60_000));
+
+    expect(
+      await svc.gradeAttempt(
+        gradeParams({ attemptId: fixture.attemptId, owner: 'unchecked', trigger: 'sweep' }),
+      ),
+    ).toMatchObject({ outcome: 'graded', status: 'expired' });
 
     const [attemptRow] = await db
       .select({ submittedAt: test_attempts.submittedAt, gradedAt: test_attempts.gradedAt })

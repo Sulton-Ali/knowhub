@@ -1,7 +1,9 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 
 import { ErrorCode, type AttemptStatus, type QuestionType } from '@knowhub/contracts';
 
+import type { Env } from '../config/env.schema';
 import type { DbClient } from '../db/client';
 import { DRIZZLE } from '../db/db.constants';
 import { throwAttemptsDomainError } from './attempts-domain.error';
@@ -32,17 +34,24 @@ import { AttemptsMarkingService } from './attempts-marking.service';
  * (owner ruling, 2026-08-22 — see both repositories' own headers for why the secret read
  * lives in the file already authorised for it rather than in the safe one).
  *
+ * The on-time-vs-late half of the submit-precedence table (docs/05-API.md rows 4 and 5) is
+ * decided HERE, not by the caller, and only after `lockAttemptForGrading` has returned —
+ * see `GradeAttemptParams.trigger` and the re-check in `gradeAttempt`. An earlier version
+ * took the terminal `status` as a parameter; a caller that computed it before blocking on
+ * `FOR UPDATE` could grade a by-then-late attempt as `submitted`, which is exactly what
+ * AGENTS.md hard rule 4 forbids.
+ *
  * NOT built here (owner scope split, see this change's PR report): `POST
- * /attempts/{id}/submit` itself, its `Idempotency-Key` handling, and the submit-precedence
- * decision of WHICH terminal `status` an on-time vs late submit grades into
- * (docs/05-API.md submit-precedence table) — that decision is `gradeAttempt`'s CALLER's
- * job and arrives here already made, via `GradeAttemptParams.status`. Likewise
- * `attempts.sweep` (the deadline-sweep job) is not built here; `markSubmitted` and the
+ * /attempts/{id}/submit` itself and its `Idempotency-Key` handling, which decide the HTTP
+ * status (`200` vs `410`) from the `status` this service returns. Likewise `attempts.sweep`
+ * (the deadline-sweep job) is not built here; `trigger: 'sweep'` and the
  * `owner: 'unchecked'` case below exist so that job can call this same service unchanged
  * once it lands (task instruction — "design for that, but do not write it").
  */
 
 export type GradeAttemptOwner = { userId: string } | 'unchecked';
+
+export type GradeAttemptTrigger = 'submit' | 'sweep';
 
 export type GradeAttemptParams = {
   attemptId: string;
@@ -67,15 +76,24 @@ export type GradeAttemptParams = {
    */
   owner: GradeAttemptOwner;
   /**
-   * The terminal status THIS grading write lands on. `finaliseAttempt` accepts exactly
-   * `'submitted' | 'expired'` — see its own doc comment for why the two callers (an
-   * on-time/late submit, and the sweep) cannot share that decision inside this service.
+   * WHO asked for this grading — and the only timing input this service takes from its
+   * caller. It deliberately does NOT take the terminal `status`, because the caller cannot
+   * know it yet: an on-time/late decision made before `lockAttemptForGrading` returns can
+   * be stale by the time it does. See `gradeAttempt` for the re-check this drives.
+   *
+   * - `'submit'` — `POST /attempts/{id}/submit`. Grades into `'submitted'` or `'expired'`
+   *   depending on the deadline as re-read UNDER the lock (docs/05-API.md submit-precedence
+   *   rows 4 and 5), and stamps `submitted_at` EITHER WAY: "a late submit is still a
+   *   submit" (docs/04-DATA-MODEL.md § 7, owner ruling 2026-08-21).
+   * - `'sweep'` — the `attempts.sweep` job. Always grades into `'expired'` and never stamps
+   *   `submitted_at`: nobody pressed submit, which is the one thing `submitted_at IS NULL`
+   *   on a graded attempt is allowed to mean (same ruling).
+   *
+   * The two callers "pass opposite answers" for `submitted_at` (that ruling's own words),
+   * and this discriminator is what makes the pair structural rather than a boolean either
+   * one could set the wrong way.
    */
-  status: Extract<AttemptStatus, 'submitted' | 'expired'>;
-  /** Forwarded verbatim to `finaliseAttempt` — see its doc comment for what
-   * `submitted_at` vs `graded_at` means and why this is the caller's decision, not this
-   * service's. */
-  markSubmitted: boolean;
+  trigger: GradeAttemptTrigger;
 };
 
 export type GradedOutcome = {
@@ -217,6 +235,7 @@ export class AttemptsGradingService {
     private readonly readRepository: AttemptsGradingReadRepository,
     private readonly gradingRepository: AttemptsGradingRepository,
     private readonly markingService: AttemptsMarkingService,
+    private readonly config: ConfigService<Env, true>,
   ) {}
 
   async gradeAttempt(params: GradeAttemptParams): Promise<GradeAttemptResult> {
@@ -234,6 +253,30 @@ export class AttemptsGradingService {
       if (locked.status !== 'in_progress') {
         return { outcome: 'already_finalised', status: locked.status };
       }
+
+      // AGENTS.md hard rule 4 — the deadline is re-checked AT the write, from the server
+      // clock, and this is the only place that can honestly do it. `now` is read AFTER
+      // `lockAttemptForGrading` resolved, on purpose: a caller that decided "on time"
+      // before calling could have been blocked on `FOR UPDATE` behind another grader for
+      // arbitrarily long, and would then grade a now-late attempt as `submitted`. That is
+      // why `GradeAttemptParams` carries a `trigger` and not a `status` — see its comment.
+      const now = new Date();
+      // `deadlineAt !== null` FIRST, never a bare `now > deadlineAt`: an untimed test
+      // stores NULL, and in JavaScript `now > null` coerces null to 0 and is always true,
+      // which would expire every untimed attempt (docs/05-API.md, submit-precedence row 4:
+      // "an explicit `deadlineAt !== null` guard is REQUIRED"; the same guard is written
+      // out at `attempts-answers.service.ts`'s deadline check).
+      const graceMs = this.config.get('ATTEMPT_SUBMIT_GRACE_SECONDS', { infer: true }) * 1000;
+      const pastDeadline =
+        locked.deadlineAt !== null && now.getTime() > locked.deadlineAt.getTime() + graceMs;
+
+      // The sweep only ever expires; a submit expires only if it is genuinely late
+      // (docs/05-API.md submit-precedence rows 4 and 5). `submitted_at` follows the
+      // TRIGGER, not the status — a late submit is still a submit and stamps it, while the
+      // sweep never does (docs/04-DATA-MODEL.md § 7, owner ruling 2026-08-21).
+      const status: Extract<AttemptStatus, 'submitted' | 'expired'> =
+        params.trigger === 'sweep' || pastDeadline ? 'expired' : 'submitted';
+      const markSubmitted = params.trigger === 'submit';
 
       const [paper, answers] = await Promise.all([
         this.readRepository.findGradingPaper(tx, params.attemptId),
@@ -303,8 +346,8 @@ export class AttemptsGradingService {
 
       const finalised = await this.writeRepository.finaliseAttempt(tx, {
         attemptId: params.attemptId,
-        status: params.status,
-        markSubmitted: params.markSubmitted,
+        status,
+        markSubmitted,
       });
       if (!finalised) {
         throw new GradingFinaliseRaceError(params.attemptId);
