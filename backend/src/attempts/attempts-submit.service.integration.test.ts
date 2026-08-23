@@ -301,54 +301,7 @@ describe('AttemptsSubmitService.submit (Testcontainers)', () => {
     });
     await setReveal(db, fixture.testId, 'after_submit');
 
-    // Decoys for `findAwardedPoints`'s two filters (review round 1, MAJOR 2): every fixture
-    // student's ledger otherwise holds only this attempt's own event, so a dropped
-    // `sourceId` or `userId` filter would still pass — the query would just have nothing
-    // else to accidentally pick up. One decoy is seeded BEFORE the real award and one AFTER
-    // it, for each filter, so whichever unordered row Postgres happens to return first if a
-    // filter is dropped — insertion order or an index scan descending on `created_at` — a
-    // decoy is on that side too, and its distinct `points` value makes a wrong pick visible.
-    const decoyUserA = await insertUser(
-      dbClient,
-      'attempts-submit-replay-decoy-user-a',
-      'attempts-submit-replay-decoy-user-a@example.com',
-    );
-    const decoyUserB = await insertUser(
-      dbClient,
-      'attempts-submit-replay-decoy-user-b',
-      'attempts-submit-replay-decoy-user-b@example.com',
-    );
-    // Same student, a DIFFERENT source — pins the `sourceId` filter.
-    await db.insert(point_events).values({
-      userId: fixture.studentId,
-      sourceType: 'test_attempt',
-      sourceId: randomUUID(),
-      points: 111,
-    });
-    // A DIFFERENT student, the SAME source (this attempt) — pins the `userId` filter.
-    await db.insert(point_events).values({
-      userId: decoyUserA,
-      sourceType: 'test_attempt',
-      sourceId: fixture.attemptId,
-      points: 222,
-    });
-
     const first = await svc.submit(fixture.studentId, fixture.attemptId);
-
-    // The "after" half of each bracket, inserted once the real award row already exists.
-    await db.insert(point_events).values({
-      userId: fixture.studentId,
-      sourceType: 'test_attempt',
-      sourceId: randomUUID(),
-      points: 333,
-    });
-    await db.insert(point_events).values({
-      userId: decoyUserB,
-      sourceType: 'test_attempt',
-      sourceId: fixture.attemptId,
-      points: 444,
-    });
-
     const second = await svc.submit(fixture.studentId, fixture.attemptId);
 
     expect(second).toEqual(first);
@@ -356,9 +309,14 @@ describe('AttemptsSubmitService.submit (Testcontainers)', () => {
       throw new Error('unreachable');
     }
     // The load-bearing assertion: `gradeAttempt` awards nothing on the replay, so a
-    // `pointsEarned` taken from the grading call would be 0 here instead of 9 — and a
-    // dropped `sourceId`/`userId` filter on `findAwardedPoints` would pick up one of the
-    // four decoy rows above instead.
+    // `pointsEarned` taken from the grading call would be 0 here instead of 9 —
+    // `findAwardedPoints` has to read the ORIGINAL award back off the ledger. Its three
+    // filters (`userId`, `sourceType`, `sourceId`) are pinned with decoy rows in "an
+    // attempt whose questions were all left unanswered" below instead of here: THIS
+    // attempt earns a real award, so a decoy planted alongside it would compete with that
+    // real row in the same unordered, un-LIMITed query once a filter is dropped — review
+    // round 2 ran exactly that setup nine times and got 8 kills, 1 survivor. The unanswered
+    // attempt earns nothing, so no real row is there to race.
     expect(second.body.pointsEarned).toBe(9);
 
     const ledger = await db
@@ -630,17 +588,49 @@ describe('AttemptsSubmitService.submit (Testcontainers)', () => {
     });
     await setReveal(db, fixture.testId, 'never');
 
+    // Decoys for `findAwardedPoints`'s three filters (review round 2, MAJOR 1 and MAJOR 2).
+    // This attempt fails and earns NOTHING, so — unlike "row 2: a replay" above — there is
+    // no real award row for a decoy to race: under each single-filter mutation below,
+    // exactly one of these three matches and the query has nothing else it could
+    // unpredictably return instead, which is what makes the pin deterministic rather than
+    // dependent on Postgres's unspecified row order.
+    const decoyOtherAttemptId = randomUUID();
+    const decoyUser = await insertUser(
+      dbClient,
+      'attempts-submit-none-answered-decoy-user',
+      'attempts-submit-none-answered-decoy-user@example.com',
+    );
+    await db.insert(point_events).values([
+      // Same student, a DIFFERENT source — pins the `sourceId` filter.
+      {
+        userId: fixture.studentId,
+        sourceType: 'test_attempt',
+        sourceId: decoyOtherAttemptId,
+        points: 111,
+      },
+      // A DIFFERENT student, the SAME source (this attempt) — pins the `userId` filter.
+      { userId: decoyUser, sourceType: 'test_attempt', sourceId: fixture.attemptId, points: 222 },
+      // Same student, the SAME source, a DIFFERENT source type — pins the `sourceType`
+      // filter against the other point-award kinds Phase 6 will start writing.
+      { userId: fixture.studentId, sourceType: 'badge', sourceId: fixture.attemptId, points: 333 },
+    ]);
+
     const result = await svc.submit(fixture.studentId, fixture.attemptId);
     if (result.outcome !== 'graded') {
       throw new Error('unreachable');
     }
     expect(result.body).toMatchObject({ scorePercent: 0, pointsAwarded: 0, passed: false });
     expect(result.body.review).toHaveLength(2);
-    // A fail awards nothing (docs/04-DATA-MODEL.md § 7).
+    // A fail awards nothing (docs/04-DATA-MODEL.md § 7) — none of the three decoys above,
+    // including the one sharing this attempt's own id, is a `test_attempt` award for this
+    // student.
     expect(result.body.pointsEarned).toBe(0);
 
     const ledger = await db.execute<{ count: string }>(
-      sql`SELECT count(*)::text AS count FROM point_events WHERE source_id = ${fixture.attemptId}::uuid`,
+      sql`SELECT count(*)::text AS count FROM point_events
+          WHERE user_id = ${fixture.studentId}
+            AND source_type = 'test_attempt'
+            AND source_id = ${fixture.attemptId}::uuid`,
     );
     expect(ledger.rows[0]?.count).toBe('0');
   });
