@@ -244,6 +244,10 @@ correctness_token_scoped_allowlist=(
   "backend/src/attempts/attempts-grading-write.integration.test.ts" # direct integration test of the four write statements above
   "backend/src/attempts/attempts-grading.service.ts" # GRADING OUTPUT (T6-E2): dispatches to AttemptsMarkingService and carries the returned isCorrect into markAnswers, same category as attempts-marking.service.ts above
   "backend/src/attempts/attempts-grading.service.integration.test.ts" # GRADING RESULT WRITE assertions (T6-E2): reads back attempt_answers.is_correct, the STUDENT'S own result, same category as attempts-grading-write.integration.test.ts above
+  "backend/src/attempts/attempts-review-read.repository.ts" # REVIEW READ (T7-A): reads attempt_answers.is_correct, the STUDENT'S own mark, for a TERMINAL attempt; holds no answer key and names no protected table
+  "backend/src/attempts/attempts-submit.service.ts" # SUBMIT RESPONSE (T7-A): carries the student's own isCorrect into review[]; the secret half comes from attempts-grading.repository.ts
+  "backend/src/attempts/attempts-submit.service.integration.test.ts" # asserts the review[] shape above, including the student's own isCorrect
+  "backend/src/attempts/attempts-submit.service.test.ts" # stubbed unit pins for the reveal gate's two layers, which the integration suite cannot separate
 )
 
 # Exempt only while the file's premise still holds — see protected_table_pattern above.

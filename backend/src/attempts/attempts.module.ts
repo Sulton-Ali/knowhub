@@ -10,6 +10,8 @@ import { AttemptsGradingWriteRepository } from './attempts-grading-write.reposit
 import { AttemptsGradingRepository } from './attempts-grading.repository';
 import { AttemptsGradingService } from './attempts-grading.service';
 import { AttemptsMarkingService } from './attempts-marking.service';
+import { AttemptsSubmitService } from './attempts-submit.service';
+import { AttemptsReviewReadRepository } from './attempts-review-read.repository';
 import { AttemptsResumeController } from './attempts-resume.controller';
 import { AttemptsResumeService } from './attempts-resume.service';
 import { AttemptsShortAnswerMarkingRepository } from './attempts-short-answer-marking.repository';
@@ -52,9 +54,12 @@ import { AttemptsRepository } from './attempts.repository';
  * that file is already authorised for the frozen answer key (owner ruling, 2026-08-22; see
  * both files' own headers). `AttemptsGradingService` (T6-E2) is the loop that drives all of
  * them — lock, re-check, read both repositories, mark each question, write, total, award on
- * a pass. The still-unbuilt `POST /attempts/{id}/submit` controller (T7) will inject it
- * directly (same-module injection needs no export); neither it nor the future
- * `attempts.sweep` job is registered here yet.
+ * a pass. `AttemptsSubmitService` (T7-A) is `POST /attempts/{id}/submit`'s service half —
+ * the submit-precedence table, the response body and the reveal gate — reading through
+ * `AttemptsReviewReadRepository` (safe) and `AttemptsGradingRepository`'s review key read
+ * (secret, in the file already authorised for it). Its controller, `Idempotency-Key`
+ * handling and rate limit are T7-B and are not registered here yet, and neither is the
+ * future `attempts.sweep` job.
  */
 @Module({
   imports: [DbModule, AssessmentModule],
@@ -65,6 +70,8 @@ import { AttemptsRepository } from './attempts.repository';
     AttemptsGradingReadRepository,
     AttemptsGradingWriteRepository,
     AttemptsGradingService,
+    AttemptsReviewReadRepository,
+    AttemptsSubmitService,
     AttemptsSnapshotWriteRepository,
     AttemptsStartRepository,
     AttemptsStartService,
