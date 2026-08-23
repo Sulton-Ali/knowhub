@@ -103,6 +103,72 @@ class LockHoldingAnswersRepository extends AttemptsAnswersRepository {
   }
 }
 
+/**
+ * T6-G review, found INDEPENDENTLY BY BOTH REVIEWERS: three separate comments on this
+ * branch — both `AttemptsRepository` read headers and the service header — claim the
+ * validation reads run on the SAME executor as the row lock, and NOTHING pinned it. The
+ * required `executor` parameter only proves that *an* executor was passed; the compiler
+ * cannot tell `tx` from `this.dbClient.db`, and both call sites have the pool in scope.
+ * Both reviewers moved the reads onto `this.dbClient.db` and the whole `src/attempts`
+ * suite stayed green. This is the same finding, in the same module, that T6-E2 review
+ * round 3 raised on the grading path; the remedy below is that path's, applied here.
+ *
+ * A ROLLBACK CANNOT PIN A READ — reads leave no rows to survive one. So this asks Postgres
+ * what "the same executor" actually MEANS: the same backend process. Each repository
+ * records `pg_backend_pid()` AS OBSERVED BY THE EXECUTOR IT WAS HANDED, so the recorded
+ * pid is the connection the real query would have run on, not one the test chose.
+ *
+ * Why the mutation cannot survive it: while `db.transaction()` holds its pooled client,
+ * `pool.query` provably cannot hand that same client out, so a read moved off `tx` MUST
+ * land on a different backend and its pid differs. If the pool has nothing spare it blocks
+ * instead and the test times out — a failure either way, never a false pass. The pool is
+ * `new Pool({ connectionString })` with pg's default `max: 10` (backend/src/db/client.ts),
+ * which is what makes this deterministic rather than machine-dependent — and is also the
+ * production cost of the bug: ten concurrent answer writes, each holding a transaction and
+ * each asking the pool for a SECOND connection, wedge the endpoint outright.
+ */
+function recordBackendPid(record: number[]) {
+  return async (executor: DbExecutor): Promise<void> => {
+    const result = await executor.execute<{ pid: number }>(sql`SELECT pg_backend_pid() AS pid`);
+    const pid = result.rows[0]?.pid;
+    if (pid === undefined) {
+      throw new Error('recordBackendPid: pg_backend_pid() returned no row');
+    }
+    record.push(Number(pid));
+  };
+}
+
+class PidRecordingAnswersRepository extends AttemptsAnswersRepository {
+  readonly lockPids: number[] = [];
+
+  override async lockAttemptForAnswerWrite(executor: DbExecutor, attemptId: string) {
+    await recordBackendPid(this.lockPids)(executor);
+    return super.lockAttemptForAnswerWrite(executor, attemptId);
+  }
+}
+
+class PidRecordingAttemptsRepository extends AttemptsRepository {
+  readonly readPids: number[] = [];
+
+  override async findAttemptQuestionType(
+    executor: DbExecutor,
+    attemptId: string,
+    attemptQuestionId: string,
+  ) {
+    await recordBackendPid(this.readPids)(executor);
+    return super.findAttemptQuestionType(executor, attemptId, attemptQuestionId);
+  }
+
+  override async findAttemptQuestionOptionIds(
+    executor: DbExecutor,
+    attemptId: string,
+    attemptQuestionId: string,
+  ) {
+    await recordBackendPid(this.readPids)(executor);
+    return super.findAttemptQuestionOptionIds(executor, attemptId, attemptQuestionId);
+  }
+}
+
 describe('AttemptsAnswersService.putAnswer — the attempt row lock (Testcontainers)', () => {
   let infra: StartedInfraTestContainers | undefined;
   let dockerAvailable = false;
@@ -262,9 +328,11 @@ describe('AttemptsAnswersService.putAnswer — the attempt row lock (Testcontain
       },
     );
 
-    // Woken by the rollback, `putAnswer` re-reads a `submitted` attempt and answers with
-    // the documented code for one (docs/05-API.md § answer-write precedence, row
-    // `submitted` -> 409 ATTEMPT_NOT_IN_PROGRESS).
+    // Woken by the holder's COMMIT (`holdLockThenCommit` commits what `mutate` did — a
+    // rollback would leave the attempt `in_progress` and this assertion would fail),
+    // `putAnswer` re-reads a `submitted` attempt and answers with the documented code for
+    // one (docs/05-API.md § answer-write precedence, row `submitted` -> 409
+    // ATTEMPT_NOT_IN_PROGRESS).
     await expect(writeResult).rejects.toMatchObject({
       code: ErrorCode.ATTEMPT_NOT_IN_PROGRESS,
     });
@@ -441,5 +509,57 @@ describe('AttemptsAnswersService.putAnswer — the attempt row lock (Testcontain
       .from(attempt_answers)
       .where(eq(attempt_answers.attemptId, fixture.attemptId));
     expect(rows).toHaveLength(0);
+  });
+
+  /**
+   * See `recordBackendPid` above for why the backend pid is the honest discriminator and
+   * why a rollback is not. Both validation reads AND the lock must report the same
+   * Postgres backend: a read on a different pooled connection is not protected by the
+   * `FOR UPDATE` this transaction took, and it burns a second connection out of ten while
+   * the first is still checked out.
+   *
+   * The fixture is a `single_choice` question answered with ONE option id, deliberately:
+   * `findAttemptQuestionOptionIds` only runs when `body.selectedOptionIds.length > 0`, so
+   * a `short_answer` fixture would leave that read uncovered while this comment claimed
+   * otherwise. Both reads are reached here, which is what the length assertion below
+   * fixes in place — without it the pid equality would hold vacuously if a call stopped
+   * happening.
+   */
+  it('runs the question-type and frozen-option reads on the same Postgres backend as the row lock', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+    const { dbClient } = ready();
+
+    const fixture = await seedUnansweredAttempt(dbClient, 'read-executor-pid');
+    const question = fixture.questions[0];
+    if (!question) {
+      throw new Error('fixture seeded no questions');
+    }
+
+    const answersRepository = new PidRecordingAnswersRepository();
+    const attemptsRepository = new PidRecordingAttemptsRepository(dbClient);
+    const pidRecordingService = new AttemptsAnswersService(
+      dbClient,
+      attemptsRepository,
+      answersRepository,
+    );
+
+    await expect(
+      pidRecordingService.putAnswer(
+        fixture.studentId,
+        fixture.attemptId,
+        question.attemptQuestionId,
+        { selectedOptionIds: [question.optionIds[0]!], textAnswer: null },
+      ),
+    ).resolves.toBeUndefined();
+
+    expect(answersRepository.lockPids).toHaveLength(1);
+    expect(attemptsRepository.readPids).toHaveLength(2);
+
+    const lockPid = answersRepository.lockPids[0];
+    expect(lockPid).toBeTypeOf('number');
+    expect(attemptsRepository.readPids).toEqual([lockPid, lockPid]);
   });
 });
