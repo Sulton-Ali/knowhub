@@ -1,7 +1,8 @@
+import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 
 import type { ConfigService } from '@nestjs/config';
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -27,6 +28,7 @@ import { AttemptsReviewReadRepository } from './attempts-review-read.repository'
 import { AttemptsShortAnswerMarkingRepository } from './attempts-short-answer-marking.repository';
 import { AttemptsSubmitService } from './attempts-submit.service';
 import {
+  insertUser,
   seedGradingFixture,
   seedQuestionExplanation,
   type GradingFixtureQuestionSpec,
@@ -207,6 +209,12 @@ describe('AttemptsSubmitService.submit (Testcontainers)', () => {
 
     expect(choice).toMatchObject({
       attemptQuestionId: fixture.questions[0]!.attemptQuestionId,
+      // The FROZEN `attempt_questions.prompt`, never a live read of the authoring
+      // translation table — `seedQuestionExplanation` above wrote a live row for this exact
+      // question with deliberately distinct text ('live prompt — a review must never show
+      // this'), so a review that read the live table instead of the frozen one would show
+      // that text here, not this one (review round 1, MAJOR 1).
+      prompt: 'grading fixture submit-row5 question 0',
       yourAnswer: [fixture.questions[0]!.optionIds[0]],
       correctAnswer: [fixture.questions[0]!.optionIds[0]],
       isCorrect: true,
@@ -219,6 +227,7 @@ describe('AttemptsSubmitService.submit (Testcontainers)', () => {
     // would display a mangled version of the teacher's answer as if it were the answer
     // (docs/04-DATA-MODEL.md § 6).
     expect(shortAnswer).toMatchObject({
+      prompt: 'grading fixture submit-row5 question 1',
       yourAnswer: ['PARIJ'],
       correctAnswer: ['Parij'],
       isCorrect: true,
@@ -226,7 +235,55 @@ describe('AttemptsSubmitService.submit (Testcontainers)', () => {
     });
 
     // Never answered: no `attempt_answers` row exists, so this comes from the paper alone.
-    expect(unanswered).toMatchObject({ yourAnswer: [], isCorrect: false, pointsAwarded: 0 });
+    expect(unanswered).toMatchObject({
+      prompt: 'grading fixture submit-row5 question 2',
+      yourAnswer: [],
+      isCorrect: false,
+      pointsAwarded: 0,
+    });
+  });
+
+  it("a multi_choice question's review shows every correct option, not just the first (review round 1, MAJOR 3)", async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+    const { db, dbClient, svc } = ready();
+
+    // `MIXED_PAPER` is two `single_choice` plus one `short_answer` — never a `multi_choice`
+    // question, so a `correctAnswer` truncated to its first entry would still pass every
+    // other test in this file. A separate, purpose-built fixture is the only way to put a
+    // multi-correct question on the review path at all.
+    const fixture = await seedGradingFixture(dbClient, {
+      suffix: 'submit-multi-choice',
+      passScorePercent: '50.00',
+      pointsReward: 4,
+      questions: [
+        {
+          type: 'multi_choice',
+          pointsPossible: 10,
+          options: [true, true, false],
+          answer: { selectedOptionIndexes: [0, 1] },
+          sortOrder: 0,
+        },
+      ],
+    });
+    await setReveal(db, fixture.testId, 'after_submit');
+
+    const result = await svc.submit(fixture.studentId, fixture.attemptId);
+    if (result.outcome !== 'graded') {
+      throw new Error('unreachable');
+    }
+
+    // `findReviewCorrectAnswers` issues no `ORDER BY` over the frozen options, so the two
+    // correct ids can come back in either order — only membership and count are pinned.
+    expect(result.body.review[0]?.correctAnswer).toHaveLength(2);
+    expect(result.body.review[0]?.correctAnswer).toEqual(
+      expect.arrayContaining([
+        fixture.questions[0]!.optionIds[0],
+        fixture.questions[0]!.optionIds[1],
+      ]),
+    );
   });
 
   it('row 2: a replay returns the same body, reports the ORIGINAL pointsEarned, and awards nothing more', async (context) => {
@@ -244,7 +301,54 @@ describe('AttemptsSubmitService.submit (Testcontainers)', () => {
     });
     await setReveal(db, fixture.testId, 'after_submit');
 
+    // Decoys for `findAwardedPoints`'s two filters (review round 1, MAJOR 2): every fixture
+    // student's ledger otherwise holds only this attempt's own event, so a dropped
+    // `sourceId` or `userId` filter would still pass — the query would just have nothing
+    // else to accidentally pick up. One decoy is seeded BEFORE the real award and one AFTER
+    // it, for each filter, so whichever unordered row Postgres happens to return first if a
+    // filter is dropped — insertion order or an index scan descending on `created_at` — a
+    // decoy is on that side too, and its distinct `points` value makes a wrong pick visible.
+    const decoyUserA = await insertUser(
+      dbClient,
+      'attempts-submit-replay-decoy-user-a',
+      'attempts-submit-replay-decoy-user-a@example.com',
+    );
+    const decoyUserB = await insertUser(
+      dbClient,
+      'attempts-submit-replay-decoy-user-b',
+      'attempts-submit-replay-decoy-user-b@example.com',
+    );
+    // Same student, a DIFFERENT source — pins the `sourceId` filter.
+    await db.insert(point_events).values({
+      userId: fixture.studentId,
+      sourceType: 'test_attempt',
+      sourceId: randomUUID(),
+      points: 111,
+    });
+    // A DIFFERENT student, the SAME source (this attempt) — pins the `userId` filter.
+    await db.insert(point_events).values({
+      userId: decoyUserA,
+      sourceType: 'test_attempt',
+      sourceId: fixture.attemptId,
+      points: 222,
+    });
+
     const first = await svc.submit(fixture.studentId, fixture.attemptId);
+
+    // The "after" half of each bracket, inserted once the real award row already exists.
+    await db.insert(point_events).values({
+      userId: fixture.studentId,
+      sourceType: 'test_attempt',
+      sourceId: randomUUID(),
+      points: 333,
+    });
+    await db.insert(point_events).values({
+      userId: decoyUserB,
+      sourceType: 'test_attempt',
+      sourceId: fixture.attemptId,
+      points: 444,
+    });
+
     const second = await svc.submit(fixture.studentId, fixture.attemptId);
 
     expect(second).toEqual(first);
@@ -252,13 +356,20 @@ describe('AttemptsSubmitService.submit (Testcontainers)', () => {
       throw new Error('unreachable');
     }
     // The load-bearing assertion: `gradeAttempt` awards nothing on the replay, so a
-    // `pointsEarned` taken from the grading call would be 0 here instead of 9.
+    // `pointsEarned` taken from the grading call would be 0 here instead of 9 — and a
+    // dropped `sourceId`/`userId` filter on `findAwardedPoints` would pick up one of the
+    // four decoy rows above instead.
     expect(second.body.pointsEarned).toBe(9);
 
     const ledger = await db
       .select({ id: point_events.id })
       .from(point_events)
-      .where(eq(point_events.sourceId, fixture.attemptId));
+      .where(
+        and(
+          eq(point_events.sourceId, fixture.attemptId),
+          eq(point_events.userId, fixture.studentId),
+        ),
+      );
     expect(ledger).toHaveLength(1);
   });
 
