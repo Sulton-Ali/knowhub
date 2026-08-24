@@ -48,6 +48,14 @@ export type SweepResult = {
   /** `gradeAttempt` threw. Marked `abandoned` with a NULL score through the escape
    * hatch, and logged loudly (see `markAbandoned` below). */
   abandoned: number;
+  /** `gradeAttempt` threw AND the `markAbandoned` escape hatch also threw (an ordinary
+   * transient DB error, a lock timeout, anything — not only the structurally-impossible
+   * `SweepAbandonRaceError`). The attempt is left `in_progress`, neither graded nor
+   * abandoned. Logged loudly and counted here, separately from `abandoned`, so an
+   * operator can see it: a silently-swallowed failure here is its own hazard, since
+   * `findDueAttemptIds` orders oldest-`deadline_at`-first and a recurring failure would
+   * otherwise sit at the front of every later run and starve everything behind it. */
+  failed: number;
 };
 
 @Injectable()
@@ -73,6 +81,7 @@ export class AttemptsSweepService {
       expired: 0,
       alreadyFinalised: 0,
       abandoned: 0,
+      failed: 0,
     };
 
     for (const attemptId of dueAttemptIds) {
@@ -98,6 +107,7 @@ export class AttemptsSweepService {
         // it as an error.
         result.alreadyFinalised += 1;
       }
+      return;
     } catch (error) {
       // Nothing the client did causes a gradeAttempt failure reached through THIS
       // trigger — `owner: 'unchecked'` skips the ownership check, and the only other
@@ -109,7 +119,17 @@ export class AttemptsSweepService {
       this.logger.error(
         `attempts_sweep_grade_failed attemptId=${attemptId} error=${errorMessage(error)}`,
       );
+    }
 
+    // A SEPARATE try/catch, deliberately not folded into the one above: `markAbandoned`
+    // is its own write and can fail for its own reasons (an ordinary transient DB error,
+    // a connection blip, a lock timeout — not only the structurally-impossible
+    // `SweepAbandonRaceError`). Left unguarded, any one of those would reject THIS
+    // method, which `sweepOnce`'s loop would then let propagate and abort the rest of
+    // the batch — exactly the failure this comment's neighbour above says must not
+    // happen, just one write later. One attempt's abandon failure must cost only that
+    // attempt.
+    try {
       const abandoned = await this.markAbandoned(attemptId);
       if (abandoned) {
         result.abandoned += 1;
@@ -119,6 +139,16 @@ export class AttemptsSweepService {
         // abandon, and nothing left `in_progress` either.
         result.alreadyFinalised += 1;
       }
+    } catch (error) {
+      // Neither graded nor abandoned. The row stays `in_progress` — logged loudly and
+      // counted in `SweepResult.failed` (never silently folded into `abandoned` or
+      // `alreadyFinalised`, both of which would misreport what happened) so an operator
+      // can see it and investigate, rather than the failure only becoming visible when
+      // this same attempt starves everything behind it on a later run.
+      this.logger.error(
+        `attempts_sweep_abandon_failed attemptId=${attemptId} error=${errorMessage(error)}`,
+      );
+      result.failed += 1;
     }
   }
 
@@ -141,9 +171,10 @@ export class AttemptsSweepService {
         // Structurally impossible against real Postgres while the `FOR UPDATE` lock
         // `lockAttemptForAbandon` just took is held continuously through this same
         // transaction — the same reasoning as `GradingFinaliseRaceError`
-        // (`attempts-grading.service.ts`). Thrown rather than silently folded into
-        // `alreadyFinalised`: a data-integrity bug should surface loudly, not be
-        // misreported as an ordinary skip.
+        // (`attempts-grading.service.ts`). Thrown rather than returning `false`: a
+        // data-integrity bug should surface loudly (`sweepOne`'s `failed` bucket, not
+        // its ordinary `alreadyFinalised` skip) — see this class's own doc comment for
+        // how the caller handles it.
         throw new SweepAbandonRaceError(attemptId);
       }
       return true;
@@ -156,6 +187,13 @@ export class AttemptsSweepService {
  * in the SAME transaction, found the attempt still `in_progress`. Same category as
  * `AttemptsGradingService`'s `GradingFinaliseRaceError` — a data-integrity bug, not a
  * condition either the client or a legitimate concurrent grader can cause.
+ *
+ * `sweepOne`'s second `catch` treats this the same as any other `markAbandoned` failure:
+ * caught there, never re-thrown to abort `sweepOnce`. `findDueAttemptIds` orders
+ * oldest-`deadline_at`-first, so letting this one attempt reject the whole batch would
+ * starve every attempt behind it on every later run. It still surfaces loudly — logged at
+ * error level and counted in `SweepResult.failed`, distinct from `abandoned` — just not by
+ * crashing the run.
  */
 export class SweepAbandonRaceError extends Error {
   constructor(attemptId: string) {

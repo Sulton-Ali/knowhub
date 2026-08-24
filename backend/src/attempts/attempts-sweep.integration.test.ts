@@ -3,7 +3,9 @@ import path from 'node:path';
 import { Logger } from '@nestjs/common';
 import type { ConfigService } from '@nestjs/config';
 import { eq, sql } from 'drizzle-orm';
+import { drizzle } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
+import { Pool } from 'pg';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import type { Env } from '../config/env.schema';
@@ -11,6 +13,7 @@ import type { Env } from '../config/env.schema';
 import type { DbExecutor } from '../audit/audit.repository';
 import { closeDbClient, createDbClient, type DbClient } from '../db/client';
 import { seedDatabase } from '../db/seed';
+import * as schema from '../db/schema';
 import { test_attempts } from '../db/schema/attempts.schema';
 import { point_events } from '../db/schema/scoring.schema';
 import {
@@ -177,11 +180,18 @@ describe('AttemptsSweepService.sweepOnce (Testcontainers)', () => {
     dbClient: DbClient;
     grading: AttemptsGradingService;
     sweep: AttemptsSweepService;
+    databaseUrl: string;
   } {
-    if (!client || !gradingService || !sweepService) {
+    if (!client || !gradingService || !sweepService || !infra) {
       throw new Error('fixture not ready — a test ran without checking dockerAvailable first');
     }
-    return { db: client.db, dbClient: client, grading: gradingService, sweep: sweepService };
+    return {
+      db: client.db,
+      dbClient: client,
+      grading: gradingService,
+      sweep: sweepService,
+      databaseUrl: infra.env.DATABASE_URL,
+    };
   }
 
   /** Same helper as `attempts-grading.service.integration.test.ts`'s own `setDeadline` —
@@ -231,7 +241,7 @@ describe('AttemptsSweepService.sweepOnce (Testcontainers)', () => {
 
     const result = await sweep.sweepOnce();
 
-    expect(result).toEqual({ due: 0, expired: 0, alreadyFinalised: 0, abandoned: 0 });
+    expect(result).toEqual({ due: 0, expired: 0, alreadyFinalised: 0, abandoned: 0, failed: 0 });
 
     const [after] = await db
       .select({ status: test_attempts.status, scorePercent: test_attempts.scorePercent })
@@ -271,7 +281,7 @@ describe('AttemptsSweepService.sweepOnce (Testcontainers)', () => {
 
     const result = await sweep.sweepOnce();
 
-    expect(result).toEqual({ due: 1, expired: 1, alreadyFinalised: 0, abandoned: 0 });
+    expect(result).toEqual({ due: 1, expired: 1, alreadyFinalised: 0, abandoned: 0, failed: 0 });
 
     // 6 / 10 possible = 60.00 — the unreached question's 4 points count toward the
     // denominator but score 0, never toward the numerator (graded, not zeroed).
@@ -308,7 +318,7 @@ describe('AttemptsSweepService.sweepOnce (Testcontainers)', () => {
 
     const result = await sweep.sweepOnce();
 
-    expect(result).toEqual({ due: 0, expired: 0, alreadyFinalised: 0, abandoned: 0 });
+    expect(result).toEqual({ due: 0, expired: 0, alreadyFinalised: 0, abandoned: 0, failed: 0 });
 
     const [attemptRow] = await db
       .select({ status: test_attempts.status })
@@ -322,26 +332,32 @@ describe('AttemptsSweepService.sweepOnce (Testcontainers)', () => {
       context.skip();
       return;
     }
-    const { db, dbClient } = ready();
+    const { db, dbClient, databaseUrl } = ready();
     const repository = new AttemptsSweepRepository(dbClient);
 
-    const oldest = await seedGradingFixture(dbClient, {
-      suffix: 'order-oldest',
+    // Created (and, below, given a deadline) in the REVERSE of the order the assertions
+    // expect back: the row that must sort LAST (`newest`, the least-overdue deadline) is
+    // both inserted and written first, and the row that must sort FIRST (`oldest`, the
+    // most-overdue deadline) is inserted and written last. A prior version of this test
+    // seeded in the SAME order as the expected result, so a missing `ORDER BY` could
+    // still pass by coincidence — insertion/heap order and deadline order agreed by
+    // accident. Reversing them means a removed `ORDER BY` has no order left to
+    // accidentally agree with.
+    const newest = await seedGradingFixture(dbClient, {
+      suffix: 'order-newest',
       questions: [{ type: 'single_choice', pointsPossible: 1, options: [true, false] }],
     });
     const middle = await seedGradingFixture(dbClient, {
       suffix: 'order-middle',
       questions: [{ type: 'single_choice', pointsPossible: 1, options: [true, false] }],
     });
-    const newest = await seedGradingFixture(dbClient, {
-      suffix: 'order-newest',
+    const oldest = await seedGradingFixture(dbClient, {
+      suffix: 'order-oldest',
       questions: [{ type: 'single_choice', pointsPossible: 1, options: [true, false] }],
     });
-    // Seeded out of deadline order on purpose — a bare heap-order read would not
-    // reproduce `ORDER BY deadline_at` by accident.
     await setDeadline(db, newest.attemptId, new Date(Date.now() - 10_000));
-    await setDeadline(db, oldest.attemptId, new Date(Date.now() - 30_000));
     await setDeadline(db, middle.attemptId, new Date(Date.now() - 20_000));
+    await setDeadline(db, oldest.attemptId, new Date(Date.now() - 30_000));
 
     const fullBatch = await repository.findDueAttemptIds(10);
     expect(fullBatch).toEqual([oldest.attemptId, middle.attemptId, newest.attemptId]);
@@ -349,12 +365,80 @@ describe('AttemptsSweepService.sweepOnce (Testcontainers)', () => {
     const limitedBatch = await repository.findDueAttemptIds(2);
     expect(limitedBatch).toEqual([oldest.attemptId, middle.attemptId]);
 
+    // The two assertions above alone do not pin `.orderBy(test_attempts.deadlineAt)`:
+    // checked by hand against this same real Postgres, the planner chooses an Index
+    // Scan on the `attempts_sweep` partial index for this WHERE + LIMIT shape, which
+    // walks the index in `deadline_at` order even with NO explicit `ORDER BY` — so
+    // deleting the `.orderBy()` call would still pass here by a genuine plan-level
+    // coincidence, independent of the reversed insertion order above. To defeat that
+    // and pin the `ORDER BY` itself, this repeats the same call over a SEPARATE
+    // connection with `enable_indexscan`/`enable_bitmapscan` turned off for its
+    // session — forcing a real Seq Scan, whose row order is physical heap order, not
+    // `deadline_at` order. Combined with the reversed insertion order above, heap
+    // order and due order now disagree, so a missing `ORDER BY` has nothing left to
+    // coincide with.
+    const forcedSeqScanPool = new Pool({
+      connectionString: databaseUrl,
+      options: '-c enable_indexscan=off -c enable_bitmapscan=off',
+    });
+    try {
+      const forcedSeqScanClient: DbClient = {
+        db: drizzle(forcedSeqScanPool, { schema }),
+        pool: forcedSeqScanPool,
+      };
+      const forcedSeqScanRepository = new AttemptsSweepRepository(forcedSeqScanClient);
+
+      const forcedBatch = await forcedSeqScanRepository.findDueAttemptIds(10);
+      expect(forcedBatch).toEqual([oldest.attemptId, middle.attemptId, newest.attemptId]);
+    } finally {
+      await forcedSeqScanPool.end();
+    }
+
     // This test only READS — clear the three attempts back out of "due" so a later
     // test's own `due` count is not inflated by these leftover in_progress rows sharing
     // the same database.
     await setDeadline(db, oldest.attemptId, null);
     await setDeadline(db, middle.attemptId, null);
     await setDeadline(db, newest.attemptId, null);
+  });
+
+  /**
+   * MAJOR review finding: `finaliseAbandoned`'s `WHERE status = 'in_progress'` had no
+   * direct-call test of its own — every other test in this file calls it (through
+   * `sweep.sweepOnce()`) on a row that is genuinely still `in_progress`, so a deleted
+   * `AND status = 'in_progress'` left every test in this file passing anyway. Same
+   * parity as `attempts-grading-write.integration.test.ts`'s own
+   * "finaliseAttempt: returns undefined and changes nothing when the attempt is no
+   * longer in_progress" — a genuine single-connection test, not a two-connection race
+   * (that precedent already has no race test either, and the task instructions say one
+   * is not required here).
+   */
+  it('finaliseAbandoned: returns undefined and changes nothing when the attempt is no longer in_progress', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+    const { db, dbClient } = ready();
+    const repository = new AttemptsSweepRepository(dbClient);
+
+    const fixture = await seedGradingFixture(dbClient, {
+      suffix: 'finalise-abandoned-not-in-progress',
+      status: 'submitted',
+      questions: [{ type: 'single_choice', pointsPossible: 5, options: [true, false] }],
+    });
+
+    const finalised = await db.transaction((tx) =>
+      repository.finaliseAbandoned(tx, fixture.attemptId),
+    );
+
+    expect(finalised).toBeUndefined();
+
+    const [stored] = await db
+      .select({ status: test_attempts.status, gradedAt: test_attempts.gradedAt })
+      .from(test_attempts)
+      .where(eq(test_attempts.id, fixture.attemptId));
+    expect(stored?.status).toBe('submitted');
+    expect(stored?.gradedAt).toBeNull();
   });
 
   it('a passing expired attempt awards points via the sweep; grading the same attempt again with trigger sweep awards nothing more', async (context) => {
@@ -380,7 +464,7 @@ describe('AttemptsSweepService.sweepOnce (Testcontainers)', () => {
     await setDeadline(db, fixture.attemptId, new Date(Date.now() - 10_000));
 
     const result = await sweep.sweepOnce();
-    expect(result).toEqual({ due: 1, expired: 1, alreadyFinalised: 0, abandoned: 0 });
+    expect(result).toEqual({ due: 1, expired: 1, alreadyFinalised: 0, abandoned: 0, failed: 0 });
 
     const ledgerAfterFirst = await db
       .select({ points: point_events.points, sourceId: point_events.sourceId })
@@ -481,7 +565,13 @@ describe('AttemptsSweepService.sweepOnce (Testcontainers)', () => {
     const [submitResult, sweepResult] = await Promise.all([submitPromise, sweepPromise!]);
 
     expect(submitResult).toMatchObject({ outcome: 'graded', status: 'submitted' });
-    expect(sweepResult).toEqual({ due: 1, expired: 0, alreadyFinalised: 1, abandoned: 0 });
+    expect(sweepResult).toEqual({
+      due: 1,
+      expired: 0,
+      alreadyFinalised: 1,
+      abandoned: 0,
+      failed: 0,
+    });
 
     const [attemptRow] = await db
       .select({ status: test_attempts.status, submittedAt: test_attempts.submittedAt })
@@ -525,7 +615,7 @@ describe('AttemptsSweepService.sweepOnce (Testcontainers)', () => {
 
     const result = await sweep.sweepOnce();
 
-    expect(result).toEqual({ due: 1, expired: 0, alreadyFinalised: 0, abandoned: 1 });
+    expect(result).toEqual({ due: 1, expired: 0, alreadyFinalised: 0, abandoned: 1, failed: 0 });
     expect(errorSpy).toHaveBeenCalledTimes(1);
     expect(errorSpy.mock.calls[0]?.[0]).toContain(fixture.attemptId);
 
