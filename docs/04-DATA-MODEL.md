@@ -1210,10 +1210,34 @@ own unconditional `UPDATE test_attempts SET status = 'expired', ... WHERE id = $
 reasoning that the sweep is the only thing touching timed-out attempts, would silently
 reopen this exact race — a submit and a sweep are the most likely double-grade in
 production, since both fire near the same deadline. This is the rule `attempts.sweep`
-must follow, not an implementation of it here. The sweep's lock mode (plain `FOR UPDATE`
-versus `FOR UPDATE SKIP LOCKED` for a batch sweep that should not stall on one attempt a
-live submit already holds, the pattern `search.drain` uses above) is left to that task to
-decide.
+must follow, not an implementation of it here.
+
+The sweep's lock mode — the choice this paragraph used to leave open — is ruled here as
+**neither** of the two candidates it named (design decision, 2026-08-24; like everything
+above it, this is the rule the sweep must follow, not a description of shipped code). The
+sweep MUST select due attempt ids with a plain **non-locking** read, then grade each one in
+its own transaction through the shared grading path, which takes the same single-row
+`FOR UPDATE` a submit takes. A batch then never holds a lock across attempts, and an attempt
+that a live submit is already holding delays only itself instead of stalling the sweep —
+which is the property `FOR UPDATE SKIP LOCKED` was being considered for, obtained without
+it. `lockAttemptForGrading` stays plain `FOR UPDATE`: making it skip locked rows would
+change SUBMIT's semantics, and a submit must never skip its own attempt.
+
+Two rules follow for the sweep's selection query:
+
+- It filters on `deadline_at IS NOT NULL AND deadline_at < now()`, not on
+  `status = 'in_progress'` alone. An untimed test has no deadline, and an attempt on one
+  must never be swept. This is the same trap as the unguarded comparison described for the
+  submit path (`05-API.md` § Assessment — taking a test): there, `now > null` is `true` in
+  JavaScript and would treat every untimed attempt as late; here, a missing `IS NOT NULL`
+  would expire every untimed attempt in the table.
+- Because that query IS the deadline gate, the grading service's `sweep` trigger
+  deliberately performs no second deadline check of its own — it grades whatever the sweep
+  hands it into `expired`. A student submitting near the deadline is not endangered by that:
+  their submit either wins the row lock, leaving the sweep an `already_finalised` no-op, or
+  it loses and grades to `expired` under the very same rule the sweep would have applied.
+  This is the one place the sweep's correctness depends on its OWN query rather than on the
+  shared grading path, which is why the guard above is stated as a requirement.
 
 **Grading reads test config live, not from a snapshot** (owner ruling, 2026-08-10):
 `pass_score_percent`, `points_reward`, `reveal_answers` and `available_to` are read from

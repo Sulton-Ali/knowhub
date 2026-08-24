@@ -228,3 +228,20 @@ Written down because they _will_ happen, and recognising them fast is most of th
   rebase the second, `db:generate` for `000N+1`.
 - **Unmerged tip pile.** Ten green branches, none on `main`, conflicts explode at
   integrate time. → Merge early in dependency order.
+- **A pin that does not bite.** A test exists for the rule and a comment says it is covered,
+  but breaking the rule leaves the suite green — the assertion never reads the field, or the
+  fixture cannot produce the failure. This is by far the most common review finding in this
+  repo, and a passing gate cannot see it. → Never accept "there is a test" as evidence.
+  Break the production line deliberately, on its own, and watch a NAMED assertion fail. If
+  nothing fails, the pin is decorative.
+- **A mutation killed once is not killed.** When a kill depends on which row an unordered
+  query returns, a mutation can die eight times and survive the ninth. This has happened
+  here: a fixture seeded decoy rows beside a real one, so dropping a `WHERE` clause matched
+  three rows and `const [row] = …` picked an arbitrary one. → Design the fixture so the
+  MUTATED state matches exactly one row; where that is impossible, re-run before believing
+  it. Never add `ORDER BY`/`LIMIT` to correct production code just to stabilise a test.
+- **Mutation residue from a dead agent.** A reviewer mutating by hand has no `finally`. An
+  agent killed mid-mutation leaves the mutated file on disk, and the next run reads it as
+  its own baseline — then reports a fabricated finding, or a fabricated pass. → After any
+  agent dies, `git status --short` every worktree and inspect the residue before restoring
+  it. Scripted mutation harnesses refuse to start on a dirty target for this reason.
