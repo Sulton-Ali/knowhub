@@ -150,7 +150,21 @@ The four invariants this flow exists to guarantee:
    transaction and never double-writes point events.
 
 A crashed or abandoned attempt is swept by a scheduled job that marks anything past its
-deadline as `expired` and grades whatever answers exist.
+deadline as `expired` and grades whatever answers exist. That job must **not** write grading
+itself — it must call the same grading service a submit calls, so that the row lock, the status
+re-check and the conditional terminal `UPDATE` stay shared code rather than two
+implementations that have to be kept in step (`04-DATA-MODEL.md` § 7). A submit and a sweep
+firing near one deadline are the likeliest double-grade in production; sharing one path is
+what makes that collision a no-op instead of a race.
+
+**Services decide, controllers translate.** In this flow the grading transaction, the
+terminal status, the deadline re-check and the reveal gate are all service-level. The
+controller adds no branch of its own — it maps the service's outcome onto a status code and
+a response shape, nothing more. That is why "`200` or `410`" is a controller concern while
+"which terminal status does this attempt reach" is not, and it is what allows the sweep,
+which has no HTTP surface at all, to reuse the entire decision path unchanged. A rule that decides
+whether a student passes, sees an answer, or beats a deadline never belongs in a controller,
+because a second caller then cannot reach it without duplicating the rule.
 
 ### 2. Content publish & moderation
 

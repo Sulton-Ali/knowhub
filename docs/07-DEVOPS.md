@@ -350,6 +350,16 @@ roadmap phase, and `/phase-done` must not tick a box against it. Without the var
 set, `pnpm verify` on a Docker-down machine fails outright rather than reporting green
 for a suite that never ran.
 
+**The skip count is a number, and it is worth reading.** A green backend run reports a fixed
+count of skipped tests — 25 on `main` as of 2026-08-24. Those are the deliberately and
+permanently skipped cases, not integration suites that gave up. A run whose skip count is
+HIGHER than that baseline means a suite skipped itself even though the guard found a
+container runtime: the totals still read green, and the run is exactly the false pass this
+section exists to prevent. Treat any rise as a failure and find the file that skipped before
+trusting the run. The baseline moves only when a test is deliberately added to or removed
+from the skip list, and the change to this number belongs in the same commit as the reason
+for it.
+
 This is the part of deferring CI that is easy to get wrong. Phase 5 ships the
 answer-secrecy and deadline-enforcement tests, and `08-AI-WORKFLOW.md` calls the guard
 "the only automated protection over the correctness-critical path". Phase 5 arrives long

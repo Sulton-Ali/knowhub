@@ -63,13 +63,23 @@ returns `404 NOT_FOUND`, not `403 NOT_OWNER`. Attempts stay existence-opaque —
 owner must be indistinguishable from a wrong id, so a student cannot use the API to learn
 that an attempt id exists.
 
+**A bare `@Auth()` is documentation, not enforcement.** `KnowHubAuthGuard` is registered
+app-wide as an `APP_GUARD` and already requires a valid session on every route that is not
+`@Public()`. `@Auth()` with no role argument therefore adds nothing a route does not already
+have; its only runtime effect is attaching the role metadata that the `@Auth('teacher')`
+form reads. It stays on session-only routes because reading one controller should not
+require knowing which guard is global — but it is not what produces the `401`, and its
+absence is not a missing check. **A route is anonymous only when it is `@Public()`.**
+A consequence worth knowing before it surprises someone: removing a bare `@Auth()` breaks
+no test, and correctly so — the guard, not the decorator, is what the tests exercise.
+
 ## Request conventions
 
-| Header                            | Meaning                                                                                                                  |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `Accept-Language: uz \| ru \| en` | Content locale. Falls back per `03-ARCHITECTURE.md` § i18n. Defaults to `uz`.                                            |
-| `Idempotency-Key: <uuid>`         | Required on `POST /attempts/{id}/submit` and `POST /media/upload-intent`. Replaying a key returns the original response. |
-| `X-Request-Id: <uuid>`            | Optional; echoed back and attached to every log line and trace. Generated if absent.                                     |
+| Header                            | Meaning                                                                                                                                                                                                        |
+| --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Accept-Language: uz \| ru \| en` | Content locale. Falls back per `03-ARCHITECTURE.md` § i18n. Defaults to `uz`.                                                                                                                                  |
+| `Idempotency-Key: <uuid>`         | Required on `POST /attempts/{id}/submit` and `POST /media/upload-intent`. Replaying a key returns the original response — structurally for submit, from a stored record for upload-intent (see each endpoint). |
+| `X-Request-Id: <uuid>`            | Optional; echoed back and attached to every log line and trace. Generated if absent.                                                                                                                           |
 
 ## Response conventions
 
@@ -565,8 +575,23 @@ next ticks — grading it inline avoids that.
 Replaying the same `Idempotency-Key` on a still-`in_progress` attempt lands on row 5 twice
 and returns the identical `200` body both times; once the attempt has actually moved to
 `submitted`, row 2 covers the same replay instead. Repeat submits are a network reality,
-not an error, either way. Whether row 4's `410` path also persists an `Idempotency-Key`
-record is left to the submit task to decide — deferred here, not ruled on.
+not an error, either way.
+
+**This endpoint stores no idempotency record at all** (decided 2026-08-23 with the submit
+task, closing the deferral this paragraph used to carry). The header is required and
+validated as a `uuid`, then discarded. Replay safety here is STRUCTURAL rather than cached:
+the precedence table above already makes a second submit return the first result — row 2
+reads the original body back off the graded attempt — and `point_events.idempotent_award`
+(`04-DATA-MODEL.md` § 8) makes a re-grade award nothing. A stored key would be a second
+source of truth for a guarantee the grading transaction already provides, and two sources
+can disagree. That also answers row 4's `410` path, which this paragraph previously left
+open: nothing is persisted on any path, so there is no record to write or to omit.
+
+This is deliberately NOT what `POST /media/upload-intent` does. That endpoint DOES persist a
+Redis-backed key record, because it has no ledger to replay from — a second upload intent
+would otherwise mint a second `mediaId`. Same header, same requirement, different mechanism.
+The difference is whether the underlying write is already idempotent; do not "fix" the
+inconsistency by adding a key store to submit.
 
 **`GET /attempts/{attemptId}/review`** — the per-question review of a GRADED attempt. Auth:
 the owning student. **PENDING** — this endpoint is specified here and does not exist in code
