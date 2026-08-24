@@ -17,6 +17,7 @@ import { AttemptsResumeService } from './attempts-resume.service';
 import { AttemptsShortAnswerMarkingRepository } from './attempts-short-answer-marking.repository';
 import { AttemptsSnapshotWriteRepository } from './attempts-snapshot-write.repository';
 import { AttemptsStartController } from './attempts-start.controller';
+import { AttemptsSubmitController } from './attempts-submit.controller';
 import { AttemptsStartRepository } from './attempts-start.repository';
 import { AttemptsStartService } from './attempts-start.service';
 import { AttemptsRepository } from './attempts.repository';
@@ -57,13 +58,18 @@ import { AttemptsRepository } from './attempts.repository';
  * a pass. `AttemptsSubmitService` (T7-A) is `POST /attempts/{id}/submit`'s service half —
  * the submit-precedence table, the response body and the reveal gate — reading through
  * `AttemptsReviewReadRepository` (safe) and `AttemptsGradingRepository`'s review key read
- * (secret, in the file already authorised for it). Its controller, `Idempotency-Key`
- * handling and rate limit are T7-B and are not registered here yet, and neither is the
- * future `attempts.sweep` job.
+ * (secret, in the file already authorised for it). `AttemptsSubmitController` (T7-B) is
+ * registered below — `Idempotency-Key` validation and the rate limit live there, with no
+ * key store. Only the future `attempts.sweep` job is not registered here yet.
  */
 @Module({
   imports: [DbModule, AssessmentModule],
-  controllers: [AttemptsStartController, AttemptsAnswersController, AttemptsResumeController],
+  controllers: [
+    AttemptsStartController,
+    AttemptsAnswersController,
+    AttemptsResumeController,
+    AttemptsSubmitController,
+  ],
   providers: [
     AttemptsRepository,
     AttemptsGradingRepository,
