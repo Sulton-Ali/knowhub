@@ -14,6 +14,8 @@ import { AttemptsMarkingService } from './attempts-marking.service';
 import { AttemptsSubmitService } from './attempts-submit.service';
 import { AttemptsReviewReadRepository } from './attempts-review-read.repository';
 import { AttemptsResumeController } from './attempts-resume.controller';
+import { AttemptsReviewController } from './attempts-review.controller';
+import { AttemptsReviewService } from './attempts-review.service';
 import { AttemptsResumeService } from './attempts-resume.service';
 import { AttemptsShortAnswerMarkingRepository } from './attempts-short-answer-marking.repository';
 import { AttemptsSnapshotWriteRepository } from './attempts-snapshot-write.repository';
@@ -65,7 +67,13 @@ import { AttemptsRepository } from './attempts.repository';
  * `AttemptsReviewReadRepository` (safe) and `AttemptsGradingRepository`'s review key read
  * (secret, in the file already authorised for it). `AttemptsSubmitController` (T7-B) is
  * registered below — `Idempotency-Key` validation and the rate limit live there, with no
- * key store. `AttemptsSweepService` (T8-A) is `attempts.sweep`'s SERVICE half — it drives
+ * key store. `AttemptsReviewService`/`AttemptsReviewController` (T9) are
+ * `GET /attempts/{id}/review`: the review-precedence table (404 -> 409 ATTEMPT_NOT_GRADED ->
+ * 200) over the SAME `AttemptsReviewReadRepository` and the SAME reveal gate, importing
+ * `buildReviewItems`/`shouldReveal`/`explanationsForLocale` from `attempts-submit.service.ts`
+ * rather than restating them — docs/05-API.md makes that gate normative for both endpoints.
+ * Its status check runs before any answer-key read, enforced by a type only that check
+ * constructs (the service's `ReviewableAttempt`). `AttemptsSweepService` (T8-A) is `attempts.sweep`'s SERVICE half — it drives
  * `AttemptsGradingService.gradeAttempt` unchanged, over `AttemptsSweepRepository`'s
  * unlocked due-attempt select and its own locked `abandoned` write.
  * `AttemptsSweepQueueService` (T8-B) registers its one-minute BullMQ scheduler
@@ -86,6 +94,7 @@ import { AttemptsRepository } from './attempts.repository';
     AttemptsAnswersController,
     AttemptsResumeController,
     AttemptsSubmitController,
+    AttemptsReviewController,
   ],
   providers: [
     AttemptsRepository,
@@ -95,6 +104,7 @@ import { AttemptsRepository } from './attempts.repository';
     AttemptsGradingService,
     AttemptsReviewReadRepository,
     AttemptsSubmitService,
+    AttemptsReviewService,
     AttemptsSnapshotWriteRepository,
     AttemptsStartRepository,
     AttemptsStartService,

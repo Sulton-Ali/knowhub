@@ -171,7 +171,7 @@ Validation failures list every offending field at once, not just the first:
 | 409  | `ATTEMPT_ALREADY_ACTIVE`    | An in-progress attempt exists for this test                                                                                                                                                                                                                                       |
 | 409  | `ATTEMPT_ALREADY_SUBMITTED` | **RESERVED** — defined in the enum, i18n and error map but not thrown by any endpoint today. A submit replay on an already-`submitted` attempt returns `200` with the original result instead, no error at all — see § Assessment — taking a test, submit precedence table, row 2 |
 | 409  | `ATTEMPT_NOT_IN_PROGRESS`   | Attempt is `submitted` — not writable. `expired`/`abandoned` are `ATTEMPT_DEADLINE_PASSED` — see the answer-write precedence table                                                                                                                                                |
-| 409  | `ATTEMPT_NOT_GRADED`        | **PENDING** — review requested for an attempt with no result (`in_progress`, or `abandoned`). See § Assessment — taking a test, `GET /attempts/{id}/review`                                                                                                                       |
+| 409  | `ATTEMPT_NOT_GRADED`        | Review requested for an attempt with no result (`in_progress`, or `abandoned`). See § Assessment — taking a test, `GET /attempts/{id}/review`                                                                                                                                     |
 | 409  | `DUPLICATE_LIBRARY_URL`     | Normalised URL already in the library                                                                                                                                                                                                                                             |
 | 409  | `SLUG_TAKEN`                | Slug already used in this locale                                                                                                                                                                                                                                                  |
 | 410  | `ATTEMPT_DEADLINE_PASSED`   | Submitted after `deadline_at` + grace; also an answer write on an `expired`/`abandoned` attempt, or an answer write past `deadline_at` (answer writes have no grace)                                                                                                              |
@@ -594,9 +594,7 @@ The difference is whether the underlying write is already idempotent; do not "fi
 inconsistency by adding a key store to submit.
 
 **`GET /attempts/{attemptId}/review`** — the per-question review of a GRADED attempt. Auth:
-the owning student. **PENDING** — this endpoint is specified here and does not exist in code
-yet; the `ATTEMPT_NOT_GRADED` code below is likewise not in the `ErrorCode` enum yet. Both
-land with the task that implements this.
+the owning student.
 
 It exists because `POST .../submit` was the only source of review data, and a student who
 runs out of time can never reach it: the sweep grades their attempt into `expired`, and a

@@ -260,6 +260,7 @@ export {
   attemptReviewItemSchema,
   attemptNewBadgeSchema,
   attemptSubmitResponseSchema,
+  attemptReviewResponseSchema,
   testAnalyticsQuestionSchema,
   testAnalyticsResponseSchema,
   type AttemptStatus,
@@ -272,6 +273,7 @@ export {
   type AttemptReviewItem,
   type AttemptNewBadge,
   type AttemptSubmitResponse,
+  type AttemptReviewResponse,
   type TestAnalyticsQuestion,
   type TestAnalyticsResponse,
 } from './attempts.js';

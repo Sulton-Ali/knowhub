@@ -166,3 +166,32 @@ export const testAnalyticsResponseSchema = z.object({
   questions: z.array(testAnalyticsQuestionSchema),
 });
 export type TestAnalyticsResponse = z.infer<typeof testAnalyticsResponseSchema>;
+
+// ——— Review ———
+
+/**
+ * `GET /attempts/{attemptId}/review` — the per-question review of a GRADED attempt
+ * (docs/05-API.md § Assessment — taking a test). Reuses `attemptReviewItemSchema`, because
+ * the doc specifies "the same per-entry shape as submit's `review` array".
+ *
+ * It deliberately carries NOTHING else from submit's body — no `pointsEarned`, no
+ * `certificateCode`, no `newBadges`. Those describe what submit AWARDED at grading time, a
+ * one-time event, not what the attempt scored; repeating them on a re-readable endpoint
+ * invites a client to read a second GET as a second award. They are read from `/me/points`,
+ * `/me/certificates` and `/me/badges` instead.
+ *
+ * `status` is `'submitted'` or `'expired'` in practice — `in_progress` and `abandoned` are
+ * `409 ATTEMPT_NOT_GRADED` and never reach this shape — but the field keeps the full
+ * `attemptStatusSchema` rather than a narrowed enum, so the contract describes the attempt's
+ * status field and not the endpoint's precedence table twice.
+ */
+export const attemptReviewResponseSchema = z.object({
+  attemptId: z.uuid(),
+  status: attemptStatusSchema,
+  scorePercent: z.number().min(0).max(100),
+  pointsAwarded: z.number().int().nonnegative(),
+  pointsPossible: z.number().int().positive(),
+  passed: z.boolean(),
+  review: z.array(attemptReviewItemSchema),
+});
+export type AttemptReviewResponse = z.infer<typeof attemptReviewResponseSchema>;
