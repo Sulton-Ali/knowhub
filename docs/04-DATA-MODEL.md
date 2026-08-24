@@ -1239,6 +1239,15 @@ Two rules follow for the sweep's selection query:
   This is the one place the sweep's correctness depends on its OWN query rather than on the
   shared grading path, which is why the guard above is stated as a requirement.
 
+**The sweep runs on a one-minute cadence** (owner ruling, 2026-08-24), scheduled as the
+`attempts.sweep` BullMQ queue. While an expired attempt is still `in_progress`,
+`one_active_attempt_per_test` blocks that student from starting a new attempt on the same
+test, so the interval IS the worst-case lockout window after a student's time runs out —
+not merely a background-job tuning knob. The `attempts_sweep` index above makes each tick
+a cheap indexed read that does nothing when no attempts are due, so a one-minute cadence
+costs almost nothing. This is far more frequent than `library.linkcheck`'s weekly sweep
+(§ 5), because that job makes outbound HTTP probes and this one does not.
+
 **Grading reads test config live, not from a snapshot** (owner ruling, 2026-08-10):
 `pass_score_percent`, `points_reward`, `reveal_answers` and `available_to` are read from
 the current `tests` row at grading time, not frozen onto `test_attempts` at attempt start.

@@ -34,7 +34,9 @@ pnpm dev:infra                       # docker compose up -d
 pnpm --filter backend db:migrate
 pnpm --filter backend db:seed
 pnpm --filter backend dev            # api  → :3000
-pnpm --filter backend dev:worker     # email + media.process (required for cover variants)
+pnpm --filter backend dev:worker     # email + media.process (required for cover variants);
+                                      # also ticks attempts.sweep every minute once running —
+                                      # docs/04-DATA-MODEL.md § 7
 pnpm --filter web dev                # → :4200
 pnpm --filter admin dev              # → free port if 4200 is taken (often :4201)
 pnpm --filter mobile start           # Expo — later phase; shell only until Phase 8
