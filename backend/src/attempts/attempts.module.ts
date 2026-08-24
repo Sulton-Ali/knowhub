@@ -20,6 +20,8 @@ import { AttemptsStartController } from './attempts-start.controller';
 import { AttemptsSubmitController } from './attempts-submit.controller';
 import { AttemptsStartRepository } from './attempts-start.repository';
 import { AttemptsStartService } from './attempts-start.service';
+import { AttemptsSweepRepository } from './attempts-sweep.repository';
+import { AttemptsSweepService } from './attempts-sweep.service';
 import { AttemptsRepository } from './attempts.repository';
 
 /**
@@ -60,7 +62,11 @@ import { AttemptsRepository } from './attempts.repository';
  * `AttemptsReviewReadRepository` (safe) and `AttemptsGradingRepository`'s review key read
  * (secret, in the file already authorised for it). `AttemptsSubmitController` (T7-B) is
  * registered below — `Idempotency-Key` validation and the rate limit live there, with no
- * key store. Only the future `attempts.sweep` job is not registered here yet.
+ * key store. `AttemptsSweepService` (T8-A) is `attempts.sweep`'s SERVICE half — it drives
+ * `AttemptsGradingService.gradeAttempt` unchanged, over `AttemptsSweepRepository`'s
+ * unlocked due-attempt select and its own locked `abandoned` write. Only the BullMQ queue,
+ * job and scheduler that call it periodically are not registered here yet — a separate
+ * follow-up task.
  */
 @Module({
   imports: [DbModule, AssessmentModule],
@@ -86,6 +92,8 @@ import { AttemptsRepository } from './attempts.repository';
     AttemptsResumeService,
     AttemptsShortAnswerMarkingRepository,
     AttemptsMarkingService,
+    AttemptsSweepRepository,
+    AttemptsSweepService,
   ],
   exports: [AttemptsRepository],
 })
