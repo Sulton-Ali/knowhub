@@ -1,3 +1,4 @@
+import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
 
 import { AssessmentModule } from '../assessment/assessment.module';
@@ -20,6 +21,8 @@ import { AttemptsStartController } from './attempts-start.controller';
 import { AttemptsSubmitController } from './attempts-submit.controller';
 import { AttemptsStartRepository } from './attempts-start.repository';
 import { AttemptsStartService } from './attempts-start.service';
+import { ATTEMPTS_SWEEP_QUEUE } from './attempts-sweep.constants';
+import { AttemptsSweepQueueService } from './attempts-sweep-queue.service';
 import { AttemptsSweepRepository } from './attempts-sweep.repository';
 import { AttemptsSweepService } from './attempts-sweep.service';
 import { AttemptsRepository } from './attempts.repository';
@@ -64,12 +67,20 @@ import { AttemptsRepository } from './attempts.repository';
  * registered below — `Idempotency-Key` validation and the rate limit live there, with no
  * key store. `AttemptsSweepService` (T8-A) is `attempts.sweep`'s SERVICE half — it drives
  * `AttemptsGradingService.gradeAttempt` unchanged, over `AttemptsSweepRepository`'s
- * unlocked due-attempt select and its own locked `abandoned` write. Only the BullMQ queue,
- * job and scheduler that call it periodically are not registered here yet — a separate
- * follow-up task.
+ * unlocked due-attempt select and its own locked `abandoned` write.
+ * `AttemptsSweepQueueService` (T8-B) registers its one-minute BullMQ scheduler
+ * (`docs/04-DATA-MODEL.md` § 7); the `Processor` and `SchedulerService` that consume it
+ * live in `AttemptsWorkerModule`, imported only from the worker entrypoint, since a
+ * `@Processor` must not run inside the HTTP API process.
  */
 @Module({
-  imports: [DbModule, AssessmentModule],
+  imports: [
+    DbModule,
+    AssessmentModule,
+    BullModule.registerQueue({
+      name: ATTEMPTS_SWEEP_QUEUE,
+    }),
+  ],
   controllers: [
     AttemptsStartController,
     AttemptsAnswersController,
@@ -94,7 +105,8 @@ import { AttemptsRepository } from './attempts.repository';
     AttemptsMarkingService,
     AttemptsSweepRepository,
     AttemptsSweepService,
+    AttemptsSweepQueueService,
   ],
-  exports: [AttemptsRepository],
+  exports: [AttemptsRepository, AttemptsSweepService, AttemptsSweepQueueService],
 })
 export class AttemptsModule {}
