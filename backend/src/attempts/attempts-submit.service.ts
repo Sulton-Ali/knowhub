@@ -269,8 +269,12 @@ function yourAnswerOf(
  * attempt's OWN frozen locale and does not fall back to another language — an explanation
  * in a language the student did not choose is worse than none, and unlike `prompt` there is
  * no frozen copy to fall back to.
+ *
+ * Exported for `attempts-review.service.ts` (T9), which owes the same locale rule:
+ * docs/05-API.md gives `GET /attempts/{id}/review` "the same per-entry shape as submit's
+ * `review` array", so a second copy here would be a second place for that rule to drift.
  */
-function explanationsForLocale(
+export function explanationsForLocale(
   rows: { questionId: string; locale: LocaleCode; explanation: string | null }[],
   locale: LocaleCode,
 ): Map<string, string | null> {
