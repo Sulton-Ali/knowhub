@@ -362,6 +362,22 @@ trusting the run. The baseline moves only when a test is deliberately added to o
 from the skip list, and the change to this number belongs in the same commit as the reason
 for it.
 
+**A failed step means the steps after it never ran.** `pnpm verify` is a plain `&&` chain,
+so `guards.sh` — which runs last — is skipped entirely whenever an earlier step fails. That
+matters most in the case that looks least alarming: a flaky test failing for reasons
+unrelated to the diff. The run is correctly red, someone re-runs the one file, it passes,
+and the branch moves on — but the answer-secrecy guard never executed against that tip at
+all. **When the gate fails at `test`, either re-run the whole chain or run
+`bash scripts/guards.sh` on its own before treating the branch as checked.** Reporting "the
+only failure was an unrelated flake" is not the same as reporting a green gate, and the
+difference is exactly one unrun security check.
+
+Machine load is a real cause of those flakes. Some suites assert wall-clock deadlines — the
+MinIO health probe expects a result inside 3.5s — and running two full verification passes
+at once on a developer laptop is enough to blow that budget by three orders of magnitude
+while the code is entirely correct. Run heavy verification serially rather than in parallel;
+a spurious red costs more than the time it appeared to save.
+
 This is the part of deferring CI that is easy to get wrong. Phase 5 ships the
 answer-secrecy and deadline-enforcement tests, and `08-AI-WORKFLOW.md` calls the guard
 "the only automated protection over the correctness-critical path". Phase 5 arrives long

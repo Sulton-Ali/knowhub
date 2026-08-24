@@ -245,3 +245,16 @@ Written down because they _will_ happen, and recognising them fast is most of th
   its own baseline — then reports a fabricated finding, or a fabricated pass. → After any
   agent dies, `git status --short` every worktree and inspect the residue before restoring
   it. Scripted mutation harnesses refuse to start on a dirty target for this reason.
+- **The template carries the defect.** "Follow the existing pattern" is the right default and
+  it is not a substitute for reading what the pattern does. A queue-service test in this repo
+  asserts its scheduling interval against the same exported constant the production code
+  reads, so changing that constant moves both sides together and the assertion cannot fail —
+  and the next module to copy the file inherits a pin that does not bite. → When you copy a
+  file, mutate the thing it claims to check before trusting it, and fix the original in its
+  own task rather than propagating it.
+- **An orchestrator closing a reviewer's finding.** A reviewer returns `CHANGES REQUIRED`,
+  the gap is then filled by someone else, and the coordinator decides the objection is
+  satisfied and merges. The verdict was never the coordinator's to overturn. → Send the new
+  evidence back to the reviewer that raised it and let it rule. A gate the orchestrator can
+  wave through is not a gate. Note the corollary: a reviewer that declines to approve because
+  it ran out of budget before proving anything is doing its job, not failing at it.
