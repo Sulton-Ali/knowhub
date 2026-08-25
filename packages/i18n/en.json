@@ -212,6 +212,38 @@
       "INSERT_FAILED": "Insert failed"
     }
   },
+  "attempt": {
+    "starting": "Starting the test…",
+    "loading": "Loading your test…",
+    "questionCounter": "Question {{current}} of {{total}}",
+    "questionPoints": "{{points}} points",
+    "questionNavLabel": "Questions",
+    "timeRemaining": "Time remaining",
+    "untimed": "No time limit",
+    "timeUp": "Time is up. Submit your answers — the server decides the result.",
+    "previous": "Previous",
+    "next": "Next",
+    "submit": "Submit test",
+    "submitting": "Submitting…",
+    "saveState": {
+      "idle": "No answer yet",
+      "saving": "Saving…",
+      "saved": "Saved",
+      "retrying": "Connection lost — retrying",
+      "failed": "Not saved"
+    },
+    "retrySave": "Retry saving",
+    "unsavedBlocked": "Some answers have not reached the server yet. They are retried automatically; submit once they are saved.",
+    "chooseOne": "Choose one answer.",
+    "chooseMany": "Choose all correct answers.",
+    "trueLabel": "True",
+    "falseLabel": "False",
+    "textAnswerLabel": "Your answer",
+    "charactersLeft": "{{count}} characters left",
+    "closedTitle": "This attempt is closed",
+    "viewResult": "See your result",
+    "emptyPaper": "This attempt has no questions."
+  },
   "teachers": {
     "followerCount": "{{count}} followers",
     "publishedContent": "Published content",

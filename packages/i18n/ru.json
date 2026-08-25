@@ -212,6 +212,38 @@
       "INSERT_FAILED": "Ошибка вставки"
     }
   },
+  "attempt": {
+    "starting": "Запускаем тест…",
+    "loading": "Загружаем ваш тест…",
+    "questionCounter": "Вопрос {{current}} из {{total}}",
+    "questionPoints": "{{points}} баллов",
+    "questionNavLabel": "Вопросы",
+    "timeRemaining": "Осталось времени",
+    "untimed": "Без ограничения по времени",
+    "timeUp": "Время вышло. Отправьте ответы — результат определяет сервер.",
+    "previous": "Назад",
+    "next": "Далее",
+    "submit": "Завершить тест",
+    "submitting": "Отправляем…",
+    "saveState": {
+      "idle": "Ответа пока нет",
+      "saving": "Сохраняем…",
+      "saved": "Сохранено",
+      "retrying": "Нет связи — повторяем",
+      "failed": "Не сохранено"
+    },
+    "retrySave": "Повторить сохранение",
+    "unsavedBlocked": "Некоторые ответы ещё не дошли до сервера. Мы повторяем попытки автоматически; завершите тест, когда они сохранятся.",
+    "chooseOne": "Выберите один ответ.",
+    "chooseMany": "Выберите все верные ответы.",
+    "trueLabel": "Верно",
+    "falseLabel": "Неверно",
+    "textAnswerLabel": "Ваш ответ",
+    "charactersLeft": "Осталось символов: {{count}}",
+    "closedTitle": "Эта попытка закрыта",
+    "viewResult": "Посмотреть результат",
+    "emptyPaper": "В этой попытке нет вопросов."
+  },
   "teachers": {
     "followerCount": "{{count}} подписчиков",
     "publishedContent": "Опубликованный контент",
