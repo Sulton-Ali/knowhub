@@ -247,15 +247,28 @@ export class AttemptReviewComponent {
 
   readonly items = computed<readonly AttemptReviewItem[]>(() => this.result()?.review ?? []);
 
-  /** `85` and `66.7` rather than `85` and `66.66666666666667`. */
-  readonly scoreDisplay = computed(() => Math.round((this.result()?.scorePercent ?? 0) * 10) / 10);
+  /**
+   * The score exactly as the server sent it, never re-rounded here.
+   *
+   * `attempts.score_percent` is `numeric(5, 2)`, and the server decided `passed` by
+   * comparing that same two-decimal value against `tests.pass_score_percent` — which has
+   * no integer constraint, so a pass mark of `70.6` is legal. Rounding `70.59` to `70.6`
+   * for display would print the threshold itself directly beside "Not passed", making the
+   * screen look like it disagrees with the server. `passed` is authoritative; the number
+   * next to it must not read as meeting a bar the server says was missed.
+   */
+  readonly scoreDisplay = computed(() => this.result()?.scorePercent ?? 0);
 
   readonly statusLabelKey = computed(() => STATUS_LABELS[this.result()?.status ?? ''] ?? null);
 
   /**
-   * True when the response carried no correct answer at all — the observable shape of a
+   * True when the response carried no correct answer at ALL — the observable shape of a
    * withheld answer key. This describes what arrived; it does not compute the reveal gate,
    * which needs `tests.reveal_answers` and `available_to` and lives on the server.
+   *
+   * `every`, not `some`: the banner tells the student that correct answers are not shown,
+   * so a single revealed answer must suppress it. `some` would show the banner on a review
+   * that is mostly — or entirely — revealed.
    */
   readonly answersWithheld = computed(() => {
     const items = this.items();

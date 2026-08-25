@@ -26,7 +26,7 @@ function reviewBody(overrides: Partial<AttemptReviewResponse> = {}): AttemptRevi
   return {
     attemptId: ATTEMPT_ID,
     status: 'submitted',
-    scorePercent: 66.66666666666667,
+    scorePercent: 66.67,
     pointsAwarded: 2,
     pointsPossible: 3,
     passed: false,
@@ -79,6 +79,19 @@ function withheldBody(): AttemptReviewResponse {
         pointsAwarded: 0,
       },
     ],
+  };
+}
+
+/**
+ * One entry revealed, one not. Nothing in the reveal gate produces this today — it is
+ * per-test, so it is all-or-nothing — but the "answers are not shown" banner claims
+ * something about EVERY entry, and only a mixed body can tell `every` from `some`.
+ */
+function mixedRevealBody(): AttemptReviewResponse {
+  const body = withheldBody();
+  return {
+    ...body,
+    review: [{ ...body.review[0]!, correctAnswer: ['Tashkent'] }, { ...body.review[1]! }],
   };
 }
 
@@ -150,7 +163,7 @@ describe('AttemptReviewComponent — a fully revealed review', () => {
   it('shows the score, the points and the pass verdict', async () => {
     const { host } = await setup();
 
-    expect(textOf(host, '[data-testid="review-score"]')).toBe('66.7%');
+    expect(textOf(host, '[data-testid="review-score"]')).toBe('66.67%');
     expect(textOf(host, '[data-testid="review-points"]')).toBe('3 tadan 2 ta');
     expect(textOf(host, '[data-testid="review-passed"]')).toBe(t.attemptReview.failed);
     expect(textOf(host, '[data-testid="review-status"]')).toBe(t.attemptReview.status.submitted);
@@ -179,6 +192,20 @@ describe('AttemptReviewComponent — a fully revealed review', () => {
 
     // The key came back, so nothing claims it was withheld.
     expect(host.querySelector('[data-testid="answers-withheld"]')).toBeNull();
+  });
+
+  it('shows the exact score the server sent, never a rounded one', async () => {
+    // `score_percent` is `numeric(5, 2)` and the server compared that exact value against
+    // `pass_score_percent`, which may itself be fractional (`z.number().positive()`, no
+    // integer constraint). 70.59 misses a 70.6 pass mark. Rounding it to 70.6 for display
+    // would print the threshold itself next to "Not passed" — a screen that appears to
+    // contradict the server's own verdict.
+    const review = vi.fn(() => of(reviewBody({ scorePercent: 70.59, passed: false })));
+    const { host } = await setup({ review });
+
+    expect(textOf(host, '[data-testid="review-score"]')).toBe('70.59%');
+    expect(textOf(host, '[data-testid="review-score"]')).not.toBe('70.6%');
+    expect(textOf(host, '[data-testid="review-passed"]')).toBe(t.attemptReview.failed);
   });
 
   it('carries no award fields over from a submit response', async () => {
@@ -213,6 +240,16 @@ describe('AttemptReviewComponent — the reveal gate withheld the key', () => {
     expect(host.querySelector('[data-testid="correct-answer"]')).toBeNull();
     expect(host.querySelector('[data-testid="explanation"]')).toBeNull();
     expect(textOf(host, '[data-testid="answers-withheld"]')).toBe(t.attemptReview.answersHidden);
+  });
+
+  it('does not claim answers are hidden when even one of them was revealed', async () => {
+    const review = vi.fn(() => of(mixedRevealBody()));
+    const { host } = await setup({ review });
+
+    // The banner speaks for the whole paper. One revealed key makes it false, so it must
+    // not appear — `some` in place of `every` is exactly the regression this pins.
+    expect(host.querySelector('[data-testid="answers-withheld"]')).toBeNull();
+    expect(host.querySelectorAll('[data-testid="correct-answer"]')).toHaveLength(1);
   });
 
   it('does not claim answers were withheld when the attempt has no questions', async () => {
