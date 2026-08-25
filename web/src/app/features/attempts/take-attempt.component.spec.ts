@@ -350,10 +350,11 @@ describe('TakeAttemptComponent — autosave', () => {
     await vi.waitFor(() => expect(component.saveState()).toBe('failed'));
 
     fixture.detectChanges();
-    const saveText = (fixture.nativeElement as HTMLElement).querySelector(
-      '[data-testid="save-state"]',
-    )!.textContent;
-    expect(saveText).not.toContain('Saqlandi');
+    const saveText =
+      (fixture.nativeElement as HTMLElement).querySelector('[data-testid="save-state"]')
+        ?.textContent ?? '';
+    expect(saveText).toContain(translations.uz.attempt.saveState.failed);
+    expect(saveText).not.toContain(translations.uz.attempt.saveState.saved);
   });
 
   it('closes the paper when an answer write comes back 410', async () => {
