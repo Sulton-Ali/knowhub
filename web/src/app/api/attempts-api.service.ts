@@ -2,10 +2,12 @@ import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import {
   attemptResumeResponseSchema,
+  attemptReviewResponseSchema,
   attemptStartResponseSchema,
   attemptSubmitResponseSchema,
   putAnswerRequestSchema,
   type AttemptResumeResponse,
+  type AttemptReviewResponse,
   type AttemptStartResponse,
   type AttemptSubmitResponse,
   type PutAnswerRequest,
@@ -75,5 +77,21 @@ export class AttemptsApiService {
     return this.http
       .post<unknown>(url, {}, { ...AUTH_HTTP, headers: { 'Idempotency-Key': idempotencyKey } })
       .pipe(map((raw) => attemptSubmitResponseSchema.parse(raw)));
+  }
+
+  /**
+   * `GET /attempts/{attemptId}/review` — the per-question review of a GRADED attempt.
+   *
+   * This is the only read that legitimately carries `correctAnswer` and `explanation`, and
+   * only because the server has already refused it for an `in_progress` attempt
+   * (`409 ATTEMPT_NOT_GRADED`). Both fields are optional in the contract: the reveal gate
+   * (`docs/05-API.md` § The reveal gate) may withhold them, and the client neither
+   * re-implements nor second-guesses that decision.
+   */
+  review(attemptId: string): Observable<AttemptReviewResponse> {
+    const url = `${this.apiBase}/v1/attempts/${encodeURIComponent(attemptId)}/review`;
+    return this.http
+      .get<unknown>(url, AUTH_HTTP)
+      .pipe(map((raw) => attemptReviewResponseSchema.parse(raw)));
   }
 }

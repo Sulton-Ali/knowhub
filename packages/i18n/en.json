@@ -244,6 +244,36 @@
     "viewResult": "See your result",
     "emptyPaper": "This attempt has no questions."
   },
+  "attemptReview": {
+    "loading": "Loading your result…",
+    "title": "Your result",
+    "scoreLabel": "Score",
+    "scoreValue": "{{score}}%",
+    "pointsLabel": "Points",
+    "pointsValue": "{{awarded}} of {{possible}}",
+    "passed": "Passed",
+    "failed": "Not passed",
+    "status": {
+      "submitted": "Submitted",
+      "expired": "Time ran out"
+    },
+    "expiredNote": "Time ran out, so this attempt was graded automatically. The score above is your real result.",
+    "questionsTitle": "Question by question",
+    "questionNumber": "Question {{number}}",
+    "questionPoints": "{{points}} points earned",
+    "yourAnswer": "Your answer",
+    "notAnswered": "You did not answer this question.",
+    "outcome": {
+      "correct": "Correct",
+      "incorrect": "Incorrect",
+      "unanswered": "Not answered"
+    },
+    "correctAnswer": "Correct answer",
+    "explanation": "Explanation",
+    "answersHidden": "Correct answers are not shown for this test. Your score and your result for each question are shown above.",
+    "empty": "This attempt has no questions to review.",
+    "errorTitle": "We cannot show this result"
+  },
   "teachers": {
     "followerCount": "{{count}} followers",
     "publishedContent": "Published content",

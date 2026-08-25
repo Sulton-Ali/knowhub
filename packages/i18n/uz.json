@@ -244,6 +244,36 @@
     "viewResult": "Natijani koʻrish",
     "emptyPaper": "Bu urinishda savollar yoʻq."
   },
+  "attemptReview": {
+    "loading": "Natijangiz yuklanmoqda…",
+    "title": "Sizning natijangiz",
+    "scoreLabel": "Natija",
+    "scoreValue": "{{score}}%",
+    "pointsLabel": "Ball",
+    "pointsValue": "{{possible}} tadan {{awarded}} ta",
+    "passed": "Oʻtdingiz",
+    "failed": "Oʻtmadingiz",
+    "status": {
+      "submitted": "Yuborilgan",
+      "expired": "Vaqt tugagan"
+    },
+    "expiredNote": "Vaqt tugagani uchun bu urinish avtomatik baholandi. Yuqoridagi natija — sizning haqiqiy natijangiz.",
+    "questionsTitle": "Savollar boʻyicha tahlil",
+    "questionNumber": "{{number}}-savol",
+    "questionPoints": "Olingan ball: {{points}}",
+    "yourAnswer": "Sizning javobingiz",
+    "notAnswered": "Siz bu savolga javob bermadingiz.",
+    "outcome": {
+      "correct": "Toʻgʻri",
+      "incorrect": "Notoʻgʻri",
+      "unanswered": "Javobsiz"
+    },
+    "correctAnswer": "Toʻgʻri javob",
+    "explanation": "Izoh",
+    "answersHidden": "Bu test uchun toʻgʻri javoblar koʻrsatilmaydi. Natijangiz va har bir savol boʻyicha natijangiz yuqorida koʻrsatilgan.",
+    "empty": "Bu urinishda tahlil qilinadigan savollar yoʻq.",
+    "errorTitle": "Bu natijani koʻrsata olmaymiz"
+  },
   "teachers": {
     "followerCount": "{{count}} kuzatuvchi",
     "publishedContent": "Nashr etilgan kontent",

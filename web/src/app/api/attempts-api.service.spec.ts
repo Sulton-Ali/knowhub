@@ -141,4 +141,70 @@ describe('AttemptsApiService', () => {
     await expect(promise).resolves.toMatchObject({ passed: true });
     httpMock.verify();
   });
+
+  it('reads the review of a graded attempt', async () => {
+    const promise = new Promise((resolve) => service.review(ATTEMPT_ID).subscribe(resolve));
+
+    const req = httpMock.expectOne(`https://api.test/v1/attempts/${ATTEMPT_ID}/review`);
+    expect(req.request.method).toBe('GET');
+    expect(req.request.withCredentials).toBe(true);
+    req.flush({
+      attemptId: ATTEMPT_ID,
+      status: 'expired',
+      scorePercent: 50,
+      pointsAwarded: 1,
+      pointsPossible: 2,
+      passed: false,
+      review: [
+        {
+          attemptQuestionId: QUESTION_ID,
+          prompt: 'Capital of Uzbekistan?',
+          yourAnswer: ['Tashkent'],
+          correctAnswer: ['Tashkent'],
+          isCorrect: true,
+          pointsAwarded: 1,
+        },
+      ],
+    });
+
+    await expect(promise).resolves.toMatchObject({
+      status: 'expired',
+      review: [{ correctAnswer: ['Tashkent'], isCorrect: true }],
+    });
+    httpMock.verify();
+  });
+
+  it('keeps a review whose reveal gate withheld the answer key', async () => {
+    // `correctAnswer` and `explanation` are optional in the contract: under
+    // `reveal_answers = 'never'` the server sends neither, and that body is still valid.
+    const promise = new Promise((resolve) => service.review(ATTEMPT_ID).subscribe(resolve));
+
+    httpMock.expectOne(`https://api.test/v1/attempts/${ATTEMPT_ID}/review`).flush({
+      attemptId: ATTEMPT_ID,
+      status: 'submitted',
+      scorePercent: 0,
+      pointsAwarded: 0,
+      pointsPossible: 2,
+      passed: false,
+      review: [
+        {
+          attemptQuestionId: QUESTION_ID,
+          prompt: 'Capital of Uzbekistan?',
+          yourAnswer: [],
+          isCorrect: false,
+          pointsAwarded: 0,
+        },
+      ],
+    });
+
+    const parsed = (await promise) as { review: Record<string, unknown>[] };
+    expect(parsed.review[0]).toEqual({
+      attemptQuestionId: QUESTION_ID,
+      prompt: 'Capital of Uzbekistan?',
+      yourAnswer: [],
+      isCorrect: false,
+      pointsAwarded: 0,
+    });
+    httpMock.verify();
+  });
 });
