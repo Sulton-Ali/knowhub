@@ -212,6 +212,38 @@
       "INSERT_FAILED": "Saqlash xatosi"
     }
   },
+  "attempt": {
+    "starting": "Test boshlanmoqda…",
+    "loading": "Testingiz yuklanmoqda…",
+    "questionCounter": "{{total}} tadan {{current}}-savol",
+    "questionPoints": "{{points}} ball",
+    "questionNavLabel": "Savollar",
+    "timeRemaining": "Qolgan vaqt",
+    "untimed": "Vaqt cheklovi yoʻq",
+    "timeUp": "Vaqt tugadi. Javoblaringizni yuboring — natijani server hal qiladi.",
+    "previous": "Oldingi",
+    "next": "Keyingi",
+    "submit": "Testni yakunlash",
+    "submitting": "Yuborilmoqda…",
+    "saveState": {
+      "idle": "Hali javob yoʻq",
+      "saving": "Saqlanmoqda…",
+      "saved": "Saqlandi",
+      "retrying": "Aloqa yoʻq — qayta urinilmoqda",
+      "failed": "Saqlanmadi"
+    },
+    "retrySave": "Saqlashni qayta urinish",
+    "unsavedBlocked": "Ba'zi javoblar hali serverga yetib bormadi. Ular avtomatik qayta yuboriladi; saqlangach testni yakunlang.",
+    "chooseOne": "Bitta javobni tanlang.",
+    "chooseMany": "Barcha toʻgʻri javoblarni tanlang.",
+    "trueLabel": "Toʻgʻri",
+    "falseLabel": "Notoʻgʻri",
+    "textAnswerLabel": "Sizning javobingiz",
+    "charactersLeft": "Qolgan belgilar: {{count}}",
+    "closedTitle": "Bu urinish yopilgan",
+    "viewResult": "Natijani koʻrish",
+    "emptyPaper": "Bu urinishda savollar yoʻq."
+  },
   "teachers": {
     "followerCount": "{{count}} kuzatuvchi",
     "publishedContent": "Nashr etilgan kontent",

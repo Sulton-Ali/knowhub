@@ -40,6 +40,16 @@ export const routes: Routes = [
       import('./features/library/library-detail.component').then((m) => m.LibraryDetailComponent),
   },
   {
+    path: 'tests/:testId/attempt',
+    loadComponent: () =>
+      import('./features/attempts/attempt-start.component').then((m) => m.AttemptStartComponent),
+  },
+  {
+    path: 'attempts/:attemptId',
+    loadComponent: () =>
+      import('./features/attempts/take-attempt.component').then((m) => m.TakeAttemptComponent),
+  },
+  {
     path: 'teachers/:id',
     loadComponent: () =>
       import('./features/teachers/teacher-profile.component').then(
