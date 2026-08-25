@@ -244,6 +244,36 @@
     "viewResult": "Посмотреть результат",
     "emptyPaper": "В этой попытке нет вопросов."
   },
+  "attemptReview": {
+    "loading": "Загружаем ваш результат…",
+    "title": "Ваш результат",
+    "scoreLabel": "Результат",
+    "scoreValue": "{{score}}%",
+    "pointsLabel": "Баллы",
+    "pointsValue": "{{awarded}} из {{possible}}",
+    "passed": "Пройдено",
+    "failed": "Не пройдено",
+    "status": {
+      "submitted": "Отправлено",
+      "expired": "Время вышло"
+    },
+    "expiredNote": "Время вышло, поэтому попытка была проверена автоматически. Результат выше — ваш настоящий результат.",
+    "questionsTitle": "Разбор по вопросам",
+    "questionNumber": "Вопрос {{number}}",
+    "questionPoints": "Получено баллов: {{points}}",
+    "yourAnswer": "Ваш ответ",
+    "notAnswered": "Вы не ответили на этот вопрос.",
+    "outcome": {
+      "correct": "Верно",
+      "incorrect": "Неверно",
+      "unanswered": "Без ответа"
+    },
+    "correctAnswer": "Правильный ответ",
+    "explanation": "Пояснение",
+    "answersHidden": "Правильные ответы для этого теста не показываются. Ваш результат и результат по каждому вопросу показаны выше.",
+    "empty": "В этой попытке нет вопросов для разбора.",
+    "errorTitle": "Не удаётся показать этот результат"
+  },
   "teachers": {
     "followerCount": "{{count}} подписчиков",
     "publishedContent": "Опубликованный контент",

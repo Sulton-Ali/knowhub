@@ -45,6 +45,11 @@ export const routes: Routes = [
       import('./features/attempts/attempt-start.component').then((m) => m.AttemptStartComponent),
   },
   {
+    path: 'attempts/:attemptId/review',
+    loadComponent: () =>
+      import('./features/attempts/attempt-review.component').then((m) => m.AttemptReviewComponent),
+  },
+  {
     path: 'attempts/:attemptId',
     loadComponent: () =>
       import('./features/attempts/take-attempt.component').then((m) => m.TakeAttemptComponent),
