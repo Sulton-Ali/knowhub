@@ -80,6 +80,18 @@ import { AttemptsRepository } from './attempts.repository';
  * (`docs/04-DATA-MODEL.md` § 7); the `Processor` and `SchedulerService` that consume it
  * live in `AttemptsWorkerModule`, imported only from the worker entrypoint, since a
  * `@Processor` must not run inside the HTTP API process.
+ *
+ * Registering that queue and exporting `AttemptsSweepService` from THIS API-facing module,
+ * instead of isolating both in a worker-only module the way `LibraryLinkcheckModule` does,
+ * is a deliberate reviewed decision (T8-B) — a later cleanup pass should NOT "fix" it. An
+ * isolated sweep module would still need grading from here, and the export that would make
+ * it work is `AttemptsGradingService`, whose `gradeAttempt(attemptId, owner: 'unchecked',
+ * trigger)` takes an arbitrary attempt id together with an ownership bypass. What is
+ * exported instead is `AttemptsSweepService.sweepOnce()`, which takes NO arguments and can
+ * only ever touch the attempts `findDueAttemptIds` selects under the usual row locks — a
+ * strictly narrower surface. Duplicating grading's whole provider graph into a second
+ * module was the other option considered and was rejected: it would hand-maintain
+ * correctness-critical DI wiring in two files that can drift apart.
  */
 @Module({
   imports: [
