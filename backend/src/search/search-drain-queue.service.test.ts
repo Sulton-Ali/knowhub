@@ -82,11 +82,7 @@ describe('SearchDrainQueueService', () => {
 
     await service.enqueueDrainBestEffort();
 
-    expect(add).toHaveBeenCalledWith(
-      'drain',
-      {},
-      expect.objectContaining({ attempts: 3 }),
-    );
+    expect(add).toHaveBeenCalledWith('drain', {}, expect.objectContaining({ attempts: 3 }));
   });
 
   it('resolves instead of propagating when the best-effort enqueue throws', async () => {
