@@ -157,4 +157,64 @@ describe('BadgesService.awardBadgeManually', () => {
     expect(result.reason).toBe('first reason');
     expect(repository.awardBadgePoints).not.toHaveBeenCalled();
   });
+
+  /**
+   * Isolates the `result.inserted && badge.pointsReward > 0` app-level gate itself
+   * (reviewer MINOR-1). `point_events`'s `idempotent_award` constraint backstops a
+   * DOUBLE points award at the SQL layer, so an integration test can't tell the gate
+   * apart from the constraint — these two are unit tests against a mocked repository,
+   * pinning that `BadgesService` never even ATTEMPTS the write when `awardBadge`
+   * reports it did not insert.
+   */
+  describe('the awardBadgePoints app-level gate', () => {
+    it('does NOT call awardBadgePoints when awardBadge reports inserted: false', async () => {
+      vi.mocked(repository.findBadgeById).mockResolvedValue(badgeRow({ pointsReward: 30 }));
+      vi.mocked(repository.userExists).mockResolvedValue(true);
+      vi.mocked(repository.awardBadge).mockResolvedValue({
+        row: {
+          id: 'ub-1',
+          userId: 'user-1',
+          badgeId: 'badge-1',
+          awardedBy: 'teacher-1',
+          reason: 'already held',
+          awardedAt: new Date('2026-08-28T00:00:00Z'),
+        },
+        inserted: false,
+      });
+      vi.mocked(repository.listTranslationsForBadgeIds).mockResolvedValue([
+        translationRow('badge-1', 'en', "Teacher's Choice"),
+      ]);
+
+      await service.awardBadgeManually('badge-1', 'user-1', 'teacher-1', undefined, 'en');
+
+      expect(repository.awardBadgePoints).not.toHaveBeenCalled();
+    });
+
+    it('DOES call awardBadgePoints when awardBadge reports inserted: true and pointsReward > 0', async () => {
+      vi.mocked(repository.findBadgeById).mockResolvedValue(badgeRow({ pointsReward: 30 }));
+      vi.mocked(repository.userExists).mockResolvedValue(true);
+      vi.mocked(repository.awardBadge).mockResolvedValue({
+        row: {
+          id: 'ub-1',
+          userId: 'user-1',
+          badgeId: 'badge-1',
+          awardedBy: 'teacher-1',
+          reason: 'first award',
+          awardedAt: new Date('2026-08-28T00:00:00Z'),
+        },
+        inserted: true,
+      });
+      vi.mocked(repository.listTranslationsForBadgeIds).mockResolvedValue([
+        translationRow('badge-1', 'en', "Teacher's Choice"),
+      ]);
+
+      await service.awardBadgeManually('badge-1', 'user-1', 'teacher-1', undefined, 'en');
+
+      expect(repository.awardBadgePoints).toHaveBeenCalledWith(FAKE_TX, {
+        userId: 'user-1',
+        badgeId: 'badge-1',
+        points: 30,
+      });
+    });
+  });
 });
