@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { closeDbClient, createDbClient, type DbClient } from '../db/client';
 import { seedDatabase } from '../db/seed';
+import { certificates } from '../db/schema/certificates.schema';
 import { user_stats } from '../db/schema/scoring.schema';
 import {
   isContainerRuntimeAvailable,
@@ -434,6 +435,48 @@ describe('ScoringRebuildRepository (Testcontainers)', () => {
     expect(stats?.currentStreakDays).toBe(7);
     expect(stats?.longestStreakDays).toBe(14);
     expect(stats?.lastActiveDate).toBe('2026-01-15');
+  });
+
+  it('rebuildAll refreshes a SHRINKING user: revoking their only certificate zeroes an already-written row instead of leaving it stale', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+    const { db, dbClient, repo } = ready();
+
+    const teacher = await insertUser(dbClient, 'rebuild-shrink-teacher');
+    const student = await insertUser(dbClient, 'rebuild-shrink-student');
+    const template = await insertCertificateTemplate(dbClient, { ownerId: teacher });
+    const certId = await insertCertificate(dbClient, {
+      userId: student,
+      issuedBy: teacher,
+      templateId: template,
+    });
+
+    // First rebuild: the student has ONLY the certificate — no point_events, no
+    // test_attempts — so this pins that `certs` alone is enough to reach `target_users`.
+    await repo.rebuildAll();
+    expect(await readStats(db, student)).toMatchObject({
+      totalPoints: 0,
+      testsAttempted: 0,
+      testsPassed: 0,
+      certificatesCount: 1,
+    });
+
+    // Revoke the student's only certificate. Now NONE of `points`/`attempts`/`certs`
+    // produces a row for this user — the only thing that still knows about them is the
+    // `user_stats` row `rebuildAll` wrote a moment ago. Without the fourth `target_users`
+    // UNION arm (`SELECT user_id FROM user_stats`), this user drops out of the target set
+    // and `certificatesCount` stays stuck at the stale `1` forever.
+    await db.update(certificates).set({ revokedAt: new Date() }).where(eq(certificates.id, certId));
+
+    await repo.rebuildAll();
+    expect(await readStats(db, student)).toMatchObject({
+      totalPoints: 0,
+      testsAttempted: 0,
+      testsPassed: 0,
+      certificatesCount: 0,
+    });
   });
 
   it('rebuildAll never inserts a row for a user with zero activity across all three source tables', async (context) => {

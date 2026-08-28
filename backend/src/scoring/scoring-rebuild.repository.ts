@@ -18,9 +18,11 @@ import { DRIZZLE } from '../db/db.constants';
  *   award rule).
  * - A `test_attempts` row is graded when `status IN ('submitted', 'expired')` — an
  *   `attempts.sweep`-expired attempt counts identically to a student-submitted one
- *   (docs/04-DATA-MODEL.md § 7, `graded_has_score`). `passed` is never `true` on a row
- *   outside that set (the same constraint enforces it), so `tests_passed` only needs to
- *   filter on `passed = true`.
+ *   (docs/04-DATA-MODEL.md § 7, `graded_has_score`). That constraint is a ONE-WAY
+ *   implication (`passed = true` implies a graded status; it does not forbid a future
+ *   writer from setting `passed = true` on an ungraded row), so both `tests_attempted`
+ *   AND `tests_passed` filter on `status IN ('submitted', 'expired')` explicitly here —
+ *   they never rely on the constraint alone to keep them from diverging.
  * - `total_points` is a plain `SUM(point_events.points)` — no filtering. A future
  *   `penalty` row is a negative points value in the same ledger, not a special case.
  * - `certificates_count` excludes `revoked_at IS NOT NULL` rows.
@@ -34,14 +36,19 @@ export class ScoringRebuildRepository {
   constructor(@Inject(DRIZZLE) private readonly dbClient: DbClient) {}
 
   /**
-   * Recomputes every user who has AT LEAST ONE row in `point_events`, `test_attempts` or
-   * a non-revoked `certificates` row, and upserts `user_stats` for each of them in one
-   * statement. A user with no row in any of the three sources is left untouched — nothing
-   * for a rebuild to recompute for them, and no upsert to reset a leaderboard-only row
-   * that might exist for other reasons.
+   * Recomputes every user who has AT LEAST ONE row in `point_events`, `test_attempts`,
+   * a non-revoked `certificates` row, OR an existing `user_stats` row, and upserts
+   * `user_stats` for each of them in one statement. The fourth arm — `user_stats` itself
+   * — is what keeps a SHRINKING user from going stale: a user whose only source row
+   * disappears (e.g. their one certificate gets revoked) has nothing left in `points`,
+   * `attempts` or `certs`, but their existing `user_stats` row still pulls them into
+   * `target_users`, so the upsert refreshes them down to genuine zeros instead of leaving
+   * a row from before the row disappeared sitting there forever. A user with NO row
+   * anywhere — including no existing `user_stats` row — is still left untouched: nothing
+   * for a rebuild to recompute for them, and no upsert to create a row from nothing.
    */
   async rebuildAll(): Promise<{ usersUpdated: number }> {
-    const result = await this.dbClient.db.execute<{ user_id: string }>(sql`
+    const result = await this.dbClient.db.execute(sql`
       WITH points AS (
         SELECT user_id, COALESCE(SUM(points), 0)::int AS total_points
         FROM point_events
@@ -52,7 +59,9 @@ export class ScoringRebuildRepository {
           user_id,
           COUNT(DISTINCT test_id) FILTER (WHERE status IN ('submitted', 'expired'))::int
             AS tests_attempted,
-          COUNT(DISTINCT test_id) FILTER (WHERE passed = true)::int AS tests_passed
+          COUNT(DISTINCT test_id)
+            FILTER (WHERE status IN ('submitted', 'expired') AND passed = true)::int
+            AS tests_passed
         FROM test_attempts
         GROUP BY user_id
       ),
@@ -68,6 +77,8 @@ export class ScoringRebuildRepository {
         SELECT user_id FROM attempts
         UNION
         SELECT user_id FROM certs
+        UNION
+        SELECT user_id FROM user_stats
       )
       INSERT INTO user_stats (
         user_id, total_points, tests_attempted, tests_passed, certificates_count, updated_at
@@ -83,15 +94,15 @@ export class ScoringRebuildRepository {
       LEFT JOIN points p ON p.user_id = tu.user_id
       LEFT JOIN attempts a ON a.user_id = tu.user_id
       LEFT JOIN certs c ON c.user_id = tu.user_id
+      ORDER BY tu.user_id
       ON CONFLICT (user_id) DO UPDATE SET
         total_points = EXCLUDED.total_points,
         tests_attempted = EXCLUDED.tests_attempted,
         tests_passed = EXCLUDED.tests_passed,
         certificates_count = EXCLUDED.certificates_count,
         updated_at = EXCLUDED.updated_at
-      RETURNING user_id
     `);
-    return { usersUpdated: result.rows.length };
+    return { usersUpdated: result.rowCount ?? 0 };
   }
 
   /**
@@ -111,7 +122,9 @@ export class ScoringRebuildRepository {
         SELECT
           COUNT(DISTINCT test_id) FILTER (WHERE status IN ('submitted', 'expired'))::int
             AS tests_attempted,
-          COUNT(DISTINCT test_id) FILTER (WHERE passed = true)::int AS tests_passed
+          COUNT(DISTINCT test_id)
+            FILTER (WHERE status IN ('submitted', 'expired') AND passed = true)::int
+            AS tests_passed
         FROM test_attempts
         WHERE user_id = ${userId}::text
       ),
