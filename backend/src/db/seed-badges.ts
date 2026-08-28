@@ -44,7 +44,7 @@ const BADGE_SEED: SeedBadgeSpec[] = [
     rule: { type: 'tests_passed', count: 5 },
     pointsReward: 25,
     translations: [
-      { locale: 'uz', name: 'Besh test', description: "5 ta testni muvaffaqiyatli topshirdingiz" },
+      { locale: 'uz', name: 'Besh test', description: '5 ta testni muvaffaqiyatli topshirdingiz' },
       { locale: 'ru', name: 'Пять тестов', description: 'Вы успешно сдали 5 тестов' },
       { locale: 'en', name: 'Five Down', description: 'You passed 5 tests' },
     ],
@@ -58,7 +58,7 @@ const BADGE_SEED: SeedBadgeSpec[] = [
       {
         locale: 'uz',
         name: 'Yigirma besh test',
-        description: "25 ta testni muvaffaqiyatli topshirdingiz",
+        description: '25 ta testni muvaffaqiyatli topshirdingiz',
       },
       { locale: 'ru', name: 'Двадцать пять тестов', description: 'Вы успешно сдали 25 тестов' },
       { locale: 'en', name: 'Quarter Century', description: 'You passed 25 tests' },
@@ -92,7 +92,11 @@ const BADGE_SEED: SeedBadgeSpec[] = [
     rule: { type: 'perfect_score' },
     pointsReward: 20,
     translations: [
-      { locale: 'uz', name: 'Mukammal natija', description: "Testni 100% natija bilan topshirdingiz" },
+      {
+        locale: 'uz',
+        name: 'Mukammal natija',
+        description: 'Testni 100% natija bilan topshirdingiz',
+      },
       { locale: 'ru', name: 'Идеальный результат', description: 'Вы сдали тест на 100%' },
       { locale: 'en', name: 'Perfect Score', description: 'You scored 100% on a test' },
     ],

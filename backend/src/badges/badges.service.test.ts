@@ -27,7 +27,11 @@ function badgeRow(overrides: Partial<BadgeRow>): BadgeRow {
   };
 }
 
-function translationRow(badgeId: string, locale: 'uz' | 'ru' | 'en', name: string): BadgeTranslationRow {
+function translationRow(
+  badgeId: string,
+  locale: 'uz' | 'ru' | 'en',
+  name: string,
+): BadgeTranslationRow {
   return { badgeId, locale, name, description: `${name} description` };
 }
 

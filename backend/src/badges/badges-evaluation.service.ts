@@ -48,9 +48,7 @@ export class BadgesEvaluationService {
       case 'perfect_score':
         return metrics.perfectScore();
       case 'tests_passed_in_category':
-        return metrics
-          .passedTestsInCategory(rule.categoryId)
-          .then((count) => count >= rule.count);
+        return metrics.passedTestsInCategory(rule.categoryId).then((count) => count >= rule.count);
       default:
         rule satisfies never;
         throw new Error(`evaluateCondition: unhandled rule type ${JSON.stringify(rule)}`);

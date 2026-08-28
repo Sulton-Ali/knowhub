@@ -187,9 +187,7 @@ describe('BadgesEvaluationService.evaluateBadgesForUser (Testcontainers)', () =>
     }
     // A retake of the FIRST test — same test_id, a second passing attempt. Must not
     // advance the distinct count to 5.
-    const firstTestId = (
-      await client.db.select({ id: tests.id }).from(tests).limit(1)
-    )[0]?.id;
+    const firstTestId = (await client.db.select({ id: tests.id }).from(tests).limit(1))[0]?.id;
     if (firstTestId !== undefined) {
       await insertAttempt({
         userId,
@@ -262,7 +260,7 @@ describe('BadgesEvaluationService.evaluateBadgesForUser (Testcontainers)', () =>
     expect(now.some((b) => b.slug === slug)).toBe(true);
   });
 
-  it('tests_passed_in_category: only counts passed tests in the rule\'s own category', async (context) => {
+  it("tests_passed_in_category: only counts passed tests in the rule's own category", async (context) => {
     if (!dockerAvailable || !client) {
       context.skip();
       return;

@@ -236,10 +236,7 @@ export class BadgesRepository {
     if (params.after !== undefined) {
       const cursorFilter = or(
         lt(user_badges.awardedAt, params.after.awardedAt),
-        and(
-          eq(user_badges.awardedAt, params.after.awardedAt),
-          lt(user_badges.id, params.after.id),
-        ),
+        and(eq(user_badges.awardedAt, params.after.awardedAt), lt(user_badges.id, params.after.id)),
       );
       if (cursorFilter !== undefined) {
         whereParts.push(cursorFilter);
