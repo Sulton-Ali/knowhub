@@ -132,6 +132,11 @@ only. Clients translate `code` through their own i18n files and must never displ
 `message` to a user (`03-ARCHITECTURE.md` § i18n). `details` is optional and
 machine-readable.
 
+A body field that references another resource by id (e.g. `userId`, `templateId` on
+`POST /certificates`) which does not exist reports the same `400 VALIDATION_FAILED`
+envelope, with `{ path: '<field>', code: 'NOT_FOUND' }` in `details.fields` — a `NOT_FOUND`
+sub-code inside a `VALIDATION_FAILED` field entry, not a bare `404` on the endpoint.
+
 Transport-agnostic domain helpers throw plain `Error` objects that carry a catalogue
 `code` (duck-typed — no Nest imports in domain modules). `ApiExceptionFilter` maps those
 codes to the HTTP status in the table below and fills the response envelope from the
