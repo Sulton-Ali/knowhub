@@ -1362,6 +1362,29 @@ CREATE TABLE user_badges (
 );
 ```
 
+**Badge rule types** (owner ruling, 2026-08-28). `badges.rule` is validated by a Zod
+discriminated union at READ time, not by a database constraint — a `kind='automatic'`
+badge with `rule IS NULL` (insertable; nothing forbids it) or an unrecognised `type` is
+SKIPPED by the evaluator, logged, and never crashes it. Four MVP shapes:
+
+```json
+{"type":"tests_passed","count":5}
+{"type":"total_points","points":1000}
+{"type":"perfect_score"}
+{"type":"tests_passed_in_category","categoryId":"…","count":5}
+```
+
+"Tests passed" counts DISTINCT `test_attempts.test_id` with at least one `passed = true`
+row for the user — a retake of an already-passed test does not advance the count.
+"Perfect score" is any attempt with `score_percent = 100`. All four read `point_events`
+and `test_attempts` directly, never the `user_stats` cache, which may lag behind them.
+
+Manual award (`POST /badges/{id}/award`, `05-API.md`) is allowed only for `kind =
+'manual'` badges — awarding a `kind = 'automatic'` badge by hand is `400
+BADGE_NOT_MANUAL`, not a silent bypass of the rule that gates it. Automatic evaluation
+runs once grading has finished writing an attempt's result (`point_events`/`test_attempts`
+committed), never inline with an attempt still `in_progress`.
+
 ```sql
 CREATE TABLE certificate_templates (
   id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),

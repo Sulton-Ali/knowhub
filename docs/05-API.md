@@ -162,6 +162,7 @@ Validation failures list every offending field at once, not just the first:
 | 400  | `VALIDATION_FAILED`         | Body/query failed the Zod schema                                                                                                                                                                                                                                                  |
 | 400  | `INVALID_RICH_TEXT`         | ProseMirror JSON contains a disallowed node/mark (ADR-005)                                                                                                                                                                                                                        |
 | 400  | `INVALID_VIDEO_URL`         | Not a recognised YouTube/Vimeo URL                                                                                                                                                                                                                                                |
+| 400  | `BADGE_NOT_MANUAL`          | `POST /badges/{id}/award` targeted a `kind='automatic'` badge — only `kind='manual'` badges can be awarded by hand                                                                                                                                                               |
 | 401  | `UNAUTHENTICATED`           | Missing or expired session                                                                                                                                                                                                                                                        |
 | 403  | `EMAIL_NOT_VERIFIED`        | Verified email required for this action                                                                                                                                                                                                                                           |
 | 403  | `NOT_OWNER`                 | Authenticated, right role, wrong owner — not attempts, which are `404 NOT_FOUND` instead, see the carve-out under § Authorization                                                                                                                                                 |
@@ -792,10 +793,21 @@ client-supplied one (`AGENTS.md` hard rule 4).
 | `GET`          | `/me/points`                            | auth — the `point_events` ledger, paginated                                    |
 | `GET`          | `/me/attempts`                          | auth — attempt history                                                         |
 | `GET`          | `/me/badges`                            | auth                                                                           |
+| `POST`         | `/badges/{id}/award`                    | teacher — manual award only, `kind='manual'` badges, body `{ userId, reason? }` |
 | `GET`          | `/me/certificates`                      | auth                                                                           |
 | `GET`          | `/me/bookmarks`                         | auth                                                                           |
 | `PUT`/`DELETE` | `/me/bookmarks/{targetType}/{targetId}` | auth                                                                           |
 | `GET`          | `/leaderboard`                          | public — `scope=global\|category\|teacher`, `period=all_time\|monthly\|weekly` |
+
+**`POST /badges/{id}/award`** — manual award by a teacher (owner ruling, 2026-08-28).
+Allowed only for `kind='manual'` badges; targeting a `kind='automatic'` badge is `400
+BADGE_NOT_MANUAL` — a teacher cannot hand-award a badge whose whole point is the rule
+that gates it. Idempotent: `user_badges (user_id, badge_id)` is `UNIQUE`, so a second
+award of the same badge to the same user is a no-op that returns the existing row
+rather than `409`. `points_reward > 0` inserts one `point_events` row
+(`source_type='badge'`), guarded by the same `idempotent_award` constraint that protects
+automatic awards — see `04-DATA-MODEL.md` § 8 for the rule shapes and the automatic
+evaluator this endpoint deliberately bypasses.
 
 ### Certificates
 
