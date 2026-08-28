@@ -5,14 +5,12 @@ import {
   attemptStartResponseSchema,
   attemptSubmitResponseSchema,
   putAnswerRequestSchema,
-  testAnalyticsResponseSchema,
 } from '../src/index.js';
 
 const attemptId = '01927e1a-0000-7000-8000-000000000010';
 const testId = '01927e1a-0000-7000-8000-000000000011';
 const attemptQuestionId = '01927e1a-0000-7000-8000-000000000012';
 const optionId = '01927e1a-0000-7000-8000-000000000013';
-const questionId = '01927e1a-0000-7000-8000-000000000014';
 
 const startPayload = {
   attemptId,
@@ -227,20 +225,6 @@ describe('attemptSubmitResponseSchema', () => {
           pointsAwarded: 0,
         },
       ],
-    });
-    expect(parsed.success).toBe(true);
-  });
-});
-
-describe('testAnalyticsResponseSchema', () => {
-  it('parses per-question difficulty analytics', () => {
-    const parsed = testAnalyticsResponseSchema.safeParse({
-      attemptsTotal: 100,
-      attemptsSubmitted: 90,
-      attemptsExpired: 10,
-      passRatePercent: 72.5,
-      averageScorePercent: 68.3,
-      questions: [{ questionId, timesAnswered: 90, timesCorrect: 60, correctRatePercent: 66.67 }],
     });
     expect(parsed.success).toBe(true);
   });

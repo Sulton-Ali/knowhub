@@ -146,27 +146,6 @@ export const attemptSubmitResponseSchema = z.object({
 });
 export type AttemptSubmitResponse = z.infer<typeof attemptSubmitResponseSchema>;
 
-// ——— Analytics ———
-
-export const testAnalyticsQuestionSchema = z.object({
-  questionId: z.uuid(),
-  timesAnswered: z.number().int().nonnegative(),
-  timesCorrect: z.number().int().nonnegative(),
-  correctRatePercent: z.number().min(0).max(100),
-});
-export type TestAnalyticsQuestion = z.infer<typeof testAnalyticsQuestionSchema>;
-
-/** `GET /tests/{id}/analytics` — attempts, pass rate, per-question difficulty. */
-export const testAnalyticsResponseSchema = z.object({
-  attemptsTotal: z.number().int().nonnegative(),
-  attemptsSubmitted: z.number().int().nonnegative(),
-  attemptsExpired: z.number().int().nonnegative(),
-  passRatePercent: z.number().min(0).max(100),
-  averageScorePercent: z.number().min(0).max(100),
-  questions: z.array(testAnalyticsQuestionSchema),
-});
-export type TestAnalyticsResponse = z.infer<typeof testAnalyticsResponseSchema>;
-
 // ——— Review ———
 
 /**

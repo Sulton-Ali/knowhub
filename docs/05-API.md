@@ -368,7 +368,101 @@ Report row codes: `MISSING_TYPE`, `INVALID_TYPE`, `MISSING_PROMPT`, `NO_CORRECT_
 { "imported": 47, "failed": 3, "errors": [{ "row": 12, "code": "NO_CORRECT_OPTION" }] }
 ```
 
-`GET /tests/{id}/analytics` is deferred to Phase 5 (requires attempt data).
+**`GET /tests/{testId}/analytics`** — aggregate results for a teacher's own test: pass
+rate, average score, and per-question difficulty, built from the attempts the test has
+collected. Auth: the owning teacher.
+
+It closes the last Phase 5 gap: a teacher who authored a test had no way to see how it
+actually performed until an aggregate view existed over its attempts. This is a read
+over `attempts` data but it lives in the authoring surface, not § Assessment — taking a
+test, because the caller is the teacher who owns the test, not a student taking it.
+
+**Authorization is the plain rule from § Authorization above, not the attempts
+carve-out.** `@Auth('teacher')` plus an ownership check on `tests.author_id` via the
+existing `assertTestOwner` helper. A test that does not exist returns `404 NOT_FOUND`. A
+test that exists but is owned by another teacher returns `403 NOT_OWNER` (§ Authorization,
+lines 58 and 167 of this doc). The existence-opaque `404` a wrong owner gets on an
+attempt is a carve-out scoped to attempts specifically (owner ruling, 2026-08-09) and does
+**not** extend to a test, which is teacher-owned content like any other. A non-owner
+teacher can therefore tell a test that exists from one that does not — by design, here;
+see the precedence table below.
+
+`200`:
+
+```json
+{
+  "testId": "0192…",
+  "attemptsGraded": 42,
+  "attemptsPassed": 30,
+  "passRatePercent": 71.43,
+  "averageScorePercent": 68.2,
+  "questions": [
+    {
+      "questionId": "0192…",
+      "prompt": "…",
+      "timesPresented": 42,
+      "timesAnswered": 40,
+      "timesCorrect": 25,
+      "correctRatePercent": 62.5
+    }
+  ]
+}
+```
+
+**Which attempts count — and why this is the sharp edge.** Only attempts with status
+`submitted` or `expired` enter ANY aggregate. `attempt_answers.is_correct` is **nullable**
+(`backend/src/db/schema/attempts.schema.ts:119`) and is written only at grading, so an
+`in_progress` attempt has NULL marks on every answer. Counting those rows makes every
+unfinished attempt read as a wall of wrong answers and understates every question's
+difficulty. `abandoned` attempts are excluded too — they have no score
+(`04-DATA-MODEL.md` § 7, `graded_has_score` does not constrain that status). The field is
+named `attemptsGraded`, not `attemptsTotal`, precisely so the denominator cannot be
+misread.
+
+**Rates are null, never zero, when their denominator is zero.** A test with no graded
+attempts returns `attemptsGraded: 0`, `attemptsPassed: 0`, `passRatePercent: null`,
+`averageScorePercent: null`, `questions: []`, with status `200` — a new test having no
+attempts is normal, not an error. `0` would read as "everyone failed", which is a
+different and false claim.
+
+**`correctRatePercent` is over `timesAnswered`, not `timesPresented`.** Dividing by
+presentations conflates difficulty with time pressure: a question late in a timed test
+would look hard merely because students ran out of time before reaching it. Both counts
+are reported so that signal stays visible as `timesPresented - timesAnswered`.
+`correctRatePercent` is `null` when `timesAnswered` is 0.
+
+**Questions presented but never answered still appear**, with `timesAnswered: 0` and
+`correctRatePercent: null` — same reasoning as `GET /attempts/{attemptId}/review` below,
+which surfaces unanswered questions through `attempt_questions LEFT JOIN attempt_answers`
+because grading writes no `attempt_answers` row for them. Omitting them would silently
+make the array shorter than the paper.
+
+**`prompt` is a SAMPLE, not canonical.** Attempts snapshot their questions
+(`04-DATA-MODEL.md` § 7), so two attempts can hold different wordings of the same
+`question_id` if a teacher edited the question between them. The prompt shown here is
+taken from the most recently started graded attempt that presented that question — it is
+a sample for identification, not the current live question text.
+
+**Ordering:** hardest first — `correctRatePercent` ascending, rows with a `null` rate
+last, `questionId` as a stable tiebreak. Not paginated: the array is bounded by the
+paper's length, not by attempt volume.
+
+Precedence, in order:
+
+| Test state                                 | Response                   |
+| ------------------------------------------ | -------------------------- |
+| test does not exist                        | `404 NOT_FOUND`            |
+| test exists, `author_id` is not the caller | `403 NOT_OWNER`            |
+| otherwise                                  | `200` with the shape above |
+
+This endpoint reads `attempt_answers.is_correct` — the STUDENT's own mark, not an answer
+key, and safe here because every row it reads belongs to an attempt already filtered to
+`submitted`/`expired` (AGENTS.md hard rule 3 protects the correct answer, not a student's
+own recorded result). It never reads `question_options.is_correct`,
+`short_answer_keys.*`, `question_translations.explanation`,
+`attempt_question_options.is_correct` or `attempt_question_answer_keys.answer_norm` /
+`.answer_text` — none of those are needed to aggregate pass rate and per-question
+difficulty over marks already assigned.
 
 ### Assessment — taking a test
 

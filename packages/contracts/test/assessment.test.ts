@@ -13,6 +13,7 @@ import {
   replaceTestPoolRequestSchema,
   submitTestRequestSchema,
   submitTestResponseSchema,
+  testAnalyticsResponseSchema,
   testAuthoringDetailResponseSchema,
   testsListResponseSchema,
 } from '../src/index.js';
@@ -342,5 +343,61 @@ describe('authoring response schemas', () => {
       status: 'in_review',
     });
     expect(submitted.success).toBe(true);
+  });
+});
+
+describe('testAnalyticsResponseSchema', () => {
+  it('parses per-question difficulty analytics with a graded population', () => {
+    const parsed = testAnalyticsResponseSchema.safeParse({
+      testId,
+      attemptsGraded: 42,
+      attemptsPassed: 30,
+      passRatePercent: 71.43,
+      averageScorePercent: 68.2,
+      questions: [
+        {
+          questionId,
+          prompt: 'Savol matni',
+          timesPresented: 42,
+          timesAnswered: 40,
+          timesCorrect: 25,
+          correctRatePercent: 62.5,
+        },
+      ],
+    });
+    expect(parsed.success).toBe(true);
+  });
+
+  it('accepts null rates for a test with no graded attempts — never 0', () => {
+    const parsed = testAnalyticsResponseSchema.safeParse({
+      testId,
+      attemptsGraded: 0,
+      attemptsPassed: 0,
+      passRatePercent: null,
+      averageScorePercent: null,
+      questions: [],
+    });
+    expect(parsed.success).toBe(true);
+  });
+
+  it('accepts a question presented but never answered', () => {
+    const parsed = testAnalyticsResponseSchema.safeParse({
+      testId,
+      attemptsGraded: 5,
+      attemptsPassed: 2,
+      passRatePercent: 40,
+      averageScorePercent: 55,
+      questions: [
+        {
+          questionId,
+          prompt: 'Savol matni',
+          timesPresented: 5,
+          timesAnswered: 0,
+          timesCorrect: 0,
+          correctRatePercent: null,
+        },
+      ],
+    });
+    expect(parsed.success).toBe(true);
   });
 });
