@@ -197,6 +197,21 @@ certificate PDF layout and template admin stay Phase 6). Review catch rate > 0 (
 template download). Correctness-critical defects = n/a (attempts/scoring not in scope yet;
 authoring only).
 
+**Phase 5 actuals (2026-08-28):** human-written production lines = 0 (AI-native; owner
+production input = architecture, decompose, approve and accept only). Escalations non-zero
+(analytics authorization, denominator, null-vs-zero rates and prompt-sampling all
+owner-delegated after the spec gap was raised; `guards.sh`
+`correctness_token_scoped_allowlist` widened by two analytics files with explicit owner
+approval — answer secrecy). Review catch rate > 0 and materially so: a MAJOR display
+rounding that could contradict `passed`; an answers-hidden banner that read a partial
+reveal as total; a mutation table reported 16/16 killed whose `.every`→`.some` quantifier
+had in fact SURVIVED; a status-filter mutation that survived because no test covered
+`expired`; and a reviewer-relayed premise about BullMQ retention that turned out to be
+wrong when the implementer checked it against `search.drain`. Correctness-critical defects
+reaching `main` = 0. Two reviewers on different models were used for the attempt lifecycle,
+answer-secrecy and analytics branches; one reviewer for queue wiring and UI, per the owner's
+2026-08-25 ruling that the two-reviewer gate is for correctness-critical work only.
+
 ## Known failure modes
 
 Written down because they _will_ happen, and recognising them fast is most of the skill:
