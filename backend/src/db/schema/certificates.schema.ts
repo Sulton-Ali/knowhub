@@ -1,9 +1,35 @@
-import { boolean, jsonb, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import {
+  boolean,
+  customType,
+  integer,
+  jsonb,
+  numeric,
+  pgTable,
+  text,
+  timestamp,
+  unique,
+  uuid,
+} from 'drizzle-orm/pg-core';
 
 import { auth_user } from './auth.schema';
+import { test_attempts } from './attempts.schema';
+import { tests } from './assessment.schema';
 import { media_assets } from './media.schema';
 
-/** See docs/04-DATA-MODEL.md § 8 — certificate_templates (certificates table is a later phase). */
+/**
+ * `citext` (case-insensitive text) — the `citext` extension is enabled by
+ * `infra/postgres/init.sql`, ahead of any Drizzle migration (see docs/04-DATA-MODEL.md §
+ * Required extensions). Drizzle's pg-core has no built-in `citext` column, so this wraps
+ * it with `customType` the way the Drizzle docs recommend for a Postgres type they don't
+ * ship. Used only by `certificates.code`.
+ */
+const citext = customType<{ data: string }>({
+  dataType() {
+    return 'citext';
+  },
+});
+
+/** See docs/04-DATA-MODEL.md § 8 — certificate_templates. */
 export const certificate_templates = pgTable('certificate_templates', {
   id: uuid('id').primaryKey().defaultRandom(),
   ownerId: text('owner_id').references(() => auth_user.id, { onDelete: 'set null' }),
@@ -13,3 +39,41 @@ export const certificate_templates = pgTable('certificate_templates', {
   isSystem: boolean('is_system').notNull().default(false),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 });
+
+/**
+ * The `*_snapshot` columns (`holderName`, `titleSnapshot`, `issuerName`) are intentional
+ * denormalisation, not sloppiness: a certificate must render exactly what it said on the
+ * day it was issued, even if the holder is later renamed or the teacher deletes their
+ * account. Do not normalise them into joins.
+ */
+export const certificates = pgTable(
+  'certificates',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    code: citext('code').notNull().unique(), // 12-char Crockford base-32
+    userId: text('user_id')
+      .notNull()
+      .references(() => auth_user.id, { onDelete: 'restrict' }),
+    testId: uuid('test_id').references(() => tests.id, { onDelete: 'set null' }),
+    attemptId: uuid('attempt_id').references(() => test_attempts.id, { onDelete: 'set null' }),
+    issuedBy: text('issued_by')
+      .notNull()
+      .references(() => auth_user.id, { onDelete: 'restrict' }),
+    templateId: uuid('template_id')
+      .notNull()
+      .references(() => certificate_templates.id, { onDelete: 'restrict' }),
+
+    holderName: text('holder_name').notNull(), // snapshot: a later rename must not alter the PDF
+    titleSnapshot: text('title_snapshot').notNull(),
+    issuerName: text('issuer_name').notNull(),
+    scorePercent: numeric('score_percent', { precision: 5, scale: 2 }),
+
+    pdfMediaId: uuid('pdf_media_id').references(() => media_assets.id, { onDelete: 'set null' }),
+    issuedAt: timestamp('issued_at', { withTimezone: true }).defaultNow().notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }),
+    revokedAt: timestamp('revoked_at', { withTimezone: true }),
+    revocationReason: text('revocation_reason'),
+    verificationCount: integer('verification_count').notNull().default(0),
+  },
+  (table) => [unique().on(table.userId, table.testId, table.attemptId)],
+);

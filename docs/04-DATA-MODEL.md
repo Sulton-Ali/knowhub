@@ -1308,9 +1308,25 @@ CREATE TABLE leaderboard_entries (   -- materialised by a scheduled job
   rank       int NOT NULL,
   points     int NOT NULL,
   computed_at timestamptz NOT NULL DEFAULT now(),
-  PRIMARY KEY (scope, scope_id, period, user_id)
+  CONSTRAINT leaderboard_entry_unique
+    UNIQUE NULLS NOT DISTINCT (scope, scope_id, period, user_id)
 );
 ```
+
+**Leaderboard keying** (owner ruling, 2026-08-28): a primary key on
+`(scope, scope_id, period, user_id)` is impossible — PostgreSQL forces every PRIMARY KEY
+column NOT NULL, and `scope_id` is NULL for the global scope by design. The table has no
+primary key instead; `leaderboard_entry_unique` is `UNIQUE NULLS NOT DISTINCT`
+(PostgreSQL 15+), the same pattern `point_events.idempotent_award` already uses, so two
+rows for the same `(scope, NULL scope_id, period, user_id)` still collide instead of
+silently duplicating. `scope_id IS NULL` means global.
+
+**`/leaderboard` cursor identity** (review finding, 2026-08-28): removing the primary key
+leaves cursor pagination (`05-API.md` § Pagination, "the sort key plus the row id")
+without an obvious row id. `rank` alone is not a total order — a job using `RANK()` can
+produce ties — so the stable cursor / upsert identity for this table is `(rank, user_id)`
+within a `(scope, scope_id, period)` partition; `user_id` is unique inside that partition
+via `leaderboard_entry_unique`.
 
 `user_stats` and `leaderboard_entries` are **caches**. Both are fully recomputable from
 `point_events` and `test_attempts`; a `scoring.rebuild` job does exactly that and is the

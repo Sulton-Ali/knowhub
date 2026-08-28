@@ -10,3 +10,4 @@ export * from './certificates.schema';
 export * from './assessment.schema';
 export * from './attempts.schema';
 export * from './scoring.schema';
+export * from './badges.schema';
