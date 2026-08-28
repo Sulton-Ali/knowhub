@@ -19,6 +19,7 @@ export const ERROR_CODE_HTTP_STATUS: Record<ErrorCodeType, number> = {
   [ErrorCode.VALIDATION_FAILED]: HttpStatus.BAD_REQUEST,
   [ErrorCode.INVALID_RICH_TEXT]: HttpStatus.BAD_REQUEST,
   [ErrorCode.INVALID_VIDEO_URL]: HttpStatus.BAD_REQUEST,
+  [ErrorCode.BADGE_NOT_MANUAL]: HttpStatus.BAD_REQUEST,
   [ErrorCode.UNAUTHENTICATED]: HttpStatus.UNAUTHORIZED,
   [ErrorCode.EMAIL_NOT_VERIFIED]: HttpStatus.FORBIDDEN,
   [ErrorCode.NOT_OWNER]: HttpStatus.FORBIDDEN,

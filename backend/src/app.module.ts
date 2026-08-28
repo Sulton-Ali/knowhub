@@ -16,6 +16,7 @@ import { TaxonomyModule } from './taxonomy/taxonomy.module';
 import { SearchModule } from './search/search.module';
 import { AssessmentModule } from './assessment/assessment.module';
 import { AttemptsModule } from './attempts/attempts.module';
+import { BadgesModule } from './badges/badges.module';
 
 @Module({
   imports: [
@@ -35,6 +36,7 @@ import { AttemptsModule } from './attempts/attempts.module';
     SearchModule,
     AssessmentModule,
     AttemptsModule,
+    BadgesModule,
   ],
 })
 export class AppModule {}
