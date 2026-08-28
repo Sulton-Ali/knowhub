@@ -163,6 +163,7 @@ Validation failures list every offending field at once, not just the first:
 | 400  | `INVALID_RICH_TEXT`         | ProseMirror JSON contains a disallowed node/mark (ADR-005)                                                                                                                                                                                                                        |
 | 400  | `INVALID_VIDEO_URL`         | Not a recognised YouTube/Vimeo URL                                                                                                                                                                                                                                                |
 | 400  | `BADGE_NOT_MANUAL`          | `POST /badges/{id}/award` targeted a `kind='automatic'` badge — only `kind='manual'` badges can be awarded by hand                                                                                                                                                                |
+| 400  | `BADGE_INACTIVE`            | `POST /badges/{id}/award` targeted a badge with `is_active = false` — an inactive badge cannot be awarded by hand, same as automatic evaluation already skipping it (owner ruling, 2026-08-29)                                                                                   |
 | 401  | `UNAUTHENTICATED`           | Missing or expired session                                                                                                                                                                                                                                                        |
 | 403  | `EMAIL_NOT_VERIFIED`        | Verified email required for this action                                                                                                                                                                                                                                           |
 | 403  | `NOT_OWNER`                 | Authenticated, right role, wrong owner — not attempts, which are `404 NOT_FOUND` instead, see the carve-out under § Authorization                                                                                                                                                 |
@@ -802,7 +803,11 @@ client-supplied one (`AGENTS.md` hard rule 4).
 **`POST /badges/{id}/award`** — manual award by a teacher (owner ruling, 2026-08-28).
 Allowed only for `kind='manual'` badges; targeting a `kind='automatic'` badge is `400
 BADGE_NOT_MANUAL` — a teacher cannot hand-award a badge whose whole point is the rule
-that gates it. Idempotent: `user_badges (user_id, badge_id)` is `UNIQUE`, so a second
+that gates it. Allowed only for an active badge; targeting a badge with `is_active =
+false` is `400 BADGE_INACTIVE` (owner ruling, 2026-08-29) — automatic evaluation already
+skips inactive badges (`listActiveAutomaticBadges`), and manual award blocks the same
+state rather than letting a teacher hand out a badge the catalogue has retired.
+Idempotent: `user_badges (user_id, badge_id)` is `UNIQUE`, so a second
 award of the same badge to the same user is a no-op that returns the existing row
 rather than `409`. `points_reward > 0` inserts one `point_events` row
 (`source_type='badge'`), guarded by the same `idempotent_award` constraint that protects
