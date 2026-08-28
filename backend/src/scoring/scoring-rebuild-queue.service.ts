@@ -2,7 +2,12 @@ import { InjectQueue } from '@nestjs/bullmq';
 import { Injectable } from '@nestjs/common';
 import type { Queue } from 'bullmq';
 
-import { SCORING_REBUILD_JOB_NAME, SCORING_REBUILD_QUEUE } from './scoring-rebuild.constants';
+import {
+  SCORING_REBUILD_CRON_PATTERN,
+  SCORING_REBUILD_JOB_NAME,
+  SCORING_REBUILD_QUEUE,
+  SCORING_REBUILD_SCHEDULE_JOB_ID,
+} from './scoring-rebuild.constants';
 import {
   scoringRebuildJobPayloadSchema,
   type ScoringRebuildJobPayload,
@@ -16,6 +21,17 @@ import {
  * `AttemptsSweepQueueService` uses for its OWN self-ticking scheduler. Grading (this
  * module never touches it) is the eventual caller of `enqueueUserRebuild` — see this
  * file's own module header for why that call site is a later task, not this one.
+ *
+ * Retries: both `enqueue*` methods below add `attempts: 3` with exponential backoff,
+ * matching `SearchDrainQueueService`'s shape rather than `media.process`'s/email's
+ * `attempts: 5`. The job is idempotent (a repeated `rebuildAll`/`rebuildForUser` just
+ * recomputes the same set-based SQL again), so retrying is unconditionally safe — the
+ * question is only how many attempts before giving up, not whether to give up. Like
+ * `search.drain`, `scoring.rebuild` now has a scheduled backstop (`ensureScheduledFullRebuild`
+ * below), so a permanently-lost job still self-heals at the next nightly run; `media.process`
+ * and email have no such backstop and would genuinely lose a one-off user-facing action (an
+ * uploaded image never gets its derivatives, an email never gets resent), which is why they
+ * spend 2 extra attempts. `scoring.rebuild` does not need to.
  */
 @Injectable()
 export class ScoringRebuildQueueService {
@@ -30,6 +46,8 @@ export class ScoringRebuildQueueService {
     await this.rebuildQueue.add(SCORING_REBUILD_JOB_NAME, data, {
       removeOnComplete: 100,
       removeOnFail: 500,
+      attempts: 3,
+      backoff: { type: 'exponential', delay: 1000 },
     });
   }
 
@@ -39,6 +57,27 @@ export class ScoringRebuildQueueService {
     await this.rebuildQueue.add(SCORING_REBUILD_JOB_NAME, data, {
       removeOnComplete: 100,
       removeOnFail: 500,
+      attempts: 3,
+      backoff: { type: 'exponential', delay: 1000 },
     });
+  }
+
+  /** Registers the nightly full-rebuild scheduler (see `SCORING_REBUILD_CRON_PATTERN`'s own
+   * doc comment for the timing choice) — the self-healing backstop the retry comment above
+   * relies on. */
+  async ensureScheduledFullRebuild(): Promise<void> {
+    const data = scoringRebuildJobPayloadSchema.parse({});
+    await this.rebuildQueue.upsertJobScheduler(
+      SCORING_REBUILD_SCHEDULE_JOB_ID,
+      { pattern: SCORING_REBUILD_CRON_PATTERN },
+      {
+        name: SCORING_REBUILD_JOB_NAME,
+        data,
+        opts: {
+          removeOnComplete: 100,
+          removeOnFail: 500,
+        },
+      },
+    );
   }
 }

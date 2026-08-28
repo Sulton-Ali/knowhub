@@ -95,6 +95,15 @@ export class ScoringRebuildRepository {
       LEFT JOIN attempts a ON a.user_id = tu.user_id
       LEFT JOIN certs c ON c.user_id = tu.user_id
       ORDER BY tu.user_id
+      -- No updated_at staleness guard (e.g. 'WHERE user_stats.updated_at < EXCLUDED.updated_at')
+      -- on purpose (owner ruling, 2026-08-29). This full rebuild snapshots all three source
+      -- tables at slightly different instants, and a concurrent per-user rebuildForUser call
+      -- can land in between and get clobbered by this statement's older snapshot — a small
+      -- lost-update window. A guard would close that window, but it would ALSO stop this very
+      -- statement from correcting a row that is wrong-but-newer for any other reason, and the
+      -- nightly full rebuild (ScoringRebuildSchedulerService) already repairs the lost-update
+      -- window itself within 24h. Accepting the small window keeps the rebuild simple and
+      -- self-healing instead of half-guarded.
       ON CONFLICT (user_id) DO UPDATE SET
         total_points = EXCLUDED.total_points,
         tests_attempted = EXCLUDED.tests_attempted,

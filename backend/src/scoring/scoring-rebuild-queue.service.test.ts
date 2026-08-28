@@ -27,7 +27,7 @@ async function createService(queue: unknown): Promise<ScoringRebuildQueueService
 }
 
 describe('ScoringRebuildQueueService', () => {
-  it('enqueues a full rebuild with an empty payload', async () => {
+  it('enqueues a full rebuild with an empty payload, retrying up to 3 times with exponential backoff', async () => {
     const add = vi.fn(async () => undefined);
     const service = await createService({ add });
 
@@ -36,11 +36,16 @@ describe('ScoringRebuildQueueService', () => {
     expect(add).toHaveBeenCalledWith(
       'rebuild',
       {},
-      expect.objectContaining({ removeOnComplete: 100, removeOnFail: 500 }),
+      expect.objectContaining({
+        removeOnComplete: 100,
+        removeOnFail: 500,
+        attempts: 3,
+        backoff: { type: 'exponential', delay: 1000 },
+      }),
     );
   });
 
-  it('enqueues a per-user rebuild with the userId payload', async () => {
+  it('enqueues a per-user rebuild with the userId payload, retrying up to 3 times with exponential backoff', async () => {
     const add = vi.fn(async () => undefined);
     const service = await createService({ add });
 
@@ -49,7 +54,31 @@ describe('ScoringRebuildQueueService', () => {
     expect(add).toHaveBeenCalledWith(
       'rebuild',
       { userId: 'student-1' },
-      expect.objectContaining({ removeOnComplete: 100, removeOnFail: 500 }),
+      expect.objectContaining({
+        removeOnComplete: 100,
+        removeOnFail: 500,
+        attempts: 3,
+        backoff: { type: 'exponential', delay: 1000 },
+      }),
+    );
+  });
+
+  it('registers the nightly full-rebuild scheduler at 03:00 UTC daily under a stable job id', async () => {
+    const upsertJobScheduler = vi.fn(async () => undefined);
+    const service = await createService({ upsertJobScheduler });
+
+    await service.ensureScheduledFullRebuild();
+
+    expect(upsertJobScheduler).toHaveBeenCalledWith(
+      // Literal token: `SCORING_REBUILD_SCHEDULE_JOB_ID` is the thing under test, same
+      // reasoning as the queue/job name literals in this file's own header.
+      'scoring-rebuild-nightly',
+      { pattern: '0 3 * * *' },
+      expect.objectContaining({
+        name: 'rebuild',
+        data: {},
+        opts: expect.objectContaining({ removeOnComplete: 100, removeOnFail: 500 }),
+      }),
     );
   });
 });
