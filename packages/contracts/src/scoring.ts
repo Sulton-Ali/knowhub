@@ -1,0 +1,174 @@
+import { z } from 'zod';
+
+import { cursorPaginationMetaSchema } from './cursor-pagination.js';
+import { localeCodeSchema } from './locale.js';
+
+/**
+ * Scoring and gamification read shapes (docs/05-API.md § Scoring and gamification;
+ * docs/04-DATA-MODEL.md § 8 — Scoring, badges, certificates).
+ *
+ * `user_stats` and `leaderboard_entries` are recomputable caches, not sources of truth
+ * (`AGENTS.md` hard rule 7; `04-DATA-MODEL.md` § 8: "fully recomputable from
+ * `point_events` and `test_attempts`"). These schemas describe what the cache currently
+ * holds — freshness beyond the next `scoring.rebuild` run is a backend concern, not a
+ * contract one.
+ */
+
+// ——— GET /me/stats ———
+
+/** `GET /me/stats` — the caller's own `user_stats` row, unwrapped (single resource). */
+export const meStatsResponseSchema = z.object({
+  totalPoints: z.number().int().nonnegative(),
+  testsAttempted: z.number().int().nonnegative(),
+  testsPassed: z.number().int().nonnegative(),
+  certificatesCount: z.number().int().nonnegative(),
+  currentStreakDays: z.number().int().nonnegative(),
+  longestStreakDays: z.number().int().nonnegative(),
+  lastActiveDate: z.iso.date().nullable(),
+  updatedAt: z.iso.datetime(),
+});
+export type MeStatsResponse = z.infer<typeof meStatsResponseSchema>;
+
+// ——— GET /me/points ———
+
+export const POINT_SOURCES = [
+  'test_attempt',
+  'badge',
+  'path_completion',
+  'manual_grant',
+  'penalty',
+] as const;
+export const pointSourceSchema = z.enum(POINT_SOURCES);
+export type PointSource = z.infer<typeof pointSourceSchema>;
+
+/**
+ * One row of the caller's own `point_events` ledger. `points` is signed — a `penalty`
+ * award is a negative row, never a positive row subtracted elsewhere; the ledger is
+ * append-only (`AGENTS.md` hard rule 6).
+ */
+export const pointEventSchema = z.object({
+  id: z.uuid(),
+  sourceType: pointSourceSchema,
+  sourceId: z.uuid().nullable(),
+  points: z.number().int(),
+  reason: z.string().nullable(),
+  createdAt: z.iso.datetime(),
+});
+export type PointEvent = z.infer<typeof pointEventSchema>;
+
+/** `GET /me/points` query — cursor pagination only, never `page`/`offset`. */
+export const mePointsQuerySchema = z.object({
+  limit: z.coerce.number().int().optional(),
+  cursor: z.string().optional(),
+});
+export type MePointsQuery = z.infer<typeof mePointsQuerySchema>;
+
+export const mePointsResponseSchema = z.object({
+  data: z.array(pointEventSchema),
+  meta: cursorPaginationMetaSchema,
+});
+export type MePointsResponse = z.infer<typeof mePointsResponseSchema>;
+
+// ——— GET /me/badges ———
+
+export const BADGE_KINDS = ['automatic', 'manual'] as const;
+export const badgeKindSchema = z.enum(BADGE_KINDS);
+export type BadgeKind = z.infer<typeof badgeKindSchema>;
+
+/**
+ * One earned badge — `user_badges` joined to `badges` and the resolved
+ * `badge_translations` row. `name`/`description` are resolved to the requested locale,
+ * never a translation map, matching the public-read convention in `taxonomy.ts` and
+ * `content.ts`; `translationFallback` follows the `content.ts` precedent (`true` when the
+ * requested locale had no translation and another locale was served).
+ *
+ * `badges.rule` and `badges.is_active` describe the awarding *definition*, not the
+ * earned record, and are deliberately left out of this read-facing shape.
+ */
+export const userBadgeSchema = z.object({
+  id: z.uuid(),
+  slug: z.string(),
+  kind: badgeKindSchema,
+  iconMediaId: z.uuid().nullable(),
+  pointsReward: z.number().int().nonnegative(),
+  locale: localeCodeSchema,
+  translationFallback: z.boolean(),
+  name: z.string(),
+  description: z.string(),
+  awardedAt: z.iso.datetime(),
+  reason: z.string().nullable(),
+});
+export type UserBadge = z.infer<typeof userBadgeSchema>;
+
+export const meBadgesQuerySchema = z.object({
+  limit: z.coerce.number().int().optional(),
+  cursor: z.string().optional(),
+});
+export type MeBadgesQuery = z.infer<typeof meBadgesQuerySchema>;
+
+export const meBadgesResponseSchema = z.object({
+  data: z.array(userBadgeSchema),
+  meta: cursorPaginationMetaSchema,
+});
+export type MeBadgesResponse = z.infer<typeof meBadgesResponseSchema>;
+
+// ——— GET /leaderboard ———
+
+export const LEADERBOARD_SCOPES = ['global', 'category', 'teacher'] as const;
+export const leaderboardScopeSchema = z.enum(LEADERBOARD_SCOPES);
+export type LeaderboardScope = z.infer<typeof leaderboardScopeSchema>;
+
+export const LEADERBOARD_PERIODS = ['all_time', 'monthly', 'weekly'] as const;
+export const leaderboardPeriodSchema = z.enum(LEADERBOARD_PERIODS);
+export type LeaderboardPeriod = z.infer<typeof leaderboardPeriodSchema>;
+
+/**
+ * `GET /leaderboard` query (docs/05-API.md § Scoring and gamification). `scope=category`
+ * and `scope=teacher` require `scopeId` — the category or teacher the board is scoped
+ * to; `scope=global` never carries one. Modelled as a discriminated union so the
+ * requirement is structural, the same pattern `createContentRequestSchema` (`content.ts`)
+ * uses for `type: 'video'` requiring `videoUrl`.
+ */
+export const leaderboardQuerySchema = z.discriminatedUnion('scope', [
+  z.object({
+    scope: z.literal('global'),
+    period: leaderboardPeriodSchema,
+    limit: z.coerce.number().int().optional(),
+    cursor: z.string().optional(),
+  }),
+  z.object({
+    scope: z.literal('category'),
+    scopeId: z.uuid(),
+    period: leaderboardPeriodSchema,
+    limit: z.coerce.number().int().optional(),
+    cursor: z.string().optional(),
+  }),
+  z.object({
+    scope: z.literal('teacher'),
+    scopeId: z.uuid(),
+    period: leaderboardPeriodSchema,
+    limit: z.coerce.number().int().optional(),
+    cursor: z.string().optional(),
+  }),
+]);
+export type LeaderboardQuery = z.infer<typeof leaderboardQuerySchema>;
+
+/**
+ * One `leaderboard_entries` row for the requested scope/period — scope, `scopeId` and
+ * period are echoed by the query, not repeated per row. `userId` is the only identity
+ * `leaderboard_entries` itself carries; there is no documented join for a display name or
+ * avatar, so this schema does not invent one (see this task's final report).
+ */
+export const leaderboardEntrySchema = z.object({
+  userId: z.string(),
+  rank: z.number().int().positive(),
+  points: z.number().int(),
+  computedAt: z.iso.datetime(),
+});
+export type LeaderboardEntry = z.infer<typeof leaderboardEntrySchema>;
+
+export const leaderboardResponseSchema = z.object({
+  data: z.array(leaderboardEntrySchema),
+  meta: cursorPaginationMetaSchema,
+});
+export type LeaderboardResponse = z.infer<typeof leaderboardResponseSchema>;
