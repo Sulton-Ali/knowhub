@@ -1308,9 +1308,19 @@ CREATE TABLE leaderboard_entries (   -- materialised by a scheduled job
   rank       int NOT NULL,
   points     int NOT NULL,
   computed_at timestamptz NOT NULL DEFAULT now(),
-  PRIMARY KEY (scope, scope_id, period, user_id)
+  CONSTRAINT leaderboard_entry_unique
+    UNIQUE NULLS NOT DISTINCT (scope, scope_id, period, user_id)
 );
 ```
+
+<!--
+  A primary key on (scope, scope_id, period, user_id) is impossible: PostgreSQL forces
+  every PRIMARY KEY column NOT NULL, and scope_id is NULL for the global scope by design.
+  The table has no primary key instead; `leaderboard_entry_unique` is `UNIQUE NULLS NOT
+  DISTINCT` (PostgreSQL 15+), the same pattern point_events.idempotent_award already uses,
+  so two rows for the same (scope, NULL scope_id, period, user_id) still collide instead
+  of silently duplicating. Owner ruling, 2026-08-28.
+-->
 
 `user_stats` and `leaderboard_entries` are **caches**. Both are fully recomputable from
 `point_events` and `test_attempts`; a `scoring.rebuild` job does exactly that and is the
