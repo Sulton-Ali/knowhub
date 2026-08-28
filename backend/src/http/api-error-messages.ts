@@ -15,6 +15,7 @@ export const API_ERROR_MESSAGES: Record<ErrorCodeType, string> = {
   [ErrorCode.ATTEMPT_ALREADY_SUBMITTED]: 'Attempt was already submitted.',
   [ErrorCode.ATTEMPT_NOT_IN_PROGRESS]: 'Attempt is no longer in progress.',
   [ErrorCode.ATTEMPT_NOT_GRADED]: 'Attempt has no result to review.',
+  [ErrorCode.CERTIFICATE_NOT_RENDERED]: 'Certificate PDF has not been rendered yet.',
   [ErrorCode.DUPLICATE_LIBRARY_URL]: 'Library URL already exists.',
   [ErrorCode.SLUG_TAKEN]: 'Slug is already used in this locale.',
   [ErrorCode.ATTEMPT_DEADLINE_PASSED]: 'Attempt deadline has passed.',
