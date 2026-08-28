@@ -11,6 +11,16 @@ import { badges, badge_translations } from './schema';
  * Idempotent, keyed on `slug` (`badges.slug` is `UNIQUE`) via `onConflictDoUpdate`, the
  * same pattern `seedDefaultCategory` (`seed.ts`) uses for `categories.slug` — running
  * `db:seed` twice yields one row per slug, not a duplicate or an error.
+ *
+ * On conflict, only `is_active` is force-set back to `true` — the same narrow footprint
+ * `seedDefaultCategory` uses for `categories` (`set: { isActive: true }`). `kind`, `rule`
+ * and `points_reward` are deliberately left out of the update set: a re-seed only needs
+ * to guarantee the row and its slug exist and are active, not to overwrite whatever an
+ * admin has since edited through the catalogue. Widening this to every column (as an
+ * earlier version of this seed did) would silently clobber a manual edit on every
+ * `db:seed` run. Translations are still upserted on every run, same as before — reseeding
+ * a name/description is exactly seeding, and it carries no consequence like a rule or
+ * points change would (reviewer MINOR-2).
  */
 type SeedBadgeTranslation = { locale: 'uz' | 'ru' | 'en'; name: string; description: string };
 
@@ -135,7 +145,7 @@ export async function seedBadges(client: DbClient): Promise<void> {
       })
       .onConflictDoUpdate({
         target: badges.slug,
-        set: { kind: spec.kind, rule: spec.rule, pointsReward: spec.pointsReward, isActive: true },
+        set: { isActive: true },
       })
       .returning({ id: badges.id });
 

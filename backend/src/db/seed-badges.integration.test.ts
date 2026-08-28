@@ -89,4 +89,21 @@ describe('seedBadges (Testcontainers)', () => {
     const firstPassEn = firstPassTranslations.find((row) => row.locale === 'en');
     expect(firstPassEn?.name).toBe('First Pass');
   });
+
+  it('re-seeding after an out-of-band points_reward edit does not clobber the edit (reviewer MINOR-2)', async (context) => {
+    if (!dockerAvailable || !client) {
+      context.skip();
+      return;
+    }
+
+    await seedBadges(client);
+
+    // An admin edits points_reward directly, outside the seed script.
+    await client.db.update(badges).set({ pointsReward: 999 }).where(eq(badges.slug, 'first-pass'));
+
+    await seedBadges(client); // re-seed — must not overwrite the admin's edit
+
+    const [firstPass] = await client.db.select().from(badges).where(eq(badges.slug, 'first-pass'));
+    expect(firstPass?.pointsReward).toBe(999);
+  });
 });
