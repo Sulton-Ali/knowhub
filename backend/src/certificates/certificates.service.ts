@@ -16,7 +16,7 @@ import { buildCursorPage, clampCursorLimit, decodeCursor } from '../http/cursor-
 import { foldCertificateCodeInput } from './certificate-code';
 import { CertificateStorageService } from './certificate-storage.service';
 import { CERTIFICATE_DOWNLOAD_URL_EXPIRY_SECONDS } from './certificates.constants';
-import { throwCertificatesDomainError } from './certificates-domain.error';
+import { assertCertificateIssuer, throwCertificatesDomainError } from './certificates-domain.error';
 import { CertificatesIdempotencyService } from './certificates-idempotency.service';
 import {
   CertificatesRepository,
@@ -237,10 +237,10 @@ export class CertificatesService {
       return;
     }
     const isTeacher = await this.authz.satisfiesRoleRequirement(actorId, 'teacher');
-    if (isTeacher && row.issuedBy === actorId) {
-      return;
+    if (!isTeacher) {
+      throwCertificatesDomainError(ErrorCode.ACCESS_DENIED);
     }
-    throwCertificatesDomainError(ErrorCode.ACCESS_DENIED);
+    assertCertificateIssuer(row.issuedBy, actorId);
   }
 
   /**

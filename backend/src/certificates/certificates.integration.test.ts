@@ -350,6 +350,18 @@ describe('Certificates HTTP (Testcontainers)', () => {
     const res = await revoke(teacherBToken, cert.id, 'not mine to revoke');
     expect(res.status).toBe(403);
     const body = apiErrorEnvelopeSchema.parse(res.body);
+    expect(body.error.code).toBe(ErrorCode.NOT_OWNER);
+  });
+
+  it('a student (no teacher/moderator role) cannot revoke — ACCESS_DENIED, not NOT_OWNER', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+    }
+    const cert = await issueManualCertificate();
+
+    const res = await revoke(studentToken, cert.id, 'not allowed at all');
+    expect(res.status).toBe(403);
+    const body = apiErrorEnvelopeSchema.parse(res.body);
     expect(body.error.code).toBe(ErrorCode.ACCESS_DENIED);
   });
 

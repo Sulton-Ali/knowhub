@@ -325,6 +325,17 @@ describe('CertificatesService.revoke', () => {
     );
 
     await expect(service.revoke('other-teacher', 'cert-1', 'reason')).rejects.toMatchObject({
+      code: ErrorCode.NOT_OWNER,
+    });
+    expect(repository.revoke).not.toHaveBeenCalled();
+  });
+
+  it('denies a caller with no teacher and no moderator role', async () => {
+    const { service, repository, authz } = makeService();
+    vi.mocked(repository.findById).mockResolvedValue(baseRow({ issuedBy: 'teacher-1' }));
+    vi.mocked(authz.satisfiesRoleRequirement).mockResolvedValue(false);
+
+    await expect(service.revoke('student-1', 'cert-1', 'reason')).rejects.toMatchObject({
       code: ErrorCode.ACCESS_DENIED,
     });
     expect(repository.revoke).not.toHaveBeenCalled();
