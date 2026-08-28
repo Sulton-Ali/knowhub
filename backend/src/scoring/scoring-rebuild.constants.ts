@@ -15,8 +15,10 @@ export const SCORING_REBUILD_SCHEDULE_JOB_ID = 'scoring-rebuild-nightly';
  * "once around this time every day" job, not a "every N ms" one, so this uses BullMQ's cron
  * `pattern` instead of `every` — the one field difference from every other scheduler in this
  * codebase; the surrounding mechanism (`upsertJobScheduler`, a literal job id constant,
- * `removeOnComplete: 100` / `removeOnFail: 500`) is unchanged. No `tz` is passed, so BullMQ's
- * cron parser evaluates this in UTC. No env knob — hard-coded on purpose, same reasoning as
+ * `removeOnComplete: 100` / `removeOnFail: 500`) is unchanged. `tz: 'UTC'` is passed
+ * explicitly in the repeat options — cron-parser 5.x with no `tz` resolves in the
+ * PROCESS timezone, not UTC, so leaving it out would silently detach this pattern from
+ * the "03:00 UTC" it is named for. No env knob — hard-coded on purpose, same reasoning as
  * `ATTEMPTS_SWEEP_INTERVAL_MS` (offered, not chosen).
  */
 export const SCORING_REBUILD_CRON_PATTERN = '0 3 * * *';

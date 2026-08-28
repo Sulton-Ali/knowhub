@@ -69,7 +69,7 @@ export class ScoringRebuildQueueService {
     const data = scoringRebuildJobPayloadSchema.parse({});
     await this.rebuildQueue.upsertJobScheduler(
       SCORING_REBUILD_SCHEDULE_JOB_ID,
-      { pattern: SCORING_REBUILD_CRON_PATTERN },
+      { pattern: SCORING_REBUILD_CRON_PATTERN, tz: 'UTC' },
       {
         name: SCORING_REBUILD_JOB_NAME,
         data,

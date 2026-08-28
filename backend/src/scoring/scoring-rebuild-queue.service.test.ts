@@ -73,7 +73,10 @@ describe('ScoringRebuildQueueService', () => {
       // Literal token: `SCORING_REBUILD_SCHEDULE_JOB_ID` is the thing under test, same
       // reasoning as the queue/job name literals in this file's own header.
       'scoring-rebuild-nightly',
-      { pattern: '0 3 * * *' },
+      // `tz: 'UTC'` is pinned alongside the pattern: cron-parser 5.x with no `tz` resolves
+      // in the PROCESS timezone, not UTC, so a missing `tz` here would silently detach
+      // "0 3 * * *" from the "03:00 UTC" it is named for.
+      { pattern: '0 3 * * *', tz: 'UTC' },
       expect.objectContaining({
         name: 'rebuild',
         data: {},
