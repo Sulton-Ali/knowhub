@@ -341,6 +341,7 @@
     "VALIDATION_FAILED": "Данные запроса неверны.",
     "INVALID_RICH_TEXT": "Формат текста не разрешён.",
     "INVALID_VIDEO_URL": "Неверная ссылка на видео.",
+    "BADGE_NOT_MANUAL": "Этот значок нельзя выдать вручную.",
     "UNAUTHENTICATED": "Нужно войти в систему.",
     "EMAIL_NOT_VERIFIED": "Email не подтверждён.",
     "NOT_OWNER": "Нет прав на это действие.",
