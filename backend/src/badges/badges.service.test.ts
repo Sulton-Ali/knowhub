@@ -59,6 +59,16 @@ describe('BadgesService.awardBadgeManually', () => {
     expect(repository.awardBadge).not.toHaveBeenCalled();
   });
 
+  it('rejects awarding a badge with is_active=false with BADGE_INACTIVE (owner ruling 2026-08-29)', async () => {
+    vi.mocked(repository.findBadgeById).mockResolvedValue(badgeRow({ isActive: false }));
+
+    await expect(
+      service.awardBadgeManually('badge-1', 'user-1', 'teacher-1', undefined, 'en'),
+    ).rejects.toMatchObject({ code: 'BADGE_INACTIVE' });
+    expect(repository.userExists).not.toHaveBeenCalled();
+    expect(repository.awardBadge).not.toHaveBeenCalled();
+  });
+
   it('rejects a missing badge with NOT_FOUND', async () => {
     vi.mocked(repository.findBadgeById).mockResolvedValue(undefined);
 

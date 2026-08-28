@@ -342,6 +342,7 @@
     "INVALID_RICH_TEXT": "Text format is not allowed.",
     "INVALID_VIDEO_URL": "Video link is invalid.",
     "BADGE_NOT_MANUAL": "This badge cannot be awarded by hand.",
+    "BADGE_INACTIVE": "This badge is not active and cannot be awarded.",
     "UNAUTHENTICATED": "You need to sign in.",
     "EMAIL_NOT_VERIFIED": "Email is not verified.",
     "NOT_OWNER": "You cannot perform this action.",

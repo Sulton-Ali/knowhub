@@ -126,10 +126,11 @@ export class BadgesService {
 
   /**
    * `POST /badges/{id}/award` (docs/05-API.md § Scoring and gamification, owner ruling
-   * 2026-08-28) — teacher-only, `kind='manual'` badges only. Idempotent: a second award of
-   * the same badge to the same user returns the ALREADY-HELD row rather than a `409`
-   * (`user_badges (user_id, badge_id)` is `UNIQUE`), so this method never throws on a
-   * repeat call with the same inputs.
+   * 2026-08-28) — teacher-only, `kind='manual'` badges only, and `is_active` badges only
+   * (owner ruling 2026-08-29 — see the `isActive` check below). Idempotent: a second
+   * award of the same badge to the same user returns the ALREADY-HELD row rather than a
+   * `409` (`user_badges (user_id, badge_id)` is `UNIQUE`), so this method never throws on
+   * a repeat call with the same inputs.
    */
   async awardBadgeManually(
     badgeId: string,
@@ -144,6 +145,12 @@ export class BadgesService {
     }
     if (badge.kind !== 'manual') {
       throwBadgesDomainError(ErrorCode.BADGE_NOT_MANUAL);
+    }
+    // Owner ruling, 2026-08-29: is_active=false blocks BOTH award paths. Automatic
+    // evaluation already skips inactive badges (`listActiveAutomaticBadges`); manual
+    // award must not be a back door around a badge the catalogue has retired.
+    if (!badge.isActive) {
+      throwBadgesDomainError(ErrorCode.BADGE_INACTIVE);
     }
     const userExists = await this.repository.userExists(userId);
     if (!userExists) {

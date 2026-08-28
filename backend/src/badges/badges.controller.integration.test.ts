@@ -32,8 +32,9 @@ import { IntegrationConfigModule } from '../testing/integration-config.module';
  * `kind='manual'` check, and idempotency on a repeat award. `BadgesEvaluationService`'s
  * own integration suite (`badges-evaluation.integration.test.ts`) already proves the
  * rule-evaluation arithmetic and the exactly-once ledger write against Postgres directly;
- * this file only needs to prove the HTTP/auth wiring on top of it, so it seeds exactly two
- * badges (one manual, one automatic) rather than the MVP catalogue.
+ * this file only needs to prove the HTTP/auth wiring on top of it, so it seeds exactly
+ * three badges (one manual, one automatic, one inactive manual) rather than the MVP
+ * catalogue.
  */
 describe('POST /badges/{id}/award, GET /me/badges (Testcontainers)', () => {
   let infra: StartedInfraTestContainers | undefined;
@@ -47,6 +48,7 @@ describe('POST /badges/{id}/award, GET /me/badges (Testcontainers)', () => {
   let studentId: string;
   let manualBadgeId: string;
   let automaticBadgeId: string;
+  let inactiveManualBadgeId: string;
 
   beforeAll(async () => {
     dockerAvailable = await isContainerRuntimeAvailable();
@@ -73,12 +75,23 @@ describe('POST /badges/{id}/award, GET /me/badges (Testcontainers)', () => {
         pointsReward: 5,
       })
       .returning({ id: badges.id });
-    if (!manualBadge || !automaticBadge) {
+    const [inactiveManualBadge] = await migrationClient.db
+      .insert(badges)
+      .values({
+        slug: 'award-endpoint-manual-inactive',
+        kind: 'manual',
+        rule: null,
+        pointsReward: 30,
+        isActive: false,
+      })
+      .returning({ id: badges.id });
+    if (!manualBadge || !automaticBadge || !inactiveManualBadge) {
       throw new Error('badge fixture insert returned no row');
     }
     manualBadgeId = manualBadge.id;
     automaticBadgeId = automaticBadge.id;
-    for (const badgeId of [manualBadgeId, automaticBadgeId]) {
+    inactiveManualBadgeId = inactiveManualBadge.id;
+    for (const badgeId of [manualBadgeId, automaticBadgeId, inactiveManualBadgeId]) {
       await migrationClient.db
         .insert(badge_translations)
         .values({ badgeId, locale: 'en', name: 'Award Endpoint Badge', description: 'desc' });
@@ -183,6 +196,25 @@ describe('POST /badges/{id}/award, GET /me/badges (Testcontainers)', () => {
       .select()
       .from(user_badges)
       .where(and(eq(user_badges.userId, studentId), eq(user_badges.badgeId, automaticBadgeId)));
+    expect(rows).toHaveLength(0);
+  });
+
+  it('awarding an inactive manual badge is 400 BADGE_INACTIVE, not a silent bypass (owner ruling 2026-08-29)', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+
+    const res = await award(inactiveManualBadgeId, teacherToken, { userId: studentId });
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('BADGE_INACTIVE');
+
+    const rows = await db.db
+      .select()
+      .from(user_badges)
+      .where(
+        and(eq(user_badges.userId, studentId), eq(user_badges.badgeId, inactiveManualBadgeId)),
+      );
     expect(rows).toHaveLength(0);
   });
 
