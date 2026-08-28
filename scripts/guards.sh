@@ -248,6 +248,8 @@ correctness_token_scoped_allowlist=(
   "backend/src/attempts/attempts-submit.service.ts" # SUBMIT RESPONSE (T7-A): carries the student's own isCorrect into review[]; the secret half comes from attempts-grading.repository.ts
   "backend/src/attempts/attempts-submit.service.integration.test.ts" # asserts the review[] shape above, including the student's own isCorrect
   "backend/src/attempts/attempts-submit.service.test.ts" # stubbed unit pins for the reveal gate's two layers, which the integration suite cannot separate
+  "backend/src/assessment/test-analytics.repository.ts" # T11 ANALYTICS READ: reads attempt_answers.is_correct, the STUDENT'S own mark, over rows already filtered to submitted/expired attempts; holds no answer key and names no protected table
+  "backend/src/assessment/test-analytics.integration.test.ts" # T11: seeds attempt_answers.is_correct directly (bypassing real grading) to pin the aggregation, and asserts the resulting timesCorrect/correctRatePercent — same category as the write/assertion above
 )
 
 # Exempt only while the file's premise still holds — see protected_table_pattern above.

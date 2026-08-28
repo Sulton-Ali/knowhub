@@ -23,6 +23,7 @@ import {
   patchTestRequestSchema,
   replaceTestPoolRequestSchema,
   submitTestRequestSchema,
+  testAnalyticsResponseSchema,
   testAuthoringDetailResponseSchema,
   testAuthoringItemSchema,
   testsListQuerySchema,
@@ -32,10 +33,14 @@ import {
   type ReplaceTestPoolRequest,
 } from './assessment.dto';
 import { AssessmentService } from './assessment.service';
+import { TestAnalyticsService } from './test-analytics.service';
 
 @Controller('tests')
 export class TestsController {
-  constructor(private readonly assessment: AssessmentService) {}
+  constructor(
+    private readonly assessment: AssessmentService,
+    private readonly testAnalytics: TestAnalyticsService,
+  ) {}
 
   @Auth('teacher')
   @Post()
@@ -110,6 +115,13 @@ export class TestsController {
     }
     const item = await this.assessment.submitTest(req.knowHubUserId!, testId);
     return testAuthoringItemSchema.parse(item);
+  }
+
+  @Auth('teacher')
+  @Get(':id/analytics')
+  async analytics(@Req() req: Request, @Param('id', ParseUUIDPipe) testId: string) {
+    const result = await this.testAnalytics.getAnalytics(req.knowHubUserId!, testId);
+    return testAnalyticsResponseSchema.parse(result);
   }
 
   @Auth('moderator')

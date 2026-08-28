@@ -8,6 +8,8 @@ import { AssessmentService } from './assessment.service';
 import { QuestionBanksController } from './question-banks.controller';
 import { QuestionsController } from './questions.controller';
 import { QuestionBankImportService } from './question-bank-import.service';
+import { TestAnalyticsRepository } from './test-analytics.repository';
+import { TestAnalyticsService } from './test-analytics.service';
 import { TestsController } from './tests.controller';
 
 @Module({
@@ -19,6 +21,8 @@ import { TestsController } from './tests.controller';
     AssessmentSnapshotSourceRepository,
     AssessmentService,
     QuestionBankImportService,
+    TestAnalyticsRepository,
+    TestAnalyticsService,
   ],
   // AssessmentRepository is NOT exported: it is the authoring write path, the only place
   // an option's correctness flag and a short-answer key can legitimately be written or

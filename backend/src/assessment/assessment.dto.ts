@@ -13,6 +13,7 @@ export {
   questionBankImportReportSchema,
   replaceTestPoolRequestSchema,
   submitTestRequestSchema,
+  testAnalyticsResponseSchema,
   testAuthoringDetailResponseSchema,
   testAuthoringItemSchema,
   testsListQuerySchema,
