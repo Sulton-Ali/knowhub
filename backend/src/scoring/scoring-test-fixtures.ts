@@ -1,0 +1,145 @@
+import { randomUUID } from 'node:crypto';
+
+import type { AttemptStatus, PointSource } from '@knowhub/contracts';
+
+import type { DbClient } from '../db/client';
+import { auth_user } from '../db/schema/auth.schema';
+import { tests } from '../db/schema/assessment.schema';
+import { test_attempts } from '../db/schema/attempts.schema';
+import { certificate_templates, certificates } from '../db/schema/certificates.schema';
+import { point_events } from '../db/schema/scoring.schema';
+import { categories } from '../db/schema/taxonomy.schema';
+
+/** Test-only fixture helpers for `scoring`'s Testcontainers suites — deliberately minimal:
+ * `scoring.rebuild` only ever reads `user_id`/`test_id`/`status`/`passed` off
+ * `test_attempts`, so these fixtures skip the whole question/answer machinery
+ * `attempts-test-fixtures.ts` builds for grading tests. */
+
+export async function insertUser(client: DbClient, id: string): Promise<string> {
+  const [user] = await client.db
+    .insert(auth_user)
+    .values({ id, name: id, email: `${id}@example.com` })
+    .returning({ id: auth_user.id });
+  if (!user) {
+    throw new Error(`failed to insert test auth_user ${id}`);
+  }
+  return user.id;
+}
+
+/** A minimal published-shape `tests` row — `pointsReward` defaults to 10, matching the
+ * points a passing `point_events` row this fixture set inserts alongside it. */
+export async function insertTest(
+  client: DbClient,
+  params: { suffix: string; authorId: string; pointsReward?: number },
+): Promise<string> {
+  const [category] = await client.db.select({ id: categories.id }).from(categories).limit(1);
+  if (!category) {
+    throw new Error('seed category missing');
+  }
+  const [testRow] = await client.db
+    .insert(tests)
+    .values({
+      authorId: params.authorId,
+      categoryId: category.id,
+      originalLocale: 'uz',
+      questionCount: 1,
+      pointsReward: params.pointsReward ?? 10,
+    })
+    .returning({ id: tests.id });
+  if (!testRow) {
+    throw new Error('tests insert returned no row');
+  }
+  return testRow.id;
+}
+
+/** A graded-shape `test_attempts` row. `status: 'in_progress'` leaves `scorePercent`/
+ * `passed` NULL (the default); any other status sets both, satisfying `graded_has_score`. */
+export async function insertAttempt(
+  client: DbClient,
+  params: {
+    testId: string;
+    userId: string;
+    attemptNo: number;
+    status: AttemptStatus;
+    passed?: boolean;
+  },
+): Promise<string> {
+  const graded = params.status !== 'in_progress' && params.status !== 'abandoned';
+  const [attempt] = await client.db
+    .insert(test_attempts)
+    .values({
+      testId: params.testId,
+      userId: params.userId,
+      attemptNo: params.attemptNo,
+      status: params.status,
+      locale: 'uz',
+      pointsPossible: 1,
+      ...(graded
+        ? { scorePercent: params.passed ? '100.00' : '0.00', passed: params.passed ?? false }
+        : {}),
+    })
+    .returning({ id: test_attempts.id });
+  if (!attempt) {
+    throw new Error('test_attempts insert returned no row');
+  }
+  return attempt.id;
+}
+
+export async function insertPointEvent(
+  client: DbClient,
+  params: {
+    userId: string;
+    sourceType: PointSource;
+    sourceId?: string | null;
+    points: number;
+  },
+): Promise<void> {
+  await client.db.insert(point_events).values({
+    userId: params.userId,
+    sourceType: params.sourceType,
+    sourceId: params.sourceId ?? null,
+    points: params.points,
+  });
+}
+
+export async function insertCertificateTemplate(
+  client: DbClient,
+  params: { ownerId: string },
+): Promise<string> {
+  const [template] = await client.db
+    .insert(certificate_templates)
+    .values({ ownerId: params.ownerId, name: 'fixture template', layout: {} })
+    .returning({ id: certificate_templates.id });
+  if (!template) {
+    throw new Error('certificate_templates insert returned no row');
+  }
+  return template.id;
+}
+
+export async function insertCertificate(
+  client: DbClient,
+  params: {
+    userId: string;
+    issuedBy: string;
+    templateId: string;
+    revoked?: boolean;
+  },
+): Promise<string> {
+  const [cert] = await client.db
+    .insert(certificates)
+    .values({
+      code: randomUUID().replace(/-/g, '').slice(0, 12).toUpperCase(),
+      userId: params.userId,
+      issuedBy: params.issuedBy,
+      templateId: params.templateId,
+      holderName: 'Fixture Holder',
+      titleSnapshot: 'Fixture Title',
+      issuerName: 'Fixture Issuer',
+      ...(params.revoked ? { revokedAt: new Date() } : {}),
+    })
+    .returning({ id: certificates.id });
+  if (!cert) {
+    throw new Error('certificates insert returned no row');
+  }
+  return cert.id;
+}

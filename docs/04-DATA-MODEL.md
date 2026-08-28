@@ -1300,6 +1300,10 @@ CREATE TABLE user_stats (            -- derived cache, safe to DROP and rebuild
   updated_at         timestamptz NOT NULL DEFAULT now()
 );
 
+-- certificates_count counts certificates HELD (owner ruling, 2026-08-29): an expired
+-- certificate (past its expires_at) still counts, a revoked one (revoked_at IS NOT NULL)
+-- does not.
+
 CREATE TABLE leaderboard_entries (   -- materialised by a scheduled job
   scope      text NOT NULL,          -- global | category | teacher
   scope_id   uuid,                   -- NULL for global
