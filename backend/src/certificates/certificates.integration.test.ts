@@ -37,7 +37,10 @@ import {
   type StartedInfraTestContainers,
 } from '../testing/infra-containers';
 import { IntegrationConfigModule } from '../testing/integration-config.module';
-import { seedPassingCertificateAttempt, seedSystemDefaultTemplate } from './certificates-test-fixtures';
+import {
+  seedPassingCertificateAttempt,
+  seedSystemDefaultTemplate,
+} from './certificates-test-fixtures';
 import { CertificatesService } from './certificates.service';
 
 /**
@@ -167,9 +170,7 @@ describe('Certificates HTTP (Testcontainers)', () => {
   }
 
   function verify(code: string) {
-    return request(app.getHttpServer()).get(
-      `/v1/certificates/verify/${encodeURIComponent(code)}`,
-    );
+    return request(app.getHttpServer()).get(`/v1/certificates/verify/${encodeURIComponent(code)}`);
   }
 
   function download(token: string, id: string) {
@@ -495,7 +496,7 @@ describe('Certificates HTTP (Testcontainers)', () => {
     });
   });
 
-  it('GET /me/certificates lists the caller\'s own certificates', async (context) => {
+  it("GET /me/certificates lists the caller's own certificates", async (context) => {
     if (!dockerAvailable) {
       context.skip();
     }

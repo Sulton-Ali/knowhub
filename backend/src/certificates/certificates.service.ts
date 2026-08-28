@@ -12,11 +12,7 @@ import {
 } from '@knowhub/contracts';
 
 import { AuthzService } from '../auth/guards/authz.service';
-import {
-  buildCursorPage,
-  clampCursorLimit,
-  decodeCursor,
-} from '../http/cursor-pagination';
+import { buildCursorPage, clampCursorLimit, decodeCursor } from '../http/cursor-pagination';
 import { foldCertificateCodeInput } from './certificate-code';
 import { CertificateStorageService } from './certificate-storage.service';
 import { CERTIFICATE_DOWNLOAD_URL_EXPIRY_SECONDS } from './certificates.constants';

@@ -337,7 +337,11 @@ describe('CertificatesService.revoke', () => {
       role === 'teacher' ? true : false,
     );
     vi.mocked(repository.revoke).mockResolvedValue(
-      baseRow({ issuedBy: 'teacher-1', revokedAt: new Date('2026-08-05T00:00:00.000Z'), revocationReason: 'reason' }),
+      baseRow({
+        issuedBy: 'teacher-1',
+        revokedAt: new Date('2026-08-05T00:00:00.000Z'),
+        revocationReason: 'reason',
+      }),
     );
 
     const result = await service.revoke('teacher-1', 'cert-1', 'reason');
@@ -351,7 +355,11 @@ describe('CertificatesService.revoke', () => {
       role === 'moderator' ? true : false,
     );
     vi.mocked(repository.revoke).mockResolvedValue(
-      baseRow({ issuedBy: 'teacher-1', revokedAt: new Date(), revocationReason: 'moderator reason' }),
+      baseRow({
+        issuedBy: 'teacher-1',
+        revokedAt: new Date(),
+        revocationReason: 'moderator reason',
+      }),
     );
 
     await expect(service.revoke('mod-1', 'cert-1', 'moderator reason')).resolves.toMatchObject({

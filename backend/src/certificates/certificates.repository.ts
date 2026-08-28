@@ -92,7 +92,9 @@ export class CertificatesRepository {
    */
   async insertForAttempt(input: InsertCertificateInput): Promise<CertificateRow> {
     if (input.testId === null || input.attemptId === null) {
-      throw new Error('insertForAttempt: testId and attemptId are required for the auto-issue path');
+      throw new Error(
+        'insertForAttempt: testId and attemptId are required for the auto-issue path',
+      );
     }
     const testId = input.testId;
     const attemptId = input.attemptId;

@@ -47,9 +47,7 @@ export async function seedPassingCertificateAttempt(
     suffix: params.suffix,
     status: 'submitted',
     passScorePercent: params.passScorePercent ?? '60.00',
-    questions: [
-      { type: 'single_choice', pointsPossible: 1, options: [true, false] },
-    ],
+    questions: [{ type: 'single_choice', pointsPossible: 1, options: [true, false] }],
   });
 
   const [template] = await client.db
