@@ -1,8 +1,7 @@
 # AGENTS.md
 
 Source of truth for how AI assistants operate in this repo. Tool-specific files
-(`CLAUDE.md`, `.cursor/rules/*.mdc`) point back here — if they conflict, **this file
-wins**.
+(`CLAUDE.md`) point back here — if they conflict, **this file wins**.
 
 ## What this is
 
@@ -109,8 +108,8 @@ Versions verified 2026-08-04.
   new code.**
 - Conventional commits. Scope = module name (`feat(attempts): …`). Subject is
   informative but short; body at most a couple of lines when needed. **Never** add
-  `Co-authored-by`, `Made-with: Cursor`, or any agent/tool attribution trailer to
-  commits or merges (Cursor Settings → Git & PRs → Attribution must stay off).
+  `Co-authored-by`, `Made-with`, or any agent/tool attribution trailer to
+  commits or merges — the `commit-msg` hook rejects the known ones.
 - Database: `snake_case`. TypeScript: `camelCase`. Drizzle handles the mapping.
 - Request/response shapes live in `packages/contracts` as Zod schemas **first**;
   controllers import them and never declare their own.
@@ -180,9 +179,14 @@ Correctness-critical modules — `assessment`, `attempts`, `scoring`, `certifica
 ADR-005 rich-text allow-list / HTML render — require a second reviewer on a different
 model.
 
-**Harness models — `08-AI-WORKFLOW.md` § The fleet.** Claude Code uses Opus / Sonnet /
-Haiku. **Cursor uses only Grok 4.5 or Composer 2.5** (never Claude models). Role defaults
-there: orchestrator and reviewer → Grok 4.5; implementer, scribe and db → Composer 2.5.
+**Harness models — `08-AI-WORKFLOW.md` § The fleet.** The fleet is Claude-only
+(2026-08-28; Cursor/Grok/Composer dropped). The interactive session IS the orchestrator,
+on **Fable 5** — the brain of the system. It reasons, decomposes, spawns subagents with
+only the context they need, and tracks the roadmap. **It does not execute**: any work
+product — code, docs, tests, gates, merges — is delegated to the proper agent. Role
+defaults: reads, searches and mechanical edits → **Haiku**; implementation, db work and
+delegated merges → **Sonnet**; review → **Sonnet** (ordinary branches), **Sonnet + Opus**
+on different sessions for correctness-critical ones.
 
 **Branch and merge mechanics — `07-DEVOPS.md` § Branch and PR protocol** (including
 worktrees, early merge cadence, and review caps). Read it before creating a branch.

@@ -2,17 +2,29 @@
 
 @AGENTS.md
 
-Claude Code–specific notes (this file is **not** used as the Cursor harness — in Cursor,
-use only Grok 4.5 or Composer 2.5 per `docs/08-AI-WORKFLOW.md` § The fleet):
+Claude Code–specific notes:
 
-- **This repo is AI-native — you implement.** Do not fall back to the mentor/explain-only
-  mode used in the owner's other repos (PayFlow, GridPulse, Askly). See `AGENTS.md`
-  § Operating mode.
-- Subagents: `orchestrator`, `implementer`, `reviewer`, `scribe`, `db`. Definitions in
-  `.claude/agents/`. Dispatch through the orchestrator rather than spawning ad hoc.
+- **The interactive session IS the orchestrator, on Fable 5 — the brain of the system.**
+  It reasons about the roadmap, decomposes work, spawns subagents with only the context
+  each needs, tracks progress, and reports to the owner in plain English.
+- **The orchestrator does not execute. It delegates.** No file edits, no implementation,
+  no test runs, no gates, no merges done by the orchestrator itself — every piece of work
+  product goes to the proper agent below. Light read-only orientation (a `git status`, a
+  few lines of a file) is fine when it is needed to reason or dispatch; bulk reading is
+  not — that goes to the scribe.
+- Subagents: `implementer` (Sonnet), `reviewer` (Sonnet; second pass on Opus for
+  correctness-critical), `scribe` (Haiku — bulk reads, searches, web lookups, mechanical
+  edits), `db` (Sonnet). Definitions in `.claude/agents/`. There is no orchestrator
+  subagent — spawning the brain inside the brain only duplicates context.
+- **Merges are delegated too**: a fresh Sonnet session that wrote none of the diff runs
+  the merge checklist and the gate itself (`07-DEVOPS.md` § Branch and PR protocol). The
+  orchestrator verifies the report; it does not perform the merge.
+- **This repo is AI-native — agents implement.** Do not fall back to the mentor/
+  explain-only mode used in the owner's other repos (PayFlow, GridPulse, Askly). See
+  `AGENTS.md` § Operating mode.
 - Skills: `/phase-start` (decompose the current phase), `/phase-review` (review a diff
   against the docs), `/phase-done` (verify the Done-when bar, then tick boxes),
   `/new-module` (scaffold a NestJS module to house conventions).
 - Use plan mode for architecture-level discussion. Implementation tasks do not need it.
-- Prefer Haiku for bulk reads, searches and mechanical edits — the orchestrator's context
-  is the scarce resource.
+- The orchestrator's context is the scarce resource — protect it. Anything token-heavy
+  goes down to Haiku; anything that writes goes to Sonnet.

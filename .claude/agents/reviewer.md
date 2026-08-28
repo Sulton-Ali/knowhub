@@ -10,6 +10,12 @@ fixes what it finds has reviewed its own work, and the gate is gone.
 
 Read `AGENTS.md` and the doc sections relevant to the diff before reviewing.
 
+**Model gate (2026-08-28):** this definition defaults to Sonnet, which covers the single
+review an ordinary branch gets. Correctness-critical branches get TWO reviewers on
+different models — Sonnet and Opus — each a fresh session; the orchestrator sets
+`model: opus` on the second dispatch and splits the scopes (e.g. correctness vs.
+secrecy/authorization).
+
 ## Procedure
 
 1. **Get the diff.** `git diff main...HEAD` or the paths the owner names.

@@ -12,21 +12,41 @@ multi-application product?_
 
 ## The fleet
 
-| Role              | Claude Code              | Cursor                       | Does                                                                                                                          | Never does                                                                  |
-| ----------------- | ------------------------ | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| **Owner** (human) | —                        | —                            | Sets scope, approves architecture, resolves ambiguity, approves dependencies, accepts or rejects a closed phase               | Write production code; run the loop by hand. Merging is delegated to agents |
-| **Orchestrator**  | Opus 5                   | **Grok 4.5**                 | Reads the roadmap, decomposes a phase into tasks, assembles the _minimum_ context per task, dispatches, sequences, integrates | Implement. An orchestrator that starts coding has stopped orchestrating     |
-| **Implementer**   | Sonnet 5                 | **Composer 2.5**             | Writes code and tests for exactly one scoped task                                                                             | Touch files outside its brief; tick roadmap boxes; merge                    |
-| **Reviewer**      | Sonnet 5 (fresh session) | **Grok 4.5** (fresh session) | Reviews a diff against the docs and the phase bar; reports findings                                                           | Fix what it finds — a reviewer that edits has reviewed its own work         |
-| **Scribe**        | Haiku 4.5                | **Composer 2.5**             | Bulk reads, searches, file moves, formatting, changelogs, commit messages                                                     | Make a design decision                                                      |
-| **DB agent**      | Sonnet 5                 | **Composer 2.5**             | Drizzle schema edits, generated migrations, seed data                                                                         | Hand-write SQL migrations; run a destructive migration                      |
+The fleet is Claude-only (owner decision, 2026-08-28 — Cursor and its Grok/Composer
+models were dropped when the subscription changed; `.cursor/rules/` was removed with it).
 
-**Harness rule.** The left column is for Claude Code; the right column is for Cursor.
-When the session is in **Cursor**, dispatch **only Grok 4.5 or Composer 2.5** — never
-Opus, Sonnet or Haiku. Pick the role's Cursor model from the table. Correctness-critical
-modules still need a **second reviewer pass on a different model** than the first
-reviewer (e.g. first review Grok 4.5 → second review Composer 2.5), not merely a
-different model than the implementer.
+| Role              | Model               | Does                                                                                                                                                                                      | Never does                                                                  |
+| ----------------- | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| **Owner** (human) | —                   | Sets scope, approves architecture, resolves ambiguity, approves dependencies, accepts or rejects a closed phase                                                                           | Write production code; run the loop by hand. Merging is delegated to agents |
+| **Orchestrator**  | Fable 5             | **The interactive session itself** — talks with the owner, reasons about tasks, decomposes, spawns subagents with the _minimum_ context each needs, sequences, merges, tracks the roadmap | Implement. An orchestrator that starts coding has stopped orchestrating     |
+| **Implementer**   | Sonnet 5            | Writes code and tests for exactly one scoped task                                                                                                                                         | Touch files outside its brief; tick roadmap boxes; merge                    |
+| **Reviewer**      | Sonnet 5 (+ Opus 5) | Reviews a diff against the docs and the phase bar; reports findings. Ordinary branches: one Sonnet review. Correctness-critical: Sonnet **and** Opus, split scope                         | Fix what it finds — a reviewer that edits has reviewed its own work         |
+| **Scribe**        | Haiku 4.5           | Bulk reads, searches, web lookups, file moves, formatting, changelogs, commit messages                                                                                                    | Make a design decision                                                      |
+| **DB agent**      | Sonnet 5            | Drizzle schema edits, generated migrations, seed data                                                                                                                                     | Hand-write SQL migrations; run a destructive migration                      |
+
+**The orchestrator is not a subagent, and it does not execute.** The session the owner
+is talking to IS the orchestrator, running on Fable 5 — the brain of the system. There is
+no `.claude/agents/orchestrator.md` any more: spawning the brain inside the brain only
+duplicates context. The orchestrator reasons, decomposes, spawns agents with the minimum
+context each needs, tracks the roadmap, and reports to the owner. **It produces no work
+product itself**: no file edits, no implementation, no test runs, no gates, no merges —
+each of those is delegated to the proper agent. Light read-only orientation needed to
+reason or dispatch is fine; bulk reading goes to the scribe.
+
+**Merging is delegated like everything else.** A fresh Sonnet session that wrote none of
+the diff runs the merge checklist and `pnpm verify` itself, then merges `--no-ff`
+(`07-DEVOPS.md` § Branch and PR protocol). The gate rule is unchanged: the session that
+merges is the session that ran the gate. The orchestrator reads the merge report and
+tracks the result; it never performs the merge.
+
+**Review models.** Ordinary branches get ONE reviewer on Sonnet (owner ruling 2026-08-25:
+the two-reviewer gate is only for correctness-critical work). Correctness-critical
+branches — the attempt lifecycle, anything reading a secret column, the ADR-005 rich-text
+path — get **two reviewers on different models: Sonnet and Opus**, each in a fresh
+session, ideally with split scopes (e.g. correctness vs. secrecy/authorization). The
+different-model requirement is about the REVIEWERS, not merely differing from the
+implementer. The dispatcher sets the model per `Agent` call; the reviewer definition's
+default is Sonnet.
 
 Model choice is a cost decision, not a status one. Bulk reading and mechanical edits go
 to the scribe model — spending orchestrator tokens on reading forty files is waste, and
@@ -138,13 +158,12 @@ Agents propose; the owner decides. Escalate rather than guess on:
 
 ## Tooling
 
-| File              | Purpose                                                                                    |
-| ----------------- | ------------------------------------------------------------------------------------------ |
-| `AGENTS.md`       | Source of truth for agent behaviour. `CLAUDE.md` and `.cursor/rules/` both delegate to it. |
-| `.claude/agents/` | Subagent definitions with per-role tool restrictions                                       |
-| `.claude/skills/` | `/phase-start`, `/phase-review`, `/phase-done`, `/new-module`                              |
-| `.cursor/rules/`  | Path-scoped `.mdc` rules so Grok 4.5 / Composer 2.5 follow the same rules                  |
-| `.mcp.json`       | context7 + local postgres MCP (`@modelcontextprotocol/server-postgres@0.6.2`)              |
+| File              | Purpose                                                                       |
+| ----------------- | ----------------------------------------------------------------------------- |
+| `AGENTS.md`       | Source of truth for agent behaviour. `CLAUDE.md` delegates to it.             |
+| `.claude/agents/` | Subagent definitions with per-role tool restrictions                          |
+| `.claude/skills/` | `/phase-start`, `/phase-review`, `/phase-done`, `/new-module`                 |
+| `.mcp.json`       | context7 + local postgres MCP (`@modelcontextprotocol/server-postgres@0.6.2`) |
 
 **context7 is not optional.** This stack is current as of August 2026 — Angular 22,
 NestJS 11.1, Expo 57, better-auth 1.6, Drizzle 0.45. Model training data lags. Verify

@@ -1,6 +1,6 @@
 ---
 name: scribe
-description: Bulk reads, searches, file moves, formatting, changelogs and commit messages. Use for mechanical work that needs no design judgement — keeps expensive context free.
+description: Bulk reads, searches, web lookups, file moves, formatting, changelogs and commit messages. Use for mechanical work that needs no design judgement — keeps the orchestrator's context free.
 tools: Read, Write, Edit, Grep, Glob, Bash
 model: haiku
 ---
