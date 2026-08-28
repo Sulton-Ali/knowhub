@@ -188,10 +188,19 @@ there: orchestrator and reviewer → Grok 4.5; implementer, scribe and db → Co
 worktrees, early merge cadence, and review caps). Read it before creating a branch.
 Operating constraints for parallel agents: `08-AI-WORKFLOW.md` § Operating constraints.
 
-**The gate is `pnpm verify`** (format → lint → typecheck → test), run locally. **CI
-workflows stay dormant until Phase 8** — a GitHub remote may exist for sync between
-machines, but do not treat an untouched `.github/workflows/` as proof that anything was
-checked remotely.
+**The gate is `pnpm verify`** (format → lint → typecheck → test → guards), run locally
+before every merge. It stays the gate: never treat a green remote run as a substitute for
+it, and never merge on a gate you did not run yourself.
+
+**Both GitHub workflows are LIVE — pushing `main` deploys to production.** Corrected
+2026-08-28, after `main` was pushed for the first time since Phase 5 began; the previous
+text here said workflows were "dormant until Phase 8", which was false and made a push
+look inert. `ci.yml` runs on every pull request and every push to `main`.
+`deploy-api.yml` runs on a push to `main` touching `backend/**`, `packages/**`,
+`infra/**` or itself, and it builds images, SSHes to the VPS, **runs migrations** and
+swaps containers. So **a push is a production deploy, and it is an owner decision**
+(§ Escalate — anything that reaches a real user). Check for unapplied migrations in the
+range before pushing: they run against production before the new containers start.
 
 ## Commands
 
@@ -215,10 +224,14 @@ pnpm typecheck
 pnpm test
 ```
 
-Current roadmap phase: first unchecked box in `docs/06-ROADMAP.md` (**Phase 5 — Attempts &
-grading** as of 2026-08-20). Phase 5's boxes stay unchecked until `/phase-done` runs, so
-the roadmap understates how far the phase has got — read `git log --oneline` for what has
-actually merged.
+Current roadmap phase: first unchecked box in `docs/06-ROADMAP.md` (**Phase 6 — Scoring,
+badges, certificates** as of 2026-08-28). Phase 5 closed on 2026-08-28 — all 19 boxes
+ticked by `/phase-done` after its Done-when bar was exercised against the running stack,
+and `main` was pushed to origin for the first time since the phase began.
+
+A phase's boxes stay unchecked until `/phase-done` runs, so mid-phase the roadmap
+understates how far the work has got. **`git log --oneline` is the truth about what has
+merged**; the roadmap is the truth about what has been verified.
 
 ## MCP
 

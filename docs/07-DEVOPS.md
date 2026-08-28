@@ -297,12 +297,28 @@ two drift apart otherwise.
 
 ## CI/CD
 
-### Status: local gate until Phase 8
+### Status: both workflows are LIVE — a push to `main` deploys
 
-A GitHub remote may exist so work can move between machines. **CI is still not on** —
-that is deliberate until Phase 8 (`06-ROADMAP.md`). Until then the gate is `pnpm verify`
-on the developer machine; the workflow files below are written, kept current, and
-**dormant**. Pushing to origin does not mean checks ran remotely.
+**Corrected 2026-08-28.** This section previously said CI was "not on" and the workflows
+were "dormant" until Phase 8, and that "pushing to origin does not mean checks ran
+remotely". All of that was wrong, and it was wrong in the dangerous direction: it made
+`git push` read as an inert sync. Both workflow files carry real triggers and both fire.
+
+| Workflow         | Fires on                                                                                    | Effect                                                                  |
+| ---------------- | ------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `ci.yml`         | every `pull_request`, and every push to `main`                                              | lint → typecheck → tests                                                |
+| `deploy-api.yml` | push to `main` touching `backend/**`, `packages/**`, `infra/**` or the workflow file itself | builds images → SSH to the VPS → **runs migrations** → swaps containers |
+
+Consequences that must not be rediscovered the hard way:
+
+- **Pushing `main` is a production deploy**, not a sync. It is an owner decision
+  (`AGENTS.md` § Escalate — anything that reaches a real user), and no agent pushes
+  `main` without being told to.
+- **Migrations in the pushed range run against production** before the new containers
+  start. Check the range first: `git diff --name-only origin/main..main -- backend/drizzle/`.
+  An empty result means the deploy swaps code only, which is the safe case.
+- `pnpm verify` on the developer machine is still THE gate. CI running remotely does not
+  replace it, and a merge decision is never made on a remote result alone.
 
 The rule that makes this safe: **the local gate and the CI job run the same command.**
 When `ci.yml` is switched on in Phase 8 it must not introduce a check that has never run
@@ -378,11 +394,14 @@ at once on a developer laptop is enough to blow that budget by three orders of m
 while the code is entirely correct. Run heavy verification serially rather than in parallel;
 a spurious red costs more than the time it appeared to save.
 
-This is the part of deferring CI that is easy to get wrong. Phase 5 ships the
-answer-secrecy and deadline-enforcement tests, and `08-AI-WORKFLOW.md` calls the guard
-"the only automated protection over the correctness-critical path". Phase 5 arrives long
-before Phase 8 turns CI on. If the guard lived only in the workflow, it would protect
-nothing for five phases.
+This is the part of deferring CI that was easy to get wrong, and the reason it was
+decided this way still holds. Phase 5 shipped the answer-secrecy and
+deadline-enforcement tests, and `08-AI-WORKFLOW.md` calls the guard "the only automated
+protection over the correctness-critical path". Those tests existed for the whole of
+Phases 5 while nobody was reading a remote result — so a guard that lived only in the
+workflow would have protected nothing across five phases. Keeping it inside
+`pnpm verify` is what made it real, and that stays true now that CI is on: the local
+gate is the one an agent must actually run.
 
 Some steps are vacuous until the packages they cover exist: with no workspace packages,
 `pnpm -r typecheck` and `pnpm -r test` pass by having nothing to do. That is expected
@@ -390,13 +409,17 @@ through Phase 0 and must never be mistaken for proof that the toolchain works. F
 Phase 1 on, every new package ships `lint`, `typecheck` and `test` scripts, or it is
 silently outside the gate.
 
-### `.github/workflows/ci.yml` — dormant until Phase 8, then every PR
+### `.github/workflows/ci.yml` — live: every PR and every push to `main`
 
 ```
 lint → typecheck → unit tests → integration tests (Testcontainers) → build all four apps
 ```
 
-Required to merge **once it is on**. Integration tests run against real Postgres 18.4,
+It runs, but it does not yet BLOCK anything: this repo merges locally rather than through
+GitHub pull requests, and no branch-protection rule makes this a required status check.
+So a red run on `main` is a signal to act on, not a gate that stopped anything — which is
+another reason `pnpm verify` stays the real gate. Integration tests run against real
+Postgres 18.4,
 Redis **and Meilisearch**, never mocks — the scoring, outbox-sync and attempt-timer logic
 is not meaningfully testable otherwise.
 
