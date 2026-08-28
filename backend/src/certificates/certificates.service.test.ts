@@ -419,6 +419,28 @@ describe('CertificatesService.verify', () => {
     expect(result.revokedAt).toBe('2026-08-06T00:00:00.000Z');
   });
 
+  it('returns valid:false with revokedAt:null for a certificate past expiresAt — owner ruling 2026-08-29', async () => {
+    const { service, repository } = makeService();
+    vi.mocked(repository.findByCode).mockResolvedValue(
+      baseRow({ expiresAt: new Date('2020-01-01T00:00:00.000Z') }),
+    );
+
+    const result = await service.verify('K7H2M9QX4T3B');
+    expect(result.valid).toBe(false);
+    expect(result.revokedAt).toBeNull();
+    expect(result.expiresAt).toBe('2020-01-01T00:00:00.000Z');
+  });
+
+  it('returns valid:true for a certificate that expires in the future', async () => {
+    const { service, repository } = makeService();
+    vi.mocked(repository.findByCode).mockResolvedValue(
+      baseRow({ expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000) }),
+    );
+
+    const result = await service.verify('K7H2M9QX4T3B');
+    expect(result.valid).toBe(true);
+  });
+
   it('throws NOT_FOUND for a code that was never issued', async () => {
     const { service, repository } = makeService();
     vi.mocked(repository.findByCode).mockResolvedValue(undefined);

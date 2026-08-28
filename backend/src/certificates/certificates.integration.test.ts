@@ -243,6 +243,34 @@ describe('Certificates HTTP (Testcontainers)', () => {
     expect(body.revokedAt).not.toBeNull();
   });
 
+  it('a certificate past expiresAt verifies valid:false with revokedAt:null — owner ruling 2026-08-29', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+    }
+    const past = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+    const cert = await issueManualCertificate({ expiresAt: past });
+
+    const res = await verify(cert.code);
+    expect(res.status).toBe(200);
+    const body = verifyCertificateResponseSchema.parse(res.body);
+    expect(body.valid).toBe(false);
+    expect(body.revokedAt).toBeNull();
+    expect(body.expiresAt).toBe(past);
+  });
+
+  it('a certificate expiring in the future verifies valid:true', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+    }
+    const future = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+    const cert = await issueManualCertificate({ expiresAt: future });
+
+    const res = await verify(cert.code);
+    expect(res.status).toBe(200);
+    const body = verifyCertificateResponseSchema.parse(res.body);
+    expect(body.valid).toBe(true);
+  });
+
   it('an unknown code is 404 NOT_FOUND (distinguishable from the revoked case above)', async (context) => {
     if (!dockerAvailable) {
       context.skip();

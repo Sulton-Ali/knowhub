@@ -291,9 +291,16 @@ export class CertificatesService {
       );
     }
 
+    // `valid` is false when revoked OR past `expiresAt` (owner ruling, 2026-08-29,
+    // `docs/05-API.md` § Certificates). Revocation is the only thing that ever sets
+    // `revokedAt` — an expired-but-not-revoked certificate keeps `revokedAt: null` and
+    // relies on `expiresAt` in the response to explain the `false`. Server clock only,
+    // never a client-supplied time (`AGENTS.md` hard rule 4's spirit — no client time in
+    // anything that gates a response).
+    const isExpired = row.expiresAt !== null && row.expiresAt.getTime() <= Date.now();
     return {
       code: row.code,
-      valid: row.revokedAt === null,
+      valid: row.revokedAt === null && !isExpired,
       holderName: row.holderName,
       title: row.titleSnapshot,
       issuerName: row.issuerName,
