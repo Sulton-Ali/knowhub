@@ -406,6 +406,59 @@ describe('GET /tests/{testId}/analytics (Testcontainers)', () => {
     ]);
   });
 
+  it('includes an expired attempt in the graded population, same as submitted', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+
+    const testId = await insertTestRow();
+    const questionId = await insertQuestionRow();
+
+    // `expired` is graded — the sweep grades a timed-out attempt identically to a real
+    // submit (docs/05-API.md submit precedence, row 4/5) — so it must count exactly like
+    // `submitted`, not be silently dropped by a status filter narrowed to `submitted` only.
+    const expiredStudent = await insertStudent();
+    const expiredAttemptId = await insertAttempt({
+      testId,
+      studentId: expiredStudent,
+      status: 'expired',
+      scorePercent: '100.00',
+      passed: true,
+    });
+    const expiredAttemptQuestionId = await insertAttemptQuestion({
+      attemptId: expiredAttemptId,
+      questionId,
+      sortOrder: 0,
+      prompt: 'expired prompt',
+    });
+    await insertAttemptAnswer({
+      attemptId: expiredAttemptId,
+      attemptQuestionId: expiredAttemptQuestionId,
+      isCorrect: true,
+    });
+
+    const res = await getAnalytics(testId, teacherToken);
+    expect(res.status).toBe(200);
+    expect(testAnalyticsResponseSchema.parse(res.body)).toEqual({
+      testId,
+      attemptsGraded: 1,
+      attemptsPassed: 1,
+      passRatePercent: 100,
+      averageScorePercent: 100,
+      questions: [
+        {
+          questionId,
+          prompt: 'expired prompt',
+          timesPresented: 1,
+          timesAnswered: 1,
+          timesCorrect: 1,
+          correctRatePercent: 100,
+        },
+      ],
+    });
+  });
+
   it('returns 200 with null rates, not zeros, for a test with no graded attempts', async (context) => {
     if (!dockerAvailable) {
       context.skip();
