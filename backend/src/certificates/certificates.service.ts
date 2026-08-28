@@ -1,0 +1,370 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { z } from 'zod';
+
+import {
+  ErrorCode,
+  type Certificate,
+  type LocaleCode,
+  type ManualIssueCertificateRequest,
+  type MeCertificatesQuery,
+  type MeCertificatesResponse,
+  type VerifyCertificateResponse,
+} from '@knowhub/contracts';
+
+import { AuthzService } from '../auth/guards/authz.service';
+import {
+  buildCursorPage,
+  clampCursorLimit,
+  decodeCursor,
+} from '../http/cursor-pagination';
+import { foldCertificateCodeInput } from './certificate-code';
+import { CertificateStorageService } from './certificate-storage.service';
+import { CERTIFICATE_DOWNLOAD_URL_EXPIRY_SECONDS } from './certificates.constants';
+import { throwCertificatesDomainError } from './certificates-domain.error';
+import { CertificatesIdempotencyService } from './certificates-idempotency.service';
+import {
+  CertificatesRepository,
+  type CertificateRow,
+  type MineCursorAfter,
+  type TestTranslationTitleRow,
+} from './certificates.repository';
+
+const idempotencyKeySchema = z.uuid();
+
+function mapCertificateRow(row: CertificateRow): Certificate {
+  return {
+    id: row.id,
+    code: row.code,
+    testId: row.testId,
+    attemptId: row.attemptId,
+    holderName: row.holderName,
+    title: row.titleSnapshot,
+    issuerName: row.issuerName,
+    scorePercent: row.scorePercent === null ? null : Number(row.scorePercent),
+    issuedAt: row.issuedAt.toISOString(),
+    expiresAt: row.expiresAt === null ? null : row.expiresAt.toISOString(),
+    revokedAt: row.revokedAt === null ? null : row.revokedAt.toISOString(),
+    revocationReason: row.revocationReason,
+    verificationCount: row.verificationCount,
+  };
+}
+
+/**
+ * Two-step title-snapshot resolution: requested locale, then the test's
+ * `original_locale` (docs/03-ARCHITECTURE.md § Internationalisation, "Content language
+ * resolution"). A published test always has its `original_locale` translation (step 3 of
+ * that same section — "never return an item with no translation at all"), so the second
+ * step resolves in practice.
+ *
+ * Deliberately NOT the extended three-step resolver `attempts/attempt-locale.ts` and
+ * `content/content-locale.ts` use (requested -> original -> "any available" ->
+ * `LOCALE_ORDER` walk): that third step exists there to cover uz-only seed data during
+ * development, not a documented rule, and this file stays out of `backend/src/attempts/**`
+ * by this task's file scope — duplicating a 15-line pure function locally is simpler than
+ * importing across a module boundary this task does not own.
+ */
+function resolveTitleSnapshot(
+  translations: TestTranslationTitleRow[],
+  requestedLocale: LocaleCode,
+  originalLocale: LocaleCode,
+): string | undefined {
+  const byLocale = new Map(translations.map((tr) => [tr.locale, tr.title]));
+  return byLocale.get(requestedLocale) ?? byLocale.get(originalLocale);
+}
+
+@Injectable()
+export class CertificatesService {
+  private readonly logger = new Logger(CertificatesService.name);
+
+  constructor(
+    private readonly repository: CertificatesRepository,
+    private readonly idempotency: CertificatesIdempotencyService,
+    private readonly storage: CertificateStorageService,
+    private readonly authz: AuthzService,
+  ) {}
+
+  private validateIdempotencyKey(raw: string | undefined): string {
+    const parsed = idempotencyKeySchema.safeParse(raw);
+    if (!parsed.success) {
+      throwCertificatesDomainError(ErrorCode.VALIDATION_FAILED, {
+        fields: [{ path: 'Idempotency-Key', code: 'INVALID_FORMAT' }],
+      });
+    }
+    return parsed.data;
+  }
+
+  /**
+   * Auto-issue path, exposed for the later grading-integration task. Idempotent via the
+   * `(user_id, test_id, attempt_id)` DB unique — a retried call (e.g. a retried grading
+   * job) returns the SAME row, never a second one.
+   */
+  async issueForAttempt(attemptId: string): Promise<Certificate> {
+    const attempt = await this.repository.findSafeAttempt(attemptId);
+    if (attempt === undefined) {
+      throw new Error(`issueForAttempt: no attempt ${attemptId}`);
+    }
+
+    const isPassingTerminalAttempt =
+      (attempt.status === 'submitted' || attempt.status === 'expired') && attempt.passed === true;
+    if (!isPassingTerminalAttempt) {
+      throw new Error(
+        `issueForAttempt: attempt ${attemptId} is not a passing terminal attempt ` +
+          `(status=${attempt.status}, passed=${String(attempt.passed)})`,
+      );
+    }
+
+    const existing = await this.repository.findByUserTestAttempt(
+      attempt.userId,
+      attempt.testId,
+      attempt.id,
+    );
+    if (existing !== undefined) {
+      return mapCertificateRow(existing);
+    }
+
+    const test = await this.repository.findTestForCertificate(attempt.testId);
+    if (test === undefined || !test.grantsCertificate) {
+      throw new Error(`issueForAttempt: test ${attempt.testId} does not grant a certificate`);
+    }
+
+    const templateId =
+      test.certificateTemplateId ?? (await this.repository.findSystemDefaultTemplateId());
+    if (templateId === undefined) {
+      // `cert_needs_template` (docs/04-DATA-MODEL.md § 7) guarantees
+      // `certificateTemplateId` whenever `grantsCertificate` is true, so this branch is
+      // defensive today — the system default is seeded by a later task. Fail loudly.
+      throw new Error(
+        `issueForAttempt: no certificate template resolved for test ${test.id} ` +
+          '(no system default template row exists yet)',
+      );
+    }
+
+    const [holderName, issuerName, studentLocale, translations] = await Promise.all([
+      this.repository.findDisplayName(attempt.userId),
+      this.repository.findDisplayName(test.authorId),
+      this.repository.findProfileLocale(attempt.userId),
+      this.repository.findTestTranslationTitles(test.id),
+    ]);
+    if (holderName === undefined || issuerName === undefined) {
+      throw new Error('issueForAttempt: holder or issuer auth_user row missing');
+    }
+
+    const titleSnapshot = resolveTitleSnapshot(
+      translations,
+      studentLocale ?? 'uz',
+      test.originalLocale,
+    );
+    if (titleSnapshot === undefined) {
+      throw new Error(`issueForAttempt: test ${test.id} has no title translation to snapshot`);
+    }
+
+    const inserted = await this.repository.insertForAttempt({
+      userId: attempt.userId,
+      testId: test.id,
+      attemptId: attempt.id,
+      issuedBy: test.authorId,
+      templateId,
+      holderName,
+      titleSnapshot,
+      issuerName,
+      scorePercent: attempt.scorePercent,
+      expiresAt: null,
+    });
+    return mapCertificateRow(inserted);
+  }
+
+  /**
+   * `POST /certificates`, teacher only. Replaying `idempotencyKeyRaw` returns the
+   * ORIGINAL certificate — the only replay protection this path has (the design note;
+   * `docs/05-API.md` § Certificates).
+   */
+  async manualIssue(
+    issuedBy: string,
+    idempotencyKeyRaw: string | undefined,
+    body: ManualIssueCertificateRequest,
+  ): Promise<Certificate> {
+    const idempotencyKey = this.validateIdempotencyKey(idempotencyKeyRaw);
+
+    return this.idempotency.executeIssueIdempotent(issuedBy, idempotencyKey, async () => {
+      const userExists = await this.repository.userExists(body.userId);
+      if (!userExists) {
+        throwCertificatesDomainError(ErrorCode.VALIDATION_FAILED, {
+          fields: [{ path: 'userId', code: 'NOT_FOUND' }],
+        });
+      }
+
+      let templateId = body.templateId;
+      if (templateId === undefined) {
+        const systemDefault = await this.repository.findSystemDefaultTemplateId();
+        if (systemDefault === undefined) {
+          // Same "not seeded yet" gap as issueForAttempt — fail loudly, do not guess a
+          // template. Integration tests create their own template row.
+          throwCertificatesDomainError(ErrorCode.INTERNAL_ERROR);
+        }
+        templateId = systemDefault;
+      } else {
+        const exists = await this.repository.templateExists(templateId);
+        if (!exists) {
+          throwCertificatesDomainError(ErrorCode.VALIDATION_FAILED, {
+            fields: [{ path: 'templateId', code: 'NOT_FOUND' }],
+          });
+        }
+      }
+
+      const [holderName, issuerName] = await Promise.all([
+        this.repository.findDisplayName(body.userId),
+        this.repository.findDisplayName(issuedBy),
+      ]);
+      if (holderName === undefined || issuerName === undefined) {
+        throwCertificatesDomainError(ErrorCode.INTERNAL_ERROR);
+      }
+
+      const inserted = await this.repository.insertManual({
+        userId: body.userId,
+        testId: null,
+        attemptId: null,
+        issuedBy,
+        templateId,
+        holderName,
+        titleSnapshot: body.title,
+        issuerName,
+        scorePercent: null,
+        expiresAt: body.expiresAt === undefined ? null : new Date(body.expiresAt),
+      });
+      return mapCertificateRow(inserted);
+    });
+  }
+
+  private async assertCanRevoke(actorId: string, row: CertificateRow): Promise<void> {
+    const isModerator = await this.authz.satisfiesRoleRequirement(actorId, 'moderator');
+    if (isModerator) {
+      return;
+    }
+    const isTeacher = await this.authz.satisfiesRoleRequirement(actorId, 'teacher');
+    if (isTeacher && row.issuedBy === actorId) {
+      return;
+    }
+    throwCertificatesDomainError(ErrorCode.ACCESS_DENIED);
+  }
+
+  /**
+   * Teacher (issuer) or moderator. Idempotent double-revoke: `CertificatesRepository
+   * #revoke` only touches a row with `revoked_at IS NULL`, so a second call — from
+   * anyone who still passes `assertCanRevoke` — returns the FIRST revocation's state
+   * unchanged, `200`, never a `409`.
+   */
+  async revoke(actorId: string, certificateId: string, reason: string): Promise<Certificate> {
+    const row = await this.repository.findById(certificateId);
+    if (row === undefined) {
+      throwCertificatesDomainError(ErrorCode.NOT_FOUND);
+    }
+    await this.assertCanRevoke(actorId, row);
+
+    const updated = await this.repository.revoke(certificateId, reason, new Date());
+    if (updated === undefined) {
+      // The row existed just above; certificates are never deleted, so this is
+      // unreachable in practice. Loud rather than a silent NOT_FOUND with no cause.
+      throw new Error(`revoke: certificate ${certificateId} disappeared mid-request`);
+    }
+    return mapCertificateRow(updated);
+  }
+
+  /**
+   * `GET /certificates/verify/{code}`, public. `verification_count` is incremented in a
+   * separate, isolated call — a failure there is logged and swallowed, never allowed to
+   * turn a successful lookup into a `500` (this task's design note).
+   */
+  async verify(codeRaw: string): Promise<VerifyCertificateResponse> {
+    const folded = foldCertificateCodeInput(codeRaw);
+    if (folded === undefined) {
+      throwCertificatesDomainError(ErrorCode.NOT_FOUND);
+    }
+
+    const row = await this.repository.findByCode(folded);
+    if (row === undefined) {
+      throwCertificatesDomainError(ErrorCode.NOT_FOUND);
+    }
+
+    try {
+      await this.repository.incrementVerificationCount(row.id);
+    } catch (err) {
+      this.logger.warn(
+        `verification_count increment failed for certificate ${row.id}: ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+      );
+    }
+
+    return {
+      code: row.code,
+      valid: row.revokedAt === null,
+      holderName: row.holderName,
+      title: row.titleSnapshot,
+      issuerName: row.issuerName,
+      scorePercent: row.scorePercent === null ? null : Number(row.scorePercent),
+      issuedAt: row.issuedAt.toISOString(),
+      expiresAt: row.expiresAt === null ? null : row.expiresAt.toISOString(),
+      revokedAt: row.revokedAt === null ? null : row.revokedAt.toISOString(),
+    };
+  }
+
+  /**
+   * `GET /certificates/{id}/download`, auth + holder. A wrong holder is `404 NOT_FOUND`,
+   * indistinguishable from a missing id — the same existence-opaque carve-out attempts
+   * use (`docs/05-API.md` § Authorization; this task's design note), not `403 NOT_OWNER`.
+   */
+  async download(userId: string, certificateId: string): Promise<string> {
+    const row = await this.repository.findById(certificateId);
+    if (row === undefined || row.userId !== userId) {
+      throwCertificatesDomainError(ErrorCode.NOT_FOUND);
+    }
+    if (row.pdfMediaId === null) {
+      throwCertificatesDomainError(ErrorCode.CERTIFICATE_NOT_RENDERED);
+    }
+
+    const objectKey = await this.repository.findMediaObjectKey(row.pdfMediaId);
+    if (objectKey === undefined) {
+      // `pdf_media_id` is a real FK (ON DELETE SET NULL) so a non-null value always
+      // points at a real row today — unreachable, but loud rather than a broken redirect.
+      throw new Error(`download: media_assets row missing for pdf_media_id ${row.pdfMediaId}`);
+    }
+
+    // Mirrors `media-process.service.ts`'s own lazy `ensureBucket` right before the S3
+    // operation that needs it — nothing else creates `S3_BUCKET_CERTIFICATES` yet (the
+    // render worker, a later task, is the only writer into it).
+    await this.storage.ensureBucket();
+    return this.storage.presignedDownloadUrl(objectKey, CERTIFICATE_DOWNLOAD_URL_EXPIRY_SECONDS);
+  }
+
+  async listMine(userId: string, query: MeCertificatesQuery): Promise<MeCertificatesResponse> {
+    const limit = clampCursorLimit(query.limit);
+
+    let after: MineCursorAfter | undefined;
+    if (query.cursor !== undefined && query.cursor.trim().length > 0) {
+      const payload = decodeCursor(query.cursor);
+      const issuedAtRaw = payload['issuedAt'];
+      const idRaw = payload['id'];
+      if (typeof issuedAtRaw !== 'string' || typeof idRaw !== 'string') {
+        throwCertificatesDomainError(ErrorCode.VALIDATION_FAILED, {
+          fields: [{ path: 'cursor', code: 'INVALID_CURSOR' }],
+        });
+      }
+      const issuedAt = new Date(issuedAtRaw);
+      if (Number.isNaN(issuedAt.getTime())) {
+        throwCertificatesDomainError(ErrorCode.VALIDATION_FAILED, {
+          fields: [{ path: 'cursor', code: 'INVALID_CURSOR' }],
+        });
+      }
+      after = { issuedAt, id: idRaw };
+    }
+
+    const rows = await this.repository.listMineByUser(userId, limit + 1, after);
+    const items = rows.map(mapCertificateRow);
+
+    return buildCursorPage({
+      items,
+      limit,
+      toCursorPayload: (item) => ({ issuedAt: item.issuedAt, id: item.id }),
+    });
+  }
+}
