@@ -873,6 +873,12 @@ A revoked certificate returns `200` with `"valid": false` and `revokedAt` set �
 `404`. A verifier needs to learn that a code _was_ issued and has since been revoked;
 returning "not found" would let a revoked certificate look like a typo.
 
+**A certificate past `expiresAt` also verifies `"valid": false`, but `revokedAt` stays
+`null`** — `expiresAt` in the response is what explains the invalidity (owner ruling,
+2026-08-29). Revocation is the only thing that ever sets `revokedAt`; `valid` is computed
+from the server clock at verify time, `revoked_at IS NULL AND (expires_at IS NULL OR
+expires_at > now())`, never a client-sent time.
+
 Fields come from the `*_snapshot` columns, so the response is exactly what was true at
 issue time (`04-DATA-MODEL.md` § 8).
 
