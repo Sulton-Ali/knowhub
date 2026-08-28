@@ -797,6 +797,10 @@ client-supplied one (`AGENTS.md` hard rule 4).
 | `PUT`/`DELETE` | `/me/bookmarks/{targetType}/{targetId}` | auth                                                                           |
 | `GET`          | `/leaderboard`                          | public — `scope=global\|category\|teacher`, `period=all_time\|monthly\|weekly` |
 
+`GET /me/stats`'s `totalPoints` is a signed integer — a `penalty` `point_events` row can
+drive a user's sum below zero, and the response reports that honest total rather than
+clamping it (owner ruling, 2026-08-29).
+
 ### Certificates
 
 | Method | Path                          | Auth                          | Notes                                     |

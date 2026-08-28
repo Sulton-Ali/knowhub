@@ -16,9 +16,17 @@ import { localeCodeSchema } from './locale.js';
 
 // ——— GET /me/stats ———
 
-/** `GET /me/stats` — the caller's own `user_stats` row, unwrapped (single resource). */
+/**
+ * `GET /me/stats` — the caller's own `user_stats` row, unwrapped (single resource).
+ *
+ * `totalPoints` is a SIGNED integer (owner ruling, 2026-08-29): it is a plain
+ * `SUM(point_events.points)` over an append-only ledger that can carry negative
+ * `penalty` rows, so a user with enough penalties can have a genuinely negative total.
+ * `nonnegative()` here would turn that honest sum into a 500 on `/me/stats` instead of
+ * showing it — do not add it back.
+ */
 export const meStatsResponseSchema = z.object({
-  totalPoints: z.number().int().nonnegative(),
+  totalPoints: z.number().int(),
   testsAttempted: z.number().int().nonnegative(),
   testsPassed: z.number().int().nonnegative(),
   certificatesCount: z.number().int().nonnegative(),

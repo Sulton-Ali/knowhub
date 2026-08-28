@@ -38,8 +38,13 @@ describe('meStatsResponseSchema', () => {
     expect(parsed.success).toBe(true);
   });
 
-  it('rejects a negative totalPoints — the ledger never goes below zero on the cache', () => {
+  it('accepts a negative totalPoints — the ledger is signed and penalty rows can drive the sum below zero (owner ruling, 2026-08-29)', () => {
     const parsed = meStatsResponseSchema.safeParse({ ...validStats, totalPoints: -5 });
+    expect(parsed.success).toBe(true);
+  });
+
+  it('rejects a non-integer totalPoints', () => {
+    const parsed = meStatsResponseSchema.safeParse({ ...validStats, totalPoints: 1.5 });
     expect(parsed.success).toBe(false);
   });
 });
