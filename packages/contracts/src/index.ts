@@ -208,6 +208,8 @@ export {
   replaceTestPoolRequestSchema,
   submitTestRequestSchema,
   submitTestResponseSchema,
+  testAnalyticsQuestionItemSchema,
+  testAnalyticsResponseSchema,
   type QuestionType,
   type Difficulty,
   type AnswerReveal,
@@ -246,6 +248,8 @@ export {
   type ReplaceTestPoolRequest,
   type SubmitTestRequest,
   type SubmitTestResponse,
+  type TestAnalyticsQuestionItem,
+  type TestAnalyticsResponse,
 } from './assessment.js';
 export {
   ATTEMPT_STATUSES,
@@ -261,8 +265,6 @@ export {
   attemptNewBadgeSchema,
   attemptSubmitResponseSchema,
   attemptReviewResponseSchema,
-  testAnalyticsQuestionSchema,
-  testAnalyticsResponseSchema,
   type AttemptStatus,
   type AttemptQuestionOption,
   type AttemptQuestion,
@@ -274,6 +276,4 @@ export {
   type AttemptNewBadge,
   type AttemptSubmitResponse,
   type AttemptReviewResponse,
-  type TestAnalyticsQuestion,
-  type TestAnalyticsResponse,
 } from './attempts.js';

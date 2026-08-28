@@ -423,3 +423,36 @@ export type SubmitTestRequest = z.infer<typeof submitTestRequestSchema>;
 
 export const submitTestResponseSchema = testAuthoringItemSchema;
 export type SubmitTestResponse = z.infer<typeof submitTestResponseSchema>;
+
+/**
+ * `GET /tests/{testId}/analytics` (docs/05-API.md § Assessment — authoring). Rates are
+ * `null`, never `0`, when their denominator is zero — a test with no graded attempts is
+ * normal, not "everyone failed". `correctRatePercent` divides by `timesAnswered`, not
+ * `timesPresented` (docs/05-API.md — dividing by presentations would conflate difficulty
+ * with time pressure on a timed test).
+ */
+export const testAnalyticsQuestionItemSchema = z.object({
+  questionId: z.uuid(),
+  /** A SAMPLE prompt from the most recently started graded attempt that presented this
+   * question — not the current live question text (docs/05-API.md). */
+  prompt: z.string(),
+  timesPresented: z.number().int().nonnegative(),
+  timesAnswered: z.number().int().nonnegative(),
+  timesCorrect: z.number().int().nonnegative(),
+  correctRatePercent: z.number().nullable(),
+});
+export type TestAnalyticsQuestionItem = z.infer<typeof testAnalyticsQuestionItemSchema>;
+
+export const testAnalyticsResponseSchema = z.object({
+  testId: z.uuid(),
+  /** Attempts with status `submitted` or `expired` only — never `attemptsTotal`, so the
+   * denominator cannot be misread as including `in_progress`/`abandoned` attempts. */
+  attemptsGraded: z.number().int().nonnegative(),
+  attemptsPassed: z.number().int().nonnegative(),
+  passRatePercent: z.number().nullable(),
+  averageScorePercent: z.number().nullable(),
+  /** Hardest first (`correctRatePercent` ascending, `null` last, `questionId` tiebreak).
+   * Not paginated — bounded by the paper's length. */
+  questions: z.array(testAnalyticsQuestionItemSchema),
+});
+export type TestAnalyticsResponse = z.infer<typeof testAnalyticsResponseSchema>;
