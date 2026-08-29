@@ -34,7 +34,13 @@ import {
   type StartedInfraTestContainers,
 } from '../testing/infra-containers';
 import { IntegrationConfigModule } from '../testing/integration-config.module';
-import { insertAttempt, insertPointEvent, insertTest, insertUser } from './scoring-test-fixtures';
+import {
+  insertAttempt,
+  insertLeaderboardEntry,
+  insertPointEvent,
+  insertTest,
+  insertUser,
+} from './scoring-test-fixtures';
 
 /**
  * `GET /me/stats` and `GET /me/points` end to end (docs/05-API.md § Scoring and
@@ -164,6 +170,7 @@ describe('GET /me/stats and GET /me/points (Testcontainers)', () => {
       currentStreakDays: 0,
       longestStreakDays: 0,
       lastActiveDate: null,
+      rank: null,
     });
   });
 
@@ -214,7 +221,105 @@ describe('GET /me/stats and GET /me/points (Testcontainers)', () => {
       totalPoints: 15,
       testsAttempted: 1,
       testsPassed: 1,
+      rank: null,
     });
+  });
+
+  it('200 with rank taken from the materialised GLOBAL / all_time leaderboard_entries row', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+    const { userId, token } = await signUpVerifiedUser();
+    // `rank` is only ever read alongside a real `user_stats` row (docs/05-API.md § Scoring
+    // and gamification: "zero-row synthesis" always reports `rank: null` without looking —
+    // see the dedicated test below) — `rebuildForUser` upserts one from empty source tables.
+    const { ScoringRebuildRepository } = await import('./scoring-rebuild.repository');
+    await new ScoringRebuildRepository(dbClient).rebuildForUser(userId);
+    await insertLeaderboardEntry(dbClient, { userId, rank: 4, points: 90 });
+
+    const res = await getStats(token);
+
+    expect(res.status).toBe(200);
+    expect(meStatsResponseSchema.parse(res.body).rank).toBe(4);
+  });
+
+  it('200 with rank: null when the caller has no leaderboard_entries row, even with a real user_stats row', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+    const { userId, token } = await signUpVerifiedUser();
+    const teacher = await insertUser(dbClient, `scoring-http-rank-null-teacher-${userId}`);
+    const testId = await insertTest(dbClient, {
+      suffix: `http-rank-null-${userId}`,
+      authorId: teacher,
+      pointsReward: 10,
+    });
+    const attemptId = await insertAttempt(dbClient, {
+      testId,
+      userId,
+      attemptNo: 1,
+      status: 'submitted',
+      passed: true,
+    });
+    await insertPointEvent(dbClient, {
+      userId,
+      sourceType: 'test_attempt',
+      sourceId: attemptId,
+      points: 10,
+    });
+    const { ScoringRebuildRepository } = await import('./scoring-rebuild.repository');
+    await new ScoringRebuildRepository(dbClient).rebuildForUser(userId);
+    // Deliberately no `insertLeaderboardEntry` call — the materialisation job hasn't run.
+
+    const res = await getStats(token);
+
+    expect(res.status).toBe(200);
+    expect(meStatsResponseSchema.parse(res.body).rank).toBeNull();
+  });
+
+  it('ignores leaderboard_entries rows outside the GLOBAL / all_time partition for the same user', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+    const { userId, token } = await signUpVerifiedUser();
+    const { ScoringRebuildRepository } = await import('./scoring-rebuild.repository');
+    await new ScoringRebuildRepository(dbClient).rebuildForUser(userId);
+    // Same user, wrong period: scope stays 'global', so this would only leak if the period
+    // predicate were dropped.
+    await insertLeaderboardEntry(dbClient, { userId, rank: 77, period: 'monthly' });
+    // Same user, wrong scope: period stays 'all_time', so this would only leak if the scope
+    // predicate were dropped.
+    await insertLeaderboardEntry(dbClient, { userId, rank: 88, scope: 'category' });
+    // Deliberately no GLOBAL / all_time row for this user.
+
+    const res = await getStats(token);
+
+    expect(res.status).toBe(200);
+    expect(meStatsResponseSchema.parse(res.body).rank).toBeNull();
+  });
+
+  it("never returns another caller's rank — each user reads only their own leaderboard_entries row", async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+    const owner = await signUpVerifiedUser();
+    const other = await signUpVerifiedUser();
+    // See the previous test: `rank` is only read alongside a real `user_stats` row.
+    const { ScoringRebuildRepository } = await import('./scoring-rebuild.repository');
+    await new ScoringRebuildRepository(dbClient).rebuildForUser(owner.userId);
+    await new ScoringRebuildRepository(dbClient).rebuildForUser(other.userId);
+    await insertLeaderboardEntry(dbClient, { userId: owner.userId, rank: 2, points: 50 });
+    await insertLeaderboardEntry(dbClient, { userId: other.userId, rank: 9, points: 3 });
+
+    const ownerRes = await getStats(owner.token);
+    const otherRes = await getStats(other.token);
+
+    expect(meStatsResponseSchema.parse(ownerRes.body).rank).toBe(2);
+    expect(meStatsResponseSchema.parse(otherRes.body).rank).toBe(9);
   });
 
   it("lists the ledger newest-first, cursor-paginated, and cannot return another user's rows", async (context) => {

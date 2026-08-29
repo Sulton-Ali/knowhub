@@ -33,6 +33,13 @@ export const meStatsResponseSchema = z.object({
   currentStreakDays: z.number().int().nonnegative(),
   longestStreakDays: z.number().int().nonnegative(),
   lastActiveDate: z.iso.date().nullable(),
+  /**
+   * The caller's own rank in the GLOBAL / `all_time` `leaderboard_entries` partition
+   * (docs/05-API.md § Scoring and gamification). Nullable: `null` when the caller has no
+   * row in that partition yet — no points, or the hourly materialisation job hasn't run
+   * since their first points. 1-based like `leaderboardEntrySchema.rank`.
+   */
+  rank: z.number().int().positive().nullable(),
   updatedAt: z.iso.datetime(),
 });
 export type MeStatsResponse = z.infer<typeof meStatsResponseSchema>;
