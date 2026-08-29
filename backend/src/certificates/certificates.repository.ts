@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, desc, eq, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, isNull, lt, or, sql } from 'drizzle-orm';
 
 import type { LocaleCode } from '@knowhub/contracts';
 
@@ -55,32 +55,38 @@ export type InsertCertificateInput = {
 
 export type MineCursorAfter = { issuedAt: Date; id: string };
 
+/**
+ * `error.code === '23505'` on `certificates_code_unique` — same detection shape as
+ * `library.repository.ts#isUrlHashUniqueViolation`. A `23505` whose `constraint` name is
+ * unknown (missing, or a DIFFERENT constraint entirely) must return `false`, not `true`:
+ * the callers below treat a `true` result as "retry with a fresh code", so matching an
+ * unrelated violation would burn a retry attempt on an error a fresh code can never fix,
+ * and would eventually surface the wrong ("exceeded max attempts") message instead of the
+ * real one. A standalone function (not a class method) so it can be unit-tested directly,
+ * without a database.
+ */
+export function isCodeUniqueViolation(error: unknown): boolean {
+  const candidates: unknown[] = [error];
+  if (typeof error === 'object' && error !== null && 'cause' in error) {
+    candidates.push((error as { cause: unknown }).cause);
+  }
+  for (const candidate of candidates) {
+    if (
+      typeof candidate === 'object' &&
+      candidate !== null &&
+      'code' in candidate &&
+      (candidate as { code: string }).code === '23505' &&
+      (candidate as { constraint?: string }).constraint === 'certificates_code_unique'
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 @Injectable()
 export class CertificatesRepository {
   constructor(@Inject(DRIZZLE) private readonly dbClient: DbClient) {}
-
-  /** `error.code === '23505'` on `certificates_code_unique` — same detection shape as
-   * `library.repository.ts#isUrlHashUniqueViolation`. */
-  private isCodeUniqueViolation(error: unknown): boolean {
-    const candidates: unknown[] = [error];
-    if (typeof error === 'object' && error !== null && 'cause' in error) {
-      candidates.push((error as { cause: unknown }).cause);
-    }
-    for (const candidate of candidates) {
-      if (
-        typeof candidate === 'object' &&
-        candidate !== null &&
-        'code' in candidate &&
-        (candidate as { code: string }).code === '23505'
-      ) {
-        const constraint = (candidate as { constraint?: string }).constraint;
-        if (constraint === undefined || constraint === 'certificates_code_unique') {
-          return true;
-        }
-      }
-    }
-    return false;
-  }
 
   /**
    * Auto-issue path (`issueForAttempt`). `ON CONFLICT (user_id, test_id, attempt_id) DO
@@ -119,7 +125,7 @@ export class CertificatesRepository {
         // Conflict fired but the row is gone — certificates are never deleted in this
         // module, so this should be unreachable. Retry rather than return undefined.
       } catch (err) {
-        if (this.isCodeUniqueViolation(err)) {
+        if (isCodeUniqueViolation(err)) {
           continue;
         }
         throw err;
@@ -143,7 +149,7 @@ export class CertificatesRepository {
         }
         return row;
       } catch (err) {
-        if (this.isCodeUniqueViolation(err)) {
+        if (isCodeUniqueViolation(err)) {
           continue;
         }
         throw err;
@@ -261,11 +267,15 @@ export class CertificatesRepository {
     return row !== undefined;
   }
 
+  /** `ORDER BY` makes the pick deterministic when more than one `is_system` row exists
+   * (should be exactly one in production; test fixtures across suites sharing a database
+   * are the realistic way to get more than one) — oldest row wins, ties broken by `id`. */
   async findSystemDefaultTemplateId(): Promise<string | undefined> {
     const [row] = await this.dbClient.db
       .select({ id: certificate_templates.id })
       .from(certificate_templates)
       .where(eq(certificate_templates.isSystem, true))
+      .orderBy(asc(certificate_templates.createdAt), asc(certificate_templates.id))
       .limit(1);
     return row?.id;
   }

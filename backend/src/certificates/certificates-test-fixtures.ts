@@ -96,10 +96,27 @@ export async function seedPassingCertificateAttempt(
   };
 }
 
-/** A bare system-default `certificate_templates` row for manual-issue tests that omit
+/**
+ * A bare system-default `certificate_templates` row for manual-issue tests that omit
  * `templateId` — mirrors this task's own note: "integration tests create their own
- * template row" (the system default is seeded by a later task, not this one). */
+ * template row" (the system default is seeded by a later task, not this one).
+ *
+ * Reuses an existing `is_system` row if one is already there, rather than inserting a
+ * fresh one on every call: this fixture is called many times across the same integration
+ * suite (and shares a database with other suites), and `CertificatesRepository
+ * #findSystemDefaultTemplateId` only picks ONE row when several `is_system` rows exist.
+ * Reusing keeps that pick meaningful in tests instead of merely deterministic-but-stale.
+ */
 export async function seedSystemDefaultTemplate(client: DbClient): Promise<string> {
+  const [existing] = await client.db
+    .select({ id: certificate_templates.id })
+    .from(certificate_templates)
+    .where(eq(certificate_templates.isSystem, true))
+    .limit(1);
+  if (existing) {
+    return existing.id;
+  }
+
   const [row] = await client.db
     .insert(certificate_templates)
     .values({ name: 'T6 system default fixture', layout: {}, isSystem: true })
