@@ -178,6 +178,7 @@ Validation failures list every offending field at once, not just the first:
 | 409  | `ATTEMPT_NOT_IN_PROGRESS`   | Attempt is `submitted` — not writable. `expired`/`abandoned` are `ATTEMPT_DEADLINE_PASSED` — see the answer-write precedence table                                                                                                                                                |
 | 409  | `ATTEMPT_NOT_GRADED`        | Review requested for an attempt with no result (`in_progress`, or `abandoned`). See § Assessment — taking a test, `GET /attempts/{id}/review`                                                                                                                                     |
 | 409  | `CERTIFICATE_NOT_RENDERED`  | `GET /certificates/{id}/download` before the render worker has produced a PDF (`pdf_media_id IS NULL`) — see § Certificates                                                                                                                                                       |
+| 409  | `IDEMPOTENCY_KEY_REUSED`    | `Idempotency-Key` on `POST /certificates` replayed with a DIFFERENT request body — see § Certificates                                                                                                                                                                             |
 | 409  | `DUPLICATE_LIBRARY_URL`     | Normalised URL already in the library                                                                                                                                                                                                                                             |
 | 409  | `SLUG_TAKEN`                | Slug already used in this locale                                                                                                                                                                                                                                                  |
 | 410  | `ATTEMPT_DEADLINE_PASSED`   | Submitted after `deadline_at` + grace; also an answer write on an `expired`/`abandoned` attempt, or an answer write past `deadline_at` (answer writes have no grace)                                                                                                              |
@@ -814,10 +815,22 @@ client-supplied one (`AGENTS.md` hard rule 4).
 
 **`POST /certificates`** — manual issue, teacher only. Requires `Idempotency-Key`
 (`<uuid>`, same header convention as `POST /media/upload-intent` — § Request
-conventions); replaying a key returns the ORIGINAL certificate, not a second one. This is
-the only replay protection manual issue has — the `(user_id, test_id, attempt_id)` DB
-unique that protects the auto-issue path deliberately does not cover this path, since a
-manual issue carries `test_id`/`attempt_id` `NULL`.
+conventions); replaying a key with the SAME body returns the ORIGINAL certificate, not a
+second one. This is the only replay protection manual issue has — the `(user_id, test_id,
+attempt_id)` DB unique that protects the auto-issue path deliberately does not cover this
+path, since a manual issue carries `test_id`/`attempt_id` `NULL`.
+
+The stored idempotency record also carries a hash of the request body (owner ruling,
+2026-08-29). Replaying the same key with a DIFFERENT body is `409 IDEMPOTENCY_KEY_REUSED`
+— the second caller's certificate is never issued. This is a deliberate divergence from
+`POST /media/upload-intent`, whose idempotency store keys on `Idempotency-Key` alone with
+no body hash; manual issue names a specific student by id in the body, so silently
+returning the first call's certificate for a differently-bodied replay would hand teacher
+B's (or a retried, edited) request teacher A's earlier certificate instead of erroring.
+
+`expiresAt`, when given, must be strictly in the future of the server clock at request
+time — `expiresAt <= now` (including exactly `now`) is `400 VALIDATION_FAILED` with
+`{ path: 'expiresAt', code: 'MUST_BE_FUTURE' }`, never a certificate issued pre-expired.
 
 ```json
 {
@@ -845,6 +858,11 @@ Response is the certificate's current state (same shape as `GET /me/certificates
 certificate's current state, and the FIRST revocation's `revokedAt`/`revocationReason`
 are never overwritten by a later call — including one with a different reason or from a
 different allowed caller.
+
+`revocationReason` is holder-visible: `GET /me/certificates` returns it to the holder of
+a revoked certificate (owner ruling, 2026-08-29). Moderators and teachers must write a
+reason they are comfortable with the student reading. It is omitted from the public `GET
+/certificates/verify/{code}` response — a verifier only sees `valid: false`.
 
 **`GET /certificates/{id}/download`** — `404 NOT_FOUND` for a wrong holder, the same
 existence-opaque carve-out attempts use (§ Authorization above), not `403 NOT_OWNER`. If

@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { createHash } from 'node:crypto';
 import type Redis from 'ioredis';
 
 import { certificateSchema, ErrorCode, type Certificate } from '@knowhub/contracts';
@@ -6,12 +7,43 @@ import { certificateSchema, ErrorCode, type Certificate } from '@knowhub/contrac
 import { RATE_LIMIT_REDIS } from '../rate-limit/rate-limit.module';
 import { throwCertificatesDomainError } from './certificates-domain.error';
 import {
-  CERTIFICATE_ISSUE_IDEMPOTENCY_PENDING_MARKER,
   CERTIFICATE_ISSUE_IDEMPOTENCY_POLL_INTERVAL_MS,
   CERTIFICATE_ISSUE_IDEMPOTENCY_REDIS_PREFIX,
   CERTIFICATE_ISSUE_IDEMPOTENCY_TTL_SECONDS,
   CERTIFICATE_ISSUE_IDEMPOTENCY_WAIT_TIMEOUT_MS,
 } from './certificates.constants';
+
+/** A stored idempotency record — always carries the hash of the request body that
+ * claimed the key; `response` only once the winner has finished `create()`. */
+type IdempotencyRecord = { bodyHash: string; response?: Certificate };
+
+/** Deep, key-sorted `JSON.stringify` so two structurally-equal bodies always hash the
+ * same, regardless of property insertion order. */
+function canonicalize(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map(canonicalize);
+  }
+  if (value !== null && typeof value === 'object') {
+    const record = value as Record<string, unknown>;
+    return Object.fromEntries(
+      Object.keys(record)
+        .sort()
+        .map((key) => [key, canonicalize(record[key])]),
+    );
+  }
+  return value;
+}
+
+/** Hash of the request body a caller claims an `Idempotency-Key` with — a replay of the
+ * same key with a DIFFERENT body is a caller error, not a safe replay (owner ruling,
+ * 2026-08-29; `docs/05-API.md` § Certificates). `undefined`-valued keys (an omitted
+ * optional field) drop out of `JSON.stringify` the same way whether the caller wrote the
+ * key with an `undefined` value or left it out entirely, so both hash identically. */
+export function hashIdempotencyBody(body: unknown): string {
+  return createHash('sha256')
+    .update(JSON.stringify(canonicalize(body)))
+    .digest('hex');
+}
 
 /**
  * `POST /certificates` (manual issue) idempotency — the exact pattern
@@ -23,6 +55,15 @@ import {
  * certificate — this is the ONLY replay protection manual issue has, since the
  * `(user_id, test_id, attempt_id)` DB unique that protects the auto-issue path does not
  * cover this one (manual issue leaves both `NULL`).
+ *
+ * DELIBERATE DIVERGENCE from `media-idempotency.service.ts` (owner ruling, 2026-08-29):
+ * this store also carries a hash of the request body. `POST /media/upload-intent` keys
+ * on `Idempotency-Key` alone — replaying it with a different body still returns the
+ * first response, which is harmless there (the response is just a presigned upload
+ * slot). Manual issue names a specific student by id; silently returning the first
+ * call's certificate for a differently-bodied replay would hand out someone else's
+ * certificate (or the wrong title/expiry) instead of erroring. A body-hash mismatch is
+ * `409 IDEMPOTENCY_KEY_REUSED` and `create` is never called for the mismatched request.
  */
 @Injectable()
 export class CertificatesIdempotencyService {
@@ -35,37 +76,47 @@ export class CertificatesIdempotencyService {
   async executeIssueIdempotent(
     userId: string,
     idempotencyKey: string,
+    bodyHash: string,
     create: () => Promise<Certificate>,
   ): Promise<Certificate> {
     const key = this.redisKey(userId, idempotencyKey);
 
-    const initial = await this.readFinalResponse(key);
-    if (initial !== undefined) {
-      return initial;
-    }
-
-    const rawBeforeClaim = await this.redis.get(key);
-    if (rawBeforeClaim === CERTIFICATE_ISSUE_IDEMPOTENCY_PENDING_MARKER) {
-      return this.waitForFinalResponse(key);
+    const existing = await this.readRecord(key);
+    if (existing !== undefined) {
+      this.assertBodyHashMatches(existing.bodyHash, bodyHash);
+      if (existing.response !== undefined) {
+        return existing.response;
+      }
+      return this.waitForFinalResponse(key, bodyHash);
     }
 
     const claimed = await this.redis.set(
       key,
-      CERTIFICATE_ISSUE_IDEMPOTENCY_PENDING_MARKER,
+      JSON.stringify({ bodyHash } satisfies IdempotencyRecord),
       'EX',
       CERTIFICATE_ISSUE_IDEMPOTENCY_TTL_SECONDS,
       'NX',
     );
 
     if (claimed !== 'OK') {
-      return this.waitForFinalResponse(key);
+      // Lost the claim race — someone else's request (same body, or a rejected mismatch)
+      // got there first between our `readRecord` above and this `SET NX`.
+      const raced = await this.readRecord(key);
+      if (raced === undefined) {
+        return this.waitForFinalResponse(key, bodyHash);
+      }
+      this.assertBodyHashMatches(raced.bodyHash, bodyHash);
+      if (raced.response !== undefined) {
+        return raced.response;
+      }
+      return this.waitForFinalResponse(key, bodyHash);
     }
 
     try {
       const response = certificateSchema.parse(await create());
       await this.redis.set(
         key,
-        JSON.stringify(response),
+        JSON.stringify({ bodyHash, response } satisfies IdempotencyRecord),
         'EX',
         CERTIFICATE_ISSUE_IDEMPOTENCY_TTL_SECONDS,
       );
@@ -76,9 +127,15 @@ export class CertificatesIdempotencyService {
     }
   }
 
-  private async readFinalResponse(key: string): Promise<Certificate | undefined> {
+  private assertBodyHashMatches(storedHash: string, bodyHash: string): void {
+    if (storedHash !== bodyHash) {
+      throwCertificatesDomainError(ErrorCode.IDEMPOTENCY_KEY_REUSED);
+    }
+  }
+
+  private async readRecord(key: string): Promise<IdempotencyRecord | undefined> {
     const raw = await this.redis.get(key);
-    if (raw === null || raw === CERTIFICATE_ISSUE_IDEMPOTENCY_PENDING_MARKER) {
+    if (raw === null) {
       return undefined;
     }
     let parsed: unknown;
@@ -87,16 +144,32 @@ export class CertificatesIdempotencyService {
     } catch {
       return undefined;
     }
-    const result = certificateSchema.safeParse(parsed);
-    return result.success ? result.data : undefined;
+    if (
+      typeof parsed !== 'object' ||
+      parsed === null ||
+      typeof (parsed as { bodyHash?: unknown }).bodyHash !== 'string'
+    ) {
+      return undefined;
+    }
+    const record = parsed as { bodyHash: string; response?: unknown };
+    if (record.response === undefined) {
+      return { bodyHash: record.bodyHash };
+    }
+    const result = certificateSchema.safeParse(record.response);
+    return result.success
+      ? { bodyHash: record.bodyHash, response: result.data }
+      : { bodyHash: record.bodyHash };
   }
 
-  private async waitForFinalResponse(key: string): Promise<Certificate> {
+  private async waitForFinalResponse(key: string, bodyHash: string): Promise<Certificate> {
     const deadline = Date.now() + CERTIFICATE_ISSUE_IDEMPOTENCY_WAIT_TIMEOUT_MS;
     while (Date.now() < deadline) {
-      const body = await this.readFinalResponse(key);
-      if (body !== undefined) {
-        return body;
+      const record = await this.readRecord(key);
+      if (record !== undefined) {
+        this.assertBodyHashMatches(record.bodyHash, bodyHash);
+        if (record.response !== undefined) {
+          return record.response;
+        }
       }
       await sleep(CERTIFICATE_ISSUE_IDEMPOTENCY_POLL_INTERVAL_MS);
     }

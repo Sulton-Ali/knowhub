@@ -352,6 +352,7 @@
     "ATTEMPT_NOT_IN_PROGRESS": "Эта попытка больше не активна.",
     "ATTEMPT_NOT_GRADED": "У этой попытки пока нет результата.",
     "CERTIFICATE_NOT_RENDERED": "PDF этого сертификата ещё не сформирован.",
+    "IDEMPOTENCY_KEY_REUSED": "Этот ключ запроса уже использовался с другими данными.",
     "DUPLICATE_LIBRARY_URL": "Эта ссылка уже в библиотеке.",
     "SLUG_TAKEN": "Этот slug уже используется.",
     "ATTEMPT_DEADLINE_PASSED": "Время попытки истекло.",

@@ -53,14 +53,14 @@ function makeService() {
   } as unknown as CertificatesRepository;
 
   const idempotency = {
-    executeIssueIdempotent: vi.fn((_userId: string, _key: string, create: () => Promise<unknown>) =>
-      create(),
+    executeIssueIdempotent: vi.fn(
+      (_userId: string, _key: string, _bodyHash: string, create: () => Promise<unknown>) =>
+        create(),
     ),
   } as unknown as CertificatesIdempotencyService;
 
   const storage = {
     presignedDownloadUrl: vi.fn(),
-    ensureBucket: vi.fn(),
   } as unknown as CertificateStorageService;
 
   const authz = {
@@ -303,6 +303,68 @@ describe('CertificatesService.manualIssue', () => {
         titleSnapshot: 'Manual title',
         scorePercent: null,
       }),
+    );
+  });
+
+  it('rejects an expiresAt in the past with VALIDATION_FAILED/MUST_BE_FUTURE, before touching Redis or the DB', async () => {
+    const { service, repository, idempotency } = makeService();
+
+    await expect(
+      service.manualIssue('teacher-1', '11111111-1111-4111-8111-111111111111', {
+        userId: 'student-1',
+        title: 'Title',
+        expiresAt: '2020-01-01T00:00:00.000Z',
+      }),
+    ).rejects.toMatchObject({
+      code: ErrorCode.VALIDATION_FAILED,
+      details: { fields: [{ path: 'expiresAt', code: 'MUST_BE_FUTURE' }] },
+    });
+    expect(idempotency.executeIssueIdempotent).not.toHaveBeenCalled();
+    expect(repository.userExists).not.toHaveBeenCalled();
+  });
+
+  it('rejects expiresAt === now (the exact boundary is invalid, not just the strict past)', async () => {
+    const { service, idempotency } = makeService();
+    const now = new Date('2026-08-29T12:00:00.000Z');
+    vi.setSystemTime(now);
+
+    try {
+      await expect(
+        service.manualIssue('teacher-1', '11111111-1111-4111-8111-111111111111', {
+          userId: 'student-1',
+          title: 'Title',
+          expiresAt: now.toISOString(),
+        }),
+      ).rejects.toMatchObject({
+        code: ErrorCode.VALIDATION_FAILED,
+        details: { fields: [{ path: 'expiresAt', code: 'MUST_BE_FUTURE' }] },
+      });
+      expect(idempotency.executeIssueIdempotent).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('passes a bodyHash through to the idempotency service', async () => {
+    const { service, repository, idempotency } = makeService();
+    vi.mocked(repository.userExists).mockResolvedValue(true);
+    vi.mocked(repository.templateExists).mockResolvedValue(true);
+    vi.mocked(repository.findDisplayName)
+      .mockResolvedValueOnce('Student Name')
+      .mockResolvedValueOnce('Teacher Name');
+    vi.mocked(repository.insertManual).mockResolvedValue(baseRow());
+
+    await service.manualIssue('teacher-1', '11111111-1111-4111-8111-111111111111', {
+      userId: 'student-1',
+      title: 'Title',
+      templateId: 'template-1',
+    });
+
+    expect(idempotency.executeIssueIdempotent).toHaveBeenCalledWith(
+      'teacher-1',
+      '11111111-1111-4111-8111-111111111111',
+      expect.any(String),
+      expect.any(Function),
     );
   });
 });

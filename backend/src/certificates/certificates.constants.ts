@@ -11,10 +11,7 @@ export const CERTIFICATE_CODE_MAX_GENERATION_ATTEMPTS = 5;
  * same shape as `media.constants.ts`'s `MEDIA_UPLOAD_IDEMPOTENCY_REDIS_PREFIX`. */
 export const CERTIFICATE_ISSUE_IDEMPOTENCY_REDIS_PREFIX = 'kh:idempotency:certificates:';
 
-/** Stored while the winner inserts the row — not a final response. */
-export const CERTIFICATE_ISSUE_IDEMPOTENCY_PENDING_MARKER = JSON.stringify({ status: 'pending' });
-
-/** TTL for both the pending marker and the final cached response. Docs do not pin a
+/** TTL for both the pending record and the final cached response. Docs do not pin a
  * number for this cache; 15 minutes matches `MEDIA_UPLOAD_PRESIGN_EXPIRY_SECONDS`, the
  * one other endpoint with the same Redis-idempotency shape. */
 export const CERTIFICATE_ISSUE_IDEMPOTENCY_TTL_SECONDS = 900;

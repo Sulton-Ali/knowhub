@@ -17,7 +17,10 @@ import { foldCertificateCodeInput } from './certificate-code';
 import { CertificateStorageService } from './certificate-storage.service';
 import { CERTIFICATE_DOWNLOAD_URL_EXPIRY_SECONDS } from './certificates.constants';
 import { assertCertificateIssuer, throwCertificatesDomainError } from './certificates-domain.error';
-import { CertificatesIdempotencyService } from './certificates-idempotency.service';
+import {
+  CertificatesIdempotencyService,
+  hashIdempotencyBody,
+} from './certificates-idempotency.service';
 import {
   CertificatesRepository,
   type CertificateRow,
@@ -181,7 +184,18 @@ export class CertificatesService {
   ): Promise<Certificate> {
     const idempotencyKey = this.validateIdempotencyKey(idempotencyKeyRaw);
 
-    return this.idempotency.executeIssueIdempotent(issuedBy, idempotencyKey, async () => {
+    // Server-clock check, at request time — a certificate issued already-expired is
+    // useless and almost certainly a mistake. `<=` (not `<`): a certificate expiring at
+    // the exact instant it is issued is just as useless as one expiring a moment earlier.
+    if (body.expiresAt !== undefined && new Date(body.expiresAt).getTime() <= Date.now()) {
+      throwCertificatesDomainError(ErrorCode.VALIDATION_FAILED, {
+        fields: [{ path: 'expiresAt', code: 'MUST_BE_FUTURE' }],
+      });
+    }
+
+    const bodyHash = hashIdempotencyBody(body);
+
+    return this.idempotency.executeIssueIdempotent(issuedBy, idempotencyKey, bodyHash, async () => {
       const userExists = await this.repository.userExists(body.userId);
       if (!userExists) {
         throwCertificatesDomainError(ErrorCode.VALIDATION_FAILED, {
@@ -332,10 +346,9 @@ export class CertificatesService {
       throw new Error(`download: media_assets row missing for pdf_media_id ${row.pdfMediaId}`);
     }
 
-    // Mirrors `media-process.service.ts`'s own lazy `ensureBucket` right before the S3
-    // operation that needs it — nothing else creates `S3_BUCKET_CERTIFICATES` yet (the
-    // render worker, a later task, is the only writer into it).
-    await this.storage.ensureBucket();
+    // No `ensureBucket()` here: control only reaches this point once `pdf_media_id` is
+    // set, which means the PDF (and therefore the bucket) already exists — the render
+    // worker/infra provisions `S3_BUCKET_CERTIFICATES`, not this read path.
     return this.storage.presignedDownloadUrl(objectKey, CERTIFICATE_DOWNLOAD_URL_EXPIRY_SECONDS);
   }
 
