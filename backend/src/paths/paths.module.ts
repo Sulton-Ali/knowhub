@@ -14,10 +14,15 @@ import { PathsService } from './paths.service';
  * Backend module map's `paths` row; `docs/05-API.md` § Learning paths).
  *
  * `forwardRef` on `ModerationModule` — `PathsService#patchPath` calls `ModerationService`
- * directly for a moderator's `published` status-PATCH (mirrors `LibraryModule`'s exact
- * cycle rationale, see `ModerationModule`'s own doc comment). `AuditModule` for that same
- * decision's audit-log row, written explicitly because the PATCH route is shared with
- * ordinary teacher edits and cannot carry a blanket `@Audited()`. No `SearchOutboxModule`
+ * directly for a moderator's `published` status-PATCH. Unlike `ContentModule`/
+ * `LibraryModule`/`AssessmentModule`, this is NOT a genuine module-level cycle:
+ * `ModerationModule` (see its own doc comment) still resolves the `path` moderation
+ * transition through `ModerationRepository#transitionPath` directly, not through
+ * `PathsModule`, so it does not import `PathsModule` back. The `forwardRef` here is
+ * precautionary only, kept for consistency with the other three moderated-type modules
+ * and to survive a future change that does add the import back. `AuditModule` for that
+ * same decision's audit-log row, written explicitly because the PATCH route is shared
+ * with ordinary teacher edits and cannot carry a blanket `@Audited()`. No `SearchOutboxModule`
  * import: `path` is a modelled `search_entity`/index (`04-DATA-MODEL.md` § 11,
  * `03-ARCHITECTURE.md` § 4) but the outbox drain's document builder has no case for it
  * yet (`search-drain-document.builder.ts#planForRows` silently skips, then the drain
