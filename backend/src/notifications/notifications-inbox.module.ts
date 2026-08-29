@@ -13,14 +13,16 @@ import { NotificationsProducer } from './notifications-producer.service';
  * applicant. Named `*Inbox*` to stay distinct from `./notifications.module.ts`
  * (`NotificationsModule`), the pre-existing email-send queue/worker module in this same
  * directory — in-app only this phase, no email wiring here (owner ruling 2026-08-29).
- * `NotificationsProducer` and `NotificationsInboxRepository` are exported for exactly
- * that consumer, matching this repo's `BadgesModule`/`LibraryModule` precedent of
- * exporting the repository alongside the service that owns it.
+ * Only `NotificationsProducer` is exported: it is the single writer for this table,
+ * parsing every payload against its contract schema before calling
+ * `NotificationsInboxRepository.insert`. `NotificationsInboxRepository` stays
+ * module-private so no external consumer can reach `insert()` directly and bypass that
+ * validation gate.
  */
 @Module({
   imports: [DbModule],
   controllers: [MeNotificationsController],
   providers: [NotificationsInboxRepository, NotificationsInboxService, NotificationsProducer],
-  exports: [NotificationsInboxRepository, NotificationsProducer],
+  exports: [NotificationsProducer],
 })
 export class NotificationsInboxModule {}
