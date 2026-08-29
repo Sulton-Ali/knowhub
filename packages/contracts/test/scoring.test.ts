@@ -25,6 +25,7 @@ describe('meStatsResponseSchema', () => {
     currentStreakDays: 3,
     longestStreakDays: 10,
     lastActiveDate: '2026-08-27',
+    rank: 4,
     updatedAt: '2026-08-27T10:00:00Z',
   };
 
@@ -45,6 +46,21 @@ describe('meStatsResponseSchema', () => {
 
   it('rejects a non-integer totalPoints', () => {
     const parsed = meStatsResponseSchema.safeParse({ ...validStats, totalPoints: 1.5 });
+    expect(parsed.success).toBe(false);
+  });
+
+  it('accepts rank: null for a caller with no leaderboard_entries row yet', () => {
+    const parsed = meStatsResponseSchema.safeParse({ ...validStats, rank: null });
+    expect(parsed.success).toBe(true);
+  });
+
+  it('rejects rank: 0 — ranks are 1-based, same as leaderboardEntrySchema.rank', () => {
+    const parsed = meStatsResponseSchema.safeParse({ ...validStats, rank: 0 });
+    expect(parsed.success).toBe(false);
+  });
+
+  it('rejects a negative rank', () => {
+    const parsed = meStatsResponseSchema.safeParse({ ...validStats, rank: -1 });
     expect(parsed.success).toBe(false);
   });
 });
