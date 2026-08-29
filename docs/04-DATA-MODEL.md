@@ -1453,6 +1453,37 @@ certificate must always render exactly what it said on the day it was issued, ev
 holder changes their surname, the teacher deletes their account, or the test is retitled.
 The PDF is immutable; so is the record behind it.
 
+**`certificate_templates.layout` shape** (Phase 6 T8). Validated by a Zod schema at READ
+time (`certificates/render/certificate-layout.schema.ts`), the same "Zod at read time, not
+a DB constraint" precedent `badges.rule` already uses. Owner-approved minimal design: one
+page size (`a4-landscape`, 842×595 pt — the only option this MVP schema offers), six fixed
+named text fields (`holderName`, `title`, `issuerName`, `scoreLine`, `dateLine`,
+`codeLine`, each with `x`/`y`/`fontSize`/`bold`/`color`), and one QR box (`x`/`y`/`size`).
+`scoreLine` is skipped entirely when a certificate's `score_percent` is `NULL` (a manually
+issued certificate has no attempt behind it) rather than printing a placeholder. The system
+default row's layout is drawn programmatically — a border plus the six fields — with no
+`background_media_id`; a template MAY set one (an image in `S3_BUCKET_MEDIA`), and the
+render worker degrades to no-background (logged) rather than failing the certificate if
+that image is missing or fails to load.
+
+**`certificate.render` worker** (Phase 6 T8, `03-ARCHITECTURE.md` § 5). Enqueued right
+after the certificate row commits, on both issuance paths (`issueForAttempt`,
+`manualIssue`); a failed enqueue is logged and swallowed, never fails issuance. Two-part
+idempotency: (1) a certificate whose `pdf_media_id` is already set is a no-op; (2) the
+MinIO object key is deterministic per certificate id
+(`certificates/{certificateId}.pdf`), so an overlapping re-render (job retry racing the
+sweep below) uploads to the SAME object and upserts the SAME `media_assets` row
+(`ON CONFLICT (object_key)`) — never an orphan asset, never a double link.
+
+A **15-minute catch-up sweep** is the backstop for a lost enqueue: it finds certificates
+with `pdf_media_id IS NULL`, `revoked_at IS NULL`, issued at least 5 minutes ago (giving a
+normal direct enqueue — attempts 5, exponential backoff — time to finish or exhaust
+itself first), and renders each directly. **A certificate revoked before it was ever
+rendered is skipped, permanently** — nothing to download for a revoked certificate, so
+neither the sweep nor a direct render enqueued just before the revoke lands ever produces
+a PDF for it. A certificate revoked AFTER it was already rendered keeps its PDF — idempotency
+check (1) above means it is never reached again once `pdf_media_id` is set.
+
 ## 9 — Learning paths, engagement, moderation
 
 ```sql

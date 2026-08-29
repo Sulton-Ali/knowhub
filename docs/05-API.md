@@ -888,9 +888,11 @@ reason they are comfortable with the student reading. It is omitted from the pub
 
 **`GET /certificates/{id}/download`** — `404 NOT_FOUND` for a wrong holder, the same
 existence-opaque carve-out attempts use (§ Authorization above), not `403 NOT_OWNER`. If
-`pdf_media_id` is `NULL` (rendering has not run yet — the render worker is a separate,
-later task), the response is `409 CERTIFICATE_NOT_RENDERED`, not a `404` and not an empty
-redirect.
+`pdf_media_id` is `NULL` — rendering has not run yet (the `certificate.render` worker
+usually finishes within seconds of issuance; `04-DATA-MODEL.md` § 8's "`certificate
+.render` worker" note covers the enqueue and its 15-minute catch-up backstop), or the
+certificate was revoked before it was ever rendered and never will be — the response is
+`409 CERTIFICATE_NOT_RENDERED`, not a `404` and not an empty redirect.
 
 **`GET /certificates/verify/{code}`** — unauthenticated, rate-limited, deliberately
 minimal. Crockford confusables are folded before lookup: `I`/`i`/`L`/`l` → `1`, `O`/`o` →
