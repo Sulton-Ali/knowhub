@@ -463,7 +463,10 @@ describe('contentDiffResponseSchema', () => {
 
   it('strips latestReview if present — not part of the diff shape', () => {
     const parsed = contentDiffResponseSchema.safeParse({
-      live: { ...diffItem, latestReview: { decision: 'rejected', reason: 'x', createdAt: '2026-08-04T10:05:00Z' } },
+      live: {
+        ...diffItem,
+        latestReview: { decision: 'rejected', reason: 'x', createdAt: '2026-08-04T10:05:00Z' },
+      },
       pending: diffItem,
     });
     expect(parsed.success).toBe(true);

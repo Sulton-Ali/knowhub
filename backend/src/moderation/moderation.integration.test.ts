@@ -12,6 +12,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   ErrorCode,
   apiErrorEnvelopeSchema,
+  contentDiffResponseSchema,
   moderationQueueResponseSchema,
   moderationReviewSchema,
 } from '@knowhub/contracts';
@@ -1208,5 +1209,167 @@ describe('Moderation queue + decisions HTTP (Testcontainers)', () => {
     expect(afterApprove.find((row) => row.revisionNo === 2)?.status).toBe('published');
 
     await closeDbClient(client);
+  });
+
+  /**
+   * `GET /moderation/content/{id}/diff` (P7-T4b, owner ruling 2026-08-30). Both `live` and
+   * `pending` describe the SAME item — identity fields (`id`/`authorId`/`status`/`type`)
+   * agree — but the edited fields genuinely differ: `live` is what a moderator would see
+   * without this endpoint (the untouched published row), `pending` is what approving would
+   * publish.
+   *
+   * **Mutation-proof**: if `ModerationService#getContentDiff` fed `pending` from the SAME
+   * source as `live` (e.g. `buildContentDiffPayload(row, liveItemFields(row),
+   * liveTranslations)` called twice), `pending.accessLevel` would read `'public'` and this
+   * test's second assertion would fail. Verified by hand: temporarily changing that call's
+   * second/third arguments to `liveItemFields(row)`/`liveTranslations` makes this test fail
+   * with `expected 'public' to be 'registered'`; reverting makes it pass again.
+   */
+  it('diff returns live and pending as the same item, differing exactly where the staged edit changed it', async (context) => {
+    if (!dockerAvailable) {
+      return context.skip();
+    }
+
+    const contentId = await createPublishedContent('Diff source post');
+
+    const patchRes = await request(app.getHttpServer())
+      .patch(`/v1/content/${contentId}`)
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .send({ accessLevel: 'registered' });
+    expect(patchRes.status).toBe(200);
+
+    const trRes = await request(app.getHttpServer())
+      .put(`/v1/content/${contentId}/translations/uz`)
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .send({ title: 'Diff pending title', bodyJson: VALID_DOC });
+    expect(trRes.status).toBe(200);
+
+    const diffRes = await request(app.getHttpServer())
+      .get(`/v1/moderation/content/${contentId}/diff`)
+      .set('Authorization', `Bearer ${moderatorToken}`);
+    expect(diffRes.status).toBe(200);
+    const diff = contentDiffResponseSchema.parse(diffRes.body);
+
+    // Identity — both sides describe the same content item.
+    expect(diff.pending.id).toBe(diff.live.id);
+    expect(diff.pending.authorId).toBe(diff.live.authorId);
+    expect(diff.pending.status).toBe(diff.live.status);
+    expect(diff.live.status).toBe('published');
+
+    // The edited field genuinely differs.
+    expect(diff.live.accessLevel).toBe('public');
+    expect(diff.pending.accessLevel).toBe('registered');
+
+    const liveUz = diff.live.translations.find((tr) => tr.locale === 'uz');
+    const pendingUz = diff.pending.translations.find((tr) => tr.locale === 'uz');
+    expect(liveUz?.title).toBe('Diff source post');
+    expect(pendingUz?.title).toBe('Diff pending title');
+    // bodyHtml comes from the stored snapshot, not re-rendered — still present on pending.
+    expect(typeof pendingUz?.bodyHtml).toBe('string');
+  });
+
+  it('translations added AND removed in the pending revision appear correctly on the pending side only', async (context) => {
+    if (!dockerAvailable) {
+      return context.skip();
+    }
+
+    const createRes = await request(app.getHttpServer())
+      .post('/v1/content')
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .send({ type: 'post', categoryId, originalLocale: 'uz' });
+    expect(createRes.status).toBe(201);
+    const contentId = createRes.body.id as string;
+
+    await request(app.getHttpServer())
+      .put(`/v1/content/${contentId}/translations/uz`)
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .send({ title: 'Multi-locale post', bodyJson: VALID_DOC })
+      .expect(200);
+    await request(app.getHttpServer())
+      .put(`/v1/content/${contentId}/translations/ru`)
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .send({ title: 'Multi-locale post RU', bodyJson: VALID_DOC })
+      .expect(200);
+    await request(app.getHttpServer())
+      .post(`/v1/content/${contentId}/submit`)
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .expect(200);
+    await request(app.getHttpServer())
+      .post(`/v1/moderation/content/${contentId}/approve`)
+      .set('Authorization', `Bearer ${moderatorToken}`)
+      .send({})
+      .expect(200);
+
+    // Stage ONE pending revision that both adds `en` and removes `ru`.
+    await request(app.getHttpServer())
+      .put(`/v1/content/${contentId}/translations/en`)
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .send({ title: 'Added EN', bodyJson: VALID_DOC })
+      .expect(200);
+    await request(app.getHttpServer())
+      .delete(`/v1/content/${contentId}/translations/ru`)
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .expect(200);
+
+    const diffRes = await request(app.getHttpServer())
+      .get(`/v1/moderation/content/${contentId}/diff`)
+      .set('Authorization', `Bearer ${moderatorToken}`);
+    expect(diffRes.status).toBe(200);
+    const diff = contentDiffResponseSchema.parse(diffRes.body);
+
+    expect(diff.live.translations.map((tr) => tr.locale).sort()).toEqual(['ru', 'uz']);
+    expect(diff.pending.translations.map((tr) => tr.locale).sort()).toEqual(['en', 'uz']);
+
+    const pendingEn = diff.pending.translations.find((tr) => tr.locale === 'en');
+    expect(pendingEn?.title).toBe('Added EN');
+    const livePendingRu = diff.pending.translations.find((tr) => tr.locale === 'ru');
+    expect(livePendingRu).toBeUndefined();
+    const liveRu = diff.live.translations.find((tr) => tr.locale === 'ru');
+    expect(liveRu?.title).toBe('Multi-locale post RU');
+  });
+
+  it('no pending revision — 404 NOT_FOUND, the documented "nothing to diff" case', async (context) => {
+    if (!dockerAvailable) {
+      return context.skip();
+    }
+
+    const contentId = await createPublishedContent('No pending edit post');
+
+    const diffRes = await request(app.getHttpServer())
+      .get(`/v1/moderation/content/${contentId}/diff`)
+      .set('Authorization', `Bearer ${moderatorToken}`);
+    expect(diffRes.status).toBe(404);
+    expect(apiErrorEnvelopeSchema.parse(diffRes.body).error.code).toBe(ErrorCode.NOT_FOUND);
+  });
+
+  it('content id does not exist — same 404 NOT_FOUND as no pending revision', async (context) => {
+    if (!dockerAvailable) {
+      return context.skip();
+    }
+
+    const diffRes = await request(app.getHttpServer())
+      .get(`/v1/moderation/content/${randomUUID()}/diff`)
+      .set('Authorization', `Bearer ${moderatorToken}`);
+    expect(diffRes.status).toBe(404);
+    expect(apiErrorEnvelopeSchema.parse(diffRes.body).error.code).toBe(ErrorCode.NOT_FOUND);
+  });
+
+  it('diff is moderator-only — 403 for a teacher', async (context) => {
+    if (!dockerAvailable) {
+      return context.skip();
+    }
+
+    const contentId = await createPublishedContent('Diff auth post');
+    await request(app.getHttpServer())
+      .patch(`/v1/content/${contentId}`)
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .send({ accessLevel: 'registered' })
+      .expect(200);
+
+    const diffRes = await request(app.getHttpServer())
+      .get(`/v1/moderation/content/${contentId}/diff`)
+      .set('Authorization', `Bearer ${teacherToken}`);
+    expect(diffRes.status).toBe(403);
+    expect(apiErrorEnvelopeSchema.parse(diffRes.body).error.code).toBe(ErrorCode.ACCESS_DENIED);
   });
 });

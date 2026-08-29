@@ -1,6 +1,7 @@
 import { Logger } from '@nestjs/common';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { ContentRepository } from '../content/content.repository';
 import type { ContentService } from '../content/content.service';
 import type { DbClient } from '../db/client';
 import type { LibraryRepository } from '../library/library.repository';
@@ -32,6 +33,7 @@ function candidate(overrides: Partial<ModerationCandidate>): ModerationCandidate
 describe('ModerationService', () => {
   let repository: ModerationRepository;
   let contentService: ContentService;
+  let contentRepository: ContentRepository;
   let libraryRepository: LibraryRepository;
   let assessmentService: AssessmentService;
   let notifications: NotificationsProducer;
@@ -52,6 +54,12 @@ describe('ModerationService', () => {
       publish: vi.fn(async () => ({}) as never),
       reject: vi.fn(async () => ({}) as never),
     } as unknown as ContentService;
+
+    contentRepository = {
+      findItemById: vi.fn(),
+      findPendingRevision: vi.fn(),
+      listTranslations: vi.fn(async () => []),
+    } as unknown as ContentRepository;
 
     libraryRepository = {
       transitionFromInReview: vi.fn(),
@@ -76,6 +84,7 @@ describe('ModerationService', () => {
     service = new ModerationService(
       repository,
       contentService,
+      contentRepository,
       libraryRepository,
       assessmentService,
       notifications,

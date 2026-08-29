@@ -42,6 +42,11 @@ export class ModerationController {
     return this.moderation.getQueue(parsed.data as ModerationQueueQuery);
   }
 
+  @Get('content/:id/diff')
+  async getContentDiff(@Param('id', ParseUUIDPipe) contentId: string) {
+    return this.moderation.getContentDiff(contentId);
+  }
+
   @Post(':targetType/:id/approve')
   @HttpCode(200)
   @Audited({
