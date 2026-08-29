@@ -20,3 +20,16 @@ export const LEADERBOARD_MATERIALISE_SCHEDULE_JOB_ID = 'leaderboard-materialise-
  * scheduler and worth not re-finding here.
  */
 export const LEADERBOARD_MATERIALISE_CRON_PATTERN = '0 * * * *';
+
+/**
+ * Transaction-scoped `pg_advisory_xact_lock` key `LeaderboardMaterialiseRepository`
+ * takes at the top of `materialise` (2026-08-29 review, MINOR-3) — serializes overlapping
+ * runs instead of letting two of them race the `DELETE FROM leaderboard_entries` +
+ * `INSERT` swap and abort on `leaderboard_entry_unique`. Not load-bearing today (only the
+ * hourly scheduler enqueues a run), but becomes so once a debounced on-submit enqueue
+ * (docs/05-API.md § Scoring and gamification, "a later task") can fire alongside it.
+ * `pg_advisory_xact_lock` releases automatically at transaction end (commit or rollback)
+ * — no separate unlock call. The value itself is arbitrary; it only needs to be distinct
+ * from every other advisory lock key this codebase takes, and there are no others yet.
+ */
+export const LEADERBOARD_MATERIALISE_ADVISORY_LOCK_KEY = 847_362_910;

@@ -3,6 +3,7 @@ import { sql } from 'drizzle-orm';
 
 import type { DbClient } from '../db/client';
 import { DRIZZLE } from '../db/db.constants';
+import { LEADERBOARD_MATERIALISE_ADVISORY_LOCK_KEY } from './leaderboard.constants';
 
 /**
  * `leaderboard.materialise` — the recovery/refresh procedure for `leaderboard_entries`
@@ -57,6 +58,12 @@ export class LeaderboardMaterialiseRepository {
    * `new Date()`; tests pass a fixed instant to keep boundary assertions deterministic. */
   async materialise(asOf: Date): Promise<{ rowsWritten: number }> {
     return this.dbClient.db.transaction(async (tx) => {
+      // Overlap guard (2026-08-29 review, MINOR-3, see the constant's own doc comment):
+      // two overlapping `materialise` transactions now SERIALIZE on this lock instead of
+      // racing the DELETE+INSERT swap below and one of them aborting on
+      // `leaderboard_entry_unique`.
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(${LEADERBOARD_MATERIALISE_ADVISORY_LOCK_KEY})`);
+
       await tx.execute(sql`DELETE FROM leaderboard_entries`);
 
       const result = await tx.execute(sql`
