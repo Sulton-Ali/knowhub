@@ -104,6 +104,13 @@ export function stripToLatinCyrillic(text: string): string {
  * Steps the font size down (T8 fix-pass MINOR 5) until `text` fits `maxWidth`, floors at
  * `minSize`, and — if it still doesn't fit even at the floor — truncates with an ellipsis
  * until it does. Exported for direct unit testing with a fake `measureWidth`.
+ *
+ * `size = Math.max(size - 1, minSize)` (T8 third fix-pass NIT F) — a fractional
+ * `initialSize` (e.g. `6.5` with `minSize: 6`) would otherwise step past the floor to
+ * `5.5` on its last iteration, since the loop guard `size > minSize` only checks BEFORE
+ * decrementing. Truncation walks code points, not UTF-16 units (NIT E) — `codePoints`
+ * (already used elsewhere in this file) so a surrogate pair (an astral character) is never
+ * split in half.
  */
 export function fitTextToWidth(input: {
   measureWidth: (text: string, size: number) => number;
@@ -116,18 +123,22 @@ export function fitTextToWidth(input: {
 
   let size = initialSize;
   while (size > minSize && measureWidth(text, size) > maxWidth) {
-    size -= 1;
+    size = Math.max(size - 1, minSize);
   }
   if (measureWidth(text, size) <= maxWidth) {
     return { text, size };
   }
 
-  // Still doesn't fit at the floor size — truncate one character at a time until the
+  // Still doesn't fit at the floor size — truncate one code point at a time until the
   // truncated text plus an ellipsis does.
-  let truncated = text;
-  while (truncated.length > 0 && measureWidth(`${truncated}…`, size) > maxWidth) {
-    truncated = truncated.slice(0, -1);
+  let truncatedChars = codePoints(text);
+  while (
+    truncatedChars.length > 0 &&
+    measureWidth(`${truncatedChars.join('')}…`, size) > maxWidth
+  ) {
+    truncatedChars = truncatedChars.slice(0, -1);
   }
+  const truncated = truncatedChars.join('');
   return { text: truncated.length > 0 ? `${truncated}…` : '', size };
 }
 
@@ -183,10 +194,17 @@ function warnIfMostlyNotdef(input: {
  * Also runs the best-effort `.notdef` fraction check (MINOR 6) up front, independently of
  * whether a fallback ends up needed — a field can draw successfully while still being
  * mostly `.notdef` boxes (fontkit does not throw for unsupported glyphs, it substitutes).
+ *
+ * `characterSet` (T8 third fix-pass NIT G) — optional: a caller drawing MANY fields off
+ * the SAME embedded font (`buildCertificatePdf` draws six off just two fonts) can compute
+ * `font.getCharacterSet()` once and pass it in, rather than every field recomputing the
+ * same `Set` from the font's own reported character set. Falls back to computing it here
+ * when omitted, so a caller with only one field (or a test) is unaffected.
  */
 export function drawCertificateField(input: {
   draw: (text: string, size: number) => void;
   font: CertificateFieldFont;
+  characterSet?: ReadonlySet<number>;
   text: string;
   fontSize: number;
   maxWidth: number;
@@ -198,6 +216,7 @@ export function drawCertificateField(input: {
   const {
     draw,
     font,
+    characterSet: providedCharacterSet,
     text,
     fontSize,
     maxWidth,
@@ -211,7 +230,7 @@ export function drawCertificateField(input: {
     return;
   }
 
-  const characterSet = new Set(font.getCharacterSet());
+  const characterSet = providedCharacterSet ?? new Set(font.getCharacterSet());
   warnIfMostlyNotdef({ text, characterSet, fieldName, certificateId, logger: fieldLogger });
 
   const attempts: Array<{ label: string; text: string }> = [{ label: 'original', text }];
@@ -275,6 +294,10 @@ export async function buildCertificatePdf(input: {
 
   const regularFont = await doc.embedFont(loadCertificateFontRegular(), { subset: true });
   const boldFont = await doc.embedFont(loadCertificateFontBold(), { subset: true });
+  // Computed once per embedded font (T8 third fix-pass NIT G) — six fields share just
+  // these two fonts, so this is a constant per font rather than a per-field recomputation.
+  const regularCharacterSet = new Set(regularFont.getCharacterSet());
+  const boldCharacterSet = new Set(boldFont.getCharacterSet());
 
   const [pageWidth, pageHeight] = CERTIFICATE_PAGE_SIZE_A4_LANDSCAPE;
   const page = doc.addPage([pageWidth, pageHeight]);
@@ -304,6 +327,7 @@ export async function buildCertificatePdf(input: {
   ): void => {
     const field = layout.fields[key];
     const font = field.bold ? fallbackFont.bold : fallbackFont.regular;
+    const characterSet = field.bold ? boldCharacterSet : regularCharacterSet;
     const [r, g, b] = field.color;
 
     drawCertificateField({
@@ -311,6 +335,7 @@ export async function buildCertificatePdf(input: {
         page.drawText(drawnText, { x: field.x, y: field.y, size, font, color: rgb(r, g, b) });
       },
       font,
+      characterSet,
       text,
       fontSize: field.fontSize,
       maxWidth: pageWidth - CERTIFICATE_PAGE_MARGIN - field.x,

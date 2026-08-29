@@ -259,6 +259,44 @@ describe('fitTextToWidth', () => {
     });
     expect(result.text).toBe('');
   });
+
+  // T8 third fix-pass NIT F — a fractional initialSize (a malformed layout row's
+  // `fontSize`, e.g. `6.5`, which the schema does not reject) must not step the size below
+  // `minSize` on the loop's last decrement (6.5 → 5.5 with a naive `size -= 1`).
+  it('never steps the font size below minSize with a fractional initialSize', () => {
+    const result = fitTextToWidth({
+      measureWidth: linearMeasure,
+      text: 'A'.repeat(20),
+      initialSize: 6.5,
+      maxWidth: 50,
+      minSize: 6,
+    });
+    expect(result.size).toBe(6);
+  });
+
+  // T8 third fix-pass NIT E — truncation must walk whole code points, never split a
+  // surrogate pair (an astral character) in half. Reproduces with a real astral character
+  // repeated enough times to force heavy truncation.
+  it('truncates by whole code points — a surrogate pair is never split in half', () => {
+    const astral = '𝄞'; // U+1D11E, a surrogate pair in UTF-16 (2 code units)
+    const text = astral.repeat(10);
+
+    const result = fitTextToWidth({
+      measureWidth: linearMeasure,
+      text,
+      initialSize: 20,
+      maxWidth: 20,
+      minSize: 6,
+    });
+
+    expect(result.text.endsWith('…')).toBe(true);
+    const withoutEllipsis = result.text.slice(0, -1);
+    // Every remaining "character" (code-point iteration) must be the full astral glyph —
+    // a lone surrogate half would iterate as a DIFFERENT, invalid code point here.
+    expect([...withoutEllipsis].length).toBeGreaterThan(0);
+    expect([...withoutEllipsis].every((ch) => ch === astral)).toBe(true);
+    expect(withoutEllipsis.length % 2).toBe(0);
+  });
 });
 
 describe('filterToCharacterSet', () => {
@@ -316,6 +354,37 @@ describe('drawCertificateField', () => {
     expect(draw).toHaveBeenCalledTimes(1);
     expect(draw).toHaveBeenCalledWith('Hello', 20);
     expect(errors).toHaveLength(0);
+  });
+
+  // T8 third fix-pass NIT G — a caller drawing many fields off the same embedded font
+  // (buildCertificatePdf) can hoist `font.getCharacterSet()` and pass it in once, instead
+  // of every field recomputing the same Set.
+  it('uses a caller-provided characterSet instead of calling font.getCharacterSet()', () => {
+    const font = fakeFont('AB');
+    const getCharacterSetSpy = vi.spyOn(font, 'getCharacterSet');
+    const draw = vi.fn();
+    const warns: string[] = [];
+
+    // A DIFFERENT set than the font's own — proves the provided one actually governs
+    // behaviour (here: no .notdef warning, since 'X' is "covered" by this set) rather than
+    // the font being silently re-queried.
+    const providedCharacterSet = new Set(['A', 'X'].map((c) => c.codePointAt(0)!));
+
+    drawCertificateField({
+      draw,
+      font,
+      characterSet: providedCharacterSet,
+      text: 'X',
+      fontSize: 12,
+      maxWidth: 1000,
+      fieldName: 'title',
+      certificateId: 'cert-hoisted',
+      logger: { error: () => {}, warn: (m) => warns.push(m) },
+    });
+
+    expect(getCharacterSetSpy).not.toHaveBeenCalled();
+    expect(draw).toHaveBeenCalledWith('X', 12);
+    expect(warns).toHaveLength(0);
   });
 
   it('retries with font-charset-filtered text when the first draw throws, and logs loudly with the certificate id and field name', () => {
