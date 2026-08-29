@@ -12,6 +12,7 @@ import { AuthSessionService } from './auth-session.service';
     <div class="flex items-center gap-3 text-sm">
       @if (session()?.user; as user) {
         <span>{{ 'auth.status.signedInAs' | transloco: { email: user.email } }}</span>
+        <a routerLink="/profile" class="underline">{{ 'nav.profile' | transloco }}</a>
         <a routerLink="/author/content" class="underline">{{
           'auth.status.authorLink' | transloco
         }}</a>

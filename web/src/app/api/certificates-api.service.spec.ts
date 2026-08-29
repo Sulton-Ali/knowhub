@@ -72,4 +72,54 @@ describe('CertificatesApiService', () => {
     req.flush({ ...validBody, code: raw });
     httpMock.verify();
   });
+
+  it('lists the caller’s own certificates with credentials and cursor pagination', async () => {
+    const promise = new Promise((resolve) =>
+      service.listMine({ cursor: 'abc', limit: 10 }).subscribe(resolve),
+    );
+
+    const req = httpMock.expectOne(
+      (r) => r.url === 'https://api.test/v1/me/certificates' && r.method === 'GET',
+    );
+    expect(req.request.withCredentials).toBe(true);
+    expect(req.request.params.get('cursor')).toBe('abc');
+    expect(req.request.params.get('limit')).toBe('10');
+    req.flush({
+      data: [
+        {
+          id: '0192b2e0-0000-7000-8000-000000000c01',
+          code: 'K7H2M9QX4T3B',
+          testId: null,
+          attemptId: null,
+          holderName: 'Aziza Karimova',
+          title: 'Constitutional Law',
+          issuerName: 'Prof. B. Rakhimov',
+          scorePercent: null,
+          issuedAt: '2026-08-04T10:30:00.000Z',
+          expiresAt: null,
+          revokedAt: null,
+          revocationReason: null,
+          verificationCount: 0,
+        },
+      ],
+      meta: { hasMore: false },
+    });
+
+    await expect(promise).resolves.toMatchObject({ data: [{ code: 'K7H2M9QX4T3B' }] });
+    httpMock.verify();
+  });
+
+  it('downloads a certificate as a credentialed blob request', async () => {
+    const promise = new Promise((resolve) => service.download('0192-cert').subscribe(resolve));
+
+    const req = httpMock.expectOne('https://api.test/v1/certificates/0192-cert/download');
+    expect(req.request.method).toBe('GET');
+    expect(req.request.withCredentials).toBe(true);
+    expect(req.request.responseType).toBe('blob');
+    const blob = new Blob(['pdf-bytes']);
+    req.flush(blob);
+
+    await expect(promise).resolves.toBeInstanceOf(Blob);
+    httpMock.verify();
+  });
 });

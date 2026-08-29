@@ -13,7 +13,9 @@
     "content": "Content",
     "search": "Search",
     "categories": "Categories",
-    "library": "Library"
+    "library": "Library",
+    "leaderboard": "Leaderboard",
+    "profile": "Profile"
   },
   "search": {
     "title": "Search",
@@ -369,6 +371,58 @@
     "VALIDATION_FAILED": "The request data is invalid.",
     "RATE_LIMITED": "Too many requests. Please wait.",
     "INTERNAL_ERROR": "Something went wrong. Please try again."
+  },
+  "profile": {
+    "title": "My profile",
+    "stats": {
+      "pointsLabel": "Points",
+      "rankLabel": "Rank",
+      "rankPlaceholder": "Not ranked yet",
+      "testsAttemptedLabel": "Tests attempted",
+      "testsPassedLabel": "Tests passed",
+      "certificatesLabel": "Certificates"
+    },
+    "points": {
+      "heading": "Points history",
+      "empty": "No points yet.",
+      "source": {
+        "test_attempt": "Test attempt",
+        "badge": "Badge",
+        "path_completion": "Learning path completed",
+        "manual_grant": "Manual grant",
+        "penalty": "Penalty"
+      }
+    },
+    "badges": {
+      "heading": "Badges",
+      "empty": "No badges yet.",
+      "pointsRewardValue": "+{{points}} pts"
+    },
+    "certificates": {
+      "heading": "Certificates",
+      "empty": "No certificates yet.",
+      "issuedLabel": "Issued",
+      "revokedBadge": "Revoked",
+      "downloadButton": "Download",
+      "downloading": "Downloading…"
+    }
+  },
+  "leaderboard": {
+    "heading": {
+      "global": "Global leaderboard",
+      "category": "Category leaderboard",
+      "teacher": "Teacher leaderboard"
+    },
+    "periodLabel": "Period",
+    "period": {
+      "all_time": "All time",
+      "monthly": "This month",
+      "weekly": "This week"
+    },
+    "rankHeader": "Rank",
+    "nameHeader": "Name",
+    "pointsHeader": "Points",
+    "empty": "No one has scored points yet."
   },
   "errors": {
     "VALIDATION_FAILED": "The request data is invalid.",
