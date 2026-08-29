@@ -186,6 +186,10 @@ Editing a published item creates a **new revision in `in_review`** while the liv
 version stays published — so a teacher fixing a typo never takes their post offline, and
 a moderator always reviews the diff rather than the whole document.
 
+`published --> archived` is refused (`409 REVISION_PENDING`) while such a revision is
+still `in_review` (owner ruling, 2026-08-30) — the pending decision must land first, so
+archiving never orphans a revision under content no decide endpoint can reach again.
+
 Every **moderation** transition writes a `moderation_reviews` row and an `audit_log` row, except a
 library item's moderator `status` `PATCH` outside the `in_review` → `published`\|`rejected`
 pair (e.g. `published` → `archived`), which is a plain field update with neither row —

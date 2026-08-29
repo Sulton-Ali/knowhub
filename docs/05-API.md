@@ -186,6 +186,7 @@ Validation failures list every offending field at once, not just the first:
 | 409  | `DUPLICATE_LIBRARY_URL`               | Normalised URL already in the library                                                                                                                                                                                                                                                                                                               |
 | 409  | `SLUG_TAKEN`                          | Slug already used in this locale                                                                                                                                                                                                                                                                                                                    |
 | 409  | `ALREADY_DECIDED`                     | A moderation-style decision (`POST /moderation/{targetType}/{id}/approve`\|`reject`, `POST /moderation/applications/{id}/decide`, `POST /moderation/reports/{id}/resolve`) targeted a resource that is no longer pending — a `moderation_reviews` target not `in_review`, a `teacher_applications` row not `pending`, or a `reports` row not `open` |
+| 409  | `REVISION_PENDING`                    | `POST /content/{id}/archive` targeted a `published` item that still has an `in_review` published-edit revision — the author must wait for the moderator's decision (approve or reject) before archiving                                                                                                                                             |
 | 409  | `TEACHER_APPLICATION_ALREADY_PENDING` | `POST /me/teacher-application` while the caller already has a `pending` application — `teacher_applications.one_pending_application` is a partial unique index on `(user_id) WHERE status = 'pending'`                                                                                                                                              |
 | 409  | `TEACHER_ALREADY_VERIFIED`            | `POST /me/teacher-application` while the caller's `teacher_profiles.status` is already `verified` — the applicant already holds the thing they are applying for                                                                                                                                                                                     |
 | 409  | `TEACHER_APPLICANT_NOT_ACTIVE`        | `POST /moderation/applications/{id}/decide` while the targeted application's `user_id` no longer has `user_profiles.status = 'active'` — a suspended or soft-deleted applicant cannot be decided on, in either direction, until reactivated (owner ruling, 2026-08-29)                                                                              |
@@ -250,18 +251,18 @@ bucket, never presigned upload URLs, never `GET /media/{id}` object keys.
 
 ### Content — authoring
 
-| Method   | Path                                  | Auth                                                |
-| -------- | ------------------------------------- | --------------------------------------------------- |
-| `POST`   | `/content`                            | teacher — creates a `draft`                         |
-| `GET`    | `/content/mine`                       | teacher — own items, any status                     |
-| `GET`    | `/content/mine/{id}`                  | teacher + owner — item + translations w/ `bodyJson` |
-| `PATCH`  | `/content/{id}`                       | teacher + owner                                     |
-| `PUT`    | `/content/{id}/translations/{locale}` | teacher + owner                                     |
-| `DELETE` | `/content/{id}/translations/{locale}` | teacher + owner — blocked for `original_locale`     |
-| `POST`   | `/content/{id}/submit`                | teacher + owner — `draft` → `in_review`             |
-| `POST`   | `/content/{id}/publish`               | moderator — alias of the decide flow, see below     |
-| `POST`   | `/content/{id}/archive`               | teacher + owner                                     |
-| `DELETE` | `/content/{id}`                       | teacher + owner — soft delete                       |
+| Method   | Path                                  | Auth                                                                           |
+| -------- | ------------------------------------- | ------------------------------------------------------------------------------ |
+| `POST`   | `/content`                            | teacher — creates a `draft`                                                    |
+| `GET`    | `/content/mine`                       | teacher — own items, any status                                                |
+| `GET`    | `/content/mine/{id}`                  | teacher + owner — item + translations w/ `bodyJson`                            |
+| `PATCH`  | `/content/{id}`                       | teacher + owner                                                                |
+| `PUT`    | `/content/{id}/translations/{locale}` | teacher + owner                                                                |
+| `DELETE` | `/content/{id}/translations/{locale}` | teacher + owner — blocked for `original_locale`                                |
+| `POST`   | `/content/{id}/submit`                | teacher + owner — `draft` → `in_review`                                        |
+| `POST`   | `/content/{id}/publish`               | moderator — alias of the decide flow, see below                                |
+| `POST`   | `/content/{id}/archive`               | teacher + owner — `409 REVISION_PENDING` if an `in_review` revision is pending |
+| `DELETE` | `/content/{id}`                       | teacher + owner — soft delete                                                  |
 
 Body accepts `bodyJson` (ProseMirror) only. A request carrying `bodyHtml` is a `400`;
 HTML is rendered server-side and is never an input (ADR-005).
@@ -289,6 +290,16 @@ wants to see its own pending edit echoed back has no endpoint for that yet (no d
 /moderation/queue` like any other `content` candidate, and a moderator's decide flow
 (below) either swaps its snapshot into the live rows (approve) or discards it, leaving the
 live item untouched either way (reject).
+
+`published --> archived: teacher or moderator` (`03-ARCHITECTURE.md` § 2, same diagram) —
+`POST /content/{id}/archive` is refused with `409 REVISION_PENDING` while the item still
+has an `in_review` published-edit revision (owner ruling, 2026-08-30): the author waits
+for the moderator's decision before archiving, so a revision is never orphaned under
+content nobody can reach a decide endpoint for again. The check runs inside the archive
+transaction itself, gated with the same atomic `WHERE status = …` discipline the decide
+flow's own transitions use (see `ALREADY_DECIDED` above) — not a separate read-then-write
+pre-check, which would leave a gap for a concurrent edit to slip a fresh `in_review`
+revision in between.
 
 `/content/{id}/publish` is an **alias of `POST /moderation/content/{id}/approve`**
 (owner ruling, 2026-08-29 — not a separate "interim door" any more, now that
