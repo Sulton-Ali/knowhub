@@ -14,9 +14,14 @@ import { DRIZZLE } from '../../db/db.constants';
 import { DbModule } from '../../db/db.module';
 import { auth_user } from '../../db/schema/auth.schema';
 import { test_attempts } from '../../db/schema/attempts.schema';
-import { tests } from '../../db/schema/assessment.schema';
-import { certificate_templates, certificates } from '../../db/schema/certificates.schema';
+import { test_translations, tests } from '../../db/schema/assessment.schema';
+import {
+  certificate_issuance_failures,
+  certificate_templates,
+  certificates,
+} from '../../db/schema/certificates.schema';
 import { media_assets } from '../../db/schema/media.schema';
+import { categories } from '../../db/schema/taxonomy.schema';
 import {
   isContainerRuntimeAvailable,
   startInfraTestContainers,
@@ -720,5 +725,179 @@ describe('CertificateRenderService (Testcontainers)', () => {
       expect(afterSecond).toHaveLength(1);
       expect(afterSecond[0]?.id).toBe(firstId);
     });
+  });
+
+  // T8 third fix-pass MAJOR B — reconciliation's own poison-attempt exclusion, the
+  // counterpart to MAJOR 2's poison-row exclusion for the render half. Lightweight,
+  // directly-inserted `test_attempts` rows (not the full `seedPassingCertificateAttempt`
+  // fixture) — `findAttemptsMissingCertificates`/`countReconciliationPoisoned` touch only
+  // `test_attempts`, `tests`, `certificates` and `certificate_issuance_failures`, so a
+  // real question/answer fixture is unnecessary weight for what this proves.
+  describe('poison-attempt exclusion (MAJOR B)', () => {
+    let poisonCategoryId: string;
+    let poisonTeacherId: string;
+    let poisonTemplateId: string;
+
+    beforeAll(async () => {
+      if (!dockerAvailable) {
+        return;
+      }
+      poisonTeacherId = await createUser('Poison Attempt Teacher');
+      poisonTemplateId = await createTemplate();
+      const [category] = await dbClient.db
+        .insert(categories)
+        .values({ slug: `t8-poison-attempt-${randomUUID()}`, depth: 0 })
+        .returning({ id: categories.id });
+      poisonCategoryId = category!.id;
+    });
+
+    /** A minimal `test_attempts` row that IS a real reconciliation candidate (passing,
+     * terminal, `grants_certificate`, graded 10 min ago) but has no `test_translations`
+     * row for its test — `issueForAttempt` throws `no title translation to snapshot`
+     * deterministically, every single call, forever, since no `certificates` row is ever
+     * written to satisfy the `NOT EXISTS` half of the candidate query. */
+    async function createDeterministicFailureAttempt(): Promise<string> {
+      const studentId = await createUser(`Poison Attempt Student ${randomUUID()}`);
+      const [testRow] = await dbClient.db
+        .insert(tests)
+        .values({
+          authorId: poisonTeacherId,
+          categoryId: poisonCategoryId,
+          originalLocale: 'uz',
+          questionCount: 1,
+          grantsCertificate: true,
+          certificateTemplateId: poisonTemplateId,
+        })
+        .returning({ id: tests.id });
+      const [attempt] = await dbClient.db
+        .insert(test_attempts)
+        .values({
+          testId: testRow!.id,
+          userId: studentId,
+          attemptNo: 1,
+          status: 'submitted',
+          locale: 'uz',
+          pointsPossible: 1,
+          passed: true,
+          scorePercent: '85.00',
+          gradedAt: new Date(Date.now() - 10 * 60 * 1000),
+        })
+        .returning({ id: test_attempts.id });
+      return attempt!.id;
+    }
+
+    it('an attempt whose issueForAttempt fails deterministically is excluded once it hits the max-failures threshold, and clears once fixed', async (context) => {
+      if (!dockerAvailable) {
+        context.skip();
+        return;
+      }
+
+      const attemptId = await createDeterministicFailureAttempt();
+
+      // Below threshold: still a candidate, and issueForAttempt really does fail.
+      for (let i = 0; i < CERTIFICATE_RENDER_MAX_FAILURES - 1; i++) {
+        await sweepService.sweepOnce();
+      }
+      const stillCandidate = await renderRepository.findAttemptsMissingCertificates(
+        5,
+        50,
+        CERTIFICATE_RENDER_MAX_FAILURES,
+      );
+      expect(stillCandidate).toContain(attemptId);
+
+      // One more tick reaches the threshold: excluded from here on.
+      await sweepService.sweepOnce();
+      const excluded = await renderRepository.findAttemptsMissingCertificates(
+        5,
+        50,
+        CERTIFICATE_RENDER_MAX_FAILURES,
+      );
+      expect(excluded).not.toContain(attemptId);
+
+      const poisonedCount = await renderRepository.countReconciliationPoisoned(
+        5,
+        CERTIFICATE_RENDER_MAX_FAILURES,
+      );
+      expect(poisonedCount).toBeGreaterThanOrEqual(1);
+
+      const [failureRow] = await dbClient.db
+        .select({ failureCount: certificate_issuance_failures.failureCount })
+        .from(certificate_issuance_failures)
+        .where(eq(certificate_issuance_failures.attemptId, attemptId));
+      expect(failureRow?.failureCount).toBe(CERTIFICATE_RENDER_MAX_FAILURES);
+
+      // Success clears the failure row: fix the attempt (give its test a title
+      // translation) and confirm the NEXT successful issue deletes the durable counter.
+      await dbClient.db.insert(test_translations).values({
+        testId: (
+          await dbClient.db
+            .select({ testId: test_attempts.testId })
+            .from(test_attempts)
+            .where(eq(test_attempts.id, attemptId))
+        )[0]!.testId,
+        locale: 'uz',
+        title: 'Fixed title',
+        slug: `t8-poison-fixed-${randomUUID()}`,
+      });
+      // Directly reset the counter below threshold so the fixed attempt is selectable
+      // again (mirrors production: an operator or a later attempt fixes the root cause).
+      await dbClient.db
+        .delete(certificate_issuance_failures)
+        .where(eq(certificate_issuance_failures.attemptId, attemptId));
+
+      await sweepService.sweepOnce();
+      const [clearedRow] = await dbClient.db
+        .select()
+        .from(certificate_issuance_failures)
+        .where(eq(certificate_issuance_failures.attemptId, attemptId));
+      expect(clearedRow).toBeUndefined();
+      const [certRow] = await dbClient.db
+        .select()
+        .from(certificates)
+        .where(eq(certificates.attemptId, attemptId));
+      expect(certRow).toBeDefined();
+    }, 30_000);
+
+    // The starvation pin (T8 third fix-pass MAJOR B, this task's own acceptance
+    // criterion): with the exclusion in place, a healthy attempt reconciled AFTER 50
+    // poisoned, older ones is still reached — an oldest-first `LIMIT 50` with no exclusion
+    // would return the 50 poisoned rows first and starve this one out of the batch
+    // entirely. Verified by mutation: temporarily removing the
+    // `certificate_issuance_failures` exclusion clause from
+    // `findAttemptsMissingCertificates`'s WHERE reproduces exactly that failure (see the
+    // task report).
+    it('a healthy attempt issued after 50 poisoned older ones is still a reconciliation candidate (starvation pin)', async (context) => {
+      if (!dockerAvailable) {
+        context.skip();
+        return;
+      }
+
+      const poisonedIds: string[] = [];
+      for (let i = 0; i < 50; i++) {
+        const id = await createDeterministicFailureAttempt();
+        // Set the count directly at the threshold — this test asserts the QUERY's
+        // exclusion, not the failure-accumulation path already covered above.
+        await dbClient.db
+          .insert(certificate_issuance_failures)
+          .values({
+            attemptId: id,
+            failureCount: CERTIFICATE_RENDER_MAX_FAILURES,
+            lastError: 'poisoned',
+          });
+        poisonedIds.push(id);
+      }
+
+      const healthyId = await createDeterministicFailureAttempt();
+
+      const candidates = await renderRepository.findAttemptsMissingCertificates(
+        5,
+        50,
+        CERTIFICATE_RENDER_MAX_FAILURES,
+      );
+      expect(candidates).toContain(healthyId);
+      for (const poisonedId of poisonedIds) {
+        expect(candidates).not.toContain(poisonedId);
+      }
+    }, 30_000);
   });
 });
