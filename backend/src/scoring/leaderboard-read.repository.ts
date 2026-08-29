@@ -6,6 +6,7 @@ import type { LeaderboardPeriod, LeaderboardScope } from '@knowhub/contracts';
 import type { DbClient } from '../db/client';
 import { DRIZZLE } from '../db/db.constants';
 import { auth_user } from '../db/schema/auth.schema';
+import { user_profiles } from '../db/schema/identity.schema';
 import { leaderboard_entries } from '../db/schema/scoring.schema';
 
 export type LeaderboardEntryRow = {
@@ -36,6 +37,17 @@ export type ListLeaderboardParams = {
  * `leaderboard_entries.user_id` references `auth_user(id) ON DELETE CASCADE`
  * (docs/04-DATA-MODEL.md § 8), so a leaderboard row can never outlive its user and the
  * join can never miss.
+ *
+ * Visibility (owner ruling, 2026-08-29, docs/05-API.md § Scoring and gamification): a
+ * second INNER join, to `user_profiles`, requires `status = 'active'` — a suspended or
+ * soft-deleted account is filtered out of every public board here, at READ time.
+ * `leaderboard_entries` and its `rank` are left untouched (rank is computed by the
+ * materialise job BEFORE this filter runs), so excluding a row can leave a visible gap in
+ * the displayed rank sequence — that is accepted, not a bug. A fixture user inserted
+ * without a `user_profiles` row (rare outside tests — `create-better-auth.ts`'s signup
+ * hook provisions one for every real user) would also miss this join and never appear;
+ * that is the same "no orphan row" reasoning the `auth_user` join above relies on, not a
+ * new failure mode.
  */
 @Injectable()
 export class LeaderboardReadRepository {
@@ -48,6 +60,7 @@ export class LeaderboardReadRepository {
       params.scopeId === undefined
         ? isNull(leaderboard_entries.scopeId)
         : eq(leaderboard_entries.scopeId, params.scopeId),
+      eq(user_profiles.status, 'active'),
     ];
 
     if (params.after !== undefined) {
@@ -73,7 +86,14 @@ export class LeaderboardReadRepository {
       })
       .from(leaderboard_entries)
       .innerJoin(auth_user, eq(auth_user.id, leaderboard_entries.userId))
+      .innerJoin(user_profiles, eq(user_profiles.userId, leaderboard_entries.userId))
       .where(and(...whereParts))
+      // `(rank, userId)` ascending is not just a display choice — it is the SAME order
+      // `decodeListCursor`/`buildCursorPage` rely on for `(rank, userId)` cursor identity
+      // (docs/04-DATA-MODEL.md § 8, "`/leaderboard` cursor identity"; docs/05-API.md §
+      // Scoring and gamification § Pagination). Changing this ORDER BY — e.g. adding a
+      // tiebreaker on `points` — without changing the cursor comparison above would skip
+      // or repeat rows across pages.
       .orderBy(asc(leaderboard_entries.rank), asc(leaderboard_entries.userId))
       .limit(params.limit);
 

@@ -166,8 +166,9 @@ export type LeaderboardQuery = z.infer<typeof leaderboardQuerySchema>;
  * period are echoed by the query, not repeated per row.
  *
  * `displayName` is hydrated at read time from `auth_user.name` (docs/05-API.md §
- * Scoring and gamification), the same source `findDisplayName` uses elsewhere in this
- * module — `leaderboard_entries` itself carries only `userId`. It is REQUIRED, not
+ * Scoring and gamification) — the same source `CertificatesRepository.findDisplayName`
+ * reads for the same purpose, in the (separate) certificates module — `leaderboard_entries`
+ * itself carries only `userId`. It is REQUIRED, not
  * nullable: `auth_user.name` is `NOT NULL`, and `leaderboard_entries.user_id` references
  * `auth_user(id) ON DELETE CASCADE` (docs/04-DATA-MODEL.md § 8), so a leaderboard row can
  * never outlive the user it names — there is no orphan row for the join to miss.

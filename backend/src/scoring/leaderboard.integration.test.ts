@@ -174,7 +174,12 @@ describe('GET /leaderboard (Testcontainers)', () => {
     }
     const teacherA = await insertUser(dbClient, randomUUID());
     const teacherB = await insertUser(dbClient, randomUUID());
-    const studentA = await insertUser(dbClient, randomUUID());
+    // A name deliberately NOT equal to the id — `scoring-test-fixtures.ts`'s `insertUser`
+    // defaults `name` to `id`, which would make a `displayName: expect.any(String)`
+    // assertion pass even if the repository accidentally echoed the id back instead of
+    // hydrating `auth_user.name`. Asserting the exact string below closes that hole.
+    const studentAName = 'Amira Yusupova';
+    const studentA = await insertUser(dbClient, randomUUID(), { name: studentAName });
     const studentB = await insertUser(dbClient, randomUUID());
 
     const categoryA = await insertCategory(dbClient, { slug: 'lb-http-category-a' });
@@ -232,7 +237,7 @@ describe('GET /leaderboard (Testcontainers)', () => {
         userId: studentA,
         points: 12,
         rank: 1,
-        displayName: expect.any(String),
+        displayName: studentAName,
       }),
     ]);
     // Category B's student never appears in category A's board.
@@ -247,5 +252,59 @@ describe('GET /leaderboard (Testcontainers)', () => {
     expect(parsedB.data).toEqual([
       expect.objectContaining({ userId: studentB, points: 40, rank: 1 }),
     ]);
+  });
+
+  it('a suspended account and a soft-deleted account materialised into the board do not appear in the response (owner ruling, 2026-08-29)', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+    const teacher = await insertUser(dbClient, randomUUID());
+    const activeStudent = await insertUser(dbClient, randomUUID());
+    const suspendedStudent = await insertUser(dbClient, randomUUID(), { status: 'suspended' });
+    const deletedStudent = await insertUser(dbClient, randomUUID(), { status: 'deleted' });
+
+    const category = await insertCategory(dbClient, { slug: 'lb-http-visibility-category' });
+    const test = await insertTestForCategory(dbClient, { categoryId: category, authorId: teacher });
+    const asOf = new Date('2026-08-17T00:00:00.000Z');
+
+    // Ranked highest to lowest: suspended (30) > deleted (20) > active (10) — so the
+    // active student's visible rank (after filtering) differs from its materialised rank,
+    // which is the "ranks can show gaps" behaviour the doc sentence below pins.
+    for (const [userId, points] of [
+      [suspendedStudent, 30],
+      [deletedStudent, 20],
+      [activeStudent, 10],
+    ] as const) {
+      const attempt = await insertAttempt(dbClient, {
+        testId: test,
+        userId,
+        attemptNo: 1,
+        status: 'submitted',
+        passed: true,
+      });
+      await insertPointEventAt(dbClient, {
+        userId,
+        sourceType: 'test_attempt',
+        sourceId: attempt,
+        points,
+        createdAt: asOf,
+      });
+    }
+
+    await materialiseRepository.materialise(asOf);
+
+    const res = await getLeaderboard({ scope: 'category', scopeId: category, period: 'all_time' });
+    expect(res.status).toBe(200);
+    const parsed = leaderboardResponseSchema.parse(res.body);
+
+    // Only the active student is visible — materialised rank 3 (behind two higher
+    // point totals), but it is the ONLY row here, so a gap in the rank sequence (no rank
+    // 1 or 2 in the response) is the expected, accepted shape, not a bug.
+    expect(parsed.data).toEqual([
+      expect.objectContaining({ userId: activeStudent, points: 10, rank: 3 }),
+    ]);
+    expect(parsed.data.some((row) => row.userId === suspendedStudent)).toBe(false);
+    expect(parsed.data.some((row) => row.userId === deletedStudent)).toBe(false);
   });
 });
