@@ -153,10 +153,7 @@ export class AttemptsSubmitService {
         // Replay (row 2): `newBadges` stays `[]` by design — see
         // `AttemptsPostGradingService`'s header and `docs/05-API.md`'s replay ruling.
         // `certificateCode` still re-derives, because `issueForAttempt` is idempotent.
-        certificateCode = await this.postGrading.resolveCertificateCode(
-          attemptId,
-          attempt.testId,
-        );
+        certificateCode = await this.postGrading.resolveCertificateCode(attemptId, attempt.testId);
       }
     }
 

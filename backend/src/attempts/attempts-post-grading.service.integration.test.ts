@@ -72,12 +72,12 @@ describe('Badge evaluation racing an open grading-shaped transaction (Testcontai
     const db = client.db;
     const service = badgesEvaluationService;
 
-    // A fresh student's `in_progress` attempt on a passing paper — this student has never
-    // passed anything, so flipping this ONE row to `submitted`/`passed: true` is exactly
-    // what would make `first-pass` (`tests_passed >= 1`) newly true.
-    // Two questions, deliberately not a 100% paper: a perfect score would also satisfy
-    // the seeded `perfect-score` rule, which would make the "after commit" assertion a
-    // two-badge array and complicate this test with a fact it does not exist to prove.
+    // A fresh student's `in_progress` attempt — this student has never passed anything, so
+    // flipping this ONE row to `submitted`/`passed: true` is exactly what would make
+    // `first-pass` (`tests_passed >= 1`) newly true. Two questions, deliberately not a
+    // 100% paper: a perfect score would also satisfy the seeded `perfect-score` rule,
+    // which would make the "after commit" assertion a two-badge array and complicate this
+    // test with a fact it does not exist to prove.
     const fixture = await seedGradingFixture(client, {
       suffix: 'badges-transaction-boundary',
       passScorePercent: '50.00',

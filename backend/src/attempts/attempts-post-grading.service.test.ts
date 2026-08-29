@@ -27,7 +27,9 @@ function buildService(overrides?: {
   const reviewRepository = {
     findProfileLocale: vi
       .fn()
-      .mockResolvedValue(overrides && 'profileLocale' in overrides ? overrides.profileLocale : 'ru'),
+      .mockResolvedValue(
+        overrides && 'profileLocale' in overrides ? overrides.profileLocale : 'ru',
+      ),
     findTestGrantsCertificate: vi.fn().mockResolvedValue(overrides?.grantsCertificate ?? true),
   };
 

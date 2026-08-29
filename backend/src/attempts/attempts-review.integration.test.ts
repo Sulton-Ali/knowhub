@@ -248,7 +248,9 @@ describe('GET /attempts/{attemptId}/review (Testcontainers)', () => {
     // present on a graded body) — proves the two bodies genuinely differ in shape, rather
     // than the review endpoint coincidentally never being asked to include fields nobody
     // ever sent it.
-    expect(Object.keys(submitRes.body)).toEqual(expect.arrayContaining(['pointsEarned', 'newBadges']));
+    expect(Object.keys(submitRes.body)).toEqual(
+      expect.arrayContaining(['pointsEarned', 'newBadges']),
+    );
 
     const res = await review(a.attemptId, a.token);
 
