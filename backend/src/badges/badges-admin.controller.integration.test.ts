@@ -7,7 +7,12 @@ import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { apiErrorEnvelopeSchema, badgeDefinitionSchema, ErrorCode } from '@knowhub/contracts';
+import {
+  adminBadgesResponseSchema,
+  apiErrorEnvelopeSchema,
+  badgeDefinitionSchema,
+  ErrorCode,
+} from '@knowhub/contracts';
 
 import { AppModule } from '../app.module';
 import { BETTER_AUTH } from '../auth/auth.constants';
@@ -144,6 +149,13 @@ describe('POST/PATCH/DELETE /admin/badges (Testcontainers)', () => {
       .post(`/v1/badges/${id}/award`)
       .set('Authorization', `Bearer ${token}`)
       .send({ userId });
+  }
+
+  function listBadges(token: string, query: Record<string, string> = {}) {
+    return request(app.getHttpServer())
+      .get('/v1/admin/badges')
+      .query(query)
+      .set('Authorization', `Bearer ${token}`);
   }
 
   it('creates a badge with translations and resolves the response to Accept-Language', async (context) => {
@@ -407,5 +419,105 @@ describe('POST/PATCH/DELETE /admin/badges (Testcontainers)', () => {
         pointsReward: -5,
       }),
     ).rejects.toThrow();
+  });
+
+  describe('GET /admin/badges', () => {
+    it('includes an inactive badge — the catalogue listing is not active-only (owner ruling 2026-08-30)', async (context) => {
+      if (!dockerAvailable) {
+        context.skip();
+        return;
+      }
+
+      const slug = uniqueSlug('list-inactive');
+      const createRes = await createBadge(moderatorToken, {
+        slug,
+        kind: 'manual',
+        translations: { en: { name: 'List Inactive', description: 'd' } },
+      });
+      expect(createRes.status).toBe(201);
+      const id = createRes.body.id as string;
+      const archive = await patchBadge(id, moderatorToken, { isActive: false });
+      expect(archive.status).toBe(200);
+
+      // A single moderator-issued high `limit` is enough to see every seeded/created
+      // badge on one page — this test only needs the ONE row it just archived to be
+      // present, not exhaustive pagination (that is the next test's job).
+      const res = await listBadges(moderatorToken, { limit: '200' });
+      expect(res.status).toBe(200);
+      const page = adminBadgesResponseSchema.parse(res.body);
+      const found = page.data.find((row) => row.slug === slug);
+      expect(found).toBeDefined();
+      expect(found!.isActive).toBe(false);
+    });
+
+    it('pages through the full set via nextCursor with no duplicate and no missing slug', async (context) => {
+      if (!dockerAvailable) {
+        context.skip();
+        return;
+      }
+
+      const prefix = uniqueSlug('page');
+      const created: string[] = [];
+      for (let i = 0; i < 3; i += 1) {
+        const slug = `${prefix}-${i}`;
+        const res = await createBadge(moderatorToken, {
+          slug,
+          kind: 'manual',
+          translations: { en: { name: slug, description: 'd' } },
+        });
+        expect(res.status).toBe(201);
+        created.push(slug);
+      }
+
+      const seenSlugs: string[] = [];
+      let cursor: string | undefined;
+      // limit: 1 forces the 3 freshly-created badges (plus whatever else this suite has
+      // created before it in the same shared badges table) across multiple pages —
+      // proving nextCursor actually advances, not just that a single page parses.
+      for (let guard = 0; guard < 500; guard += 1) {
+        const res = await listBadges(
+          moderatorToken,
+          cursor !== undefined ? { limit: '1', cursor } : { limit: '1' },
+        );
+        expect(res.status).toBe(200);
+        const page = adminBadgesResponseSchema.parse(res.body);
+        expect(page.data.length).toBeLessThanOrEqual(1);
+        for (const row of page.data) {
+          seenSlugs.push(row.slug);
+        }
+        if (!page.meta.hasMore) {
+          break;
+        }
+        cursor = page.meta.nextCursor;
+      }
+
+      expect(new Set(seenSlugs).size).toBe(seenSlugs.length); // no duplicate across pages
+      for (const slug of created) {
+        expect(seenSlugs).toContain(slug);
+      }
+    });
+
+    it('a non-moderator cannot list admin badges', async (context) => {
+      if (!dockerAvailable) {
+        context.skip();
+        return;
+      }
+
+      const res = await listBadges(studentAToken);
+      expect(res.status).toBe(403);
+    });
+
+    it('a malformed cursor returns 400 VALIDATION_FAILED with INVALID_CURSOR on cursor', async (context) => {
+      if (!dockerAvailable) {
+        context.skip();
+        return;
+      }
+
+      const res = await listBadges(moderatorToken, { cursor: 'not-valid-base64url-json!!!' });
+      expect(res.status).toBe(400);
+      const envelope = apiErrorEnvelopeSchema.parse(res.body);
+      expect(envelope.error.code).toBe(ErrorCode.VALIDATION_FAILED);
+      expect(envelope.error.details?.fields).toEqual([{ path: 'cursor', code: 'INVALID_CURSOR' }]);
+    });
   });
 });

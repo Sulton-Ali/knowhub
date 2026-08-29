@@ -2,17 +2,21 @@ import {
   Body,
   Controller,
   Delete,
+  Get,
   HttpCode,
   Param,
   ParseUUIDPipe,
   Patch,
   Post,
+  Query,
   Req,
 } from '@nestjs/common';
 import type { Request } from 'express';
 
 import {
   ErrorCode,
+  adminBadgesQuerySchema,
+  adminBadgesResponseSchema,
   badgeDefinitionSchema,
   createBadgeRequestSchema,
   patchBadgeRequestSchema,
@@ -25,19 +29,31 @@ import { zodErrorToValidationFields } from './badges-validation';
 import { BadgesService } from './badges.service';
 
 /**
- * `POST`/`PATCH`/`DELETE /admin/badges` (docs/05-API.md § Moderation (admin panel), row
- * "`POST`/`PATCH`/`DELETE` `/admin/categories`, `/admin/tags`, `/admin/badges` —
- * moderator"). Mirrors `CategoriesAdminController`/`TagsAdminController` exactly: no
- * `GET` — the doc names only the three write verbs for this row, same as its two
- * siblings, so none is added here (`08-AI-WORKFLOW.md` § Ask, don't guess). All
- * create/patch/delete logic — slug collision, the `pointsReward` nonnegative backstop,
- * the translations-required gate, `BADGE_IN_USE` on delete — lives in `BadgesService`;
- * this controller only validates the request and maps the result onto the contract.
+ * `GET`/`POST`/`PATCH`/`DELETE /admin/badges` (docs/05-API.md § Moderation (admin
+ * panel)). `GET` was added by an owner ruling (2026-08-30, Phase 7 T8) after
+ * `CategoriesAdminController`/`TagsAdminController`'s no-`GET` precedent was set — those
+ * two still carry only the three write verbs the doc names for their row; `/admin/badges`
+ * now has its own `GET` row instead. All create/patch/delete logic — slug collision, the
+ * `pointsReward` nonnegative backstop, the translations-required gate, `BADGE_IN_USE` on
+ * delete — plus the list's cursor pagination live in `BadgesService`; this controller
+ * only validates the request and maps the result onto the contract.
  */
 @Auth('moderator')
 @Controller('admin/badges')
 export class BadgesAdminController {
   constructor(private readonly badges: BadgesService) {}
+
+  @Get()
+  async list(@Req() req: Request, @Query() queryRaw: Record<string, unknown>) {
+    const parsed = adminBadgesQuerySchema.safeParse(queryRaw);
+    if (!parsed.success) {
+      throwBadgesDomainError(ErrorCode.VALIDATION_FAILED, {
+        fields: zodErrorToValidationFields(parsed.error),
+      });
+    }
+    const page = await this.badges.listAdminBadges(parsed.data, req.locale);
+    return adminBadgesResponseSchema.parse(page);
+  }
 
   @Audited({ action: 'badge.create', targetType: 'badge' })
   @Post()

@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, desc, eq, inArray, lt, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, lt, or, sql, type SQL } from 'drizzle-orm';
 
 import { ErrorCode } from '@knowhub/contracts';
 
@@ -30,6 +30,9 @@ export type UserBadgeJoinRow = {
 };
 
 export type ListUserBadgesCursor = { awardedAt: Date; id: string };
+
+/** `GET /admin/badges`'s cursor — see `listAdminBadges` below for why `slug` alone. */
+export type ListAdminBadgesCursor = { slug: string };
 
 export type AwardBadgeInput = {
   userId: string;
@@ -339,7 +342,29 @@ export class BadgesRepository {
     return rows;
   }
 
-  // ——— POST/PATCH/DELETE /admin/badges (Phase 7 badge-admin) ———
+  // ——— GET/POST/PATCH/DELETE /admin/badges (Phase 7 badge-admin) ———
+
+  /** `GET /admin/badges` (docs/05-API.md § Moderation (admin panel), owner ruling
+   * 2026-08-30) — keyset-paginated on `badges.slug` (`badges` carries no `created_at`
+   * column to sort newest-first by, and `slug` is already `UNIQUE`, so it doubles as the
+   * ordering and the cursor's sole field, same reasoning `GET /admin/audit-log` gives for
+   * `id` alone). Deliberately no `isActive` filter — this listing includes archived
+   * badges, unlike `listActiveAutomaticBadges` above. */
+  async listAdminBadges(
+    params: { limit: number; after?: ListAdminBadgesCursor },
+    executor: DbExecutor = this.dbClient.db,
+  ): Promise<BadgeRow[]> {
+    const filters: SQL[] = [];
+    if (params.after !== undefined) {
+      filters.push(gt(badges.slug, params.after.slug));
+    }
+    return executor
+      .select()
+      .from(badges)
+      .where(filters.length > 0 ? and(...filters) : undefined)
+      .orderBy(badges.slug)
+      .limit(params.limit);
+  }
 
   async insertBadge(input: InsertBadgeInput): Promise<BadgeRow> {
     const [row] = await this.dbClient.db

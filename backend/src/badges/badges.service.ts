@@ -3,6 +3,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import {
   ErrorCode,
   LOCALE_CODES,
+  type AdminBadgesQuery,
   type AwardBadgeResponse,
   type BadgeDefinition,
   type CreateBadgeRequest,
@@ -26,6 +27,7 @@ import {
   BadgesRepository,
   type BadgeRow,
   type BadgeTranslationRow,
+  type ListAdminBadgesCursor,
   type ListUserBadgesCursor,
   type UserBadgeJoinRow,
 } from './badges.repository';
@@ -240,7 +242,87 @@ export class BadgesService {
     };
   }
 
-  // ——— POST/PATCH/DELETE /admin/badges (Phase 7 badge-admin) ———
+  // ——— GET/POST/PATCH/DELETE /admin/badges (Phase 7 badge-admin) ———
+
+  private decodeAdminListCursor(cursor: string): ListAdminBadgesCursor {
+    const payload = decodeCursor(cursor);
+    const slugRaw = payload['slug'];
+    if (typeof slugRaw !== 'string' || slugRaw.length === 0) {
+      throwBadgesDomainError(ErrorCode.VALIDATION_FAILED, {
+        fields: [{ path: 'cursor', code: 'INVALID_CURSOR' }],
+      });
+    }
+    return { slug: slugRaw };
+  }
+
+  /** `GET /admin/badges` (docs/05-API.md § Moderation (admin panel), owner ruling
+   * 2026-08-30). Deliberately includes inactive badges — a moderator managing the
+   * catalogue needs to see (and reactivate) an archived one. Batches the translation
+   * fetch across the whole page, same shape as `listMyBadges` above, rather than
+   * `toBadgeDefinition`'s one-row-at-a-time query (fine for a single create/patch
+   * response, wrong for a list). A row with no translation in any locale is skipped, not
+   * thrown on — same "data-integrity gap, not a client error" posture `mapUserBadge`
+   * documents; `createBadge`/`patchBadge` guarantee this is unreachable in practice. */
+  async listAdminBadges(
+    query: AdminBadgesQuery,
+    requestedLocale: LocaleCode,
+  ): Promise<CursorPageResult<BadgeDefinition>> {
+    const limit = clampCursorLimit(query.limit);
+
+    let after: ListAdminBadgesCursor | undefined;
+    if (query.cursor !== undefined && query.cursor.trim().length > 0) {
+      after = this.decodeAdminListCursor(query.cursor);
+    }
+
+    const rows = await this.repository.listAdminBadges({ limit: limit + 1, after });
+    const translations = await this.repository.listTranslationsForBadgeIds(
+      rows.map((row) => row.id),
+    );
+    const translationsByBadgeId = new Map<string, BadgeTranslationRow[]>();
+    for (const tr of translations) {
+      const list = translationsByBadgeId.get(tr.badgeId) ?? [];
+      list.push(tr);
+      translationsByBadgeId.set(tr.badgeId, list);
+    }
+
+    const mapped: BadgeDefinition[] = [];
+    const rowsById = new Map<string, BadgeRow>();
+    for (const row of rows) {
+      const resolved = resolveBadgeTranslation(
+        translationsByBadgeId.get(row.id) ?? [],
+        requestedLocale,
+      );
+      if (resolved === undefined) {
+        continue;
+      }
+      mapped.push({
+        id: row.id,
+        slug: row.slug,
+        kind: row.kind,
+        iconMediaId: row.iconMediaId,
+        rule: (row.rule ?? null) as BadgeDefinition['rule'],
+        pointsReward: row.pointsReward,
+        isActive: row.isActive,
+        locale: resolved.locale,
+        translationFallback: resolved.translationFallback,
+        name: resolved.translation.name,
+        description: resolved.translation.description,
+      });
+      rowsById.set(row.id, row);
+    }
+
+    return buildCursorPage({
+      items: mapped,
+      limit,
+      toCursorPayload: (item) => {
+        const row = rowsById.get(item.id);
+        if (row === undefined) {
+          throw new Error('admin/badges cursor row missing');
+        }
+        return { slug: row.slug };
+      },
+    });
+  }
 
   private async toBadgeDefinition(
     row: BadgeRow,
