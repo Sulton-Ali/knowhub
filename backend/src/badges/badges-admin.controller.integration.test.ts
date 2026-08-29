@@ -60,6 +60,13 @@ describe('POST/PATCH/DELETE /admin/badges (Testcontainers)', () => {
     return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   }
 
+  // Mirrors `encodeCursor` in `../http/cursor-pagination.ts` — used ONLY to seed a
+  // starting cursor that isolates one test's slugs from the shared badges table (created
+  // by every other test in this file), never to bypass `decodeAdminListCursor` itself.
+  function encodeAdminBadgesCursor(payload: { slug: string }): string {
+    return Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  }
+
   beforeAll(async () => {
     dockerAvailable = await isContainerRuntimeAvailable();
     if (!dockerAvailable) {
@@ -496,6 +503,61 @@ describe('POST/PATCH/DELETE /admin/badges (Testcontainers)', () => {
         expect(seenSlugs).toContain(slug);
       }
     });
+
+    it(
+      'a translation-less row inside the fetched window does not truncate the cursor ' +
+        'chain — hasMore/nextCursor derive from the RAW fetch, not the post-filter page ' +
+        '(delta review, fixed 2026-08-30)',
+      async (context) => {
+        if (!dockerAvailable) {
+          context.skip();
+          return;
+        }
+
+        const prefix = uniqueSlug('window-skip');
+        const slugs = [0, 1, 2, 3, 4].map((i) => `${prefix}-${i}`);
+
+        // Create badges 0, 1, 3, 4 through the normal API (each gets an `en` translation).
+        // Badge 2 is inserted DIRECTLY via Drizzle with NO translation row at all — no
+        // write path through the service can produce this (createBadge/patchBadge both
+        // require at least one translation), so this is the only way to reproduce a
+        // genuine data-integrity gap for the test.
+        for (const slug of [slugs[0]!, slugs[1]!, slugs[3]!, slugs[4]!]) {
+          const res = await createBadge(moderatorToken, {
+            slug,
+            kind: 'manual',
+            translations: { en: { name: slug, description: 'd' } },
+          });
+          expect(res.status).toBe(201);
+        }
+        await db.db.insert(badges).values({ slug: slugs[2]!, kind: 'manual', rule: null });
+
+        // limit=3 fetches limit+1=4 raw rows per page. Ordered by slug, the first page's
+        // raw window is [0, 1, 2] (badge 2 has no translation and is skipped from the
+        // returned data), and there is a genuine 5th row (badge 4) still unfetched beyond
+        // the window — hasMore must stay true and nextCursor must anchor on badge 2 (the
+        // last RAW row of the window), not badge 1 (the last MAPPED item), or the chain
+        // would re-fetch badge 2 forever instead of advancing to badge 3.
+        const firstPage = await listBadges(moderatorToken, {
+          limit: '3',
+          cursor: encodeAdminBadgesCursor({ slug: prefix }),
+        });
+        expect(firstPage.status).toBe(200);
+        const firstBody = adminBadgesResponseSchema.parse(firstPage.body);
+        expect(firstBody.data.map((row) => row.slug)).toEqual([slugs[0]!, slugs[1]!]);
+        expect(firstBody.meta.hasMore).toBe(true);
+        expect(firstBody.meta.nextCursor).toBeDefined();
+
+        const secondPage = await listBadges(moderatorToken, {
+          limit: '3',
+          cursor: firstBody.meta.nextCursor!,
+        });
+        expect(secondPage.status).toBe(200);
+        const secondBody = adminBadgesResponseSchema.parse(secondPage.body);
+        expect(secondBody.data.map((row) => row.slug)).toEqual([slugs[3]!, slugs[4]!]);
+        expect(secondBody.meta.hasMore).toBe(false);
+      },
+    );
 
     it('a non-moderator cannot list admin badges', async (context) => {
       if (!dockerAvailable) {

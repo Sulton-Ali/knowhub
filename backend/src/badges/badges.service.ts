@@ -1,12 +1,14 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 
 import {
+  cursorPaginationMetaSchema,
   ErrorCode,
   LOCALE_CODES,
   type AdminBadgesQuery,
   type AwardBadgeResponse,
   type BadgeDefinition,
   type CreateBadgeRequest,
+  type CursorPaginationMeta,
   type LocaleCode,
   type MeBadgesQuery,
   type PatchBadgeRequest,
@@ -19,6 +21,7 @@ import {
   buildCursorPage,
   clampCursorLimit,
   decodeCursor,
+  encodeCursor,
   type CursorPageResult,
 } from '../http/cursor-pagination';
 import { throwBadgesDomainError } from './badges-domain.error';
@@ -262,7 +265,17 @@ export class BadgesService {
    * `toBadgeDefinition`'s one-row-at-a-time query (fine for a single create/patch
    * response, wrong for a list). A row with no translation in any locale is skipped, not
    * thrown on — same "data-integrity gap, not a client error" posture `mapUserBadge`
-   * documents; `createBadge`/`patchBadge` guarantee this is unreachable in practice. */
+   * documents; `createBadge`/`patchBadge` guarantee this is unreachable in practice.
+   *
+   * `hasMore`/`nextCursor` are derived from the RAW `limit + 1` fetch and the raw window
+   * (`rows.slice(0, limit)`), never from the post-filter `mapped` array — `buildCursorPage`
+   * assumes the array it is given already carries the look-ahead row, which is only true
+   * pre-filter. If a skipped (translation-less) row shrinks `mapped.length` to `<= limit`,
+   * deriving `hasMore` from `mapped` would wrongly report the end of the list and the
+   * cursor chain would terminate, leaving every row after the skip permanently
+   * unreachable through this endpoint (bug found in delta review, fixed 2026-08-30). The
+   * `nextCursor` anchors to the last RAW row of the window — not the last mapped item —
+   * so a skip inside the window still advances the cursor past it. */
   async listAdminBadges(
     query: AdminBadgesQuery,
     requestedLocale: LocaleCode,
@@ -275,8 +288,11 @@ export class BadgesService {
     }
 
     const rows = await this.repository.listAdminBadges({ limit: limit + 1, after });
+    const hasMore = rows.length > limit;
+    const windowRows = rows.slice(0, limit);
+
     const translations = await this.repository.listTranslationsForBadgeIds(
-      rows.map((row) => row.id),
+      windowRows.map((row) => row.id),
     );
     const translationsByBadgeId = new Map<string, BadgeTranslationRow[]>();
     for (const tr of translations) {
@@ -286,8 +302,7 @@ export class BadgesService {
     }
 
     const mapped: BadgeDefinition[] = [];
-    const rowsById = new Map<string, BadgeRow>();
-    for (const row of rows) {
+    for (const row of windowRows) {
       const resolved = resolveBadgeTranslation(
         translationsByBadgeId.get(row.id) ?? [],
         requestedLocale,
@@ -308,20 +323,17 @@ export class BadgesService {
         name: resolved.translation.name,
         description: resolved.translation.description,
       });
-      rowsById.set(row.id, row);
     }
 
-    return buildCursorPage({
-      items: mapped,
-      limit,
-      toCursorPayload: (item) => {
-        const row = rowsById.get(item.id);
-        if (row === undefined) {
-          throw new Error('admin/badges cursor row missing');
-        }
-        return { slug: row.slug };
-      },
-    });
+    const lastWindowRow = windowRows.at(-1);
+    const meta: CursorPaginationMeta = {
+      hasMore,
+      ...(hasMore && lastWindowRow !== undefined
+        ? { nextCursor: encodeCursor({ slug: lastWindowRow.slug }) }
+        : {}),
+    };
+
+    return { data: mapped, meta: cursorPaginationMetaSchema.parse(meta) };
   }
 
   private async toBadgeDefinition(
