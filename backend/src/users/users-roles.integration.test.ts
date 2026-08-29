@@ -188,4 +188,91 @@ describe('UsersRolesService (Testcontainers)', () => {
 
     expect(roles).toHaveLength(0);
   });
+
+  it('sequentially revoking a super_admin role, when more than one holder exists, still succeeds', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+    }
+
+    const dbClient = moduleRef.get(DRIZZLE);
+    const holderA = '01932f5a-0000-7000-8000-0000000000a1';
+    const holderB = '01932f5a-0000-7000-8000-0000000000a2';
+    await dbClient.db.insert(auth_user).values([
+      {
+        id: holderA,
+        name: 'Sequential Holder A',
+        email: 'seq-holder-a@example.com',
+        emailVerified: true,
+      },
+      {
+        id: holderB,
+        name: 'Sequential Holder B',
+        email: 'seq-holder-b@example.com',
+        emailVerified: true,
+      },
+    ]);
+    await service.grantRole({ targetUserId: holderA, role: 'super_admin', actorId });
+    await service.grantRole({ targetUserId: holderB, role: 'super_admin', actorId });
+
+    const removed = await service.revokeRole({
+      targetUserId: holderB,
+      role: 'super_admin',
+      actorId,
+    });
+    expect(removed?.userId).toBe(holderB);
+
+    const remaining = await dbClient.db
+      .select()
+      .from(user_roles)
+      .where(and(eq(user_roles.userId, holderA), eq(user_roles.role, 'super_admin')));
+    expect(remaining).toHaveLength(1);
+  });
+
+  it('mutual concurrent revoke of the last two super_admins has exactly one winner (race-free FOR UPDATE)', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+    }
+
+    const dbClient = moduleRef.get(DRIZZLE);
+
+    // The guard's "last one" check is GLOBAL across the whole `user_roles` table, not
+    // scoped to this test's own fixture users. Clear any super_admin rows a previous
+    // test left behind so the race below starts from EXACTLY the two participants it
+    // creates — a leftover third super_admin would silently absorb both concurrent
+    // revokes (count would never reach zero) and this test would prove nothing.
+    await dbClient.db.delete(user_roles).where(eq(user_roles.role, 'super_admin'));
+
+    const raceA = '01932f5a-0000-7000-8000-0000000000b1';
+    const raceB = '01932f5a-0000-7000-8000-0000000000b2';
+    await dbClient.db.insert(auth_user).values([
+      { id: raceA, name: 'Race Admin A', email: 'race-admin-a@example.com', emailVerified: true },
+      { id: raceB, name: 'Race Admin B', email: 'race-admin-b@example.com', emailVerified: true },
+    ]);
+    await service.grantRole({ targetUserId: raceA, role: 'super_admin', actorId });
+    await service.grantRole({ targetUserId: raceB, role: 'super_admin', actorId });
+
+    // The actual mutual race: A revokes B's super_admin, B revokes A's super_admin, at
+    // the same time. Neither is a self-revoke (that separate guard lives one layer up,
+    // in AdminUsersService, and is not what this test is proving) — this exercises only
+    // the last-super-admin guard inside `UsersRolesService.revokeRole` itself.
+    const [resultA, resultB] = await Promise.allSettled([
+      service.revokeRole({ targetUserId: raceB, role: 'super_admin', actorId: raceA }),
+      service.revokeRole({ targetUserId: raceA, role: 'super_admin', actorId: raceB }),
+    ]);
+
+    const fulfilled = [resultA, resultB].filter((r) => r.status === 'fulfilled');
+    const rejected = [resultA, resultB].filter((r) => r.status === 'rejected');
+    expect(fulfilled).toHaveLength(1);
+    expect(rejected).toHaveLength(1);
+    expect((rejected[0] as PromiseRejectedResult).reason).toMatchObject({
+      code: 'CANNOT_REMOVE_LAST_SUPER_ADMIN',
+    });
+
+    const remaining = await dbClient.db
+      .select()
+      .from(user_roles)
+      .where(eq(user_roles.role, 'super_admin'));
+    expect(remaining).toHaveLength(1);
+    expect([raceA, raceB]).toContain(remaining[0]!.userId);
+  });
 });

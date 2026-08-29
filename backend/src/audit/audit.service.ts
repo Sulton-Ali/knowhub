@@ -5,7 +5,12 @@ import type { Request } from 'express';
 
 import type { DbExecutor } from './audit.repository';
 import { getClientIp } from '../rate-limit/client-ip';
-import { AuditRepository, type AuditWriteInput } from './audit.repository';
+import {
+  AuditRepository,
+  type AuditLogRow,
+  type AuditWriteInput,
+  type ListAuditLogParams,
+} from './audit.repository';
 
 export function hashClientIp(req: Pick<Request, 'ip' | 'ips'>): string {
   const ip = getClientIp(req);
@@ -42,5 +47,12 @@ export class AuditService {
       },
       executor,
     );
+  }
+
+  /** `GET /admin/audit-log` — the one read this module exposes. `AuditRepository` stays
+   * module-private (`AuditModule` exports only this service), the same posture
+   * `NotificationsInboxModule` uses for its own repository. */
+  async list(params: ListAuditLogParams): Promise<AuditLogRow[]> {
+    return this.repository.list(params);
   }
 }

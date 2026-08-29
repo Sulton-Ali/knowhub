@@ -3,9 +3,11 @@ import {
   Get,
   Module,
   Param,
+  Req,
   UseInterceptors,
   type INestApplication,
 } from '@nestjs/common';
+import type { Request } from 'express';
 import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
@@ -30,6 +32,24 @@ class AuditTestController {
   @Get(':id/ping')
   ping(@Param('id') id: string) {
     return { id, ok: true };
+  }
+
+  @Public()
+  @UseInterceptors(AuditInterceptor)
+  @Audited({ action: 'test.action.withBefore', targetType: 'user', targetIdParam: 'id' })
+  @Get(':id/ping-with-before')
+  pingWithBefore(@Req() req: Request, @Param('id') id: string) {
+    req.auditBefore = { roles: ['student'] };
+    return { id, roles: ['student', 'teacher'] };
+  }
+
+  @Public()
+  @UseInterceptors(AuditInterceptor)
+  @Audited({ action: 'test.action.withAfterExtra', targetType: 'user', targetIdParam: 'id' })
+  @Get(':id/ping-with-after-extra')
+  pingWithAfterExtra(@Req() req: Request, @Param('id') id: string) {
+    req.auditAfterExtra = { teacherProfileStatus: 'rejected' };
+    return { id, roles: ['student'] };
   }
 }
 
@@ -84,7 +104,43 @@ describe('AuditInterceptor', () => {
         action: 'test.action',
         targetType: 'user',
         targetId: 'user_abc',
+        before: null,
         after: { id: 'user_abc', ok: true },
+      }),
+    );
+  });
+
+  it('carries a handler-set req.auditBefore through as the audit row before', async () => {
+    const response = await request(app.getHttpServer()).get(
+      '/audit-test/user_abc/ping-with-before',
+    );
+    expect(response.status).toBe(200);
+
+    expect(writeFromRequest).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        action: 'test.action.withBefore',
+        targetType: 'user',
+        targetId: 'user_abc',
+        before: { roles: ['student'] },
+        after: { id: 'user_abc', roles: ['student', 'teacher'] },
+      }),
+    );
+  });
+
+  it('merges a handler-set req.auditAfterExtra into the audit row after, alongside the response body', async () => {
+    const response = await request(app.getHttpServer()).get(
+      '/audit-test/user_abc/ping-with-after-extra',
+    );
+    expect(response.status).toBe(200);
+
+    expect(writeFromRequest).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        action: 'test.action.withAfterExtra',
+        targetType: 'user',
+        targetId: 'user_abc',
+        after: { id: 'user_abc', roles: ['student'], teacherProfileStatus: 'rejected' },
       }),
     );
   });

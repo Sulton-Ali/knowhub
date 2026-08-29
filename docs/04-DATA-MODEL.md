@@ -136,6 +136,12 @@ CREATE UNIQUE INDEX one_pending_application
   ON teacher_applications (user_id) WHERE status = 'pending';
 ```
 
+`verification_status` semantics differ by table: on `teacher_profiles`, `'none'` means
+never verified OR demoted (a `teacher` role revoke resets a `verified` profile back to
+`'none'`, not `'rejected'` — owner ruling, 2026-08-29, `05-API.md` § Moderation (admin
+panel), Role management); `'rejected'` there is reserved for an application refusal, which
+demotion is not.
+
 ## 2 — Taxonomy
 
 ```sql
@@ -1711,8 +1717,13 @@ CREATE INDEX audit_log_target ON audit_log (target_type, target_id, created_at D
 CREATE INDEX audit_log_actor  ON audit_log (actor_id, created_at DESC);
 ```
 
-`audit_log` is the one table with a `bigserial` key — it is append-only, never exposed in
-a URL, and written on a hot path where sequential inserts beat random UUIDs.
+`audit_log` is the one table with a `bigserial` key — it is append-only and written on a
+hot path where sequential inserts beat random UUIDs. It is not exposed in a URL as a
+resource id (`GET /admin/audit-log/{id}` does not exist), with one deliberate exception:
+its cursor-paginated list (`GET /admin/audit-log`, super_admin only) carries the `id` of
+the last row seen, base64url-encoded, in the `?cursor=` query string — the same shape
+every other cursor-paginated list in `docs/05-API.md` uses, not a special case for this
+table.
 `rejection_needs_reason` enforces at the database level what would otherwise be a
 convention every moderator eventually skips.
 
