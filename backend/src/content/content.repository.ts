@@ -549,7 +549,9 @@ export class ContentRepository {
     const [row] = await executor
       .select()
       .from(content_revisions)
-      .where(and(eq(content_revisions.contentId, contentId), eq(content_revisions.status, 'in_review')))
+      .where(
+        and(eq(content_revisions.contentId, contentId), eq(content_revisions.status, 'in_review')),
+      )
       .orderBy(desc(content_revisions.revisionNo))
       .limit(1);
     return row;
@@ -622,7 +624,9 @@ export class ContentRepository {
     const [row] = await executor
       .update(content_revisions)
       .set({ status })
-      .where(and(eq(content_revisions.contentId, contentId), eq(content_revisions.status, 'in_review')))
+      .where(
+        and(eq(content_revisions.contentId, contentId), eq(content_revisions.status, 'in_review')),
+      )
       .returning();
     return row;
   }

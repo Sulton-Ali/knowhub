@@ -570,7 +570,11 @@ describe('ContentService', () => {
 
       const result = await service.publish('mod-1', publishedRow.id, TX);
 
-      expect(repository.claimPendingRevision).toHaveBeenCalledWith(publishedRow.id, 'published', TX);
+      expect(repository.claimPendingRevision).toHaveBeenCalledWith(
+        publishedRow.id,
+        'published',
+        TX,
+      );
       expect(repository.applyRevisionSnapshot).toHaveBeenCalledWith(publishedRow.id, snapshot, TX);
       expect(repository.publishItem).not.toHaveBeenCalled();
       expect(result.categoryId).toBe('cat-new');

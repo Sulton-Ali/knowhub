@@ -25,7 +25,11 @@ import { ContentRepository } from '../content/content.repository';
 import { closeDbClient, createDbClient } from '../db/client';
 import { seedDatabase } from '../db/seed';
 import { audit_log } from '../db/schema/identity.schema';
-import { content_items, content_revisions, content_translations } from '../db/schema/content.schema';
+import {
+  content_items,
+  content_revisions,
+  content_translations,
+} from '../db/schema/content.schema';
 import { library_items } from '../db/schema/library.schema';
 import { moderation_reviews } from '../db/schema/moderation.schema';
 import { notifications } from '../db/schema/notifications.schema';
@@ -936,7 +940,9 @@ describe('Moderation queue + decisions HTTP (Testcontainers)', () => {
     const [liveTranslation] = await client.db
       .select()
       .from(content_translations)
-      .where(and(eq(content_translations.contentId, contentId), eq(content_translations.locale, 'uz')));
+      .where(
+        and(eq(content_translations.contentId, contentId), eq(content_translations.locale, 'uz')),
+      );
     expect(liveTranslation?.title).toBe('Published edit source post');
 
     const revisions = await client.db

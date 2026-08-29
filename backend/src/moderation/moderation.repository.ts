@@ -234,7 +234,10 @@ export class ModerationRepository {
       .from(content_items)
       .innerJoin(
         content_revisions,
-        and(eq(content_revisions.contentId, content_items.id), eq(content_revisions.status, 'in_review')),
+        and(
+          eq(content_revisions.contentId, content_items.id),
+          eq(content_revisions.status, 'in_review'),
+        ),
       )
       .leftJoin(
         content_translations,
@@ -459,7 +462,10 @@ export class ModerationRepository {
             .select({ id: content_revisions.id })
             .from(content_revisions)
             .where(
-              and(eq(content_revisions.contentId, targetId), eq(content_revisions.status, 'in_review')),
+              and(
+                eq(content_revisions.contentId, targetId),
+                eq(content_revisions.status, 'in_review'),
+              ),
             )
             .limit(1);
           if (pending !== undefined) {

@@ -207,7 +207,10 @@ export class ContentService {
     await this.repository.upsertPendingRevisionSnapshot({
       contentId: row.id,
       existingRevisionId: baseline.pendingId,
-      snapshot: { item: { ...baseline.snapshot.item, ...itemPatch }, translations: baseline.snapshot.translations },
+      snapshot: {
+        item: { ...baseline.snapshot.item, ...itemPatch },
+        translations: baseline.snapshot.translations,
+      },
       createdBy: userId,
     });
   }
