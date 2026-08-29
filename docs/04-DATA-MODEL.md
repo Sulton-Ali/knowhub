@@ -1336,6 +1336,23 @@ via `leaderboard_entry_unique`.
 `point_events` and `test_attempts`; a `scoring.rebuild` job does exactly that and is the
 recovery procedure if they ever drift.
 
+**Leaderboard materialisation** (owner ruling, 2026-08-29, `05-API.md` § Scoring and
+gamification has the full detail): an hourly job recomputes `leaderboard_entries` for
+every `(scope, scope_id, period)` partition in one set-based pass and swaps the table
+(`DELETE` + `INSERT` in one transaction) rather than upserting row by row, so a user whose
+qualifying events fall out of a period disappears on the next run instead of leaving a
+stale row. `period` boundaries are **calendar, computed in UTC** regardless of server
+timezone — `monthly` truncates to the start of the current UTC month, `weekly` to the
+current ISO week (Postgres's `date_trunc('week', …)`, Monday-based), `all_time` has no
+lower bound. Attribution differs by scope: `global` sums every `point_events` row for a
+user in the period (any `source_type`, including negative `penalty` rows); `category` and
+`teacher` sum only `source_type = 'test_attempt'` rows, joined
+`point_events.source_id → test_attempts.id → tests.category_id`/`tests.author_id` — since
+`tests.category_id` and `tests.author_id` are both `NOT NULL`, a `category`/`teacher` row
+can never be written with a `NULL scope_id` (the phantom row the keying note above warns
+against). `rank` comes from `RANK()` over `points DESC` per partition, so ties share a
+rank.
+
 ```sql
 CREATE TABLE badges (
   id       uuid PRIMARY KEY DEFAULT gen_random_uuid(),
