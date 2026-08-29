@@ -364,6 +364,36 @@ describe('contentAuthoringDetailResponseSchema', () => {
           bodyJson: { type: 'doc', content: [] },
         },
       ],
+      latestReview: null,
+    });
+    expect(parsed.success).toBe(true);
+  });
+
+  it('parses authoring detail with a non-null latestReview', () => {
+    const parsed = contentAuthoringDetailResponseSchema.safeParse({
+      id: '01927e1a-0000-7000-8000-000000000001',
+      type: 'post',
+      status: 'rejected',
+      categoryId: '01927e1a-0000-7000-8000-000000000002',
+      authorId: '01927e1a-0000-7000-8000-000000000003',
+      coverMediaId: null,
+      videoProvider: null,
+      videoUrl: null,
+      videoId: null,
+      videoDurationSeconds: null,
+      accessLevel: 'public',
+      originalLocale: 'uz',
+      readingTimeMinutes: 1,
+      viewCount: 0,
+      publishedAt: null,
+      createdAt: '2026-08-04T10:00:00Z',
+      updatedAt: '2026-08-04T10:00:00Z',
+      translations: [],
+      latestReview: {
+        decision: 'rejected',
+        reason: 'Needs a primary source',
+        createdAt: '2026-08-04T10:05:00Z',
+      },
     });
     expect(parsed.success).toBe(true);
   });

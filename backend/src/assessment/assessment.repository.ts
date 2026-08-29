@@ -3,6 +3,7 @@ import { and, asc, desc, eq, inArray, lt, ne, or, sql } from 'drizzle-orm';
 
 import type { Difficulty, LocaleCode, MatchMode, QuestionType } from '@knowhub/contracts';
 
+import type { DbExecutor } from '../audit/audit.repository';
 import type { DbClient } from '../db/client';
 import { DRIZZLE } from '../db/db.constants';
 import {
@@ -120,6 +121,13 @@ export type TestTranslationInput = {
 };
 
 export type UpdateTestFieldsPatch = {
+  /**
+   * `rejected` → `draft` reopen, bundled into the same atomic `UPDATE` as the rest of
+   * the patch so it only ever lands alongside a write that actually succeeded (see
+   * `AssessmentService`'s `assertDraftTestEditable`/reopen comment — mirrors
+   * `ContentService.patchContent`'s placement, not `upsertTranslation`'s pre-fix bug).
+   */
+  status?: 'draft';
   categoryId?: string;
   accessLevel?: 'public' | 'registered';
   timeLimitSeconds?: number | null;
@@ -512,8 +520,11 @@ export class AssessmentRepository {
     });
   }
 
-  async findTestById(testId: string): Promise<TestRow | undefined> {
-    const [row] = await this.dbClient.db
+  async findTestById(
+    testId: string,
+    executor: DbExecutor = this.dbClient.db,
+  ): Promise<TestRow | undefined> {
+    const [row] = await executor
       .select()
       .from(tests)
       .where(and(eq(tests.id, testId), sql`${tests.deletedAt} IS NULL`))
@@ -550,18 +561,19 @@ export class AssessmentRepository {
       .where(inArray(test_translations.testId, testIds));
   }
 
-  async listTestTranslations(testId: string): Promise<TestTranslationRow[]> {
-    return this.dbClient.db
-      .select()
-      .from(test_translations)
-      .where(eq(test_translations.testId, testId));
+  async listTestTranslations(
+    testId: string,
+    executor: DbExecutor = this.dbClient.db,
+  ): Promise<TestTranslationRow[]> {
+    return executor.select().from(test_translations).where(eq(test_translations.testId, testId));
   }
 
   async findTestTranslation(
     testId: string,
     locale: LocaleCode,
+    executor: DbExecutor = this.dbClient.db,
   ): Promise<TestTranslationRow | undefined> {
-    const [row] = await this.dbClient.db
+    const [row] = await executor
       .select()
       .from(test_translations)
       .where(and(eq(test_translations.testId, testId), eq(test_translations.locale, locale)))
@@ -591,6 +603,9 @@ export class AssessmentRepository {
     patch: UpdateTestFieldsPatch,
   ): Promise<TestRow | undefined> {
     const set: Record<string, unknown> = {};
+    if (patch.status !== undefined) {
+      set['status'] = patch.status;
+    }
     if (patch.categoryId !== undefined) {
       set['categoryId'] = patch.categoryId;
     }
@@ -699,8 +714,11 @@ export class AssessmentRepository {
     });
   }
 
-  async countPoolQuestions(testId: string): Promise<number> {
-    const [row] = await this.dbClient.db
+  async countPoolQuestions(
+    testId: string,
+    executor: DbExecutor = this.dbClient.db,
+  ): Promise<number> {
+    const [row] = await executor
       .select({ count: sql<number>`count(*)::int` })
       .from(test_questions)
       .where(eq(test_questions.testId, testId));
@@ -758,17 +776,51 @@ export class AssessmentRepository {
     return row;
   }
 
-  async publishTest(testId: string, publishedAt: Date): Promise<TestRow> {
-    const [row] = await this.dbClient.db
+  /**
+   * `in_review` → `published`, gated by `status = 'in_review'` in the `WHERE` clause —
+   * the atomic concurrency guard for moderation's decide() (see `ModerationService`'s own
+   * comment). A losing concurrent decision matches zero rows and gets `undefined` back;
+   * the caller (`AssessmentService#publishTest`) maps that to `ALREADY_DECIDED` rather
+   * than throwing a bare `Error`. `executor` defaults to the top-level `db` —
+   * `ModerationService#decide()` passes its own open transaction so this joins the same
+   * atomic unit as the `moderation_reviews` insert (owner ruling, 2026-08-29).
+   */
+  async publishTest(
+    testId: string,
+    publishedAt: Date,
+    executor: DbExecutor = this.dbClient.db,
+  ): Promise<TestRow | undefined> {
+    const [row] = await executor
       .update(tests)
       .set({ status: 'published', publishedAt })
       .where(
         and(eq(tests.id, testId), eq(tests.status, 'in_review'), sql`${tests.deletedAt} IS NULL`),
       )
       .returning();
-    if (!row) {
-      throw new Error('tests publish update returned no row');
-    }
+    return row;
+  }
+
+  /**
+   * `in_review` → `rejected` (moderation reject/changes_requested — `backend/src/moderation`).
+   * No search-outbox write: unlike `content_items`/`library_items`, `publishTest` above
+   * never writes one either — the `test` search entity (`enums.ts` `searchEntityEnum`) has
+   * no outbox producer anywhere in this codebase yet (deferred from Phase 4, per
+   * `06-ROADMAP.md`'s Phase 4 carry-forward note: "Meilisearch `tests` index (no outbox
+   * wiring in Phase 4)"). Rejecting cannot regress a wiring that does not exist; approving
+   * a test through moderation is equally silent on searchability today, which is a
+   * pre-existing gap, not one this task introduces — see the T4a report.
+   */
+  async rejectTest(
+    testId: string,
+    executor: DbExecutor = this.dbClient.db,
+  ): Promise<TestRow | undefined> {
+    const [row] = await executor
+      .update(tests)
+      .set({ status: 'rejected' })
+      .where(
+        and(eq(tests.id, testId), eq(tests.status, 'in_review'), sql`${tests.deletedAt} IS NULL`),
+      )
+      .returning();
     return row;
   }
 

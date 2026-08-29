@@ -16,6 +16,7 @@ import {
   type TestAuthoringItem,
 } from '@knowhub/contracts';
 
+import type { DbExecutor } from '../audit/audit.repository';
 import { generateSlug } from '../content/slug';
 
 import {
@@ -507,24 +508,48 @@ export class AssessmentService {
     return row;
   }
 
+  /**
+   * `draft` and `rejected` are both editable — `03-ARCHITECTURE.md` § 2's state diagram
+   * has `rejected --> draft: teacher edits` for every type this module can reject, tests
+   * included, so a rejected test is not a dead end. Mirrors
+   * `ContentService#assertEditable`. The transition back to `draft` itself happens in the
+   * caller (`reopenIfRejected`), not here — this only gate-keeps which statuses may be
+   * mutated at all.
+   */
   private assertDraftTestEditable(row: TestRow): void {
-    if (row.status !== 'draft') {
+    if (row.status !== 'draft' && row.status !== 'rejected') {
       throwAssessmentDomainError(ErrorCode.VALIDATION_FAILED, {
         fields: [{ path: 'status', code: 'NOT_EDITABLE' }],
       });
     }
   }
 
-  private async assertTestReadyForReview(row: TestRow): Promise<void> {
+  /**
+   * Moves a `rejected` test back to `draft` as part of a teacher's edit, per the state
+   * diagram cited above. A no-op for anything already `draft`. Mirrors
+   * `ContentService#reopenIfRejected` — called only after the write it accompanies has
+   * actually succeeded, never before (see `patchTest`/`replaceTestPool` below and the
+   * MINOR-7 lesson on `ContentService#upsertTranslation`).
+   */
+  private async reopenIfRejected(row: TestRow): Promise<TestRow> {
+    if (row.status !== 'rejected') {
+      return row;
+    }
+    const reopened = await this.repository.updateTestFields(row.id, { status: 'draft' });
+    return reopened ?? row;
+  }
+
+  private async assertTestReadyForReview(row: TestRow, executor?: DbExecutor): Promise<void> {
     const originalTranslation = await this.repository.findTestTranslation(
       row.id,
       row.originalLocale,
+      executor,
     );
     if (originalTranslation === undefined) {
       throwAssessmentDomainError(ErrorCode.MISSING_TRANSLATION);
     }
 
-    const poolSize = await this.repository.countPoolQuestions(row.id);
+    const poolSize = await this.repository.countPoolQuestions(row.id, executor);
     assertPoolLargeEnough(poolSize, row.questionCount);
   }
 
@@ -656,6 +681,11 @@ export class AssessmentService {
     let row: TestRow | undefined;
     try {
       row = await this.repository.updateTestFields(testId, {
+        // Bundled into this same atomic `UPDATE` — see `reopenIfRejected`'s doc comment.
+        // Forcing `status` onto the patch also means a translations-only edit of a
+        // rejected test still reopens it, rather than hitting `updateTestFields`'s
+        // no-op-when-empty short circuit.
+        status: existing.status === 'rejected' ? 'draft' : undefined,
         categoryId: body.categoryId,
         accessLevel: body.accessLevel,
         timeLimitSeconds: body.timeLimitSeconds,
@@ -738,11 +768,12 @@ export class AssessmentService {
     }
 
     await this.repository.replaceTestPool(testId, uniqueIds);
+    const reopened = await this.reopenIfRejected(row);
 
     const poolRows = await this.repository.listPoolEntries(testId);
     const translations = await this.repository.listTestTranslations(testId);
     return {
-      ...mapTestItem(row, translations),
+      ...mapTestItem(reopened, translations),
       pool: poolRows.map((entry) => ({
         questionId: entry.questionId,
         sortOrder: entry.sortOrder,
@@ -766,23 +797,61 @@ export class AssessmentService {
     return mapTestItem(updated, translations);
   }
 
-  async publishTest(_moderatorUserId: string, testId: string): Promise<TestAuthoringItem> {
-    const row = await this.repository.findTestById(testId);
+  /**
+   * `in_review` → `published`. Called both directly (`POST /tests/{id}/publish`, no
+   * `executor` — opens its own transaction) and by `ModerationService#decide()` (which
+   * passes its own open transaction, joining this into the same atomic unit as the
+   * `moderation_reviews` insert — owner ruling, 2026-08-29, "decide() owns ONE
+   * transaction"). MAJOR-2 fix: no separate `status !== 'in_review'` pre-check any more —
+   * it gave the race loser two different outcomes (`400 INVALID_TRANSITION` here vs
+   * `409 ALREADY_DECIDED` from the atomic gate) depending on timing. `publishTest`'s
+   * `WHERE status = 'in_review'` is the only gate now: wrong status and a lost concurrent
+   * decision both land on the same `409 ALREADY_DECIDED` here — a missing test is still
+   * its own, earlier `404 NOT_FOUND` from `findTestById` above, not folded into this gate.
+   */
+  async publishTest(
+    _moderatorUserId: string,
+    testId: string,
+    executor?: DbExecutor,
+  ): Promise<TestAuthoringItem> {
+    const row = await this.repository.findTestById(testId, executor);
     if (row === undefined) {
       throwAssessmentDomainError(ErrorCode.NOT_FOUND);
     }
 
-    if (row.status !== 'in_review') {
-      throwAssessmentDomainError(ErrorCode.VALIDATION_FAILED, {
-        fields: [{ path: 'status', code: 'INVALID_TRANSITION' }],
-      });
-    }
-
-    await this.assertTestReadyForReview(row);
+    await this.assertTestReadyForReview(row, executor);
 
     const publishedAt = new Date();
-    const updated = await this.repository.publishTest(testId, publishedAt);
-    const translations = await this.repository.listTestTranslations(testId);
+    const updated = await this.repository.publishTest(testId, publishedAt, executor);
+    if (updated === undefined) {
+      throwAssessmentDomainError(ErrorCode.ALREADY_DECIDED);
+    }
+    const translations = await this.repository.listTestTranslations(testId, executor);
+    return mapTestItem(updated, translations);
+  }
+
+  /**
+   * `in_review` → `rejected` — the moderation module's reject/changes_requested decision
+   * (`backend/src/moderation`) calls this directly rather than duplicating the
+   * transition; no controller route exists for it on `/tests` (docs/05-API.md § Moderation
+   * only names `POST /moderation/{targetType}/{id}/reject`). Same `executor`/MAJOR-2
+   * notes as `publishTest` above.
+   */
+  async rejectTest(
+    _moderatorUserId: string,
+    testId: string,
+    executor?: DbExecutor,
+  ): Promise<TestAuthoringItem> {
+    const row = await this.repository.findTestById(testId, executor);
+    if (row === undefined) {
+      throwAssessmentDomainError(ErrorCode.NOT_FOUND);
+    }
+
+    const updated = await this.repository.rejectTest(testId, executor);
+    if (updated === undefined) {
+      throwAssessmentDomainError(ErrorCode.ALREADY_DECIDED);
+    }
+    const translations = await this.repository.listTestTranslations(testId, executor);
     return mapTestItem(updated, translations);
   }
 

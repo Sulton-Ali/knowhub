@@ -8,6 +8,7 @@ import {
   type UpsertTranslationRequest,
 } from '@knowhub/contracts';
 
+import type { DbExecutor } from '../audit/audit.repository';
 import {
   buildCursorPage,
   clampCursorLimit,
@@ -23,6 +24,7 @@ import {
   ContentRepository,
   type ContentItemRow,
   type ContentTranslationRow,
+  type LatestContentReviewRow,
 } from './content.repository';
 import type { ContentAuthoringDetail, ContentAuthoringItem, ContentMineQuery } from './content.dto';
 
@@ -85,6 +87,7 @@ function mapItemRow(
 function mapAuthoringDetailRow(
   row: ContentItemRow,
   translations: ContentTranslationRow[],
+  latestReview: LatestContentReviewRow | undefined,
 ): ContentAuthoringDetail {
   return {
     id: row.id,
@@ -111,6 +114,16 @@ function mapAuthoringDetailRow(
       summary: tr.summary,
       bodyJson: tr.bodyJson as ContentAuthoringDetail['translations'][number]['bodyJson'],
     })),
+    latestReview:
+      latestReview === undefined
+        ? null
+        : {
+            decision: latestReview.decision as NonNullable<
+              ContentAuthoringDetail['latestReview']
+            >['decision'],
+            reason: latestReview.reason,
+            createdAt: latestReview.createdAt.toISOString(),
+          },
   };
 }
 
@@ -121,12 +134,32 @@ export class ContentService {
     private readonly mediaRepository: MediaRepository,
   ) {}
 
-  private assertDraftEditable(row: ContentItemRow): void {
-    if (row.status !== 'draft') {
+  /**
+   * `draft` and `rejected` are both editable — `03-ARCHITECTURE.md` § 2's state diagram
+   * has `rejected --> draft: teacher edits`, so a rejected item is not a dead end. The
+   * transition back to `draft` itself happens in the caller (`reopenIfRejected`), not
+   * here — this only gate-keeps which statuses may be mutated at all.
+   */
+  private assertEditable(row: ContentItemRow): void {
+    if (row.status !== 'draft' && row.status !== 'rejected') {
       throwContentDomainError(ErrorCode.VALIDATION_FAILED, {
         fields: [{ path: 'status', code: 'NOT_EDITABLE' }],
       });
     }
+  }
+
+  /**
+   * Moves a `rejected` item back to `draft` as part of a teacher's edit, per the state
+   * diagram cited above. A no-op for anything already `draft`. Called by every mutating
+   * authoring action (`patchContent`, `upsertTranslation`, `deleteTranslation`) — the
+   * diagram does not name a single specific action as "the" edit that reopens it, so all
+   * of them do.
+   */
+  private async reopenIfRejected(row: ContentItemRow): Promise<ContentItemRow> {
+    if (row.status !== 'rejected') {
+      return row;
+    }
+    return this.repository.updateItem(row.id, { status: 'draft' });
   }
 
   private async loadOwnedItem(contentId: string, userId: string): Promise<ContentItemRow> {
@@ -211,7 +244,8 @@ export class ContentService {
   async getAuthoringDetail(userId: string, contentId: string): Promise<ContentAuthoringDetail> {
     const row = await this.loadOwnedItem(contentId, userId);
     const translations = await this.repository.listTranslations(contentId);
-    return mapAuthoringDetailRow(row, translations);
+    const latestReview = await this.repository.findLatestReview(contentId);
+    return mapAuthoringDetailRow(row, translations, latestReview);
   }
 
   async patchContent(
@@ -220,7 +254,7 @@ export class ContentService {
     body: PatchContentRequest,
   ): Promise<ContentAuthoringItem> {
     const row = await this.loadOwnedItem(contentId, userId);
-    this.assertDraftEditable(row);
+    this.assertEditable(row);
 
     if (body.videoUrl !== undefined && row.type !== 'video') {
       throwContentDomainError(ErrorCode.VALIDATION_FAILED, {
@@ -230,6 +264,9 @@ export class ContentService {
 
     const patch: Parameters<ContentRepository['updateItem']>[1] = {};
 
+    if (row.status === 'rejected') {
+      patch.status = 'draft';
+    }
     if (body.categoryId !== undefined) {
       patch.categoryId = body.categoryId;
     }
@@ -277,7 +314,7 @@ export class ContentService {
     body: UpsertTranslationRequest,
   ): Promise<ContentAuthoringItem> {
     const row = await this.loadOwnedItem(contentId, userId);
-    this.assertDraftEditable(row);
+    this.assertEditable(row);
 
     const processed = processRichText(body.bodyJson);
     const slug = body.slug ?? generateSlug(body.title);
@@ -304,6 +341,12 @@ export class ContentService {
       throw error;
     }
 
+    // Reopen only after the write above actually succeeded — a `SLUG_TAKEN` failure (or
+    // the unique-violation race caught above) must leave `rejected` intact, matching
+    // `patchContent`/`deleteTranslation`'s placement. Moved after the validation/write on
+    // 2026-08-29 (was previously called eagerly, before either could fail).
+    await this.reopenIfRejected(row);
+
     if (locale === row.originalLocale) {
       await this.repository.updateItem(contentId, {
         readingTimeMinutes: computeReadingTimeMinutes(processed.bodyText),
@@ -324,7 +367,7 @@ export class ContentService {
     locale: LocaleCode,
   ): Promise<ContentAuthoringItem> {
     const row = await this.loadOwnedItem(contentId, userId);
-    this.assertDraftEditable(row);
+    this.assertEditable(row);
 
     if (locale === row.originalLocale) {
       throwContentDomainError(ErrorCode.VALIDATION_FAILED, {
@@ -332,9 +375,14 @@ export class ContentService {
       });
     }
 
+    // Reopen only after the delete below — `deleteTranslation` has no failure mode past
+    // the validation above, but placing it here keeps the same write-then-reopen order as
+    // `patchContent`/`upsertTranslation` (see the latter's comment), rather than being the
+    // one action that reopens eagerly beforehand.
     await this.repository.deleteTranslation(contentId, locale);
+    const reopened = await this.reopenIfRejected(row);
     const translations = await this.repository.listTranslations(contentId);
-    return mapItemRow(row, translations);
+    return mapItemRow(reopened, translations);
   }
 
   async submit(userId: string, contentId: string): Promise<ContentAuthoringItem> {
@@ -368,29 +416,68 @@ export class ContentService {
     return mapItemRow(updated, translations);
   }
 
-  async publish(_moderatorUserId: string, contentId: string): Promise<ContentAuthoringItem> {
-    const row = await this.repository.findItemById(contentId);
+  /**
+   * `in_review` → `published`. Called both directly (`POST /content/{id}/publish`, no
+   * `executor` — opens its own transaction) and by `ModerationService#decide()` (which
+   * passes its own open transaction, so this join the same atomic unit as the
+   * `moderation_reviews` insert — owner ruling, 2026-08-29, "decide() owns ONE
+   * transaction"). MAJOR-2 fix: no separate `status !== 'in_review'` pre-check any more
+   * — it gave the race loser two different outcomes (`400 INVALID_TRANSITION` here vs
+   * `409 ALREADY_DECIDED` from the atomic gate) depending on timing. `publishItem`'s
+   * `WHERE status = 'in_review'` is the only gate now: wrong status and a lost concurrent
+   * decision both land on the same `409 ALREADY_DECIDED` here — a missing item is still
+   * its own, earlier `404 NOT_FOUND` from `findItemById` above, not folded into this gate.
+   */
+  async publish(
+    _moderatorUserId: string,
+    contentId: string,
+    executor?: DbExecutor,
+  ): Promise<ContentAuthoringItem> {
+    const row = await this.repository.findItemById(contentId, executor);
     if (row === undefined) {
       throwContentDomainError(ErrorCode.NOT_FOUND);
-    }
-
-    if (row.status !== 'in_review') {
-      throwContentDomainError(ErrorCode.VALIDATION_FAILED, {
-        fields: [{ path: 'status', code: 'INVALID_TRANSITION' }],
-      });
     }
 
     const originalTranslation = await this.repository.findTranslation(
       contentId,
       row.originalLocale,
+      executor,
     );
     if (originalTranslation === undefined) {
       throwContentDomainError(ErrorCode.MISSING_TRANSLATION);
     }
 
     const publishedAt = new Date();
-    const updated = await this.repository.publishItem(contentId, publishedAt);
-    const translations = await this.repository.listTranslations(contentId);
+    const updated = await this.repository.publishItem(contentId, publishedAt, executor);
+    if (updated === undefined) {
+      throwContentDomainError(ErrorCode.ALREADY_DECIDED);
+    }
+    const translations = await this.repository.listTranslations(contentId, executor);
+    return mapItemRow(updated, translations);
+  }
+
+  /**
+   * `in_review` → `rejected` — the moderation module's reject/changes_requested decision
+   * (`backend/src/moderation`) calls this directly rather than duplicating the
+   * transition; no controller route exists for it on `/content` (docs/05-API.md § Moderation
+   * only names `POST /moderation/{targetType}/{id}/reject`). Same `executor`/MAJOR-2
+   * notes as `publish` above.
+   */
+  async reject(
+    _moderatorUserId: string,
+    contentId: string,
+    executor?: DbExecutor,
+  ): Promise<ContentAuthoringItem> {
+    const row = await this.repository.findItemById(contentId, executor);
+    if (row === undefined) {
+      throwContentDomainError(ErrorCode.NOT_FOUND);
+    }
+
+    const updated = await this.repository.rejectItem(contentId, executor);
+    if (updated === undefined) {
+      throwContentDomainError(ErrorCode.ALREADY_DECIDED);
+    }
+    const translations = await this.repository.listTranslations(contentId, executor);
     return mapItemRow(updated, translations);
   }
 

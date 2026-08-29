@@ -3,6 +3,7 @@ import { and, asc, desc, eq, exists, ilike, inArray, isNull, lt, or, sql } from 
 
 import type { ContentStatus, LibraryItemType, LocaleCode } from '@knowhub/contracts';
 
+import type { DbExecutor } from '../audit/audit.repository';
 import type { DbClient } from '../db/client';
 import { DRIZZLE } from '../db/db.constants';
 import { library_item_translations, library_items } from '../db/schema/library.schema';
@@ -268,6 +269,56 @@ export class LibraryRepository {
         op: 'upsert',
       });
     }
+  }
+
+  /**
+   * `in_review` → `published`/`rejected`, gated by `status = 'in_review'` in the `WHERE`
+   * clause — the atomic concurrency guard for moderation's decide() (see
+   * `ModerationService`'s own comment); mirrors `ContentRepository.publishItem`/
+   * `rejectItem`. A losing concurrent decision matches zero rows and gets `undefined`
+   * back; the caller maps that to `ALREADY_DECIDED`. Deliberately separate from
+   * `patchItemWithSearchOutbox` below, which serves the author's own PATCH (no status
+   * race to guard — the caller there already owns the row) and must not gain an
+   * unconditional `status = 'in_review'` predicate that would break edits to items in
+   * any other status. `executor` defaults to the top-level `db` — `ModerationService
+   * #decide()` passes its own open transaction so this joins the same atomic unit as the
+   * `moderation_reviews` insert (owner ruling, 2026-08-29).
+   */
+  async transitionFromInReview(
+    libraryItemId: string,
+    nextStatus: Extract<ContentStatus, 'published' | 'rejected'>,
+    executor: DbExecutor = this.dbClient.db,
+  ): Promise<LibraryItemRow | undefined> {
+    return executor.transaction(async (tx) => {
+      const [row] = await tx
+        .update(library_items)
+        .set({ status: nextStatus })
+        .where(
+          and(
+            eq(library_items.id, libraryItemId),
+            eq(library_items.status, 'in_review'),
+            isNull(library_items.deletedAt),
+          ),
+        )
+        .returning();
+      if (!row) {
+        return undefined;
+      }
+
+      // The predicate guarantees the prior status was `in_review`, which is never
+      // `published` — so only the publish direction can ever need a search-outbox write
+      // (mirrors `enqueueLibraryItemSearchChange`'s `!wasPublished && isPublished` branch).
+      if (nextStatus === 'published') {
+        await this.searchOutbox.enqueue(tx, {
+          entity: 'library',
+          entityId: libraryItemId,
+          locale: null,
+          op: 'upsert',
+        });
+      }
+
+      return row;
+    });
   }
 
   async patchItemWithSearchOutbox(

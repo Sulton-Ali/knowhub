@@ -4,7 +4,7 @@ import ExcelJS from 'exceljs';
 import { getQueueToken } from '@nestjs/bullmq';
 import { type INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -12,6 +12,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   ErrorCode,
   apiErrorEnvelopeSchema,
+  moderationReviewSchema,
   questionAuthoringResponseSchema,
   questionBankImportReportSchema,
   QUESTION_IMPORT_TEMPLATE_COLUMNS,
@@ -27,7 +28,9 @@ import { validEnvFixture } from '../config/env.schema';
 import { closeDbClient, createDbClient } from '../db/client';
 import { seedDatabase } from '../db/seed';
 import { short_answer_keys } from '../db/schema/assessment.schema';
-import { teacher_profiles, user_roles } from '../db/schema/identity.schema';
+import { audit_log, teacher_profiles, user_roles } from '../db/schema/identity.schema';
+import { moderation_reviews } from '../db/schema/moderation.schema';
+import { notifications } from '../db/schema/notifications.schema';
 import { categories } from '../db/schema/taxonomy.schema';
 import { routesOutsideV1Prefix } from '../http-routes-outside-v1';
 import { ApiExceptionFilter } from '../http/api-exception.filter';
@@ -69,6 +72,8 @@ describe('Assessment authoring HTTP (Testcontainers)', () => {
   let teacherToken: string;
   let otherTeacherToken: string;
   let moderatorToken: string;
+  let moderatorId: string;
+  let teacherId: string;
   let categoryId: string;
   let bankId: string;
 
@@ -140,6 +145,10 @@ describe('Assessment authoring HTTP (Testcontainers)', () => {
       'assessment-teacher@example.com',
       'Assessment Teacher',
     );
+    const teacherSession = await auth.api.getSession({
+      headers: new Headers({ authorization: `Bearer ${teacherToken}` }),
+    });
+    teacherId = teacherSession!.user!.id;
     otherTeacherToken = await signUpVerifiedTeacher(
       'assessment-other@example.com',
       'Other Assessment Teacher',
@@ -162,6 +171,7 @@ describe('Assessment authoring HTTP (Testcontainers)', () => {
       headers: new Headers({ authorization: `Bearer ${moderatorToken}` }),
     });
     const modUserId = modSession!.user!.id;
+    moderatorId = modUserId;
     const modDb = createDbClient(process.env['DATABASE_URL']!);
     await modDb.db.insert(user_roles).values({ userId: modUserId, role: 'moderator' });
     await closeDbClient(modDb);
@@ -596,7 +606,14 @@ describe('Assessment authoring HTTP (Testcontainers)', () => {
     );
   });
 
-  it('draft → submit → publish when pool and translations are valid', async (context) => {
+  /**
+   * `POST /tests/{id}/publish` is an alias of `POST /moderation/test/{id}/approve` (owner
+   * ruling, 2026-08-29 — "direct publish routes DELEGATE"): asserts all three side
+   * effects the moderation decide flow writes, not just the `in_review` → `published`
+   * transition — a `moderation_reviews` row, a `content.approved` notification, and an
+   * audit-log row.
+   */
+  it('draft → submit → publish when pool and translations are valid, and publish writes review+notification+audit', async (context) => {
     if (!dockerAvailable) {
       context.skip();
     }
@@ -627,9 +644,155 @@ describe('Assessment authoring HTTP (Testcontainers)', () => {
       .post(`/v1/tests/${testId}/publish`)
       .set('Authorization', `Bearer ${moderatorToken}`);
     expect(publishRes.status).toBe(200);
-    const published = testAuthoringItemSchema.parse(publishRes.body);
-    expect(published.status).toBe('published');
-    expect(published.publishedAt).toBeTruthy();
+    const review = moderationReviewSchema.parse(publishRes.body);
+    expect(review.decision).toBe('approved');
+    expect(review.targetType).toBe('test');
+    expect(review.targetId).toBe(testId);
+
+    const listRes = await request(app.getHttpServer())
+      .get('/v1/tests')
+      .set('Authorization', `Bearer ${teacherToken}`);
+    const publishedTest = testAuthoringItemSchema.parse(
+      listRes.body.data.find((item: { id: string }) => item.id === testId),
+    );
+    expect(publishedTest.status).toBe('published');
+    expect(publishedTest.publishedAt).toBeTruthy();
+
+    const db = createDbClient(process.env['DATABASE_URL']!);
+
+    const reviewRows = await db.db
+      .select()
+      .from(moderation_reviews)
+      .where(
+        and(eq(moderation_reviews.targetType, 'test'), eq(moderation_reviews.targetId, testId)),
+      );
+    expect(reviewRows).toHaveLength(1);
+    expect(reviewRows[0]?.decision).toBe('approved');
+
+    const notifRows = await db.db
+      .select()
+      .from(notifications)
+      .where(eq(notifications.userId, teacherId));
+    const approveNotif = notifRows.find(
+      (row) =>
+        row.type === 'content.approved' &&
+        (row.payload as { targetId?: string }).targetId === testId,
+    );
+    expect(approveNotif).toBeDefined();
+
+    const auditRows = await db.db
+      .select()
+      .from(audit_log)
+      .where(and(eq(audit_log.action, 'moderation.approve'), eq(audit_log.targetId, testId)));
+    expect(auditRows).toHaveLength(1);
+    expect(auditRows[0]?.actorId).toBe(moderatorId);
+
+    await closeDbClient(db);
+  });
+
+  /**
+   * CRITICAL fix (2026-08-29): `rejected` is not terminal for tests either —
+   * `rejected --> draft: teacher edits` (`03-ARCHITECTURE.md` § 2) applies to every type
+   * this branch can reject, tests included. Exercises the full loop end to end:
+   * reject → teacher edits (patch) → status back to `draft` → resubmit → re-decidable
+   * (approve again). Mutation-proof: pins the exact status string at each step, so
+   * deleting the `status: existing.status === 'rejected' ? 'draft' : undefined` line in
+   * `AssessmentService#patchTest` — the mutation that would leave the test stuck
+   * `rejected` — fails this test at the `patchRes.body.status` assertion.
+   */
+  it('rejected → teacher edits → draft → resubmit → re-decidable (the full loop)', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+    }
+
+    const createRes = await createDraftTest(1);
+    const testId = createRes.body.id as string;
+    const q1 = await createBankQuestion('Reopen loop q1');
+    await request(app.getHttpServer())
+      .put(`/v1/tests/${testId}/questions`)
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .send({ questionIds: [q1] });
+
+    const submitRes = await request(app.getHttpServer())
+      .post(`/v1/tests/${testId}/submit`)
+      .set('Authorization', `Bearer ${teacherToken}`);
+    expect(submitRes.status).toBe(200);
+
+    const rejectRes = await request(app.getHttpServer())
+      .post(`/v1/moderation/test/${testId}/reject`)
+      .set('Authorization', `Bearer ${moderatorToken}`)
+      .send({ reason: 'Question pool needs review' });
+    expect(rejectRes.status).toBe(200);
+    expect(rejectRes.body.decision).toBe('rejected');
+
+    // A patch on a `rejected` test is accepted (was `NOT_EDITABLE` before this fix) and
+    // reopens it to `draft` in the same write.
+    const patchRes = await request(app.getHttpServer())
+      .patch(`/v1/tests/${testId}`)
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .send({ timeLimitSeconds: 2400 });
+    expect(patchRes.status).toBe(200);
+    expect(patchRes.body.status).toBe('draft');
+    expect(patchRes.body.timeLimitSeconds).toBe(2400);
+
+    const resubmitRes = await request(app.getHttpServer())
+      .post(`/v1/tests/${testId}/submit`)
+      .set('Authorization', `Bearer ${teacherToken}`);
+    expect(resubmitRes.status).toBe(200);
+    expect(resubmitRes.body.status).toBe('in_review');
+
+    const approveRes = await request(app.getHttpServer())
+      .post(`/v1/moderation/test/${testId}/approve`)
+      .set('Authorization', `Bearer ${moderatorToken}`)
+      .send({});
+    expect(approveRes.status).toBe(200);
+    expect(approveRes.body.decision).toBe('approved');
+
+    const db = createDbClient(process.env['DATABASE_URL']!);
+    const reviewRows = await db.db
+      .select()
+      .from(moderation_reviews)
+      .where(
+        and(eq(moderation_reviews.targetType, 'test'), eq(moderation_reviews.targetId, testId)),
+      );
+    // Exactly two decisions ever recorded for this test: the reject, then the approve —
+    // never a third from some stray extra reopen-write.
+    expect(reviewRows).toHaveLength(2);
+    await closeDbClient(db);
+  });
+
+  /**
+   * MINOR-7-equivalent for tests: `replaceTestPool` also reopens a `rejected` test —
+   * exercised separately from `patchTest` above since it is a different write path
+   * (`test_questions`, not `tests`).
+   */
+  it('replaceTestPool also reopens a rejected test to draft', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+    }
+
+    const createRes = await createDraftTest(1);
+    const testId = createRes.body.id as string;
+    const q1 = await createBankQuestion('Reopen-via-pool q1');
+    await request(app.getHttpServer())
+      .put(`/v1/tests/${testId}/questions`)
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .send({ questionIds: [q1] });
+    await request(app.getHttpServer())
+      .post(`/v1/tests/${testId}/submit`)
+      .set('Authorization', `Bearer ${teacherToken}`);
+    await request(app.getHttpServer())
+      .post(`/v1/moderation/test/${testId}/reject`)
+      .set('Authorization', `Bearer ${moderatorToken}`)
+      .send({ reason: 'Swap the question first' });
+
+    const q2 = await createBankQuestion('Reopen-via-pool q2');
+    const poolRes = await request(app.getHttpServer())
+      .put(`/v1/tests/${testId}/questions`)
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .send({ questionIds: [q2] });
+    expect(poolRes.status).toBe(200);
+    expect(poolRes.body.status).toBe('draft');
   });
 
   it('returns NOT_OWNER when a non-owner patches a test', async (context) => {

@@ -14,9 +14,11 @@ import {
 } from '@nestjs/common';
 import type { Request } from 'express';
 
-import { ErrorCode } from '@knowhub/contracts';
+import { ErrorCode, moderationReviewSchema } from '@knowhub/contracts';
 
+import { Audited } from '../audit/decorators/audited.decorator';
 import { Auth } from '../auth/decorators/auth.decorator';
+import { ModerationService } from '../moderation/moderation.service';
 import { throwContentDomainError } from './content-domain.error';
 import { zodErrorToValidationFields } from './content-validation';
 import {
@@ -36,7 +38,10 @@ import { ContentService } from './content.service';
 
 @Controller('content')
 export class ContentController {
-  constructor(private readonly content: ContentService) {}
+  constructor(
+    private readonly content: ContentService,
+    private readonly moderation: ModerationService,
+  ) {}
 
   @Auth('teacher')
   @Post()
@@ -147,12 +152,26 @@ export class ContentController {
     return contentAuthoringItemSchema.parse(item);
   }
 
+  /**
+   * Alias of `POST /moderation/content/{id}/approve` (owner ruling, 2026-08-29 — "direct
+   * publish routes DELEGATE"): same URL, but routes through the moderation decide flow
+   * internally so it also writes the `moderation_reviews` row, the `content.approved`
+   * notification and (via `@Audited` below) the audit-log entry — not just the
+   * `in_review` → `published` transition. Response is the `ModerationReview` shape
+   * (docs/05-API.md § Moderation), not `ContentAuthoringItem` — see that doc section for
+   * why, and re-fetch via `GET /content/mine/{id}` for the updated item.
+   */
   @Auth('moderator')
   @Post(':id/publish')
   @HttpCode(200)
+  @Audited({
+    action: 'moderation.approve',
+    targetType: 'moderation_decision',
+    targetIdParam: 'id',
+  })
   async publish(@Req() req: Request, @Param('id', ParseUUIDPipe) contentId: string) {
-    const item = await this.content.publish(req.knowHubUserId!, contentId);
-    return contentAuthoringItemSchema.parse(item);
+    const review = await this.moderation.approve(req.knowHubUserId!, 'content', contentId);
+    return moderationReviewSchema.parse(review);
   }
 
   @Auth('teacher')

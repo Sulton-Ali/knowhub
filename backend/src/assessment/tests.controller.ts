@@ -13,9 +13,11 @@ import {
 } from '@nestjs/common';
 import type { Request } from 'express';
 
-import { ErrorCode } from '@knowhub/contracts';
+import { ErrorCode, moderationReviewSchema } from '@knowhub/contracts';
 
+import { Audited } from '../audit/decorators/audited.decorator';
 import { Auth } from '../auth/decorators/auth.decorator';
+import { ModerationService } from '../moderation/moderation.service';
 import { throwAssessmentDomainError } from './assessment-domain.error';
 import { zodErrorToValidationFields } from './assessment-validation';
 import {
@@ -40,6 +42,7 @@ export class TestsController {
   constructor(
     private readonly assessment: AssessmentService,
     private readonly testAnalytics: TestAnalyticsService,
+    private readonly moderation: ModerationService,
   ) {}
 
   @Auth('teacher')
@@ -124,11 +127,25 @@ export class TestsController {
     return testAnalyticsResponseSchema.parse(result);
   }
 
+  /**
+   * Alias of `POST /moderation/test/{id}/approve` (owner ruling, 2026-08-29 — "direct
+   * publish routes DELEGATE"): same URL, but routes through the moderation decide flow
+   * internally so it also writes the `moderation_reviews` row, the `content.approved`
+   * notification and (via `@Audited` below) the audit-log entry — not just the
+   * `in_review` → `published` transition. Response is the `ModerationReview` shape
+   * (docs/05-API.md § Moderation), not `TestAuthoringItem` — see that doc section for
+   * why, and re-fetch via `GET /tests` for the updated item.
+   */
   @Auth('moderator')
   @Post(':id/publish')
   @HttpCode(200)
+  @Audited({
+    action: 'moderation.approve',
+    targetType: 'moderation_decision',
+    targetIdParam: 'id',
+  })
   async publish(@Req() req: Request, @Param('id', ParseUUIDPipe) testId: string) {
-    const item = await this.assessment.publishTest(req.knowHubUserId!, testId);
-    return testAuthoringItemSchema.parse(item);
+    const review = await this.moderation.approve(req.knowHubUserId!, 'test', testId);
+    return moderationReviewSchema.parse(review);
   }
 }

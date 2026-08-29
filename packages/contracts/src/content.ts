@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { cursorPaginationMetaSchema } from './cursor-pagination.js';
 import { localeCodeSchema } from './locale.js';
 import { mediaVariantFormatSchema, mediaVariantLabelSchema } from './media.js';
+import { moderationDecisionSchema } from './moderation.js';
 
 /**
  * Content authoring and public-read shapes (docs/05-API.md § Content — public reads and
@@ -147,12 +148,26 @@ export const contentAuthoringItemSchema = z.object({
 export type ContentAuthoringItem = z.infer<typeof contentAuthoringItemSchema>;
 
 /**
+ * The latest `moderation_reviews` decision for this content item, so the author can read
+ * why it was rejected without a separate moderation-queue lookup they have no access to
+ * (owner ruling, 2026-08-29). `null` when the item has never been decided (still `draft`
+ * with no submission, or awaiting its first decision).
+ */
+export const contentLatestReviewSchema = z.object({
+  decision: moderationDecisionSchema,
+  reason: z.string().nullable(),
+  createdAt: z.iso.datetime(),
+});
+export type ContentLatestReview = z.infer<typeof contentLatestReviewSchema>;
+
+/**
  * `GET /content/mine/{id}` for teacher + owner — full translations including `bodyJson` for
  * editor hydration (docs/05-API.md § Content — authoring).
  */
 export const contentAuthoringDetailResponseSchema = z.object({
   ...contentAuthoringItemFields,
   translations: z.array(contentAuthoringTranslationSchema),
+  latestReview: contentLatestReviewSchema.nullable(),
 });
 
 export type ContentAuthoringDetailResponse = z.infer<typeof contentAuthoringDetailResponseSchema>;

@@ -152,6 +152,16 @@ describe('GET /search (Testcontainers)', () => {
     return item.id;
   }
 
+  /**
+   * `publishItem` now gates on `status = 'in_review'` (the same atomic predicate
+   * moderation's decide() relies on) — `insertDraftWithTranslation` leaves the item in
+   * `draft`, so tests that want it published must move it through `in_review` first.
+   */
+  async function publishDraft(contentId: string): Promise<void> {
+    await contentRepository.updateItem(contentId, { status: 'in_review' });
+    await contentRepository.publishItem(contentId, new Date());
+  }
+
   it('returns a published hit hydrated from Postgres when Meili is seeded', async (context) => {
     if (!dockerAvailable) {
       context.skip();
@@ -159,7 +169,7 @@ describe('GET /search (Testcontainers)', () => {
 
     const title = `Published Search Hit ${randomUUID()}`;
     const contentId = await insertDraftWithTranslation(title);
-    await contentRepository.publishItem(contentId, new Date());
+    await publishDraft(contentId);
     await seedMeiliContentDocument({ contentId, locale: 'uz', title, slug: 'published-hit' });
 
     const res = await request(app.getHttpServer())
@@ -199,7 +209,7 @@ describe('GET /search (Testcontainers)', () => {
 
     const title = `Fallback Trigram ${randomUUID()}`;
     const contentId = await insertDraftWithTranslation(title);
-    await contentRepository.publishItem(contentId, new Date());
+    await publishDraft(contentId);
 
     const previousMeiliUrl = process.env['MEILI_URL'];
     process.env['MEILI_URL'] = 'http://127.0.0.1:9';
@@ -245,7 +255,7 @@ describe('GET /search (Testcontainers)', () => {
 
     const title = `Deleted In Db ${randomUUID()}`;
     const contentId = await insertDraftWithTranslation(title);
-    await contentRepository.publishItem(contentId, new Date());
+    await publishDraft(contentId);
     await seedMeiliContentDocument({ contentId, locale: 'uz', title, slug: 'deleted-in-db' });
 
     await setupClient.db

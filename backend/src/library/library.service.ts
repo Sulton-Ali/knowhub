@@ -10,7 +10,9 @@ import {
   type PatchLibraryItemRequest,
 } from '@knowhub/contracts';
 
+import { AuditService } from '../audit/audit.service';
 import { AuthzService } from '../auth/guards/authz.service';
+import { ModerationService } from '../moderation/moderation.service';
 import {
   buildCursorPage,
   clampCursorLimit,
@@ -88,6 +90,8 @@ export class LibraryService {
   constructor(
     private readonly repository: LibraryRepository,
     private readonly authz: AuthzService,
+    private readonly moderation: ModerationService,
+    private readonly audit: AuditService,
   ) {}
 
   private decodeListCursor(cursor: string): { createdAt: Date; id: string } {
@@ -263,6 +267,27 @@ export class LibraryService {
       throwLibraryDomainError(ErrorCode.ACCESS_DENIED);
     }
 
+    // Owner ruling, 2026-08-29 — "direct publish routes DELEGATE": a moderator setting
+    // `status` to `published`/`rejected` on an `in_review` item routes through the
+    // moderation decide flow internally, so it also writes the `moderation_reviews` row,
+    // the `content.approved`/`content.rejected` notification and an audit-log entry —
+    // not just the status column. Every other `status` value/transition a moderator can
+    // set (e.g. `archived`) is unaffected — this route is not a full moderation-decide
+    // replacement, only this one pair, per the ruling's scope.
+    const isModerationDecision =
+      isModerator &&
+      row.status === 'in_review' &&
+      (body.status === 'published' || body.status === 'rejected');
+
+    // Validated up front, before any write — a missing `reason` on a reject must never
+    // let the field/translation patch below commit only to be followed by a validation
+    // failure with nothing to show for it.
+    if (isModerationDecision && body.status === 'rejected' && body.reason === undefined) {
+      throwLibraryDomainError(ErrorCode.VALIDATION_FAILED, {
+        fields: [{ path: 'reason', code: 'REQUIRED' }],
+      });
+    }
+
     const patch: UpdateLibraryItemPatch = {};
 
     if (body.itemType !== undefined) {
@@ -288,7 +313,7 @@ export class LibraryService {
       patch.urlHash = hashLibraryUrl(body.url);
     }
 
-    if (body.status !== undefined) {
+    if (body.status !== undefined && !isModerationDecision) {
       patch.status = body.status;
     }
 
@@ -306,6 +331,12 @@ export class LibraryService {
       }
     }
 
+    // The field/translation write runs BEFORE the moderation decision below — a
+    // duplicate-URL 409 (or any other write failure) here must leave the item
+    // `in_review`, undecided, not `published`/`rejected` with the rest of the same PATCH
+    // body silently dropped. Mirrors the MINOR-7 lesson on
+    // `ContentService#upsertTranslation`: the write that can fail runs first, the step
+    // that can't be undone runs only once it has succeeded.
     let updated = row;
     if (Object.keys(patch).length > 0 || translationUpdates.length > 0) {
       try {
@@ -316,6 +347,37 @@ export class LibraryService {
         }
         throw error;
       }
+    }
+
+    if (isModerationDecision) {
+      if (body.status === 'published') {
+        await this.moderation.approve(userId, 'library_item', libraryItemId);
+      } else {
+        await this.moderation.reject(
+          userId,
+          'library_item',
+          libraryItemId,
+          'rejected',
+          // Validated non-undefined up front, above — `isModerationDecision` and
+          // `body.status === 'rejected'` here are the exact same guard that check ran
+          // under.
+          body.reason as string,
+        );
+      }
+      // `@Audited` is a whole-route decorator and this route also serves ordinary
+      // teacher edits — writing the audit row here, only on this branch, keeps it out of
+      // the log for every PATCH that is not a moderation decision.
+      await this.audit.write({
+        actorId: userId,
+        action: body.status === 'published' ? 'moderation.approve' : 'moderation.reject',
+        targetType: 'moderation_decision',
+        targetId: libraryItemId,
+      });
+      const refreshed = await this.repository.findItemById(libraryItemId);
+      if (refreshed === undefined) {
+        throwLibraryDomainError(ErrorCode.NOT_FOUND);
+      }
+      updated = refreshed;
     }
 
     const translations = await this.repository.listTranslations(libraryItemId);

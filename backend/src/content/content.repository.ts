@@ -17,6 +17,7 @@ import {
 
 import type { AccessLevel, ContentStatus, ContentType, LocaleCode } from '@knowhub/contracts';
 
+import type { DbExecutor } from '../audit/audit.repository';
 import type { DbClient } from '../db/client';
 import { DRIZZLE } from '../db/db.constants';
 import { auth_user } from '../db/schema/auth.schema';
@@ -35,11 +36,18 @@ import {
   loadContentItemForTagCount,
 } from '../taxonomy/tag-usage';
 import { media_assets, media_variants } from '../db/schema/media.schema';
+import { moderation_reviews } from '../db/schema/moderation.schema';
 import { SearchOutboxWriter } from '../search/search-outbox.writer';
 import { PUBLIC_CONTENT_COVER_LABELS } from './content-public-cover';
 
 export type ContentItemRow = typeof content_items.$inferSelect;
 export type ContentTranslationRow = typeof content_translations.$inferSelect;
+
+export type LatestContentReviewRow = {
+  decision: string;
+  reason: string | null;
+  createdAt: Date;
+};
 
 export type InsertContentItemInput = {
   authorId: string;
@@ -175,8 +183,11 @@ export class ContentRepository {
     return row;
   }
 
-  async findItemById(contentId: string): Promise<ContentItemRow | undefined> {
-    const [row] = await this.dbClient.db
+  async findItemById(
+    contentId: string,
+    executor: DbExecutor = this.dbClient.db,
+  ): Promise<ContentItemRow | undefined> {
+    const [row] = await executor
       .select()
       .from(content_items)
       .where(and(eq(content_items.id, contentId), isNull(content_items.deletedAt)))
@@ -234,27 +245,45 @@ export class ContentRepository {
     return row;
   }
 
-  async publishItem(contentId: string, publishedAt: Date): Promise<ContentItemRow> {
-    return this.dbClient.db.transaction(async (tx) => {
-      const before = await loadContentItemForTagCount(tx, contentId);
-      if (before === undefined) {
-        throw new Error('content_items publish: not found');
-      }
-      const wasCounted = countsTowardTagUsage(before.status, before.deletedAt);
-
+  /**
+   * `in_review` → `published`, gated by `status = 'in_review'` in the `WHERE` clause —
+   * the atomic concurrency guard for moderation's decide() (see `ModerationService`'s own
+   * comment). A losing concurrent decision matches zero rows and gets `undefined` back
+   * instead of a row; the caller (`ContentService#publish`) maps that to
+   * `ALREADY_DECIDED`. Because the predicate guarantees the prior status was `in_review`,
+   * which never counts toward `usage_count` (`countsTowardTagUsage`), a successful
+   * transition always credits tag usage — no need to read the prior row first.
+   *
+   * `executor` defaults to the top-level `db` (a standalone call opens its own
+   * transaction, as before); `ModerationService#decide()` passes its own open
+   * transaction so this becomes a savepoint nested inside it — Drizzle 0.45.2 nests
+   * `.transaction()` calls via savepoints on `node-postgres` (verified against the
+   * installed version), so this needs no other change to stay atomic with the caller's
+   * `moderation_reviews` insert.
+   */
+  async publishItem(
+    contentId: string,
+    publishedAt: Date,
+    executor: DbExecutor = this.dbClient.db,
+  ): Promise<ContentItemRow | undefined> {
+    return executor.transaction(async (tx) => {
       const [row] = await tx
         .update(content_items)
         .set({ status: 'published', publishedAt })
-        .where(and(eq(content_items.id, contentId), isNull(content_items.deletedAt)))
+        .where(
+          and(
+            eq(content_items.id, contentId),
+            eq(content_items.status, 'in_review'),
+            isNull(content_items.deletedAt),
+          ),
+        )
         .returning();
       if (!row) {
-        throw new Error('content_items publish returned no row');
+        return undefined;
       }
 
-      if (!wasCounted) {
-        const tagIds = await listTagIdsForContentInTx(tx, contentId);
-        await adjustTagUsageCounts(tx, tagIds, 1);
-      }
+      const tagIds = await listTagIdsForContentInTx(tx, contentId);
+      await adjustTagUsageCounts(tx, tagIds, 1);
 
       await this.searchOutbox.enqueue(tx, {
         entity: 'content',
@@ -265,6 +294,32 @@ export class ContentRepository {
       this.invokeTransactionPostEnqueueHook();
       return row;
     });
+  }
+
+  /**
+   * `in_review` → `rejected` (moderation reject/changes_requested — `backend/src/moderation`).
+   * No tag-usage adjustment and no search-outbox write: `in_review` never counted toward
+   * `usage_count` (`countsTowardTagUsage`) and was never indexed, so leaving `in_review`
+   * without ever having been `published` changes neither. Same atomic gate as
+   * `publishItem` above — `undefined` on zero rows, mapped to `ALREADY_DECIDED` by
+   * `ContentService#reject`.
+   */
+  async rejectItem(
+    contentId: string,
+    executor: DbExecutor = this.dbClient.db,
+  ): Promise<ContentItemRow | undefined> {
+    const [row] = await executor
+      .update(content_items)
+      .set({ status: 'rejected' })
+      .where(
+        and(
+          eq(content_items.id, contentId),
+          eq(content_items.status, 'in_review'),
+          isNull(content_items.deletedAt),
+        ),
+      )
+      .returning();
+    return row;
   }
 
   async archiveItem(contentId: string): Promise<ContentItemRow> {
@@ -330,8 +385,38 @@ export class ContentRepository {
     });
   }
 
-  async listTranslations(contentId: string): Promise<ContentTranslationRow[]> {
-    return this.dbClient.db
+  /**
+   * The latest `moderation_reviews` decision for this content item (owner ruling,
+   * 2026-08-29 — `GET /content/mine/{id}`'s `latestReview`), so the author can read why
+   * it was rejected. `target_type` is part of the lookup predicate — `moderation_reviews`
+   * is a shared table across four target types and `target_id` alone is not guaranteed
+   * unique across them (mirrors `ModerationRepository#findLatestReviewRevisionNos`'
+   * MINOR-8 fix, same table, same reasoning). `undefined` when never decided.
+   */
+  async findLatestReview(contentId: string): Promise<LatestContentReviewRow | undefined> {
+    const [row] = await this.dbClient.db
+      .select({
+        decision: moderation_reviews.decision,
+        reason: moderation_reviews.reason,
+        createdAt: moderation_reviews.createdAt,
+      })
+      .from(moderation_reviews)
+      .where(
+        and(
+          eq(moderation_reviews.targetType, 'content'),
+          eq(moderation_reviews.targetId, contentId),
+        ),
+      )
+      .orderBy(desc(moderation_reviews.createdAt))
+      .limit(1);
+    return row;
+  }
+
+  async listTranslations(
+    contentId: string,
+    executor: DbExecutor = this.dbClient.db,
+  ): Promise<ContentTranslationRow[]> {
+    return executor
       .select()
       .from(content_translations)
       .where(eq(content_translations.contentId, contentId));
@@ -340,8 +425,9 @@ export class ContentRepository {
   async findTranslation(
     contentId: string,
     locale: LocaleCode,
+    executor: DbExecutor = this.dbClient.db,
   ): Promise<ContentTranslationRow | undefined> {
-    const [row] = await this.dbClient.db
+    const [row] = await executor
       .select()
       .from(content_translations)
       .where(

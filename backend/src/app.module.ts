@@ -23,6 +23,7 @@ import { BadgesModule } from './badges/badges.module';
 import { ReportsModule } from './reports/reports.module';
 import { AdminModule } from './admin/admin.module';
 import { TeacherApplicationsModule } from './teacher-applications/teacher-applications.module';
+import { ModerationModule } from './moderation/moderation.module';
 
 @Module({
   imports: [
@@ -49,6 +50,7 @@ import { TeacherApplicationsModule } from './teacher-applications/teacher-applic
     ReportsModule,
     AdminModule,
     TeacherApplicationsModule,
+    ModerationModule,
   ],
 })
 export class AppModule {}
