@@ -899,8 +899,11 @@ clamping it (owner ruling, 2026-08-29).
   than patching rows in place, so a user whose qualifying events age out of a period (e.g. `weekly`
   rolling over) disappears from that partition on the next run instead of leaving a stale
   row. The job is idempotent — re-running it against unchanged source data reproduces the
-  same rows. A debounced on-submit enqueue (so a fresh attempt shows up before the next
-  hourly tick) is a later task; this job only needs to be cheap and safe to run ad hoc.
+  same rows. Post-grading enqueues a debounced `leaderboard.materialise` run so a fresh
+  attempt shows up before the next hourly tick: a fixed `jobId`
+  (`LEADERBOARD_MATERIALISE_DEBOUNCE_JOB_ID`) plus a 60s delay collapse any number of
+  submits inside the window into ONE pending run. The hourly job remains the floor —
+  cheap and safe to run ad hoc regardless of the debounced enqueue's health.
 
 ### Certificates
 

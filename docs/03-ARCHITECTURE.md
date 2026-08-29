@@ -115,10 +115,12 @@ sequenceDiagram
   API->>PG: reject if now() > deadline_at + GRACE
   API->>PG: grade all answers in one transaction
   API->>PG: write point_events, update attempt status=submitted
+  API->>PG: evaluate badges (post-commit), write point_events for each earned badge
+  API->>Q: enqueue scoring.rebuild for this user
   alt passed and test grants certificate
     API->>Q: enqueue certificate.render
   end
-  API->>Q: enqueue leaderboard.recompute (debounced)
+  API->>Q: enqueue leaderboard.materialise (debounced)
   API-->>S: 200 { scorePercent, passed, review[] }
   Note over API,S: review[] NOW includes correct answers + explanations
 ```
