@@ -272,6 +272,11 @@ export class ModerationRepository {
   ): Promise<ModerationCandidate[]> {
     const conditions = [eq(learning_paths.status, 'in_review'), isNull(learning_paths.deletedAt)];
     if (after !== undefined) {
+      // `after.updatedAt` is `ModerationCursor`'s shared field name across all four target
+      // types — for `path` it never held an `updated_at` value in the first place (see the
+      // class-level JSDoc above): it is the cursor's `submittedAt`, which this repository
+      // maps from `created_at`. Compared here against `learning_paths.createdAt`, not a
+      // real "updated" timestamp, despite the field's name.
       const cursorFilter = or(
         lt(learning_paths.createdAt, after.updatedAt),
         and(eq(learning_paths.createdAt, after.updatedAt), lt(learning_paths.id, after.id)),
@@ -371,14 +376,25 @@ export class ModerationRepository {
    * `path` has no dedicated service (`06-ROADMAP.md` Phase 7: "`learning_paths` + items +
    * completions" is still unbuilt — T9). No search-outbox write either: the `path` search
    * entity has no producer anywhere yet, the same pre-existing gap `rejectTest` documents
-   * for `test`.
+   * for `test`. Gated by `status = 'in_review'` in the `WHERE` clause — the atomic
+   * concurrency guard for moderation's decide() (see `ModerationService`'s own comment).
+   * Returns `false` when zero rows matched (a losing concurrent decision, or the target no
+   * longer exists); the caller maps that to `ALREADY_DECIDED`.
    */
-  async transitionPath(targetId: string, status: 'published' | 'rejected'): Promise<void> {
+  async transitionPath(targetId: string, status: 'published' | 'rejected'): Promise<boolean> {
     const set = status === 'published' ? { status, publishedAt: new Date() } : { status };
-    await this.dbClient.db
+    const rows = await this.dbClient.db
       .update(learning_paths)
       .set(set)
-      .where(and(eq(learning_paths.id, targetId), isNull(learning_paths.deletedAt)));
+      .where(
+        and(
+          eq(learning_paths.id, targetId),
+          eq(learning_paths.status, 'in_review'),
+          isNull(learning_paths.deletedAt),
+        ),
+      )
+      .returning({ id: learning_paths.id });
+    return rows.length > 0;
   }
 
   /**

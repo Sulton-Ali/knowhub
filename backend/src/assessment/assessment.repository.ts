@@ -758,7 +758,14 @@ export class AssessmentRepository {
     return row;
   }
 
-  async publishTest(testId: string, publishedAt: Date): Promise<TestRow> {
+  /**
+   * `in_review` → `published`, gated by `status = 'in_review'` in the `WHERE` clause —
+   * the atomic concurrency guard for moderation's decide() (see `ModerationService`'s own
+   * comment). A losing concurrent decision matches zero rows and gets `undefined` back;
+   * the caller (`AssessmentService#publishTest`) maps that to `ALREADY_DECIDED` rather
+   * than throwing a bare `Error`.
+   */
+  async publishTest(testId: string, publishedAt: Date): Promise<TestRow | undefined> {
     const [row] = await this.dbClient.db
       .update(tests)
       .set({ status: 'published', publishedAt })
@@ -766,9 +773,6 @@ export class AssessmentRepository {
         and(eq(tests.id, testId), eq(tests.status, 'in_review'), sql`${tests.deletedAt} IS NULL`),
       )
       .returning();
-    if (!row) {
-      throw new Error('tests publish update returned no row');
-    }
     return row;
   }
 
@@ -782,7 +786,7 @@ export class AssessmentRepository {
    * a test through moderation is equally silent on searchability today, which is a
    * pre-existing gap, not one this task introduces — see the T4a report.
    */
-  async rejectTest(testId: string): Promise<TestRow> {
+  async rejectTest(testId: string): Promise<TestRow | undefined> {
     const [row] = await this.dbClient.db
       .update(tests)
       .set({ status: 'rejected' })
@@ -790,9 +794,6 @@ export class AssessmentRepository {
         and(eq(tests.id, testId), eq(tests.status, 'in_review'), sql`${tests.deletedAt} IS NULL`),
       )
       .returning();
-    if (!row) {
-      throw new Error('tests reject update returned no row');
-    }
     return row;
   }
 

@@ -183,6 +183,10 @@ export async function seedSearchCorpus(client: DbClient): Promise<void> {
       bodyHtml: `<p>${entry.summary}</p>`,
       bodyText: entry.summary,
     });
+    // `publishItem` now gates on `status = 'in_review'` (the same atomic predicate
+    // moderation's decide() relies on) — this seed bypasses moderation entirely, so it
+    // must move the item there itself before calling `publishItem`.
+    await contentRepository.updateItem(item.id, { status: 'in_review' });
     await contentRepository.publishItem(item.id, publishedAt);
   }
 

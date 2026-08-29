@@ -54,6 +54,8 @@ describe('ContentService', () => {
       deleteTranslation: vi.fn(),
       slugTakenByOtherContent: vi.fn(),
       submitForReview: vi.fn(),
+      publishItem: vi.fn(),
+      rejectItem: vi.fn(),
       isUniqueViolation: vi.fn(),
     } as unknown as ContentRepository;
 
@@ -162,5 +164,149 @@ describe('ContentService', () => {
     const result = await service.getAuthoringDetail('teacher_1', draftRow.id);
 
     expect(result.translations[0]?.bodyJson).toEqual(validBodyJson);
+  });
+
+  describe('assertEditable (via patchContent)', () => {
+    it('allows patching a draft item', async () => {
+      vi.mocked(repository.findItemById).mockResolvedValue(draftRow);
+      vi.mocked(repository.updateItem).mockResolvedValue({ ...draftRow, categoryId: 'cat-2' });
+      vi.mocked(repository.listTranslations).mockResolvedValue([]);
+
+      await expect(
+        service.patchContent('teacher_1', draftRow.id, { categoryId: 'cat-2' }),
+      ).resolves.toMatchObject({ id: draftRow.id });
+    });
+
+    it('allows patching a rejected item', async () => {
+      const rejectedRow = { ...draftRow, status: 'rejected' as const };
+      vi.mocked(repository.findItemById).mockResolvedValue(rejectedRow);
+      vi.mocked(repository.updateItem).mockResolvedValue({ ...rejectedRow, status: 'draft' });
+      vi.mocked(repository.listTranslations).mockResolvedValue([]);
+
+      await expect(
+        service.patchContent('teacher_1', rejectedRow.id, { categoryId: 'cat-2' }),
+      ).resolves.toMatchObject({ status: 'draft' });
+    });
+
+    it.each(['in_review', 'published', 'archived'] as const)(
+      'rejects patching a %s item with VALIDATION_FAILED',
+      async (status) => {
+        const row = { ...draftRow, status };
+        vi.mocked(repository.findItemById).mockResolvedValue(row);
+
+        await expect(
+          service.patchContent('teacher_1', row.id, { categoryId: 'cat-2' }),
+        ).rejects.toMatchObject({ code: ErrorCode.VALIDATION_FAILED });
+        expect(repository.updateItem).not.toHaveBeenCalled();
+      },
+    );
+  });
+
+  describe('reopenIfRejected', () => {
+    const rejectedRow = { ...draftRow, status: 'rejected' as const };
+
+    it('patchContent moves a rejected item back to draft in the response', async () => {
+      vi.mocked(repository.findItemById).mockResolvedValue(rejectedRow);
+      vi.mocked(repository.updateItem).mockResolvedValue({ ...rejectedRow, status: 'draft' });
+      vi.mocked(repository.listTranslations).mockResolvedValue([]);
+
+      const result = await service.patchContent('teacher_1', rejectedRow.id, {
+        categoryId: rejectedRow.categoryId,
+      });
+
+      expect(repository.updateItem).toHaveBeenCalledWith(
+        rejectedRow.id,
+        expect.objectContaining({ status: 'draft' }),
+      );
+      expect(result.status).toBe('draft');
+    });
+
+    it('upsertTranslation moves a rejected item back to draft in the response (re-fetches after reopening)', async () => {
+      vi.mocked(repository.findItemById)
+        .mockResolvedValueOnce(rejectedRow) // loadOwnedItem
+        .mockResolvedValueOnce({ ...rejectedRow, status: 'draft' }); // post-reopen re-fetch
+      vi.mocked(repository.updateItem).mockResolvedValue({ ...rejectedRow, status: 'draft' });
+      vi.mocked(repository.slugTakenByOtherContent).mockResolvedValue(false);
+      vi.mocked(repository.listTranslations).mockResolvedValue([]);
+
+      const result = await service.upsertTranslation('teacher_1', rejectedRow.id, 'ru', {
+        title: 'Title',
+        bodyJson: validBodyJson,
+      });
+
+      expect(repository.updateItem).toHaveBeenCalledWith(rejectedRow.id, { status: 'draft' });
+      expect(result.status).toBe('draft');
+    });
+
+    it('deleteTranslation moves a rejected item back to draft in the response — regression for the stale-row bug', async () => {
+      vi.mocked(repository.findItemById).mockResolvedValue(rejectedRow);
+      vi.mocked(repository.updateItem).mockResolvedValue({ ...rejectedRow, status: 'draft' });
+      vi.mocked(repository.deleteTranslation).mockResolvedValue(true);
+      vi.mocked(repository.listTranslations).mockResolvedValue([]);
+
+      const result = await service.deleteTranslation('teacher_1', rejectedRow.id, 'ru');
+
+      expect(repository.updateItem).toHaveBeenCalledWith(rejectedRow.id, { status: 'draft' });
+      // Before the fix, this returned the stale pre-reopen row — status 'rejected'.
+      expect(result.status).toBe('draft');
+    });
+  });
+
+  describe('reject()', () => {
+    const inReviewRow = { ...draftRow, status: 'in_review' as const };
+
+    it('throws NOT_FOUND when the item does not exist', async () => {
+      vi.mocked(repository.findItemById).mockResolvedValue(undefined);
+
+      await expect(service.reject('mod-1', inReviewRow.id)).rejects.toMatchObject({
+        code: ErrorCode.NOT_FOUND,
+      });
+    });
+
+    it('throws VALIDATION_FAILED when status is not in_review', async () => {
+      vi.mocked(repository.findItemById).mockResolvedValue(draftRow);
+
+      await expect(service.reject('mod-1', draftRow.id)).rejects.toMatchObject({
+        code: ErrorCode.VALIDATION_FAILED,
+      });
+      expect(repository.rejectItem).not.toHaveBeenCalled();
+    });
+
+    it('throws ALREADY_DECIDED when rejectItem matches zero rows (lost race)', async () => {
+      vi.mocked(repository.findItemById).mockResolvedValue(inReviewRow);
+      vi.mocked(repository.rejectItem).mockResolvedValue(undefined);
+
+      await expect(service.reject('mod-1', inReviewRow.id)).rejects.toMatchObject({
+        code: ErrorCode.ALREADY_DECIDED,
+      });
+    });
+
+    it('returns the rejected item with its translations on success', async () => {
+      vi.mocked(repository.findItemById).mockResolvedValue(inReviewRow);
+      vi.mocked(repository.rejectItem).mockResolvedValue({ ...inReviewRow, status: 'rejected' });
+      vi.mocked(repository.listTranslations).mockResolvedValue([
+        {
+          id: 'tr_1',
+          contentId: inReviewRow.id,
+          locale: 'uz',
+          title: 'T',
+          slug: 't',
+          summary: null,
+          bodyJson: validBodyJson,
+          bodyHtml: '<p>Hello</p>',
+          bodyText: 'Hello',
+          titleNorm: null,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        },
+      ]);
+
+      const result = await service.reject('mod-1', inReviewRow.id);
+
+      expect(result.status).toBe('rejected');
+      expect(result.id).toBe(inReviewRow.id);
+      expect(result.translations).toHaveLength(1);
+      expect(result.translations[0]?.locale).toBe('uz');
+    });
   });
 });

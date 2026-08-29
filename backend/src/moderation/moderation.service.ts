@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 
 import {
   ErrorCode,
@@ -64,6 +64,8 @@ function notificationTypeFor(
 
 @Injectable()
 export class ModerationService {
+  private readonly logger = new Logger(ModerationService.name);
+
   constructor(
     private readonly repository: ModerationRepository,
     private readonly contentService: ContentService,
@@ -171,6 +173,20 @@ export class ModerationService {
     return this.decide(moderatorId, targetType, targetId, decision, reason);
   }
 
+  /**
+   * `loadTargetMeta`'s `status !== 'in_review'` check above is a fast path only, not the
+   * concurrency gate — two concurrent `decide()` calls can both read `in_review` here
+   * before either has written anything (check-then-act). The real gate is the
+   * target-table `UPDATE ... WHERE status = 'in_review'` each `applyApprove`/`applyReject`
+   * branch runs (`ContentRepository.publishItem`/`rejectItem`,
+   * `AssessmentRepository.publishTest`/`rejectTest`,
+   * `LibraryRepository.transitionFromInReview`, `ModerationRepository.transitionPath`) —
+   * whichever of the two calls' `UPDATE` commits first wins, and the loser's `UPDATE`
+   * matches zero rows and surfaces as `ALREADY_DECIDED` from that layer. Because
+   * `applyApprove`/`applyReject` below always throws (not merely returns) on that outcome,
+   * a losing race never reaches `insertReview` — exactly one `moderation_reviews` row is
+   * ever written per decided target.
+   */
   private async decide(
     moderatorId: string,
     targetType: ModerationTargetType,
@@ -204,11 +220,23 @@ export class ModerationService {
       reason,
     });
 
-    await this.notifications.create({
-      userId: target.authorId,
-      type: notificationTypeFor(decision),
-      payload: { targetType, targetId },
-    });
+    // The decision already committed (the target-table transition above and the
+    // `moderation_reviews` insert just above) — a notification failure must never turn a
+    // committed decision into an error response, and a retry after that would only hit
+    // `ALREADY_DECIDED`. Collect-never-throw, same posture as
+    // `AttemptsPostGradingService`'s guarded steps.
+    try {
+      await this.notifications.create({
+        userId: target.authorId,
+        type: notificationTypeFor(decision),
+        payload: { targetType, targetId },
+      });
+    } catch (error) {
+      this.logger.error(
+        `moderation_decide_notification_failed targetType=${targetType} targetId=${targetId} ` +
+          `decision=${decision} error=${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
 
     return mapReviewRow(reviewRow);
   }
@@ -226,16 +254,19 @@ export class ModerationService {
         await this.assessmentService.publishTest(moderatorId, targetId);
         return;
       case 'library_item': {
-        const row = await this.libraryRepository.findItemById(targetId);
+        const row = await this.libraryRepository.transitionFromInReview(targetId, 'published');
         if (row === undefined) {
-          throwModerationDomainError(ErrorCode.NOT_FOUND);
+          throwModerationDomainError(ErrorCode.ALREADY_DECIDED);
         }
-        await this.libraryRepository.patchItemWithSearchOutbox(row, { status: 'published' }, []);
         return;
       }
-      case 'path':
-        await this.repository.transitionPath(targetId, 'published');
+      case 'path': {
+        const transitioned = await this.repository.transitionPath(targetId, 'published');
+        if (!transitioned) {
+          throwModerationDomainError(ErrorCode.ALREADY_DECIDED);
+        }
         return;
+      }
     }
   }
 
@@ -252,16 +283,19 @@ export class ModerationService {
         await this.assessmentService.rejectTest(moderatorId, targetId);
         return;
       case 'library_item': {
-        const row = await this.libraryRepository.findItemById(targetId);
+        const row = await this.libraryRepository.transitionFromInReview(targetId, 'rejected');
         if (row === undefined) {
-          throwModerationDomainError(ErrorCode.NOT_FOUND);
+          throwModerationDomainError(ErrorCode.ALREADY_DECIDED);
         }
-        await this.libraryRepository.patchItemWithSearchOutbox(row, { status: 'rejected' }, []);
         return;
       }
-      case 'path':
-        await this.repository.transitionPath(targetId, 'rejected');
+      case 'path': {
+        const transitioned = await this.repository.transitionPath(targetId, 'rejected');
+        if (!transitioned) {
+          throwModerationDomainError(ErrorCode.ALREADY_DECIDED);
+        }
         return;
+      }
     }
   }
 }

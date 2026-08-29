@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 
 import { getQueueToken } from '@nestjs/bullmq';
@@ -19,9 +20,11 @@ import { BETTER_AUTH } from '../auth/auth.constants';
 import type { KnowHubAuth } from '../auth/create-better-auth';
 import { AppConfigModule } from '../config/app-config.module';
 import { validEnvFixture } from '../config/env.schema';
+import { ContentRepository } from '../content/content.repository';
 import { closeDbClient, createDbClient } from '../db/client';
 import { seedDatabase } from '../db/seed';
 import { audit_log } from '../db/schema/identity.schema';
+import { library_items } from '../db/schema/library.schema';
 import { moderation_reviews } from '../db/schema/moderation.schema';
 import { notifications } from '../db/schema/notifications.schema';
 import { search_outbox } from '../db/schema/search.schema';
@@ -29,7 +32,9 @@ import { teacher_profiles, user_roles } from '../db/schema/identity.schema';
 import { categories } from '../db/schema/taxonomy.schema';
 import { routesOutsideV1Prefix } from '../http-routes-outside-v1';
 import { ApiExceptionFilter } from '../http/api-exception.filter';
+import { LibraryRepository } from '../library/library.repository';
 import { MEDIA_PROCESS_QUEUE } from '../media/media-process.constants';
+import { ModerationService } from './moderation.service';
 import {
   isContainerRuntimeAvailable,
   startInfraTestContainers,
@@ -49,6 +54,10 @@ describe('Moderation queue + decisions HTTP (Testcontainers)', () => {
   let auth: KnowHubAuth;
   let teacherToken: string;
   let moderatorToken: string;
+  let moderatorId: string;
+  let moderationService: ModerationService;
+  let contentRepository: ContentRepository;
+  let libraryRepository: LibraryRepository;
   let categoryId: string;
 
   beforeAll(async () => {
@@ -88,6 +97,9 @@ describe('Moderation queue + decisions HTTP (Testcontainers)', () => {
     await app.init();
 
     auth = moduleRef.get(BETTER_AUTH);
+    moderationService = moduleRef.get(ModerationService);
+    contentRepository = moduleRef.get(ContentRepository);
+    libraryRepository = moduleRef.get(LibraryRepository);
 
     async function signUpAndVerifyTeacher(
       email: string,
@@ -137,6 +149,7 @@ describe('Moderation queue + decisions HTTP (Testcontainers)', () => {
       headers: new Headers({ authorization: `Bearer ${moderatorToken}` }),
     });
     const modUserId = modSession!.user!.id;
+    moderatorId = modUserId;
     const db = createDbClient(process.env['DATABASE_URL']!);
     await db.db.insert(user_roles).values({ userId: modUserId, role: 'moderator' });
     await closeDbClient(db);
@@ -403,6 +416,212 @@ describe('Moderation queue + decisions HTTP (Testcontainers)', () => {
       );
     expect(reviewRows).toHaveLength(1);
     await closeDbClient(client);
+  });
+
+  async function createSubmittedLibraryItem(title: string): Promise<string> {
+    const libraryRes = await request(app.getHttpServer())
+      .post('/v1/library')
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .send({
+        itemType: 'article',
+        categoryId,
+        url: `https://example.com/moderation-concurrent-${randomUUID()}`,
+        contentLocale: 'uz',
+        translations: { uz: { title, description: 'desc' } },
+      });
+    expect(libraryRes.status).toBe(201);
+    return libraryRes.body.id as string;
+  }
+
+  /**
+   * Drives the race through `ModerationService` directly rather than two HTTP round
+   * trips. Two full `supertest` requests each pay for their own `getSession` +
+   * `satisfiesRoleRequirement` DB reads before ever reaching `decide()`, which in this
+   * harness (fast local Testcontainers Postgres, one process) reliably lets the first
+   * request's transaction commit before the second's read-then-write section starts —
+   * masking the TOCTOU window this test exists to catch. Calling the service directly
+   * still exercises the exact same `decide()` → `applyApprove`/`applyReject` → atomic
+   * `UPDATE ... WHERE status = 'in_review'` path a request would, with the same shared
+   * connection pool and DB, just without the auth middleware's head start.
+   */
+  it('concurrent approve+reject on the same content: exactly one settles, one gets ALREADY_DECIDED, one review row, one notification, deterministic status', async (context) => {
+    if (!dockerAvailable) {
+      return context.skip();
+    }
+
+    const contentId = await createSubmittedContent('Concurrent decision content post');
+
+    const [approveResult, rejectResult] = await Promise.allSettled([
+      moderationService.approve(moderatorId, 'content', contentId),
+      moderationService.reject(
+        moderatorId,
+        'content',
+        contentId,
+        'rejected',
+        'Concurrent reject reason text',
+      ),
+    ]);
+
+    const outcomes = [approveResult.status, rejectResult.status].sort();
+    expect(outcomes).toEqual(['fulfilled', 'rejected']);
+
+    const winnerIsApprove = approveResult.status === 'fulfilled';
+    const loserResult = winnerIsApprove ? rejectResult : approveResult;
+    if (loserResult.status !== 'rejected') {
+      throw new Error('expected the losing decide() call to reject');
+    }
+    expect(loserResult.reason).toMatchObject({ code: ErrorCode.ALREADY_DECIDED });
+
+    const client = createDbClient(process.env['DATABASE_URL']!);
+
+    const reviewRows = await client.db
+      .select()
+      .from(moderation_reviews)
+      .where(
+        and(
+          eq(moderation_reviews.targetType, 'content'),
+          eq(moderation_reviews.targetId, contentId),
+        ),
+      );
+    expect(reviewRows).toHaveLength(1);
+    expect(reviewRows[0]?.decision).toBe(winnerIsApprove ? 'approved' : 'rejected');
+
+    const contentDetail = await request(app.getHttpServer())
+      .get(`/v1/content/mine/${contentId}`)
+      .set('Authorization', `Bearer ${teacherToken}`);
+    expect(contentDetail.body.status).toBe(winnerIsApprove ? 'published' : 'rejected');
+
+    const teacherSession = await auth.api.getSession({
+      headers: new Headers({ authorization: `Bearer ${teacherToken}` }),
+    });
+    const teacherId = teacherSession!.user!.id;
+
+    const notifRows = await client.db
+      .select()
+      .from(notifications)
+      .where(eq(notifications.userId, teacherId));
+    const relevantNotifs = notifRows.filter(
+      (row) => (row.payload as { targetId?: string })?.targetId === contentId,
+    );
+    expect(relevantNotifs).toHaveLength(1);
+    expect(relevantNotifs[0]?.type).toBe(winnerIsApprove ? 'content.approved' : 'content.rejected');
+
+    await closeDbClient(client);
+  });
+
+  it('concurrent approve+reject on the same library_item: exactly one settles, one gets ALREADY_DECIDED, one review row, one notification to the submitter, deterministic status', async (context) => {
+    if (!dockerAvailable) {
+      return context.skip();
+    }
+
+    const libraryId = await createSubmittedLibraryItem('Concurrent decision library item');
+
+    const [approveResult, rejectResult] = await Promise.allSettled([
+      moderationService.approve(moderatorId, 'library_item', libraryId),
+      moderationService.reject(
+        moderatorId,
+        'library_item',
+        libraryId,
+        'rejected',
+        'Concurrent reject reason text',
+      ),
+    ]);
+
+    const outcomes = [approveResult.status, rejectResult.status].sort();
+    expect(outcomes).toEqual(['fulfilled', 'rejected']);
+
+    const winnerIsApprove = approveResult.status === 'fulfilled';
+    const loserResult = winnerIsApprove ? rejectResult : approveResult;
+    if (loserResult.status !== 'rejected') {
+      throw new Error('expected the losing decide() call to reject');
+    }
+    expect(loserResult.reason).toMatchObject({ code: ErrorCode.ALREADY_DECIDED });
+
+    const client = createDbClient(process.env['DATABASE_URL']!);
+
+    const reviewRows = await client.db
+      .select()
+      .from(moderation_reviews)
+      .where(
+        and(
+          eq(moderation_reviews.targetType, 'library_item'),
+          eq(moderation_reviews.targetId, libraryId),
+        ),
+      );
+    expect(reviewRows).toHaveLength(1);
+    expect(reviewRows[0]?.decision).toBe(winnerIsApprove ? 'approved' : 'rejected');
+
+    const [libraryRow] = await client.db
+      .select({ status: library_items.status, submittedBy: library_items.submittedBy })
+      .from(library_items)
+      .where(eq(library_items.id, libraryId));
+    expect(libraryRow?.status).toBe(winnerIsApprove ? 'published' : 'rejected');
+
+    // MINOR 5 — library_item is the odd one out: the recipient comes from `submitted_by`,
+    // not an `author_id` column, so this asserts the queue/notification machinery reads
+    // the right column for this target type specifically.
+    const teacherSession = await auth.api.getSession({
+      headers: new Headers({ authorization: `Bearer ${teacherToken}` }),
+    });
+    const teacherId = teacherSession!.user!.id;
+    expect(libraryRow?.submittedBy).toBe(teacherId);
+
+    const notifRows = await client.db
+      .select()
+      .from(notifications)
+      .where(eq(notifications.userId, teacherId));
+    const relevantNotifs = notifRows.filter(
+      (row) => (row.payload as { targetId?: string })?.targetId === libraryId,
+    );
+    expect(relevantNotifs).toHaveLength(1);
+    expect(relevantNotifs[0]?.type).toBe(winnerIsApprove ? 'content.approved' : 'content.rejected');
+
+    await closeDbClient(client);
+  });
+
+  /**
+   * The two `decide()`-level tests above prove the end-to-end contract, but `decide()`'s
+   * own `loadTargetMeta` pre-check plus `ContentService#publish`'s own re-check can, in a
+   * fast single-process Testcontainers run, resolve the whole race before either target-
+   * table `UPDATE` fires — a real but incidental defense-in-depth effect, not the gate
+   * itself, so it is not something this suite can rely on to catch a regression in the
+   * gate. These two tests instead race the target-table `UPDATE`s directly — no
+   * intervening pre-check read to absorb the timing gap — so the atomic `WHERE status =
+   * 'in_review'` predicate is the ONLY thing that can produce the "exactly one wins"
+   * outcome. Mutation-prove: drop that predicate from `ContentRepository.publishItem`/
+   * `rejectItem` (or `LibraryRepository.transitionFromInReview`) and one of these two
+   * tests fails — both calls return a row.
+   */
+  it('ContentRepository.publishItem vs rejectItem racing the same row: exactly one returns a row', async (context) => {
+    if (!dockerAvailable) {
+      return context.skip();
+    }
+
+    const contentId = await createSubmittedContent('Repository-level race content post');
+
+    const [published, rejected] = await Promise.all([
+      contentRepository.publishItem(contentId, new Date()),
+      contentRepository.rejectItem(contentId),
+    ]);
+
+    const winners = [published, rejected].filter((row) => row !== undefined);
+    expect(winners).toHaveLength(1);
+  });
+
+  it('LibraryRepository.transitionFromInReview racing published vs rejected on the same row: exactly one returns a row', async (context) => {
+    if (!dockerAvailable) {
+      return context.skip();
+    }
+
+    const libraryId = await createSubmittedLibraryItem('Repository-level race library item');
+
+    const [published, rejected] = await Promise.all([
+      libraryRepository.transitionFromInReview(libraryId, 'published'),
+      libraryRepository.transitionFromInReview(libraryId, 'rejected'),
+    ]);
+
+    const winners = [published, rejected].filter((row) => row !== undefined);
+    expect(winners).toHaveLength(1);
   });
 
   it('unifies content and library items in the queue, cursor-walked', async (context) => {

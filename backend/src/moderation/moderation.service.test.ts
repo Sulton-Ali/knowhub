@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ContentService } from '../content/content.service';
@@ -31,7 +32,7 @@ describe('ModerationService', () => {
     repository = {
       fetchCandidates: vi.fn(async () => []),
       loadTargetMeta: vi.fn(),
-      transitionPath: vi.fn(),
+      transitionPath: vi.fn(async () => true),
       findLatestContentRevisionNo: vi.fn(async () => null),
       findLatestReviewRevisionNos: vi.fn(async () => new Map()),
       insertReview: vi.fn(),
@@ -43,8 +44,7 @@ describe('ModerationService', () => {
     } as unknown as ContentService;
 
     libraryRepository = {
-      findItemById: vi.fn(),
-      patchItemWithSearchOutbox: vi.fn(),
+      transitionFromInReview: vi.fn(),
     } as unknown as LibraryRepository;
 
     assessmentService = {
@@ -217,14 +217,14 @@ describe('ModerationService', () => {
       });
     });
 
-    it('approve for library_item reuses LibraryRepository.patchItemWithSearchOutbox rather than a bespoke transition', async () => {
+    it('approve for library_item delegates to LibraryRepository.transitionFromInReview', async () => {
       const targetId = '22222222-2222-4222-8222-222222222222';
       vi.mocked(repository.loadTargetMeta).mockResolvedValue({
         status: 'in_review',
         authorId: 'author-2',
       });
-      const row = { id: targetId, status: 'in_review' } as never;
-      vi.mocked(libraryRepository.findItemById).mockResolvedValue(row);
+      const row = { id: targetId, status: 'published' } as never;
+      vi.mocked(libraryRepository.transitionFromInReview).mockResolvedValue(row);
       vi.mocked(repository.insertReview).mockResolvedValue({
         id: 'cccccccc-0000-4000-8000-000000000003',
         targetType: 'library_item',
@@ -238,15 +238,26 @@ describe('ModerationService', () => {
 
       await service.approve('mod-1', 'library_item', targetId);
 
-      expect(libraryRepository.patchItemWithSearchOutbox).toHaveBeenCalledWith(
-        row,
-        { status: 'published' },
-        [],
-      );
+      expect(libraryRepository.transitionFromInReview).toHaveBeenCalledWith(targetId, 'published');
       // library_item has no revisions table — revision_no is always null on the decision row.
       expect(repository.insertReview).toHaveBeenCalledWith(
         expect.objectContaining({ revisionNo: null }),
       );
+    });
+
+    it('approve for library_item throws ALREADY_DECIDED and writes no review row when the atomic transition matches zero rows (lost race)', async () => {
+      const targetId = '22222222-2222-4222-8222-222222222222';
+      vi.mocked(repository.loadTargetMeta).mockResolvedValue({
+        status: 'in_review',
+        authorId: 'author-2',
+      });
+      vi.mocked(libraryRepository.transitionFromInReview).mockResolvedValue(undefined);
+
+      await expect(service.approve('mod-1', 'library_item', targetId)).rejects.toMatchObject({
+        code: 'ALREADY_DECIDED',
+      });
+      expect(repository.insertReview).not.toHaveBeenCalled();
+      expect(notifications.create).not.toHaveBeenCalled();
     });
 
     it('reject for path delegates to ModerationRepository.transitionPath', async () => {
@@ -269,6 +280,50 @@ describe('ModerationService', () => {
       await service.reject('mod-1', 'path', targetId, 'rejected', 'Not ready');
 
       expect(repository.transitionPath).toHaveBeenCalledWith(targetId, 'rejected');
+    });
+
+    it('reject for path throws ALREADY_DECIDED and writes no review row when transitionPath matches zero rows (lost race)', async () => {
+      const targetId = '33333333-3333-4333-8333-333333333333';
+      vi.mocked(repository.loadTargetMeta).mockResolvedValue({
+        status: 'in_review',
+        authorId: 'author-3',
+      });
+      vi.mocked(repository.transitionPath).mockResolvedValue(false);
+
+      await expect(
+        service.reject('mod-1', 'path', targetId, 'rejected', 'Not ready'),
+      ).rejects.toMatchObject({ code: 'ALREADY_DECIDED' });
+      expect(repository.insertReview).not.toHaveBeenCalled();
+      expect(notifications.create).not.toHaveBeenCalled();
+    });
+
+    it('a notification producer failure never fails a committed decision — the review row still returns, and the failure is logged', async () => {
+      vi.mocked(repository.loadTargetMeta).mockResolvedValue({
+        status: 'in_review',
+        authorId: 'author-1',
+      });
+      vi.mocked(repository.insertReview).mockResolvedValue({
+        id: 'cccccccc-0000-4000-8000-000000000005',
+        targetType: 'content',
+        targetId: '11111111-1111-4111-8111-111111111111',
+        revisionNo: null,
+        reviewerId: 'mod-1',
+        decision: 'approved',
+        reason: null,
+        createdAt: new Date('2026-08-29T00:00:00Z'),
+      });
+      vi.mocked(notifications.create).mockRejectedValue(new Error('producer unavailable'));
+      const loggerSpy = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+
+      const result = await service.approve(
+        'mod-1',
+        'content',
+        '11111111-1111-4111-8111-111111111111',
+      );
+
+      expect(result.decision).toBe('approved');
+      expect(loggerSpy).toHaveBeenCalledWith(expect.stringContaining('notification_failed'));
+      loggerSpy.mockRestore();
     });
   });
 });

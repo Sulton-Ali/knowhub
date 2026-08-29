@@ -356,10 +356,10 @@ export class ContentService {
       });
     }
 
-    await this.reopenIfRejected(row);
+    const reopened = await this.reopenIfRejected(row);
     await this.repository.deleteTranslation(contentId, locale);
     const translations = await this.repository.listTranslations(contentId);
-    return mapItemRow(row, translations);
+    return mapItemRow(reopened, translations);
   }
 
   async submit(userId: string, contentId: string): Promise<ContentAuthoringItem> {
@@ -415,6 +415,12 @@ export class ContentService {
 
     const publishedAt = new Date();
     const updated = await this.repository.publishItem(contentId, publishedAt);
+    if (updated === undefined) {
+      // The pre-check above is a fast path only — the real gate is `publishItem`'s
+      // `WHERE status = 'in_review'` predicate. A concurrent decision that won the race
+      // between the pre-check and this call leaves zero rows matched here.
+      throwContentDomainError(ErrorCode.ALREADY_DECIDED);
+    }
     const translations = await this.repository.listTranslations(contentId);
     return mapItemRow(updated, translations);
   }
@@ -438,6 +444,10 @@ export class ContentService {
     }
 
     const updated = await this.repository.rejectItem(contentId);
+    if (updated === undefined) {
+      // Same race-guard rationale as `publish` above.
+      throwContentDomainError(ErrorCode.ALREADY_DECIDED);
+    }
     const translations = await this.repository.listTranslations(contentId);
     return mapItemRow(updated, translations);
   }

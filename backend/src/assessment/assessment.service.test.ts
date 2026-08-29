@@ -63,6 +63,7 @@ describe('AssessmentService', () => {
       filterQuestionIdsOwnedByUser: vi.fn(),
       submitTestForReview: vi.fn(),
       publishTest: vi.fn(),
+      rejectTest: vi.fn(),
       isUniqueViolation: vi.fn(),
     } as unknown as AssessmentRepository;
 
@@ -254,6 +255,37 @@ describe('AssessmentService', () => {
 
     await expect(service.submitTest('teacher_1', testRow.id)).rejects.toMatchObject({
       code: ErrorCode.MISSING_TRANSLATION,
+    });
+  });
+
+  describe('publishTest / rejectTest — concurrency gate', () => {
+    const inReviewTestRow = { ...testRow, status: 'in_review' as const };
+
+    it('publishTest throws ALREADY_DECIDED when the repository update matches zero rows (lost race)', async () => {
+      vi.mocked(repository.findTestById).mockResolvedValue(inReviewTestRow);
+      vi.mocked(repository.findTestTranslation).mockResolvedValue({
+        testId: inReviewTestRow.id,
+        locale: 'uz',
+        title: 'T',
+        slug: 't',
+        description: null,
+        instructions: null,
+      });
+      vi.mocked(repository.countPoolQuestions).mockResolvedValue(inReviewTestRow.questionCount);
+      vi.mocked(repository.publishTest).mockResolvedValue(undefined);
+
+      await expect(service.publishTest('mod-1', inReviewTestRow.id)).rejects.toMatchObject({
+        code: ErrorCode.ALREADY_DECIDED,
+      });
+    });
+
+    it('rejectTest throws ALREADY_DECIDED when the repository update matches zero rows (lost race)', async () => {
+      vi.mocked(repository.findTestById).mockResolvedValue(inReviewTestRow);
+      vi.mocked(repository.rejectTest).mockResolvedValue(undefined);
+
+      await expect(service.rejectTest('mod-1', inReviewTestRow.id)).rejects.toMatchObject({
+        code: ErrorCode.ALREADY_DECIDED,
+      });
     });
   });
 });

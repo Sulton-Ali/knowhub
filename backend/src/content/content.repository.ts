@@ -234,27 +234,34 @@ export class ContentRepository {
     return row;
   }
 
-  async publishItem(contentId: string, publishedAt: Date): Promise<ContentItemRow> {
+  /**
+   * `in_review` → `published`, gated by `status = 'in_review'` in the `WHERE` clause —
+   * the atomic concurrency guard for moderation's decide() (see `ModerationService`'s own
+   * comment). A losing concurrent decision matches zero rows and gets `undefined` back
+   * instead of a row; the caller (`ContentService#publish`) maps that to
+   * `ALREADY_DECIDED`. Because the predicate guarantees the prior status was `in_review`,
+   * which never counts toward `usage_count` (`countsTowardTagUsage`), a successful
+   * transition always credits tag usage — no need to read the prior row first.
+   */
+  async publishItem(contentId: string, publishedAt: Date): Promise<ContentItemRow | undefined> {
     return this.dbClient.db.transaction(async (tx) => {
-      const before = await loadContentItemForTagCount(tx, contentId);
-      if (before === undefined) {
-        throw new Error('content_items publish: not found');
-      }
-      const wasCounted = countsTowardTagUsage(before.status, before.deletedAt);
-
       const [row] = await tx
         .update(content_items)
         .set({ status: 'published', publishedAt })
-        .where(and(eq(content_items.id, contentId), isNull(content_items.deletedAt)))
+        .where(
+          and(
+            eq(content_items.id, contentId),
+            eq(content_items.status, 'in_review'),
+            isNull(content_items.deletedAt),
+          ),
+        )
         .returning();
       if (!row) {
-        throw new Error('content_items publish returned no row');
+        return undefined;
       }
 
-      if (!wasCounted) {
-        const tagIds = await listTagIdsForContentInTx(tx, contentId);
-        await adjustTagUsageCounts(tx, tagIds, 1);
-      }
+      const tagIds = await listTagIdsForContentInTx(tx, contentId);
+      await adjustTagUsageCounts(tx, tagIds, 1);
 
       await this.searchOutbox.enqueue(tx, {
         entity: 'content',
@@ -271,17 +278,22 @@ export class ContentRepository {
    * `in_review` → `rejected` (moderation reject/changes_requested — `backend/src/moderation`).
    * No tag-usage adjustment and no search-outbox write: `in_review` never counted toward
    * `usage_count` (`countsTowardTagUsage`) and was never indexed, so leaving `in_review`
-   * without ever having been `published` changes neither.
+   * without ever having been `published` changes neither. Same atomic gate as
+   * `publishItem` above — `undefined` on zero rows, mapped to `ALREADY_DECIDED` by
+   * `ContentService#reject`.
    */
-  async rejectItem(contentId: string): Promise<ContentItemRow> {
+  async rejectItem(contentId: string): Promise<ContentItemRow | undefined> {
     const [row] = await this.dbClient.db
       .update(content_items)
       .set({ status: 'rejected' })
-      .where(and(eq(content_items.id, contentId), isNull(content_items.deletedAt)))
+      .where(
+        and(
+          eq(content_items.id, contentId),
+          eq(content_items.status, 'in_review'),
+          isNull(content_items.deletedAt),
+        ),
+      )
       .returning();
-    if (!row) {
-      throw new Error('content_items reject returned no row');
-    }
     return row;
   }
 

@@ -782,6 +782,12 @@ export class AssessmentService {
 
     const publishedAt = new Date();
     const updated = await this.repository.publishTest(testId, publishedAt);
+    if (updated === undefined) {
+      // The pre-check above is a fast path only — the real gate is `publishTest`'s
+      // `WHERE status = 'in_review'` predicate. A concurrent decision that won the race
+      // between the pre-check and this call leaves zero rows matched here.
+      throwAssessmentDomainError(ErrorCode.ALREADY_DECIDED);
+    }
     const translations = await this.repository.listTestTranslations(testId);
     return mapTestItem(updated, translations);
   }
@@ -805,6 +811,10 @@ export class AssessmentService {
     }
 
     const updated = await this.repository.rejectTest(testId);
+    if (updated === undefined) {
+      // Same race-guard rationale as `publishTest` above.
+      throwAssessmentDomainError(ErrorCode.ALREADY_DECIDED);
+    }
     const translations = await this.repository.listTestTranslations(testId);
     return mapTestItem(updated, translations);
   }
