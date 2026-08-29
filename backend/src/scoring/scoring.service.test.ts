@@ -7,14 +7,16 @@ import type { PointEventRow, ScoringRepository, UserStatsRow } from './scoring.r
 function makeRepository(overrides: Partial<ScoringRepository> = {}): ScoringRepository {
   return {
     findStats: vi.fn(async () => undefined),
+    findGlobalRank: vi.fn(async () => undefined),
     listPointEvents: vi.fn(async () => []),
     ...overrides,
   } as unknown as ScoringRepository;
 }
 
 describe('ScoringService.getStats', () => {
-  it('returns an all-zero response for a user with no user_stats row yet — not a 404', async () => {
-    const repository = makeRepository({ findStats: vi.fn(async () => undefined) });
+  it('returns an all-zero response with rank: null for a user with no user_stats row yet — not a 404', async () => {
+    const findGlobalRank = vi.fn(async () => 3);
+    const repository = makeRepository({ findStats: vi.fn(async () => undefined), findGlobalRank });
     const service = new ScoringService(repository);
 
     const result = await service.getStats('fresh-user');
@@ -27,11 +29,22 @@ describe('ScoringService.getStats', () => {
       currentStreakDays: 0,
       longestStreakDays: 0,
       lastActiveDate: null,
+      rank: null,
     });
     expect(() => new Date(result.updatedAt).toISOString()).not.toThrow();
   });
 
-  it('maps a real user_stats row through unchanged, including the untouched streak columns', async () => {
+  it('skips the rank lookup entirely on the zero-row synthesis path — no user_stats row means nothing to rank by', async () => {
+    const findGlobalRank = vi.fn(async () => 3);
+    const repository = makeRepository({ findStats: vi.fn(async () => undefined), findGlobalRank });
+    const service = new ScoringService(repository);
+
+    await service.getStats('fresh-user');
+
+    expect(findGlobalRank).not.toHaveBeenCalled();
+  });
+
+  it('maps a real user_stats row through unchanged, including the untouched streak columns, and attaches the materialised rank', async () => {
     const row: UserStatsRow = {
       userId: 'student-1',
       totalPoints: 42,
@@ -43,7 +56,10 @@ describe('ScoringService.getStats', () => {
       lastActiveDate: null,
       updatedAt: new Date('2026-08-01T00:00:00.000Z'),
     };
-    const repository = makeRepository({ findStats: vi.fn(async () => row) });
+    const repository = makeRepository({
+      findStats: vi.fn(async () => row),
+      findGlobalRank: vi.fn(async () => 7),
+    });
     const service = new ScoringService(repository);
 
     const result = await service.getStats('student-1');
@@ -56,8 +72,32 @@ describe('ScoringService.getStats', () => {
       currentStreakDays: 0,
       longestStreakDays: 0,
       lastActiveDate: null,
+      rank: 7,
       updatedAt: '2026-08-01T00:00:00.000Z',
     });
+  });
+
+  it('reports rank: null when the caller has a user_stats row but no leaderboard_entries row yet', async () => {
+    const row: UserStatsRow = {
+      userId: 'student-1',
+      totalPoints: 5,
+      testsAttempted: 1,
+      testsPassed: 1,
+      certificatesCount: 0,
+      currentStreakDays: 0,
+      longestStreakDays: 0,
+      lastActiveDate: null,
+      updatedAt: new Date('2026-08-01T00:00:00.000Z'),
+    };
+    const repository = makeRepository({
+      findStats: vi.fn(async () => row),
+      findGlobalRank: vi.fn(async () => undefined),
+    });
+    const service = new ScoringService(repository);
+
+    const result = await service.getStats('student-1');
+
+    expect(result.rank).toBeNull();
   });
 
   it('only ever reads the caller-supplied userId — never a second argument the caller does not control', async () => {
@@ -69,6 +109,28 @@ describe('ScoringService.getStats', () => {
 
     expect(findStats).toHaveBeenCalledWith('caller-only');
     expect(findStats).toHaveBeenCalledOnce();
+  });
+
+  it('reads the rank lookup with the same caller-supplied userId — never another user id', async () => {
+    const row: UserStatsRow = {
+      userId: 'student-1',
+      totalPoints: 5,
+      testsAttempted: 1,
+      testsPassed: 1,
+      certificatesCount: 0,
+      currentStreakDays: 0,
+      longestStreakDays: 0,
+      lastActiveDate: null,
+      updatedAt: new Date('2026-08-01T00:00:00.000Z'),
+    };
+    const findGlobalRank = vi.fn(async () => 1);
+    const repository = makeRepository({ findStats: vi.fn(async () => row), findGlobalRank });
+    const service = new ScoringService(repository);
+
+    await service.getStats('caller-only');
+
+    expect(findGlobalRank).toHaveBeenCalledWith('caller-only');
+    expect(findGlobalRank).toHaveBeenCalledOnce();
   });
 });
 

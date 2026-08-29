@@ -64,6 +64,11 @@ export class ScoringService {
    * are all zero. This method synthesises that zero row rather than letting a missing cache
    * row surface as "not found". `updatedAt` on the synthesised row is "now" — there is no
    * cache generation to report, so the honest answer is "this is current as of this read".
+   *
+   * `rank` (docs/05-API.md § Scoring and gamification, owner ruling 2026-08-29) is the
+   * caller's own GLOBAL / `all_time` `leaderboard_entries` rank, read alongside `user_stats`
+   * in the same request. The zero-row synthesis path skips that lookup entirely and reports
+   * `rank: null` directly — a user with no `user_stats` row has no points to rank by.
    */
   async getStats(userId: string): Promise<MeStatsResponse> {
     const row = await this.repository.findStats(userId);
@@ -76,9 +81,11 @@ export class ScoringService {
         currentStreakDays: 0,
         longestStreakDays: 0,
         lastActiveDate: null,
+        rank: null,
         updatedAt: toIso(new Date()),
       };
     }
+    const rank = await this.repository.findGlobalRank(userId);
     return {
       totalPoints: row.totalPoints,
       testsAttempted: row.testsAttempted,
@@ -87,6 +94,7 @@ export class ScoringService {
       currentStreakDays: row.currentStreakDays,
       longestStreakDays: row.longestStreakDays,
       lastActiveDate: row.lastActiveDate,
+      rank: rank ?? null,
       updatedAt: toIso(row.updatedAt),
     };
   }

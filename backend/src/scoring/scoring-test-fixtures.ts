@@ -8,7 +8,7 @@ import { tests } from '../db/schema/assessment.schema';
 import { test_attempts } from '../db/schema/attempts.schema';
 import { certificate_templates, certificates } from '../db/schema/certificates.schema';
 import { user_profiles } from '../db/schema/identity.schema';
-import { point_events } from '../db/schema/scoring.schema';
+import { leaderboard_entries, point_events } from '../db/schema/scoring.schema';
 import { categories } from '../db/schema/taxonomy.schema';
 
 /** Test-only fixture helpers for `scoring`'s Testcontainers suites — deliberately minimal:
@@ -122,6 +122,31 @@ export async function insertPointEvent(
     sourceType: params.sourceType,
     sourceId: params.sourceId ?? null,
     points: params.points,
+  });
+}
+
+/** Inserts a `leaderboard_entries` row directly — a stand-in for the hourly
+ * materialisation job, which lives in `leaderboard-materialise.repository.ts` and is out
+ * of scope for the `/me/stats` rank read this fixture supports. Defaults `scope: 'global'`
+ * / `period: 'all_time'`, the only partition `ScoringRepository.findGlobalRank` reads.
+ * `scope`/`period` are overridable so a test can plant a decoy row in a DIFFERENT
+ * partition for the same user, to prove `findGlobalRank` doesn't pick it up. */
+export async function insertLeaderboardEntry(
+  client: DbClient,
+  params: {
+    userId: string;
+    rank: number;
+    points?: number;
+    scope?: string;
+    period?: string;
+  },
+): Promise<void> {
+  await client.db.insert(leaderboard_entries).values({
+    scope: params.scope ?? 'global',
+    period: params.period ?? 'all_time',
+    userId: params.userId,
+    rank: params.rank,
+    points: params.points ?? 0,
   });
 }
 
