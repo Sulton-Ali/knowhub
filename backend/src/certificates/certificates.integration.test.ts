@@ -25,6 +25,7 @@ import { AppConfigModule } from '../config/app-config.module';
 import { validEnvFixture } from '../config/env.schema';
 import { closeDbClient, createDbClient, type DbClient } from '../db/client';
 import { DRIZZLE } from '../db/db.constants';
+import { DbModule } from '../db/db.module';
 import { seedDatabase } from '../db/seed';
 import { certificates } from '../db/schema/certificates.schema';
 import {
@@ -45,11 +46,15 @@ import {
 } from '../testing/infra-containers';
 import { IntegrationConfigModule } from '../testing/integration-config.module';
 import { generateCertificateCode } from './certificate-code';
+import { CertificateStorageService } from './certificate-storage.service';
 import {
   seedPassingCertificateAttempt,
   seedSystemDefaultTemplate,
 } from './certificates-test-fixtures';
 import { CertificatesService } from './certificates.service';
+import { CERTIFICATE_RENDER_QUEUE } from './render/certificate-render.constants';
+import { CertificateRenderRepository } from './render/certificate-render.repository';
+import { CertificateRenderService } from './render/certificate-render.service';
 
 /**
  * `POST /certificates`, `POST /certificates/{id}/revoke`, `GET /certificates/verify/{code}`,
@@ -65,6 +70,7 @@ describe('Certificates HTTP (Testcontainers)', () => {
   let auth: KnowHubAuth;
   let dbClient: DbClient;
   let certificatesService: CertificatesService;
+  let certificateRenderService: CertificateRenderService;
   let userCounter = 0;
 
   let teacherAToken: string;
@@ -88,9 +94,12 @@ describe('Certificates HTTP (Testcontainers)', () => {
     await seedDatabase(migrationClient);
     await closeDbClient(migrationClient);
 
-    // `certificates.service.ts#download` deliberately does NOT provision this bucket
-    // (that belongs to the render worker/infra, a later task — reviewer MINOR fix); tests
-    // create it directly, the same way `media.integration.test.ts` creates its own bucket.
+    // `certificates.service.ts#download` deliberately does NOT provision this bucket —
+    // that is the render worker's job (`CertificateStorageService#ensureCertificatesBucket`,
+    // T8), called once per render, not on every download read. Tests still create it
+    // directly here too, the same way `media.integration.test.ts` creates its own bucket,
+    // so a test that inserts a `media_assets` row without going through a real render
+    // (none do any more, but keeping this is cheap belt-and-braces) is not left stranded.
     const { endPoint, port, useSSL } = parseS3Endpoint(process.env['S3_ENDPOINT']!);
     const minio = new Client({
       endPoint,
@@ -105,11 +114,19 @@ describe('Certificates HTTP (Testcontainers)', () => {
     }
 
     const moduleRef = await Test.createTestingModule({
-      imports: [AppModule],
+      imports: [AppModule, DbModule],
+      // `CertificateRenderRepository`/`CertificateStorageService`/`CertificateRenderService`
+      // are NOT part of `AppModule`'s own graph (they live in `CertificatesWorkerModule`,
+      // worker-only) — added here as extra root-level providers so the "download" test
+      // below can render a REAL PDF directly, the same "call the service, no live BullMQ
+      // worker needed" shape `media-process.integration.test.ts` uses for `media.process`.
+      providers: [CertificateRenderRepository, CertificateStorageService, CertificateRenderService],
     })
       .overrideModule(AppConfigModule)
       .useModule(IntegrationConfigModule.register())
       .overrideProvider(getQueueToken(MEDIA_PROCESS_QUEUE))
+      .useValue({ add: async () => undefined, getJob: async () => undefined })
+      .overrideProvider(getQueueToken(CERTIFICATE_RENDER_QUEUE))
       .useValue({ add: async () => undefined, getJob: async () => undefined })
       .compile();
 
@@ -121,6 +138,7 @@ describe('Certificates HTTP (Testcontainers)', () => {
     auth = moduleRef.get(BETTER_AUTH);
     dbClient = moduleRef.get(DRIZZLE);
     certificatesService = moduleRef.get(CertificatesService);
+    certificateRenderService = moduleRef.get(CertificateRenderService);
 
     async function signUp(name: string, email: string): Promise<{ token: string; id: string }> {
       await auth.api.signUpEmail({
@@ -769,6 +787,34 @@ describe('Certificates HTTP (Testcontainers)', () => {
       expect(res.status).toBe(302);
       expect(res.headers['location']).toBeDefined();
       expect(res.headers['location']).toContain(cert.id);
+    });
+
+    /**
+     * T8 extension of the test above (this task's own instruction: "extend, don't
+     * duplicate") — now that `certificate.render` is a real worker, this proves the 302
+     * from `GET /certificates/{id}/download` resolves to a URL that ACTUALLY fetches real
+     * PDF bytes from MinIO, not just a well-formed redirect header. `CERTIFICATE_RENDER_QUEUE`
+     * is stubbed for this whole suite (no live worker process here), so the render is
+     * produced by calling `CertificateRenderService.render` directly — same "no live
+     * BullMQ worker needed" shape `certificate-render.integration.test.ts` uses.
+     */
+    it('the 302 target actually serves the rendered PDF bytes end to end', async (context) => {
+      if (!dockerAvailable) {
+        context.skip();
+      }
+      const cert = await issueManualCertificate();
+
+      await certificateRenderService.render(cert.id);
+
+      const res = await download(studentToken, cert.id);
+      expect(res.status).toBe(302);
+      const location = res.headers['location'] as string;
+      expect(location).toContain(cert.id);
+
+      const fetched = await fetch(location);
+      expect(fetched.status).toBe(200);
+      const bytes = Buffer.from(await fetched.arrayBuffer());
+      expect(bytes.subarray(0, 5).toString('latin1')).toBe('%PDF-');
     });
   });
 

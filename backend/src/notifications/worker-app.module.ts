@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 
 import { AppModule } from '../app.module';
 import { AttemptsWorkerModule } from '../attempts/attempts-worker.module';
+import { CertificatesWorkerModule } from '../certificates/certificates-worker.module';
 import { LibraryWorkerModule } from '../library/library-worker.module';
 import { MediaWorkerModule } from '../media/media-worker.module';
 import { ScoringWorkerModule } from '../scoring/scoring-worker.module';
@@ -20,6 +21,7 @@ import { NotificationsWorkerModule } from './notifications-worker.module';
     TaxonomyWorkerModule,
     AttemptsWorkerModule,
     ScoringWorkerModule,
+    CertificatesWorkerModule,
   ],
 })
 export class WorkerAppModule {}

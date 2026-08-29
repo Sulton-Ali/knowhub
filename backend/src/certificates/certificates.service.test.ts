@@ -7,6 +7,7 @@ import { CertificateStorageService } from './certificate-storage.service';
 import { CertificatesIdempotencyService } from './certificates-idempotency.service';
 import { type CertificateRow, CertificatesRepository } from './certificates.repository';
 import { CertificatesService } from './certificates.service';
+import { CertificateRenderQueueService } from './render/certificate-render-queue.service';
 
 function baseRow(overrides: Partial<CertificateRow> = {}): CertificateRow {
   return {
@@ -67,8 +68,12 @@ function makeService() {
     satisfiesRoleRequirement: vi.fn(),
   } as unknown as AuthzService;
 
-  const service = new CertificatesService(repository, idempotency, storage, authz);
-  return { service, repository, idempotency, storage, authz };
+  const renderQueue = {
+    enqueueRender: vi.fn().mockResolvedValue(undefined),
+  } as unknown as CertificateRenderQueueService;
+
+  const service = new CertificatesService(repository, idempotency, storage, authz, renderQueue);
+  return { service, repository, idempotency, storage, authz, renderQueue };
 }
 
 describe('CertificatesService.issueForAttempt', () => {
@@ -212,6 +217,86 @@ describe('CertificatesService.issueForAttempt', () => {
     );
   });
 
+  it('enqueues certificate.render right after a NEW row is committed, keyed on the inserted id', async () => {
+    const { service, repository, renderQueue } = makeService();
+    vi.mocked(repository.findSafeAttempt).mockResolvedValue({
+      id: 'attempt-1',
+      userId: 'student-1',
+      testId: 'test-1',
+      status: 'submitted',
+      passed: true,
+      scorePercent: '85.00',
+    });
+    vi.mocked(repository.findByUserTestAttempt).mockResolvedValue(undefined);
+    vi.mocked(repository.findTestForCertificate).mockResolvedValue({
+      id: 'test-1',
+      authorId: 'teacher-1',
+      grantsCertificate: true,
+      certificateTemplateId: 'template-1',
+      originalLocale: 'uz',
+    });
+    vi.mocked(repository.findDisplayName)
+      .mockResolvedValueOnce('Aziza Karimova')
+      .mockResolvedValueOnce('Prof. B. Rakhimov');
+    vi.mocked(repository.findProfileLocale).mockResolvedValue('uz');
+    vi.mocked(repository.findTestTranslationTitles).mockResolvedValue([
+      { locale: 'uz', title: 'Uz sarlavha' },
+    ]);
+    vi.mocked(repository.insertForAttempt).mockResolvedValue(baseRow({ id: 'new-cert-1' }));
+
+    await service.issueForAttempt('attempt-1');
+
+    expect(renderQueue.enqueueRender).toHaveBeenCalledWith('new-cert-1');
+  });
+
+  it('does NOT re-enqueue on the idempotent-replay branch (no new row committed)', async () => {
+    const { service, repository, renderQueue } = makeService();
+    vi.mocked(repository.findSafeAttempt).mockResolvedValue({
+      id: 'attempt-1',
+      userId: 'student-1',
+      testId: 'test-1',
+      status: 'submitted',
+      passed: true,
+      scorePercent: '85.00',
+    });
+    vi.mocked(repository.findByUserTestAttempt).mockResolvedValue(baseRow());
+
+    await service.issueForAttempt('attempt-1');
+
+    expect(renderQueue.enqueueRender).not.toHaveBeenCalled();
+  });
+
+  it('a failing enqueue is logged and swallowed — issuance still succeeds', async () => {
+    const { service, repository, renderQueue } = makeService();
+    vi.mocked(repository.findSafeAttempt).mockResolvedValue({
+      id: 'attempt-1',
+      userId: 'student-1',
+      testId: 'test-1',
+      status: 'submitted',
+      passed: true,
+      scorePercent: '85.00',
+    });
+    vi.mocked(repository.findByUserTestAttempt).mockResolvedValue(undefined);
+    vi.mocked(repository.findTestForCertificate).mockResolvedValue({
+      id: 'test-1',
+      authorId: 'teacher-1',
+      grantsCertificate: true,
+      certificateTemplateId: 'template-1',
+      originalLocale: 'uz',
+    });
+    vi.mocked(repository.findDisplayName)
+      .mockResolvedValueOnce('Aziza Karimova')
+      .mockResolvedValueOnce('Prof. B. Rakhimov');
+    vi.mocked(repository.findProfileLocale).mockResolvedValue('uz');
+    vi.mocked(repository.findTestTranslationTitles).mockResolvedValue([
+      { locale: 'uz', title: 'Uz sarlavha' },
+    ]);
+    vi.mocked(repository.insertForAttempt).mockResolvedValue(baseRow());
+    vi.mocked(renderQueue.enqueueRender).mockRejectedValue(new Error('redis down'));
+
+    await expect(service.issueForAttempt('attempt-1')).resolves.toMatchObject({ id: 'cert-1' });
+  });
+
   it('throws loudly when no template resolves at all (no system default seeded)', async () => {
     const { service, repository } = makeService();
     vi.mocked(repository.findSafeAttempt).mockResolvedValue({
@@ -304,6 +389,24 @@ describe('CertificatesService.manualIssue', () => {
         scorePercent: null,
       }),
     );
+  });
+
+  it('enqueues certificate.render right after the row is committed, keyed on the inserted id', async () => {
+    const { service, repository, renderQueue } = makeService();
+    vi.mocked(repository.userExists).mockResolvedValue(true);
+    vi.mocked(repository.templateExists).mockResolvedValue(true);
+    vi.mocked(repository.findDisplayName)
+      .mockResolvedValueOnce('Student Name')
+      .mockResolvedValueOnce('Teacher Name');
+    vi.mocked(repository.insertManual).mockResolvedValue(baseRow({ id: 'new-manual-cert' }));
+
+    await service.manualIssue('teacher-1', '11111111-1111-4111-8111-111111111111', {
+      userId: 'student-1',
+      title: 'Manual title',
+      templateId: 'template-1',
+    });
+
+    expect(renderQueue.enqueueRender).toHaveBeenCalledWith('new-manual-cert');
   });
 
   it('rejects an expiresAt in the past with VALIDATION_FAILED/MUST_BE_FUTURE, before touching Redis', async () => {
