@@ -187,6 +187,7 @@ Validation failures list every offending field at once, not just the first:
 | 409  | `ALREADY_DECIDED`                     | A moderation-style decision (`POST /moderation/{targetType}/{id}/approve`\|`reject`, `POST /moderation/applications/{id}/decide`, `POST /moderation/reports/{id}/resolve`) targeted a resource that is no longer pending — a `moderation_reviews` target not `in_review`, a `teacher_applications` row not `pending`, or a `reports` row not `open` |
 | 409  | `TEACHER_APPLICATION_ALREADY_PENDING` | `POST /me/teacher-application` while the caller already has a `pending` application — `teacher_applications.one_pending_application` is a partial unique index on `(user_id) WHERE status = 'pending'`                                                                                                                                              |
 | 409  | `BADGE_IN_USE`                        | `DELETE /admin/badges/{id}` targeted a badge with at least one `user_badges` row — `user_badges.badge_id` is `ON DELETE RESTRICT`, so the row must be deactivated (`PATCH … { isActive: false }`), not deleted                                                                                                                                      |
+| 409  | `CANNOT_REMOVE_LAST_SUPER_ADMIN`      | `DELETE /admin/users/{id}/roles?role=super_admin` would leave the platform with zero `super_admin` users — checked inside the revoke transaction, race-free against a concurrent revoke of a different super_admin (owner ruling, 2026-08-29). See § Moderation (admin panel) — Role management                                                     |
 | 410  | `ATTEMPT_DEADLINE_PASSED`             | Submitted after `deadline_at` + grace; also an answer write on an `expired`/`abandoned` attempt, or an answer write past `deadline_at` (answer writes have no grace)                                                                                                                                                                                |
 | 422  | `MAX_ATTEMPTS_REACHED`                | `attempt_no` would exceed `max_attempts`                                                                                                                                                                                                                                                                                                            |
 | 422  | `TEST_NOT_AVAILABLE`                  | Outside `available_from`/`available_to`, or unpublished                                                                                                                                                                                                                                                                                             |
@@ -1078,14 +1079,35 @@ issue time (`04-DATA-MODEL.md` § 8).
 row set, cursor-paginated newest-`auth_user.created_at`-first. `POST
 /admin/users/{id}/roles` grants a role — `user_roles` primary-keys on `(user_id, role)`,
 so granting a role the target already holds is an idempotent no-op, same posture as
-`POST /badges/{id}/award`. `DELETE /admin/users/{id}/roles?role=` revokes a role — a role
-the target does not hold is also an idempotent no-op, not a `404`. **Self-revocation of
-one's own `super_admin` role is forbidden** — `409` is the wrong shape for it (nothing
-about the target's _state_ conflicts; the actor's _identity_ does), so revoking is
-`403 CANNOT_REVOKE_OWN_SUPER_ADMIN` when `{id}` is the caller's own id and `role=
-super_admin`, checked before any write. No other self-lockout rule exists: a
-super_admin may freely revoke their own non-`super_admin` roles, or any role — including
-`super_admin` — from a different user. `04-DATA-MODEL.md` § 1's "every insert or delete
+`POST /badges/{id}/award`. **Granting `super_admin` is allowed with no extra guard** — a
+super_admin may hand the role to any other user freely; only the two revoke-side rules
+below constrain the role. `DELETE /admin/users/{id}/roles?role=` revokes a role — a role
+the target does not hold is also an idempotent no-op, not a `404`. **Revoking `teacher`
+also un-verifies the teacher profile** — owner ruling, 2026-08-29: `@Auth('teacher')`
+gates on `teacher_profiles.status`, not `user_roles`, so a currently-`verified` profile
+is set to `rejected` (`verified_at`/`verified_by` cleared) in the SAME transaction as the
+role delete, otherwise the role revoke would change nothing the teacher can still do.
+
+Two rules constrain revoking `super_admin`, checked in this order, both before any write:
+
+1. **Self-revocation of one's own `super_admin` role is forbidden.** `409` is the wrong
+   shape for it (nothing about the target's _state_ conflicts; the actor's _identity_
+   does), so this is `403 CANNOT_REVOKE_OWN_SUPER_ADMIN` when `{id}` is the caller's own
+   id and `role=super_admin`.
+2. **Revoking the platform's LAST `super_admin` is forbidden**, regardless of who the
+   caller or target is — `409 CANNOT_REMOVE_LAST_SUPER_ADMIN` (owner ruling, 2026-08-29).
+   This is checked INSIDE `UsersRolesService.revokeRole`'s transaction, race-free against
+   a concurrent revoke of a DIFFERENT super_admin: the check locks every `user_roles` row
+   with `role = 'super_admin'` `FOR UPDATE` before counting, so two concurrent revokes —
+   say A revokes B's `super_admin` while B concurrently revokes A's — serialise on that
+   lock. Whichever transaction commits first removes its target; the second then re-reads
+   the (now smaller) locked set and, if its own target is the only one left, is rejected
+   instead of bringing the count to zero. Exactly one side of a mutual concurrent revoke
+   ever wins.
+
+Every other combination — a super_admin revoking their own non-`super_admin` role, or
+revoking `super_admin` from a different user while at least one OTHER super_admin
+remains — is unaffected by either rule. `04-DATA-MODEL.md` § 1's "every insert or delete
 [to `user_roles`] writes an `audit_log` row — no exceptions" holds for both endpoints.
 `GET /admin/audit-log` reads `audit_log` read-only, newest-`id`-first (a `bigserial` is
 already a total, gap-free order — no secondary tie-break column needed).

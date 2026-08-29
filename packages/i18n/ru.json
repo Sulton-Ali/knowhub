@@ -448,6 +448,7 @@
     "ALREADY_DECIDED": "Решение по этому объекту уже принято.",
     "TEACHER_APPLICATION_ALREADY_PENDING": "У вас уже есть заявка на рассмотрении.",
     "BADGE_IN_USE": "Этот значок уже выдан и не может быть удалён.",
+    "CANNOT_REMOVE_LAST_SUPER_ADMIN": "Это последний супер-администратор — роль нельзя снять.",
     "ATTEMPT_DEADLINE_PASSED": "Время попытки истекло.",
     "MAX_ATTEMPTS_REACHED": "Лимит попыток исчерпан.",
     "TEST_NOT_AVAILABLE": "Тест сейчас недоступен.",

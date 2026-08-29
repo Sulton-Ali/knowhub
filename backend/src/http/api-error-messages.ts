@@ -27,6 +27,8 @@ export const API_ERROR_MESSAGES: Record<ErrorCodeType, string> = {
   [ErrorCode.TEACHER_APPLICATION_ALREADY_PENDING]:
     'A pending teacher application already exists for this user.',
   [ErrorCode.BADGE_IN_USE]: 'Badge has been awarded to at least one user and cannot be deleted.',
+  [ErrorCode.CANNOT_REMOVE_LAST_SUPER_ADMIN]:
+    'This is the last super_admin — revoking it would leave the platform with none.',
   [ErrorCode.ATTEMPT_DEADLINE_PASSED]: 'Attempt deadline has passed.',
   [ErrorCode.MAX_ATTEMPTS_REACHED]: 'Maximum attempts reached for this test.',
   [ErrorCode.TEST_NOT_AVAILABLE]: 'Test is not available.',

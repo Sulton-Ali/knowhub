@@ -448,6 +448,7 @@
     "ALREADY_DECIDED": "This item has already been decided.",
     "TEACHER_APPLICATION_ALREADY_PENDING": "You already have a pending teacher application.",
     "BADGE_IN_USE": "This badge has already been awarded and cannot be deleted.",
+    "CANNOT_REMOVE_LAST_SUPER_ADMIN": "This is the last super admin — the role cannot be removed.",
     "ATTEMPT_DEADLINE_PASSED": "The attempt deadline has passed.",
     "MAX_ATTEMPTS_REACHED": "Maximum attempts reached.",
     "TEST_NOT_AVAILABLE": "This test is not available right now.",
