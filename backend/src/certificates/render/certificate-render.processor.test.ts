@@ -12,16 +12,24 @@ function makeJob(data: CertificateRenderJobPayload): Job<CertificateRenderJobPay
   return { id: 'job-1', data } as Job<CertificateRenderJobPayload>;
 }
 
+/**
+ * `finishedOn` mirrors BullMQ's own real field (`Job#moveToFailed`, verified against the
+ * installed `bullmq@6.0.6` source — `certificate-render.processor.ts`'s own doc comment):
+ * set only on the non-retry branch, i.e. exactly when nothing will retry this job. Passing
+ * it here (rather than `attempts`/`attemptsMade`) is what lets these tests exercise T8
+ * third fix-pass MINOR C directly, including the `UnrecoverableError`/`backoffStrategy:
+ * -1` cases an attempts-count comparison alone would miss.
+ */
 function makeFailedJob(input: {
   data: CertificateRenderJobPayload | Record<string, unknown>;
   attemptsMade: number;
-  attempts: number;
+  finishedOn?: number;
 }): Job<CertificateRenderJobPayload> {
   return {
     id: 'job-1',
     data: input.data,
     attemptsMade: input.attemptsMade,
-    opts: { attempts: input.attempts },
+    finishedOn: input.finishedOn,
   } as unknown as Job<CertificateRenderJobPayload>;
 }
 
@@ -63,12 +71,11 @@ describe('CertificateRenderProcessor.process', () => {
 // FINAL failure only, never on a mid-retry one (BullMQ's own `attempts: 5` already retries
 // a transient failure without any help from this counter).
 describe('CertificateRenderProcessor.onFailed', () => {
-  it('does nothing when the job still has retries left', async () => {
+  it('does nothing when the job still has retries left (finishedOn unset)', async () => {
     const { processor, recordRenderFailure } = makeProcessor();
     const job = makeFailedJob({
       data: { certificateId: CERT_ID },
       attemptsMade: 2,
-      attempts: 5,
     });
 
     await processor.onFailed(job, new Error('transient boom'));
@@ -76,18 +83,36 @@ describe('CertificateRenderProcessor.onFailed', () => {
     expect(recordRenderFailure).not.toHaveBeenCalled();
   });
 
-  it('records the failure once attemptsMade reaches the configured attempts (final failure)', async () => {
+  it('records the failure once job.finishedOn is set (final attempt)', async () => {
     const { processor, recordRenderFailure } = makeProcessor();
     const job = makeFailedJob({
       data: { certificateId: CERT_ID },
       attemptsMade: 5,
-      attempts: 5,
+      finishedOn: Date.now(),
     });
 
     await processor.onFailed(job, new Error('permanent boom'));
 
     expect(recordRenderFailure).toHaveBeenCalledWith(CERT_ID, 'permanent boom');
     expect(recordRenderFailure).toHaveBeenCalledTimes(1);
+  });
+
+  // T8 third fix-pass MINOR C — the case an `attemptsMade >= opts.attempts` comparison
+  // alone would have missed: a `backoffStrategy` returning `-1` (or a thrown
+  // `UnrecoverableError`) makes BullMQ give up well before `attemptsMade` reaches the
+  // configured `attempts`, yet the job IS final — `job.finishedOn` catches this,
+  // error-type-independently, because BullMQ sets it on the exact same non-retry branch.
+  it('records the failure when finishedOn is set even though attemptsMade is far below the configured attempts', async () => {
+    const { processor, recordRenderFailure } = makeProcessor();
+    const job = makeFailedJob({
+      data: { certificateId: CERT_ID },
+      attemptsMade: 1, // configured attempts could be 5 — irrelevant to this check now
+      finishedOn: Date.now(),
+    });
+
+    await processor.onFailed(job, new Error('unrecoverable boom'));
+
+    expect(recordRenderFailure).toHaveBeenCalledWith(CERT_ID, 'unrecoverable boom');
   });
 
   it('does nothing when the job is undefined (BullMQ could not fetch job info)', async () => {
@@ -98,25 +123,12 @@ describe('CertificateRenderProcessor.onFailed', () => {
     expect(recordRenderFailure).not.toHaveBeenCalled();
   });
 
-  it('defaults attempts to 1 when the job carries no explicit attempts option', async () => {
-    const { processor, recordRenderFailure } = makeProcessor();
-    const job = makeFailedJob({
-      data: { certificateId: CERT_ID },
-      attemptsMade: 1,
-      attempts: undefined as unknown as number,
-    });
-
-    await processor.onFailed(job, new Error('boom'));
-
-    expect(recordRenderFailure).toHaveBeenCalledWith(CERT_ID, 'boom');
-  });
-
   it('does not throw and logs instead when the job payload is malformed', async () => {
     const { processor, recordRenderFailure } = makeProcessor();
     const job = makeFailedJob({
       data: { certificateId: 'not-a-uuid' },
       attemptsMade: 5,
-      attempts: 5,
+      finishedOn: Date.now(),
     });
 
     await expect(processor.onFailed(job, new Error('boom'))).resolves.toBeUndefined();
@@ -134,7 +146,7 @@ describe('CertificateRenderProcessor.onFailed', () => {
     const job = makeFailedJob({
       data: { certificateId: CERT_ID },
       attemptsMade: 5,
-      attempts: 5,
+      finishedOn: Date.now(),
     });
     const errors: string[] = [];
     // Reaching into the private logger via bracket access to assert the loud log — the

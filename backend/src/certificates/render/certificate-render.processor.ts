@@ -33,20 +33,22 @@ export class CertificateRenderProcessor extends WorkerHost {
    * `'failed'` fires on EVERY failed attempt, not only the last one — BullMQ's own
    * `Worker.handleFailed` emits it right after `job.moveToFailed`, whether or not the job
    * will be retried (verified against the installed `bullmq@6.0.6` source, not assumed).
-   * `moveToFailed` always increments `job.attemptsMade` by 1 before returning, and only
-   * schedules a retry when the INCREMENTED value is still below `job.opts.attempts` — so
-   * `job.attemptsMade >= job.opts.attempts` here means this WAS the final attempt; nothing
-   * will retry it (T8 fix-pass MAJOR 2: "count job-level final failures, not per-attempt").
-   * A mid-retry failure (attempts remain) is intentionally NOT recorded — BullMQ's own
-   * backoff already handles a transient failure without this counter moving at all.
+   * `job.finishedOn` — not `job.attemptsMade >= job.opts.attempts` — is the signal this WAS
+   * the final attempt and nothing will retry it (T8 third fix-pass MINOR C): inside
+   * `moveToFailed`, `Job#shouldRetryJob` decides whether to retry, and `finishedOn` is set
+   * ONLY on the non-retry branch — the SAME branch BullMQ itself uses to decide "give up",
+   * which also covers a thrown `UnrecoverableError` and a `backoffStrategy` returning `-1`
+   * (an attempts-count comparison alone misses both of those; `finishedOn` does not, since
+   * it is error-type-independent). A mid-retry failure (`finishedOn` still unset) is
+   * intentionally NOT recorded here — BullMQ's own backoff already handles a transient
+   * failure without this counter moving at all.
    */
   @OnWorkerEvent('failed')
   async onFailed(job: Job<CertificateRenderJobPayload> | undefined, error: Error): Promise<void> {
     if (job === undefined) {
       return;
     }
-    const attemptsAllowed = job.opts.attempts ?? 1;
-    if (job.attemptsMade < attemptsAllowed) {
+    if (!job.finishedOn) {
       return;
     }
 

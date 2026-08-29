@@ -1520,14 +1520,43 @@ again once `pdf_media_id` is set.
 FINAL job failures only — BullMQ's own `attempts: 5` retries a transient failure inside
 ONE job without incrementing the count each time; the count goes up once, when that job's
 retries are exhausted (`certificate-render.processor.ts`'s `@OnWorkerEvent('failed')`
-checks `job.attemptsMade >= job.opts.attempts` to detect this), and once per failed direct
-sweep attempt (which has no BullMQ retry of its own — each 15-minute tick already is one
-attempt). Once `render_failure_count` reaches `CERTIFICATE_RENDER_MAX_FAILURES` (5), the
-render pass's candidate query excludes the row — it can never render (a permanently broken
+checks `job.finishedOn` to detect this — T8 third fix-pass MINOR C: BullMQ sets
+`finishedOn` only on the branch where it has decided NOT to retry, which is both
+error-type-independent and the exact signal BullMQ itself uses, unlike an
+`attemptsMade >= opts.attempts` comparison, which misses a thrown `UnrecoverableError` or a
+`backoffStrategy` returning `-1`), and once per failed direct sweep attempt (which has no
+BullMQ retry of its own — each 15-minute tick already is one attempt). Once
+`render_failure_count` reaches `CERTIFICATE_RENDER_MAX_FAILURES` (5), the render pass's
+candidate query excludes the row — it can never render (a permanently broken
 template/background/layout), so re-selecting it every 15 minutes forever would only starve
 the oldest-first `LIMIT 50` batch for every OTHER certificate behind it. The sweep logs a
 loud one-liner naming how many stale candidates were skipped this way, since a poisoned row
 is never surfaced by `findStaleUnrenderedIds` again on its own.
+
+**Poison attempts — the reconciliation half** (T8 third fix-pass MAJOR B). Reconciliation
+has the same starvation risk as the render half, but no `certificates` row of its own yet
+to hang a counter off — it exists to FIND the attempt that still needs one. A separate
+table carries it instead:
+
+```sql
+CREATE TABLE certificate_issuance_failures (
+  attempt_id    uuid PRIMARY KEY REFERENCES test_attempts(id) ON DELETE CASCADE,
+  failure_count int NOT NULL DEFAULT 0,
+  last_error    text,
+  updated_at    timestamptz NOT NULL DEFAULT now()
+);
+```
+
+Purely operational and rebuildable, never a source of truth — a row disappears once its
+attempt's certificate is finally issued (deleted on success by
+`CertificateRenderSweepService`) or the attempt itself is gone (`ON DELETE CASCADE`).
+`findAttemptsMissingCertificates` excludes an attempt once `failure_count` reaches
+`CERTIFICATE_RENDER_MAX_FAILURES` — the SAME constant the render half uses (both mean
+"give up after five", not because one derives from the other). Every write to this table
+is guarded (T8 third fix-pass MAJOR A's lesson: a failure to record a failure must not
+itself throw), and the reconciliation pass and both poison-count logs are each guarded
+individually in `sweepOnce`, so a throw in any one of them still lets the render pass run
+that tick.
 
 ## 9 — Learning paths, engagement, moderation
 
