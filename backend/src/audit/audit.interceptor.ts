@@ -37,6 +37,11 @@ export class AuditInterceptor implements NestInterceptor {
               action: metadata.action,
               targetType: metadata.targetType,
               targetId: targetId ?? null,
+              // Set by the handler itself before it mutates, when `after` (the response
+              // body) alone does not describe the change — e.g. a role SET before a
+              // grant/revoke (`express.d.ts`). `undefined` for every other `@Audited`
+              // handler today, same as omitting `before` altogether.
+              before: req.auditBefore ?? null,
               after:
                 result && typeof result === 'object' ? (result as Record<string, unknown>) : null,
             });
