@@ -12,6 +12,7 @@ import { ContentModule } from './content/content.module';
 import { LibraryModule } from './library/library.module';
 import { MediaModule } from './media/media.module';
 import { NotificationsModule } from './notifications/notifications.module';
+import { NotificationsInboxModule } from './notifications/notifications-inbox.module';
 import { TaxonomyModule } from './taxonomy/taxonomy.module';
 import { SearchModule } from './search/search.module';
 import { AssessmentModule } from './assessment/assessment.module';
@@ -31,6 +32,7 @@ import { BadgesModule } from './badges/badges.module';
     UsersModule,
     RateLimitModule,
     NotificationsModule,
+    NotificationsInboxModule,
     MediaModule,
     ContentModule,
     TaxonomyModule,
