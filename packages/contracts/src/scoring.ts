@@ -138,20 +138,20 @@ export type LeaderboardPeriod = z.infer<typeof leaderboardPeriodSchema>;
  * uses for `type: 'video'` requiring `videoUrl`.
  */
 export const leaderboardQuerySchema = z.discriminatedUnion('scope', [
-  z.object({
+  z.strictObject({
     scope: z.literal('global'),
     period: leaderboardPeriodSchema,
     limit: z.coerce.number().int().optional(),
     cursor: z.string().optional(),
   }),
-  z.object({
+  z.strictObject({
     scope: z.literal('category'),
     scopeId: z.uuid(),
     period: leaderboardPeriodSchema,
     limit: z.coerce.number().int().optional(),
     cursor: z.string().optional(),
   }),
-  z.object({
+  z.strictObject({
     scope: z.literal('teacher'),
     scopeId: z.uuid(),
     period: leaderboardPeriodSchema,

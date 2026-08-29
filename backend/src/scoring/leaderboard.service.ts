@@ -42,7 +42,12 @@ function decodeListCursor(
   }
   const rankRaw = payload['rank'];
   const userIdRaw = payload['userId'];
-  if (typeof rankRaw !== 'number' || !Number.isInteger(rankRaw) || typeof userIdRaw !== 'string') {
+  if (
+    typeof rankRaw !== 'number' ||
+    !Number.isInteger(rankRaw) ||
+    rankRaw < 1 ||
+    typeof userIdRaw !== 'string'
+  ) {
     throwScoringDomainError(ErrorCode.VALIDATION_FAILED, {
       fields: [{ path: 'cursor', code: 'INVALID_CURSOR' }],
     });

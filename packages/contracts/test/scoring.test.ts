@@ -170,6 +170,15 @@ describe('leaderboardQuerySchema', () => {
     const parsed = leaderboardQuerySchema.safeParse({ scope: 'friends', period: 'weekly' });
     expect(parsed.success).toBe(false);
   });
+
+  it('rejects a stray scopeId on scope: global — strictObject, not stripped', () => {
+    const parsed = leaderboardQuerySchema.safeParse({
+      scope: 'global',
+      period: 'all_time',
+      scopeId: badgeId,
+    });
+    expect(parsed.success).toBe(false);
+  });
 });
 
 describe('leaderboardEntrySchema and leaderboardResponseSchema', () => {

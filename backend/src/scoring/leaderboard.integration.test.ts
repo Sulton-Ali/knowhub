@@ -142,6 +142,21 @@ describe('GET /leaderboard (Testcontainers)', () => {
     expect(apiErrorEnvelopeSchema.parse(res.body).error.code).toBe(ErrorCode.VALIDATION_FAILED);
   });
 
+  it('400 VALIDATION_FAILED when scope=global carries a stray scopeId', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+    const res = await getLeaderboard({
+      scope: 'global',
+      period: 'all_time',
+      scopeId: randomUUID(),
+    });
+
+    expect(res.status).toBe(400);
+    expect(apiErrorEnvelopeSchema.parse(res.body).error.code).toBe(ErrorCode.VALIDATION_FAILED);
+  });
+
   it('is public — no Authorization header required', async (context) => {
     if (!dockerAvailable) {
       context.skip();

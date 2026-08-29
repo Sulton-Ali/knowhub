@@ -116,6 +116,20 @@ describe('LeaderboardService.listEntries', () => {
     ).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
   });
 
+  it.each([
+    ['negative', -5],
+    ['zero', 0],
+    ['non-integer', 1.5],
+  ])('rejects a cursor with an out-of-range rank (%s)', async (_label, rank) => {
+    const repository = makeRepository();
+    const service = new LeaderboardService(repository);
+    const badCursor = encodeCursor({ rank, userId: 'user-3' });
+
+    await expect(
+      service.listEntries({ scope: 'global', period: 'all_time', cursor: badCursor }),
+    ).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
+  });
+
   it('decodes a well-formed (rank, userId) cursor and forwards it as the after filter', async () => {
     const listEntries = vi.fn(async () => []);
     const repository = makeRepository({ listEntries });
