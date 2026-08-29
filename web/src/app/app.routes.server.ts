@@ -28,8 +28,19 @@ export const serverRoutes: ServerRoute[] = [
     path: 'verify/**',
     renderMode: RenderMode.Server,
   },
+  // Public leaderboard reads — server rendered like search/content, no dynamic segment.
+  {
+    path: 'leaderboard',
+    renderMode: RenderMode.Server,
+  },
   {
     path: 'author/**',
+    renderMode: RenderMode.Client,
+  },
+  // The caller's own `/me/*` state — same "never prerender or SSR one user's data" reasoning
+  // as `attempts/**` below, minus the countdown-specific clock-sync detail.
+  {
+    path: 'profile',
     renderMode: RenderMode.Client,
   },
   // Live, authenticated, per-student state: an attempt paper and its countdown must never

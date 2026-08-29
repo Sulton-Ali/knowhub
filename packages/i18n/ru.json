@@ -13,7 +13,9 @@
     "content": "Контент",
     "search": "Поиск",
     "categories": "Категории",
-    "library": "Библиотека"
+    "library": "Библиотека",
+    "leaderboard": "Рейтинг",
+    "profile": "Профиль"
   },
   "search": {
     "title": "Поиск",
@@ -369,6 +371,58 @@
     "VALIDATION_FAILED": "Данные запроса неверны.",
     "RATE_LIMITED": "Слишком много запросов. Подождите.",
     "INTERNAL_ERROR": "Что-то пошло не так. Попробуйте снова."
+  },
+  "profile": {
+    "title": "Мой профиль",
+    "stats": {
+      "pointsLabel": "Баллы",
+      "rankLabel": "Место",
+      "rankPlaceholder": "Пока без места",
+      "testsAttemptedLabel": "Пройдено попыток",
+      "testsPassedLabel": "Тестов сдано",
+      "certificatesLabel": "Сертификаты"
+    },
+    "points": {
+      "heading": "История баллов",
+      "empty": "Пока нет баллов.",
+      "source": {
+        "test_attempt": "Попытка теста",
+        "badge": "Значок",
+        "path_completion": "Завершён учебный путь",
+        "manual_grant": "Начислено вручную",
+        "penalty": "Штраф"
+      }
+    },
+    "badges": {
+      "heading": "Значки",
+      "empty": "Пока нет значков.",
+      "pointsRewardValue": "+{{points}} баллов"
+    },
+    "certificates": {
+      "heading": "Сертификаты",
+      "empty": "Пока нет сертификатов.",
+      "issuedLabel": "Выдан",
+      "revokedBadge": "Аннулирован",
+      "downloadButton": "Скачать",
+      "downloading": "Скачивание…"
+    }
+  },
+  "leaderboard": {
+    "heading": {
+      "global": "Общий рейтинг",
+      "category": "Рейтинг по категории",
+      "teacher": "Рейтинг преподавателя"
+    },
+    "periodLabel": "Период",
+    "period": {
+      "all_time": "За всё время",
+      "monthly": "За месяц",
+      "weekly": "За неделю"
+    },
+    "rankHeader": "Место",
+    "nameHeader": "Имя",
+    "pointsHeader": "Баллы",
+    "empty": "Пока никто не набрал баллов."
   },
   "errors": {
     "VALIDATION_FAILED": "Данные запроса неверны.",

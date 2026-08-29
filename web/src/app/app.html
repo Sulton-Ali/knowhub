@@ -38,6 +38,13 @@
           >
             {{ 'nav.library' | transloco }}
           </a>
+          <a
+            routerLink="/leaderboard"
+            [queryParams]="null | langQueryParams"
+            class="hover:text-slate-900"
+          >
+            {{ 'nav.leaderboard' | transloco }}
+          </a>
         </nav>
       </div>
       <div class="flex flex-wrap items-center gap-4">
