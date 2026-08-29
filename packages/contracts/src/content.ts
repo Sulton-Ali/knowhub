@@ -172,6 +172,44 @@ export const contentAuthoringDetailResponseSchema = z.object({
 
 export type ContentAuthoringDetailResponse = z.infer<typeof contentAuthoringDetailResponseSchema>;
 
+/**
+ * `GET /moderation/content/{id}/diff` — `{ live, pending }` (docs/05-API.md §
+ * Moderation (admin panel), owner ruling 2026-08-30). Composed from
+ * `contentAuthoringDetailResponseSchema` rather than redeclared: same item fields, minus
+ * `latestReview` (irrelevant to a field-level diff, and `pending` has none of its own —
+ * it is an undecided snapshot), plus `bodyHtml` per translation. `bodyHtml` is the value
+ * already rendered and stored — for `live` at `content_translations.body_html`, for
+ * `pending` at the `content_revisions.snapshot` written when the edit was staged — never
+ * re-rendered on this read (ADR-005). Placed here, not in `moderation.ts`, to avoid a
+ * circular import: `content.ts` already imports `moderationDecisionSchema` from
+ * `./moderation.js`, so `moderation.ts` importing back from `./content.js` would create a
+ * cycle that throws at module-evaluation time given `index.ts`'s content-before-moderation
+ * export order.
+ */
+export const contentDiffTranslationSchema = contentAuthoringTranslationSchema.extend({
+  bodyHtml: z.string().nullable(),
+});
+export type ContentDiffTranslation = z.infer<typeof contentDiffTranslationSchema>;
+
+/**
+ * One side of the diff — `live` and `pending` are both this exact shape so the admin UI
+ * can compare them field-for-field with no server-side diff computation.
+ */
+export const contentDiffPayloadSchema = contentAuthoringDetailResponseSchema
+  .omit({ latestReview: true, translations: true })
+  .extend({ translations: z.array(contentDiffTranslationSchema) });
+export type ContentDiffPayload = z.infer<typeof contentDiffPayloadSchema>;
+
+/**
+ * `pending` reflects the `content_revisions` snapshot AS STAGED at the time of this read
+ * — a later edit before the moderator decides changes what a subsequent call returns.
+ */
+export const contentDiffResponseSchema = z.object({
+  live: contentDiffPayloadSchema,
+  pending: contentDiffPayloadSchema,
+});
+export type ContentDiffResponse = z.infer<typeof contentDiffResponseSchema>;
+
 /** Public CDN URL for one responsive variant — no object keys or signed URLs. */
 export const contentPublicCoverVariantSchema = z.object({
   label: mediaVariantLabelSchema,

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   contentDetailResponseSchema,
   contentAuthoringDetailResponseSchema,
+  contentDiffResponseSchema,
   contentListItemSchema,
   contentListQuerySchema,
   contentListResponseSchema,
@@ -396,5 +397,76 @@ describe('contentAuthoringDetailResponseSchema', () => {
       },
     });
     expect(parsed.success).toBe(true);
+  });
+});
+
+describe('contentDiffResponseSchema', () => {
+  const diffItem = {
+    id: '01927e1a-0000-7000-8000-000000000001',
+    type: 'post',
+    status: 'published',
+    categoryId: '01927e1a-0000-7000-8000-000000000002',
+    authorId: '01927e1a-0000-7000-8000-000000000003',
+    coverMediaId: null,
+    videoProvider: null,
+    videoUrl: null,
+    videoId: null,
+    videoDurationSeconds: null,
+    accessLevel: 'public',
+    originalLocale: 'uz',
+    readingTimeMinutes: 1,
+    viewCount: 0,
+    publishedAt: '2026-08-04T10:00:00Z',
+    createdAt: '2026-08-04T10:00:00Z',
+    updatedAt: '2026-08-04T10:00:00Z',
+    translations: [
+      {
+        locale: 'uz',
+        title: 'Live title',
+        slug: 'live-title',
+        summary: null,
+        bodyJson: { type: 'doc', content: [] },
+        bodyHtml: '<p>Live</p>',
+      },
+    ],
+  };
+
+  it('parses live and pending as the same shape, including bodyHtml per translation', () => {
+    const parsed = contentDiffResponseSchema.safeParse({
+      live: diffItem,
+      pending: {
+        ...diffItem,
+        translations: [
+          {
+            ...diffItem.translations[0],
+            title: 'Pending title',
+            bodyHtml: '<p>Pending</p>',
+          },
+        ],
+      },
+    });
+    expect(parsed.success).toBe(true);
+    expect(parsed.data?.pending.translations[0]?.bodyHtml).toBe('<p>Pending</p>');
+  });
+
+  it('rejects a payload missing bodyHtml on a translation — not the plain authoring shape', () => {
+    const withoutBodyHtml = {
+      ...diffItem.translations[0],
+    } as Record<string, unknown>;
+    delete withoutBodyHtml.bodyHtml;
+    const parsed = contentDiffResponseSchema.safeParse({
+      live: { ...diffItem, translations: [withoutBodyHtml] },
+      pending: diffItem,
+    });
+    expect(parsed.success).toBe(false);
+  });
+
+  it('strips latestReview if present — not part of the diff shape', () => {
+    const parsed = contentDiffResponseSchema.safeParse({
+      live: { ...diffItem, latestReview: { decision: 'rejected', reason: 'x', createdAt: '2026-08-04T10:05:00Z' } },
+      pending: diffItem,
+    });
+    expect(parsed.success).toBe(true);
+    expect(parsed.data?.live).not.toHaveProperty('latestReview');
   });
 });
