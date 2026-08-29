@@ -26,6 +26,7 @@ import {
   type StartedInfraTestContainers,
 } from '../testing/infra-containers';
 import { IntegrationConfigModule } from '../testing/integration-config.module';
+import { BadgesRepository } from './badges.repository';
 
 /**
  * `POST`/`PATCH`/`DELETE /admin/badges` (docs/05-API.md § Moderation (admin panel)) over
@@ -42,6 +43,7 @@ describe('POST/PATCH/DELETE /admin/badges (Testcontainers)', () => {
   let app: INestApplication;
   let auth: KnowHubAuth;
   let db: DbClient;
+  let repository: BadgesRepository;
   let moderatorToken: string;
   let teacherToken: string;
   let teacherId: string;
@@ -77,6 +79,7 @@ describe('POST/PATCH/DELETE /admin/badges (Testcontainers)', () => {
     await app.init();
 
     auth = moduleRef.get(BETTER_AUTH);
+    repository = moduleRef.get(BadgesRepository);
     db = createDbClient(process.env['DATABASE_URL']!);
 
     async function signUp(email: string, name: string): Promise<[string, string]> {
@@ -353,6 +356,42 @@ describe('POST/PATCH/DELETE /admin/badges (Testcontainers)', () => {
     const rows = await db.db.select().from(badges).where(eq(badges.id, id2));
     expect(rows).toHaveLength(1); // never deleted
   });
+
+  it(
+    'BadgesRepository.deleteBadge maps the raw ON DELETE RESTRICT violation to BADGE_IN_USE ' +
+      '— the check-then-act race window `BadgesService.deleteBadge` cannot close on its own',
+    async (context) => {
+      if (!dockerAvailable) {
+        context.skip();
+        return;
+      }
+
+      // The test above proves the service's PROACTIVE `countUserBadgesForBadge` check. This
+      // one proves the repository's own backstop: call `deleteBadge` directly, bypassing
+      // that check entirely, on a badge that already has a `user_badges` holder — exactly
+      // what an award landing in the check-then-act gap looks like from the DELETE
+      // statement's point of view. Before the fix this raised an uncaught pg 23503 (a bare
+      // `Error`, no `.code`), which `ApiExceptionFilter` has nothing to map and surfaces as
+      // an undocumented 500 INTERNAL_ERROR instead of the contracted 409 BADGE_IN_USE.
+      const created = await createBadge(moderatorToken, {
+        slug: uniqueSlug('race'),
+        kind: 'manual',
+        translations: { en: { name: 'Race', description: 'd' } },
+      });
+      expect(created.status).toBe(201);
+      const id = created.body.id as string;
+
+      const award = await awardBadge(id, teacherToken, studentAId);
+      expect(award.status).toBe(200);
+
+      await expect(repository.deleteBadge(id)).rejects.toMatchObject({
+        code: ErrorCode.BADGE_IN_USE,
+      });
+
+      const rows = await db.db.select().from(badges).where(eq(badges.id, id));
+      expect(rows).toHaveLength(1); // never deleted
+    },
+  );
 
   it('the DB CHECK constraint rejects a negative points_reward even bypassing the service (Phase 6 review carry-forward)', async (context) => {
     if (!dockerAvailable) {
