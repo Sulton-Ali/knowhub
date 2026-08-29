@@ -1378,12 +1378,35 @@ SKIPPED by the evaluator, logged, and never crashes it. Four MVP shapes:
 row for the user — a retake of an already-passed test does not advance the count.
 "Perfect score" is any attempt with `score_percent = 100`. All four read `point_events`
 and `test_attempts` directly, never the `user_stats` cache, which may lag behind them.
+`tests_passed_in_category` counts only the DIRECT category named by `rule.categoryId` —
+it does not walk into descendant categories.
+
+Badge awards are never revoked once written — `user_badges` has no delete/soft-delete
+path from a later penalty. If a `point_events` penalty later drops a user below the
+threshold that originally earned them a badge, they keep the badge; the rule is evaluated
+once, at award time, not continuously. A badge's own `points_reward` is a `point_events`
+row like any other (`source_type = 'badge'`), so it counts toward `total_points` itself —
+including toward ANOTHER badge's `total_points` threshold (see the fixpoint rule below).
 
 Manual award (`POST /badges/{id}/award`, `05-API.md`) is allowed only for `kind =
 'manual'` badges — awarding a `kind = 'automatic'` badge by hand is `400
 BADGE_NOT_MANUAL`, not a silent bypass of the rule that gates it. Automatic evaluation
 runs once grading has finished writing an attempt's result (`point_events`/`test_attempts`
 committed), never inline with an attempt still `in_progress`.
+
+**Evaluation is a fixpoint, not a single pass** (owner ruling, 2026-08-29). Rule types
+chain: awarding one badge's `points_reward` can push a DIFFERENT badge's `total_points`
+threshold over the line in the SAME `evaluateBadgesForUser` call (e.g. a student at 85
+points passes their 5th distinct test — `five-passed` awards +25, taking them to 110,
+which should also award `hundred-points` in that same call). `BadgesRepository
+.listActiveAutomaticBadges` returns candidates in a deterministic `ORDER BY slug`, so the
+outcome does not depend on candidate order. The evaluator runs passes over the
+not-yet-awarded candidates; each pass re-computes every metric from scratch (never reuses
+a previous pass's memoised read, since a prior pass's award may have changed the source
+tables under it), and a pass that awards at least one badge triggers another pass over
+the badges still unresolved. A pass that awards nothing stops the loop. This bounds the
+loop to at most the candidate count's worth of passes, since every continuing pass
+strictly shrinks the remaining candidate set.
 
 ```sql
 CREATE TABLE certificate_templates (
