@@ -1,0 +1,2 @@
+CREATE INDEX "leaderboard_entries_read" ON "leaderboard_entries" USING btree ("scope","scope_id","period","rank","user_id");--> statement-breakpoint
+CREATE INDEX "leaderboard_entries_global_read" ON "leaderboard_entries" USING btree ("period","rank","user_id") WHERE "leaderboard_entries"."scope" = 'global' AND "leaderboard_entries"."scope_id" IS NULL;
