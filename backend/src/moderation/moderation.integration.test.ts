@@ -3,16 +3,17 @@ import path from 'node:path';
 
 import { getQueueToken } from '@nestjs/bullmq';
 import { type INestApplication } from '@nestjs/common';
-import { Test } from '@nestjs/testing';
+import { Test, type TestingModule } from '@nestjs/testing';
 import { and, eq } from 'drizzle-orm';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import request from 'supertest';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import {
   ErrorCode,
   apiErrorEnvelopeSchema,
   moderationQueueResponseSchema,
+  moderationReviewSchema,
 } from '@knowhub/contracts';
 
 import { AppModule } from '../app.module';
@@ -24,6 +25,7 @@ import { ContentRepository } from '../content/content.repository';
 import { closeDbClient, createDbClient } from '../db/client';
 import { seedDatabase } from '../db/seed';
 import { audit_log } from '../db/schema/identity.schema';
+import { content_items } from '../db/schema/content.schema';
 import { library_items } from '../db/schema/library.schema';
 import { moderation_reviews } from '../db/schema/moderation.schema';
 import { notifications } from '../db/schema/notifications.schema';
@@ -34,6 +36,7 @@ import { routesOutsideV1Prefix } from '../http-routes-outside-v1';
 import { ApiExceptionFilter } from '../http/api-exception.filter';
 import { LibraryRepository } from '../library/library.repository';
 import { MEDIA_PROCESS_QUEUE } from '../media/media-process.constants';
+import { ModerationRepository } from './moderation.repository';
 import { ModerationService } from './moderation.service';
 import {
   isContainerRuntimeAvailable,
@@ -58,6 +61,7 @@ describe('Moderation queue + decisions HTTP (Testcontainers)', () => {
   let moderationService: ModerationService;
   let contentRepository: ContentRepository;
   let libraryRepository: LibraryRepository;
+  let moderationRepository: ModerationRepository;
   let categoryId: string;
 
   beforeAll(async () => {
@@ -79,7 +83,7 @@ describe('Moderation queue + decisions HTTP (Testcontainers)', () => {
     categoryId = category.id;
     await closeDbClient(client);
 
-    const moduleRef = await Test.createTestingModule({
+    const moduleRef: TestingModule = await Test.createTestingModule({
       imports: [AppModule],
     })
       .overrideModule(AppConfigModule)
@@ -98,6 +102,7 @@ describe('Moderation queue + decisions HTTP (Testcontainers)', () => {
 
     auth = moduleRef.get(BETTER_AUTH);
     moderationService = moduleRef.get(ModerationService);
+    moderationRepository = moduleRef.get(ModerationRepository);
     contentRepository = moduleRef.get(ContentRepository);
     libraryRepository = moduleRef.get(LibraryRepository);
 
@@ -581,11 +586,13 @@ describe('Moderation queue + decisions HTTP (Testcontainers)', () => {
 
   /**
    * The two `decide()`-level tests above prove the end-to-end contract, but `decide()`'s
-   * own `loadTargetMeta` pre-check plus `ContentService#publish`'s own re-check can, in a
-   * fast single-process Testcontainers run, resolve the whole race before either target-
-   * table `UPDATE` fires — a real but incidental defense-in-depth effect, not the gate
-   * itself, so it is not something this suite can rely on to catch a regression in the
-   * gate. These two tests instead race the target-table `UPDATE`s directly — no
+   * own `loadTargetMeta` pre-check can, in a fast single-process Testcontainers run,
+   * resolve the whole race before either target-table `UPDATE` fires — a real but
+   * incidental defense-in-depth effect, not the gate itself, so it is not something this
+   * suite can rely on to catch a regression in the gate. (`ContentService#publish` no
+   * longer has a re-check of its own to add to that defense-in-depth — MAJOR-2 fix,
+   * 2026-08-29 — one gate, one landing zone: `ALREADY_DECIDED` from the atomic predicate
+   * only.) These two tests instead race the target-table `UPDATE`s directly — no
    * intervening pre-check read to absorb the timing gap — so the atomic `WHERE status =
    * 'in_review'` predicate is the ONLY thing that can produce the "exactly one wins"
    * outcome. Mutation-prove: drop that predicate from `ContentRepository.publishItem`/
@@ -679,5 +686,191 @@ describe('Moderation queue + decisions HTTP (Testcontainers)', () => {
 
     expect(seen.has(contentId)).toBe(true);
     expect(seen.has(libraryId)).toBe(true);
+  });
+
+  /**
+   * Owner ruling, 2026-08-29 — "decide() owns ONE transaction". Forces `insertReview` to
+   * throw mid-transaction and proves the whole thing rolled back: the target-table
+   * `UPDATE` (`content_items.status`) and its same-tx `search_outbox` write both come
+   * back out with it — not just the `moderation_reviews` insert. Mutation-proof: remove
+   * the shared transaction `decide()` opens (revert to the pre-fix design where
+   * `applyApprove` and `insertReview` each ran their own separate transaction) and this
+   * test fails — `content_items.status` would show `published` and a `search_outbox` row
+   * would exist despite `insertReview` having thrown.
+   */
+  it('crash-simulation: insertReview throwing rolls back the whole decide() transaction', async (context) => {
+    if (!dockerAvailable) {
+      return context.skip();
+    }
+
+    const contentId = await createSubmittedContent('Crash simulation content post');
+
+    const insertReviewSpy = vi
+      .spyOn(moderationRepository, 'insertReview')
+      .mockRejectedValueOnce(new Error('simulated crash inside decide()'));
+
+    await expect(moderationService.approve(moderatorId, 'content', contentId)).rejects.toThrow(
+      'simulated crash inside decide()',
+    );
+
+    insertReviewSpy.mockRestore();
+
+    const client = createDbClient(process.env['DATABASE_URL']!);
+
+    const [contentRow] = await client.db
+      .select({ status: content_items.status, publishedAt: content_items.publishedAt })
+      .from(content_items)
+      .where(eq(content_items.id, contentId));
+    expect(contentRow?.status).toBe('in_review');
+    expect(contentRow?.publishedAt).toBeNull();
+
+    const reviewRows = await client.db
+      .select()
+      .from(moderation_reviews)
+      .where(
+        and(
+          eq(moderation_reviews.targetType, 'content'),
+          eq(moderation_reviews.targetId, contentId),
+        ),
+      );
+    expect(reviewRows).toHaveLength(0);
+
+    const outboxRows = await client.db
+      .select()
+      .from(search_outbox)
+      .where(and(eq(search_outbox.entity, 'content'), eq(search_outbox.entityId, contentId)));
+    expect(outboxRows).toHaveLength(0);
+
+    await closeDbClient(client);
+  });
+
+  /**
+   * Owner ruling, 2026-08-29 — "direct publish routes DELEGATE": `POST
+   * /content/{id}/publish` now routes through the same decide flow as `POST
+   * /moderation/content/{id}/approve` — asserts the three side effects that flow writes
+   * (review row, notification, audit row), not just the status transition, which the
+   * assessment/tests.controller equivalent's own test (`assessment.integration.test.ts`)
+   * covers for `POST /tests/{id}/publish`.
+   */
+  it('POST /content/{id}/publish is an alias of the moderation decide flow — writes review + notification + audit', async (context) => {
+    if (!dockerAvailable) {
+      return context.skip();
+    }
+
+    const contentId = await createSubmittedContent('Direct publish route post');
+
+    const publishRes = await request(app.getHttpServer())
+      .post(`/v1/content/${contentId}/publish`)
+      .set('Authorization', `Bearer ${moderatorToken}`);
+    expect(publishRes.status).toBe(200);
+    const review = moderationReviewSchema.parse(publishRes.body);
+    expect(review.decision).toBe('approved');
+    expect(review.targetType).toBe('content');
+    expect(review.targetId).toBe(contentId);
+
+    const contentDetail = await request(app.getHttpServer())
+      .get(`/v1/content/mine/${contentId}`)
+      .set('Authorization', `Bearer ${teacherToken}`);
+    expect(contentDetail.body.status).toBe('published');
+    expect(contentDetail.body.latestReview).toMatchObject({ decision: 'approved', reason: null });
+
+    const client = createDbClient(process.env['DATABASE_URL']!);
+
+    const reviewRows = await client.db
+      .select()
+      .from(moderation_reviews)
+      .where(
+        and(
+          eq(moderation_reviews.targetType, 'content'),
+          eq(moderation_reviews.targetId, contentId),
+        ),
+      );
+    expect(reviewRows).toHaveLength(1);
+    expect(reviewRows[0]?.decision).toBe('approved');
+
+    const teacherSession = await auth.api.getSession({
+      headers: new Headers({ authorization: `Bearer ${teacherToken}` }),
+    });
+    const teacherId = teacherSession!.user!.id;
+    const notifRows = await client.db
+      .select()
+      .from(notifications)
+      .where(eq(notifications.userId, teacherId));
+    const approveNotif = notifRows.find(
+      (row) =>
+        row.type === 'content.approved' &&
+        (row.payload as { targetId?: string }).targetId === contentId,
+    );
+    expect(approveNotif).toBeDefined();
+
+    const auditRows = await client.db
+      .select()
+      .from(audit_log)
+      .where(and(eq(audit_log.action, 'moderation.approve'), eq(audit_log.targetId, contentId)));
+    expect(auditRows).toHaveLength(1);
+    expect(auditRows[0]?.actorId).toBe(moderatorId);
+
+    await closeDbClient(client);
+  });
+
+  /**
+   * Owner ruling, 2026-08-29 — the library moderator status-PATCH path delegates too.
+   * `reason` is required for the `rejected` direction (mirrors `POST
+   * /moderation/library_item/{id}/reject`'s own validation) and the flow writes the same
+   * three records as the dedicated moderation endpoint would.
+   */
+  it('PATCH /library/{id} status=rejected by a moderator on an in_review item routes through the moderation decide flow, with a required reason', async (context) => {
+    if (!dockerAvailable) {
+      return context.skip();
+    }
+
+    const libraryId = await createSubmittedLibraryItem('PATCH-delegated library item');
+
+    const missingReasonRes = await request(app.getHttpServer())
+      .patch(`/v1/library/${libraryId}`)
+      .set('Authorization', `Bearer ${moderatorToken}`)
+      .send({ status: 'rejected' });
+    expect(missingReasonRes.status).toBe(400);
+    expect(apiErrorEnvelopeSchema.parse(missingReasonRes.body).error.code).toBe(
+      ErrorCode.VALIDATION_FAILED,
+    );
+
+    const rejectRes = await request(app.getHttpServer())
+      .patch(`/v1/library/${libraryId}`)
+      .set('Authorization', `Bearer ${moderatorToken}`)
+      .send({ status: 'rejected', reason: 'Source URL is unreachable' });
+    expect(rejectRes.status).toBe(200);
+
+    const client = createDbClient(process.env['DATABASE_URL']!);
+
+    // `libraryDetailResponseSchema` never carries `status` at all (checked before
+    // writing this test — `mapDetail`/`mapListItem` do not map it), so the transition is
+    // asserted from the row directly rather than the PATCH response body.
+    const [libraryRow] = await client.db
+      .select({ status: library_items.status })
+      .from(library_items)
+      .where(eq(library_items.id, libraryId));
+    expect(libraryRow?.status).toBe('rejected');
+
+    const reviewRows = await client.db
+      .select()
+      .from(moderation_reviews)
+      .where(
+        and(
+          eq(moderation_reviews.targetType, 'library_item'),
+          eq(moderation_reviews.targetId, libraryId),
+        ),
+      );
+    expect(reviewRows).toHaveLength(1);
+    expect(reviewRows[0]?.decision).toBe('rejected');
+    expect(reviewRows[0]?.reason).toBe('Source URL is unreachable');
+
+    const auditRows = await client.db
+      .select()
+      .from(audit_log)
+      .where(and(eq(audit_log.action, 'moderation.reject'), eq(audit_log.targetId, libraryId)));
+    expect(auditRows).toHaveLength(1);
+
+    await closeDbClient(client);
   });
 });

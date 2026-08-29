@@ -2,11 +2,20 @@ import { Logger } from '@nestjs/common';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ContentService } from '../content/content.service';
+import type { DbClient } from '../db/client';
 import type { LibraryRepository } from '../library/library.repository';
 import type { AssessmentService } from '../assessment/assessment.service';
 import type { NotificationsProducer } from '../notifications/notifications-producer.service';
 import type { ModerationCandidate, ModerationRepository } from './moderation.repository';
 import { ModerationService } from './moderation.service';
+
+/**
+ * A sentinel standing in for the transaction handle `decide()` opens and threads down
+ * (owner ruling, 2026-08-29 — "decide() owns ONE transaction"). Every seam mock below
+ * gets called with this exact value as its `executor` argument — asserting that proves
+ * they all ran inside the same transaction `decide()` opened, not each on their own.
+ */
+const TX = { __tag: 'tx' } as unknown as DbClient['db'];
 
 function candidate(overrides: Partial<ModerationCandidate>): ModerationCandidate {
   return {
@@ -26,6 +35,7 @@ describe('ModerationService', () => {
   let libraryRepository: LibraryRepository;
   let assessmentService: AssessmentService;
   let notifications: NotificationsProducer;
+  let dbClient: DbClient;
   let service: ModerationService;
 
   beforeEach(() => {
@@ -56,12 +66,20 @@ describe('ModerationService', () => {
       create: vi.fn(async () => ({}) as never),
     } as unknown as NotificationsProducer;
 
+    // `decide()` opens `this.dbClient.db.transaction(...)` and threads the callback's
+    // `tx` argument down through every seam — the mock below hands it `TX` so the
+    // per-test assertions can prove that threading actually happened.
+    dbClient = {
+      db: { transaction: vi.fn(async (fn: (tx: DbClient['db']) => Promise<unknown>) => fn(TX)) },
+    } as unknown as DbClient;
+
     service = new ModerationService(
       repository,
       contentService,
       libraryRepository,
       assessmentService,
       notifications,
+      dbClient,
     );
   });
 
@@ -165,15 +183,19 @@ describe('ModerationService', () => {
       expect(contentService.publish).toHaveBeenCalledWith(
         'mod-1',
         '11111111-1111-4111-8111-111111111111',
+        TX,
       );
-      expect(repository.insertReview).toHaveBeenCalledWith({
-        targetType: 'content',
-        targetId: '11111111-1111-4111-8111-111111111111',
-        revisionNo: 2,
-        reviewerId: 'mod-1',
-        decision: 'approved',
-        reason: null,
-      });
+      expect(repository.insertReview).toHaveBeenCalledWith(
+        {
+          targetType: 'content',
+          targetId: '11111111-1111-4111-8111-111111111111',
+          revisionNo: 2,
+          reviewerId: 'mod-1',
+          decision: 'approved',
+          reason: null,
+        },
+        TX,
+      );
       expect(notifications.create).toHaveBeenCalledWith({
         userId: 'author-1',
         type: 'content.approved',
@@ -209,6 +231,7 @@ describe('ModerationService', () => {
       expect(contentService.reject).toHaveBeenCalledWith(
         'mod-1',
         '11111111-1111-4111-8111-111111111111',
+        TX,
       );
       expect(notifications.create).toHaveBeenCalledWith({
         userId: 'author-1',
@@ -238,10 +261,15 @@ describe('ModerationService', () => {
 
       await service.approve('mod-1', 'library_item', targetId);
 
-      expect(libraryRepository.transitionFromInReview).toHaveBeenCalledWith(targetId, 'published');
+      expect(libraryRepository.transitionFromInReview).toHaveBeenCalledWith(
+        targetId,
+        'published',
+        TX,
+      );
       // library_item has no revisions table — revision_no is always null on the decision row.
       expect(repository.insertReview).toHaveBeenCalledWith(
         expect.objectContaining({ revisionNo: null }),
+        TX,
       );
     });
 
@@ -279,7 +307,7 @@ describe('ModerationService', () => {
 
       await service.reject('mod-1', 'path', targetId, 'rejected', 'Not ready');
 
-      expect(repository.transitionPath).toHaveBeenCalledWith(targetId, 'rejected');
+      expect(repository.transitionPath).toHaveBeenCalledWith(targetId, 'rejected', TX);
     });
 
     it('reject for path throws ALREADY_DECIDED and writes no review row when transitionPath matches zero rows (lost race)', async () => {

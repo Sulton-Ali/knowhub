@@ -1,4 +1,14 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Query, Req } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Query,
+  Req,
+} from '@nestjs/common';
 import type { Request } from 'express';
 
 import {
@@ -42,7 +52,7 @@ export class ModerationController {
   async approve(
     @Req() req: Request,
     @Param('targetType') targetTypeRaw: string,
-    @Param('id') targetId: string,
+    @Param('id', ParseUUIDPipe) targetId: string,
     @Body() body: unknown,
   ) {
     const targetType = this.parseTargetType(targetTypeRaw);
@@ -65,7 +75,7 @@ export class ModerationController {
   async reject(
     @Req() req: Request,
     @Param('targetType') targetTypeRaw: string,
-    @Param('id') targetId: string,
+    @Param('id', ParseUUIDPipe) targetId: string,
     @Body() body: unknown,
   ) {
     const targetType = this.parseTargetType(targetTypeRaw);

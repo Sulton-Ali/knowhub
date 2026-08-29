@@ -8,6 +8,7 @@ import type {
   ModerationTargetType,
 } from '@knowhub/contracts';
 
+import type { DbExecutor } from '../audit/audit.repository';
 import type { DbClient } from '../db/client';
 import { DRIZZLE } from '../db/db.constants';
 import {
@@ -379,11 +380,17 @@ export class ModerationRepository {
    * for `test`. Gated by `status = 'in_review'` in the `WHERE` clause — the atomic
    * concurrency guard for moderation's decide() (see `ModerationService`'s own comment).
    * Returns `false` when zero rows matched (a losing concurrent decision, or the target no
-   * longer exists); the caller maps that to `ALREADY_DECIDED`.
+   * longer exists); the caller maps that to `ALREADY_DECIDED`. `executor` defaults to the
+   * top-level `db` — `decide()` passes its own open transaction so this joins the same
+   * atomic unit as the `moderation_reviews` insert (owner ruling, 2026-08-29).
    */
-  async transitionPath(targetId: string, status: 'published' | 'rejected'): Promise<boolean> {
+  async transitionPath(
+    targetId: string,
+    status: 'published' | 'rejected',
+    executor: DbExecutor = this.dbClient.db,
+  ): Promise<boolean> {
     const set = status === 'published' ? { status, publishedAt: new Date() } : { status };
-    const rows = await this.dbClient.db
+    const rows = await executor
       .update(learning_paths)
       .set(set)
       .where(
@@ -402,10 +409,15 @@ export class ModerationRepository {
    * written into `moderation_reviews.revision_no` for a `content` decision (T4a report:
    * "revision_no" design choice). `library_item`/`test`/`path` have no revisions table at
    * all, so their decisions always write `null` — that choice is made by the caller, not
-   * here.
+   * here. `executor` defaults to the top-level `db` — `decide()` passes its own open
+   * transaction so this reads inside the same atomic unit as the target UPDATE and the
+   * `moderation_reviews` insert (owner ruling, 2026-08-29).
    */
-  async findLatestContentRevisionNo(contentId: string): Promise<number | null> {
-    const [row] = await this.dbClient.db
+  async findLatestContentRevisionNo(
+    contentId: string,
+    executor: DbExecutor = this.dbClient.db,
+  ): Promise<number | null> {
+    const [row] = await executor
       .select({ revisionNo: content_revisions.revisionNo })
       .from(content_revisions)
       .where(eq(content_revisions.contentId, contentId))
@@ -421,9 +433,14 @@ export class ModerationRepository {
    * DECIDED (`created_at DESC`), not the numerically largest `revision_no` — the two
    * usually agree for `content` but are not the same question, and only the former is
    * well-defined when `revision_no` is `null` for every row (every `library_item`/`test`/
-   * `path` decision). Batched over the target IDs on one queue page; `target_id` alone is
-   * the group key — a UUID collision between a `content_items.id` and a `library_items.id`
-   * is not a real risk this needs to defend against.
+   * `path` decision). Batched over the target IDs on one queue page.
+   *
+   * MINOR-8 fix (2026-08-29): the group/lookup key is `targetType:targetId`, not
+   * `targetId` alone — `moderation_reviews` is one shared table across four target types,
+   * and `target_id` alone is not a guaranteed-unique key across them (a UUID collision
+   * between a `content_items.id` and a `library_items.id` is astronomically unlikely, but
+   * "alone is the group key" was stating a correctness property that did not actually
+   * hold, not just an acceptable risk).
    */
   async findLatestReviewRevisionNos(
     targets: { targetType: ModerationTargetType; targetId: string }[],
@@ -436,6 +453,7 @@ export class ModerationRepository {
     const ids = targets.map((target) => target.targetId);
     const rows = await this.dbClient.db
       .select({
+        targetType: moderation_reviews.targetType,
         targetId: moderation_reviews.targetId,
         revisionNo: moderation_reviews.revisionNo,
         createdAt: moderation_reviews.createdAt,
@@ -443,22 +461,34 @@ export class ModerationRepository {
       .from(moderation_reviews)
       .where(inArray(moderation_reviews.targetId, ids));
 
+    const key = (targetType: string, targetId: string) => `${targetType}:${targetId}`;
+
     const latestByTarget = new Map<string, { revisionNo: number | null; createdAt: Date }>();
     for (const row of rows) {
-      const existing = latestByTarget.get(row.targetId);
+      const k = key(row.targetType, row.targetId);
+      const existing = latestByTarget.get(k);
       if (existing === undefined || row.createdAt > existing.createdAt) {
-        latestByTarget.set(row.targetId, { revisionNo: row.revisionNo, createdAt: row.createdAt });
+        latestByTarget.set(k, { revisionNo: row.revisionNo, createdAt: row.createdAt });
       }
     }
 
     for (const target of targets) {
-      result.set(target.targetId, latestByTarget.get(target.targetId)?.revisionNo ?? null);
+      const k = key(target.targetType, target.targetId);
+      result.set(k, latestByTarget.get(k)?.revisionNo ?? null);
     }
     return result;
   }
 
-  async insertReview(input: InsertModerationReviewInput): Promise<ModerationReviewRow> {
-    const [row] = await this.dbClient.db
+  /**
+   * `executor` defaults to the top-level `db` — `decide()` passes its own open
+   * transaction so a failure here rolls back the target UPDATE it just committed to
+   * (owner ruling, 2026-08-29, "decide() owns ONE transaction").
+   */
+  async insertReview(
+    input: InsertModerationReviewInput,
+    executor: DbExecutor = this.dbClient.db,
+  ): Promise<ModerationReviewRow> {
+    const [row] = await executor
       .insert(moderation_reviews)
       .values({
         targetType: input.targetType,

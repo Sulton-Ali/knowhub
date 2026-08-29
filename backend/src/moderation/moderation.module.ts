@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { forwardRef, Module } from '@nestjs/common';
 
 import { AssessmentModule } from '../assessment/assessment.module';
 import { ContentModule } from '../content/content.module';
@@ -14,14 +14,31 @@ import { ModerationService } from './moderation.service';
  * 2, docs/05-API.md § Moderation). Imports the three target modules for their exported
  * services/repositories — `ContentService.publish`/`.reject`,
  * `AssessmentService.publishTest`/`.rejectTest`,
- * `LibraryRepository.patchItemWithSearchOutbox` — rather than duplicating their
- * transition logic (task instruction: "REUSE"). `learning_paths` ('path' target type)
- * has no dedicated module yet (T9), so its transition lives directly in
- * `ModerationRepository`.
+ * `LibraryRepository.patchItemWithSearchOutbox`/`.transitionFromInReview` — rather than
+ * duplicating their transition logic (task instruction: "REUSE"). `learning_paths`
+ * ('path' target type) has no dedicated module yet (T9), so its transition lives
+ * directly in `ModerationRepository`.
+ *
+ * `forwardRef` on all three (owner ruling, 2026-08-29 — "direct publish routes
+ * DELEGATE"): `POST /content/{id}/publish`, `POST /tests/{id}/publish` and the library
+ * moderator status-PATCH path now call `ModerationService` themselves, so each of those
+ * three modules imports this one back — a genuine module-level cycle, resolved the
+ * standard NestJS way. No provider-level `forwardRef` is needed alongside it:
+ * `ContentController`/`TestsController`/`LibraryService` inject `ModerationService`
+ * directly, and `ModerationService` injects `ContentService`/`AssessmentService`/
+ * `LibraryRepository` directly — none of those four files imports another file that
+ * imports it back, so there is no class-level import cycle, only this module-level one.
  */
 @Module({
-  imports: [DbModule, ContentModule, LibraryModule, AssessmentModule, NotificationsInboxModule],
+  imports: [
+    DbModule,
+    forwardRef(() => ContentModule),
+    forwardRef(() => LibraryModule),
+    forwardRef(() => AssessmentModule),
+    NotificationsInboxModule,
+  ],
   controllers: [ModerationController],
   providers: [ModerationRepository, ModerationService],
+  exports: [ModerationService],
 })
 export class ModerationModule {}

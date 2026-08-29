@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 
 import {
   ErrorCode,
@@ -13,7 +13,10 @@ import {
   type ModerationTargetType,
 } from '@knowhub/contracts';
 
+import type { DbExecutor } from '../audit/audit.repository';
 import { ContentService } from '../content/content.service';
+import type { DbClient } from '../db/client';
+import { DRIZZLE } from '../db/db.constants';
 import {
   buildCursorPage,
   clampCursorLimit,
@@ -72,6 +75,7 @@ export class ModerationService {
     private readonly libraryRepository: LibraryRepository,
     private readonly assessmentService: AssessmentService,
     private readonly notifications: NotificationsProducer,
+    @Inject(DRIZZLE) private readonly dbClient: DbClient,
   ) {}
 
   async getQueue(query: ModerationQueueQuery): Promise<ModerationQueueResponse> {
@@ -148,7 +152,7 @@ export class ModerationService {
         locale: item.locale,
         authorId: item.authorId,
         submittedAt: item.submittedAt.toISOString(),
-        revisionNo: revisionNos.get(item.targetId) ?? null,
+        revisionNo: revisionNos.get(`${item.targetType}:${item.targetId}`) ?? null,
       }),
     );
 
@@ -182,10 +186,20 @@ export class ModerationService {
    * `AssessmentRepository.publishTest`/`rejectTest`,
    * `LibraryRepository.transitionFromInReview`, `ModerationRepository.transitionPath`) —
    * whichever of the two calls' `UPDATE` commits first wins, and the loser's `UPDATE`
-   * matches zero rows and surfaces as `ALREADY_DECIDED` from that layer. Because
-   * `applyApprove`/`applyReject` below always throws (not merely returns) on that outcome,
-   * a losing race never reaches `insertReview` — exactly one `moderation_reviews` row is
-   * ever written per decided target.
+   * matches zero rows and surfaces as `ALREADY_DECIDED` from that layer.
+   *
+   * Owner ruling, 2026-08-29 — "decide() owns ONE transaction": the target UPDATE, the
+   * `content` revision-number lookup and the `moderation_reviews` insert now run inside
+   * one transaction this method opens, threading its `tx` down through `applyApprove`/
+   * `applyReject` into each of the four target-transition seams as an optional
+   * `DbExecutor` (default `this.dbClient.db` for a standalone call). A losing race — or
+   * `insertReview` itself throwing, e.g. the `rejection_needs_reason` CHECK — rolls the
+   * whole transaction back: no partial publish, no stray `moderation_reviews` row, no
+   * orphaned `search_outbox` row. `applyApprove`/`applyReject` always throw (not merely
+   * return) on a zero-row transition, so a losing race never reaches `insertReview`
+   * either way — exactly one `moderation_reviews` row is ever written per decided target.
+   * Notification stays outside the transaction, same best-effort posture as before — a
+   * notification failure must never undo an already-committed decision.
    */
   private async decide(
     moderatorId: string,
@@ -202,28 +216,34 @@ export class ModerationService {
       throwModerationDomainError(ErrorCode.ALREADY_DECIDED);
     }
 
-    if (decision === 'approved') {
-      await this.applyApprove(targetType, targetId, moderatorId);
-    } else {
-      await this.applyReject(targetType, targetId, moderatorId);
-    }
+    const reviewRow = await this.dbClient.db.transaction(async (tx) => {
+      if (decision === 'approved') {
+        await this.applyApprove(targetType, targetId, moderatorId, tx);
+      } else {
+        await this.applyReject(targetType, targetId, moderatorId, tx);
+      }
 
-    const revisionNo =
-      targetType === 'content' ? await this.repository.findLatestContentRevisionNo(targetId) : null;
+      const revisionNo =
+        targetType === 'content'
+          ? await this.repository.findLatestContentRevisionNo(targetId, tx)
+          : null;
 
-    const reviewRow = await this.repository.insertReview({
-      targetType,
-      targetId,
-      revisionNo,
-      reviewerId: moderatorId,
-      decision,
-      reason,
+      return this.repository.insertReview(
+        {
+          targetType,
+          targetId,
+          revisionNo,
+          reviewerId: moderatorId,
+          decision,
+          reason,
+        },
+        tx,
+      );
     });
 
-    // The decision already committed (the target-table transition above and the
-    // `moderation_reviews` insert just above) — a notification failure must never turn a
-    // committed decision into an error response, and a retry after that would only hit
-    // `ALREADY_DECIDED`. Collect-never-throw, same posture as
+    // The decision already committed (the transaction above) — a notification failure
+    // must never turn a committed decision into an error response, and a retry after
+    // that would only hit `ALREADY_DECIDED`. Collect-never-throw, same posture as
     // `AttemptsPostGradingService`'s guarded steps.
     try {
       await this.notifications.create({
@@ -245,23 +265,28 @@ export class ModerationService {
     targetType: ModerationTargetType,
     targetId: string,
     moderatorId: string,
+    executor: DbExecutor,
   ): Promise<void> {
     switch (targetType) {
       case 'content':
-        await this.contentService.publish(moderatorId, targetId);
+        await this.contentService.publish(moderatorId, targetId, executor);
         return;
       case 'test':
-        await this.assessmentService.publishTest(moderatorId, targetId);
+        await this.assessmentService.publishTest(moderatorId, targetId, executor);
         return;
       case 'library_item': {
-        const row = await this.libraryRepository.transitionFromInReview(targetId, 'published');
+        const row = await this.libraryRepository.transitionFromInReview(
+          targetId,
+          'published',
+          executor,
+        );
         if (row === undefined) {
           throwModerationDomainError(ErrorCode.ALREADY_DECIDED);
         }
         return;
       }
       case 'path': {
-        const transitioned = await this.repository.transitionPath(targetId, 'published');
+        const transitioned = await this.repository.transitionPath(targetId, 'published', executor);
         if (!transitioned) {
           throwModerationDomainError(ErrorCode.ALREADY_DECIDED);
         }
@@ -274,23 +299,28 @@ export class ModerationService {
     targetType: ModerationTargetType,
     targetId: string,
     moderatorId: string,
+    executor: DbExecutor,
   ): Promise<void> {
     switch (targetType) {
       case 'content':
-        await this.contentService.reject(moderatorId, targetId);
+        await this.contentService.reject(moderatorId, targetId, executor);
         return;
       case 'test':
-        await this.assessmentService.rejectTest(moderatorId, targetId);
+        await this.assessmentService.rejectTest(moderatorId, targetId, executor);
         return;
       case 'library_item': {
-        const row = await this.libraryRepository.transitionFromInReview(targetId, 'rejected');
+        const row = await this.libraryRepository.transitionFromInReview(
+          targetId,
+          'rejected',
+          executor,
+        );
         if (row === undefined) {
           throwModerationDomainError(ErrorCode.ALREADY_DECIDED);
         }
         return;
       }
       case 'path': {
-        const transitioned = await this.repository.transitionPath(targetId, 'rejected');
+        const transitioned = await this.repository.transitionPath(targetId, 'rejected', executor);
         if (!transitioned) {
           throwModerationDomainError(ErrorCode.ALREADY_DECIDED);
         }
