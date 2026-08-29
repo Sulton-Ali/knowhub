@@ -5,6 +5,8 @@ export const API_ERROR_MESSAGES: Record<ErrorCodeType, string> = {
   [ErrorCode.VALIDATION_FAILED]: 'Request body failed validation.',
   [ErrorCode.INVALID_RICH_TEXT]: 'Rich text contains a disallowed node or mark.',
   [ErrorCode.INVALID_VIDEO_URL]: 'Video URL is not a recognised YouTube or Vimeo URL.',
+  [ErrorCode.BADGE_NOT_MANUAL]: 'Only a manual badge can be awarded by hand.',
+  [ErrorCode.BADGE_INACTIVE]: 'An inactive badge cannot be awarded by hand.',
   [ErrorCode.UNAUTHENTICATED]: 'Missing or expired session.',
   [ErrorCode.EMAIL_NOT_VERIFIED]: 'Verified email is required for this action.',
   [ErrorCode.NOT_OWNER]: 'Authenticated user does not own this resource.',

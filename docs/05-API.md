@@ -167,6 +167,8 @@ Validation failures list every offending field at once, not just the first:
 | 400  | `VALIDATION_FAILED`         | Body/query failed the Zod schema                                                                                                                                                                                                                                                  |
 | 400  | `INVALID_RICH_TEXT`         | ProseMirror JSON contains a disallowed node/mark (ADR-005)                                                                                                                                                                                                                        |
 | 400  | `INVALID_VIDEO_URL`         | Not a recognised YouTube/Vimeo URL                                                                                                                                                                                                                                                |
+| 400  | `BADGE_NOT_MANUAL`          | `POST /badges/{id}/award` targeted a `kind='automatic'` badge — only `kind='manual'` badges can be awarded by hand                                                                                                                                                                |
+| 400  | `BADGE_INACTIVE`            | `POST /badges/{id}/award` targeted a badge with `is_active = false` — an inactive badge cannot be awarded by hand, same as automatic evaluation already skipping it (owner ruling, 2026-08-29)                                                                                    |
 | 401  | `UNAUTHENTICATED`           | Missing or expired session                                                                                                                                                                                                                                                        |
 | 403  | `EMAIL_NOT_VERIFIED`        | Verified email required for this action                                                                                                                                                                                                                                           |
 | 403  | `NOT_OWNER`                 | Authenticated, right role, wrong owner — not attempts, which are `404 NOT_FOUND` instead, see the carve-out under § Authorization                                                                                                                                                 |
@@ -793,16 +795,33 @@ client-supplied one (`AGENTS.md` hard rule 4).
 
 ### Scoring and gamification
 
-| Method         | Path                                    | Auth                                                                           |
-| -------------- | --------------------------------------- | ------------------------------------------------------------------------------ |
-| `GET`          | `/me/stats`                             | auth — points, streak, counts                                                  |
-| `GET`          | `/me/points`                            | auth — the `point_events` ledger, paginated                                    |
-| `GET`          | `/me/attempts`                          | auth — attempt history                                                         |
-| `GET`          | `/me/badges`                            | auth                                                                           |
-| `GET`          | `/me/certificates`                      | auth                                                                           |
-| `GET`          | `/me/bookmarks`                         | auth                                                                           |
-| `PUT`/`DELETE` | `/me/bookmarks/{targetType}/{targetId}` | auth                                                                           |
-| `GET`          | `/leaderboard`                          | public — `scope=global\|category\|teacher`, `period=all_time\|monthly\|weekly` |
+| Method         | Path                                    | Auth                                                                            |
+| -------------- | --------------------------------------- | ------------------------------------------------------------------------------- |
+| `GET`          | `/me/stats`                             | auth — points, streak, counts                                                   |
+| `GET`          | `/me/points`                            | auth — the `point_events` ledger, paginated                                     |
+| `GET`          | `/me/attempts`                          | auth — attempt history                                                          |
+| `GET`          | `/me/badges`                            | auth                                                                            |
+| `POST`         | `/badges/{id}/award`                    | teacher — manual award only, `kind='manual'` badges, body `{ userId, reason? }` |
+| `GET`          | `/me/certificates`                      | auth                                                                            |
+| `GET`          | `/me/bookmarks`                         | auth                                                                            |
+| `PUT`/`DELETE` | `/me/bookmarks/{targetType}/{targetId}` | auth                                                                            |
+| `GET`          | `/leaderboard`                          | public — `scope=global\|category\|teacher`, `period=all_time\|monthly\|weekly`  |
+
+**`POST /badges/{id}/award`** — manual award by a teacher (owner ruling, 2026-08-28).
+Allowed only for `kind='manual'` badges; targeting a `kind='automatic'` badge is `400
+BADGE_NOT_MANUAL` — a teacher cannot hand-award a badge whose whole point is the rule
+that gates it. Allowed only for an active badge; targeting a badge with `is_active =
+false` is `400 BADGE_INACTIVE` (owner ruling, 2026-08-29) — automatic evaluation already
+skips inactive badges (`listActiveAutomaticBadges`), and manual award blocks the same
+state rather than letting a teacher hand out a badge the catalogue has retired.
+Idempotent: `user_badges (user_id, badge_id)` is `UNIQUE`, so a second
+award of the same badge to the same user is a no-op that returns the existing row
+rather than `409`. `points_reward > 0` inserts one `point_events` row
+(`source_type='badge'`), guarded by the same `idempotent_award` constraint that protects
+automatic awards — see `04-DATA-MODEL.md` § 8 for the rule shapes and the automatic
+evaluator this endpoint deliberately bypasses. `@Audited` (`action: 'badge.award'`,
+`targetType: 'badge'`) writes an `audit_log` row on every call — actor is the awarding
+teacher, target is the badge.
 
 `GET /me/stats`'s `totalPoints` is a signed integer — a `penalty` `point_events` row can
 drive a user's sum below zero, and the response reports that honest total rather than

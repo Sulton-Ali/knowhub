@@ -312,6 +312,12 @@ export {
   type LeaderboardResponse,
 } from './scoring.js';
 export {
+  awardBadgeRequestSchema,
+  awardBadgeResponseSchema,
+  type AwardBadgeRequest,
+  type AwardBadgeResponse,
+} from './badges.js';
+export {
   certificateSchema,
   meCertificatesQuerySchema,
   meCertificatesResponseSchema,
