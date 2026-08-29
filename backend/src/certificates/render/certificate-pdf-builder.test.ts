@@ -1,4 +1,12 @@
-import { PDFDocument } from 'pdf-lib';
+import {
+  decodePDFRawStream,
+  PDFDict,
+  PDFDocument,
+  PDFName,
+  PDFRawStream,
+  PDFStream,
+} from 'pdf-lib';
+import type { Font as FontkitFont } from '@pdf-lib/fontkit';
 import { describe, expect, it, vi } from 'vitest';
 
 import {
@@ -18,6 +26,45 @@ const PNG_1X1 = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
   'base64',
 );
+
+/**
+ * T12 (2026-08-29) — pulls every embedded TrueType font PROGRAM (the `FontFile2` stream
+ * inside each `/FontDescriptor` pdf-lib writes) back out of PDF bytes `buildCertificatePdf`
+ * produced, and parses each one with fontkit — the same library pdf-lib itself uses to
+ * embed fonts, and the same low-level `glyf`/`loca` data poppler/Ghostscript read to
+ * render. This is deliberately NOT pdf-lib's own `PDFFont` API: that reports on the font
+ * object pdf-lib built in memory, not on what actually landed in the saved bytes, so it
+ * cannot see the subsetter corruption this test exists to catch (see `certificate-pdf-
+ * builder.ts`'s `subset: false` comment for the root cause).
+ */
+async function extractEmbeddedFontPrograms(pdfBytes: Buffer): Promise<FontkitFont[]> {
+  const doc = await PDFDocument.load(pdfBytes);
+  const fontkitModule = (await import('@pdf-lib/fontkit')).default;
+
+  const programs: FontkitFont[] = [];
+  for (const [, obj] of doc.context.enumerateIndirectObjects()) {
+    if (!(obj instanceof PDFDict)) {
+      continue;
+    }
+    if (obj.get(PDFName.of('Type'))?.toString() !== '/FontDescriptor') {
+      continue;
+    }
+    const fontFileRef = obj.get(PDFName.of('FontFile2'));
+    if (fontFileRef === undefined) {
+      continue;
+    }
+    const stream = doc.context.lookup(fontFileRef, PDFStream);
+    if (!(stream instanceof PDFRawStream)) {
+      continue;
+    }
+    // `PDFRawStream#getContents()` returns the RAW (still FlateDecode-compressed) stream
+    // bytes — `decodePDFRawStream` is pdf-lib's own filter decoder, the same one it uses
+    // internally whenever it re-reads a stream rather than one it just wrote.
+    const fontBytes = decodePDFRawStream(stream).decode();
+    programs.push(fontkitModule.create(Buffer.from(fontBytes)) as FontkitFont);
+  }
+  return programs;
+}
 
 describe('buildCertificatePdf', () => {
   it('produces a real, re-openable PDF containing a Cyrillic holder name, without throwing', async () => {
@@ -46,27 +93,102 @@ describe('buildCertificatePdf', () => {
 
     // "contains the expected text ... extract or assert via content streams — simplest
     // reliable check". pdf-lib has no built-in text-extraction API, so this asserts
-    // against the raw PDF bytes: pdf-lib subsets and remaps embedded TrueType/CID fonts
-    // to glyph IDs rather than literal codepoints in the content stream, so a Cyrillic
-    // string being present in the SAVED FILE'S BYTES (decoded as latin1, byte-for-byte
-    // over the file's own encoded streams — most of which are FlateDecode-compressed
-    // binary, so a plain substring match would normally see nothing) is not itself
-    // meaningful. What IS a faithful, dependency-free proxy: `buildCertificatePdf`
-    // completing without throwing, on a font embedded with `subset: true`, for EVERY
-    // Cyrillic codepoint in `holderName`/`titleSnapshot`/`issuerName` — pdf-lib's
-    // `Font#encodeText` throws synchronously the moment it hits a codepoint the embedded
-    // font's cmap cannot map (a Latin-only standard font would throw here immediately),
-    // so a successful `buildCertificatePdf` call already proves every one of those glyphs
-    // resolved through Noto Sans's cmap. The `getWidth`/`widthOfTextAtSize` probe below is
-    // the second, positive half of that proof — a real (non-zero, non-.notdef) glyph
+    // against the raw PDF bytes: pdf-lib remaps embedded TrueType/CID fonts to glyph IDs
+    // rather than literal codepoints in the content stream, so a Cyrillic string being
+    // present in the SAVED FILE'S BYTES (decoded as latin1, byte-for-byte over the
+    // file's own encoded streams — most of which are FlateDecode-compressed binary, so a
+    // plain substring match would normally see nothing) is not itself meaningful. What IS
+    // a faithful, dependency-free proxy: `buildCertificatePdf` completing without
+    // throwing, on a font embedded with `subset: false` (T12, 2026-08-29 — matches
+    // production; `subset: true` is the corrupting bug this file's "does not corrupt the
+    // embedded font's glyph tables" test pins), for EVERY Cyrillic codepoint in
+    // `holderName`/`titleSnapshot`/`issuerName` — pdf-lib's `Font#encodeText` throws
+    // synchronously the moment it hits a codepoint the embedded font's cmap cannot map (a
+    // Latin-only standard font would throw here immediately), so a successful
+    // `buildCertificatePdf` call already proves every one of those glyphs resolved
+    // through Noto Sans's cmap. The `getWidth`/`widthOfTextAtSize` probe below is the
+    // second, positive half of that proof — a real (non-zero, non-.notdef) glyph
     // measurement for the exact Cyrillic string used above.
     const doc = await PDFDocument.create();
     const fontkitModule = (await import('@pdf-lib/fontkit')).default;
     doc.registerFontkit(fontkitModule);
     const { loadCertificateFontRegular } = await import('./certificate-fonts');
-    const font = await doc.embedFont(loadCertificateFontRegular(), { subset: true });
+    const font = await doc.embedFont(loadCertificateFontRegular(), { subset: false });
     const width = font.widthOfTextAtSize('Азиза Каримова', 34);
     expect(width).toBeGreaterThan(0);
+  });
+
+  // T12 (2026-08-29) — the render tests before this one only proved `buildCertificatePdf`
+  // doesn't THROW; none of them actually looked at whether the glyphs it drew are real.
+  // That gap is exactly how `subset: true`'s corrupted `glyf`/`loca` tables shipped: pdf-
+  // lib built a "valid" PDF (parses fine, has a page, has a font dict) whose font PROGRAM
+  // was silently broken, so poppler and Ghostscript rendered the holder name, title and
+  // issuer as missing/garbled glyphs. This test reads the SAME bytes a renderer would —
+  // the raw `FontFile2` stream inside the produced PDF, via `extractEmbeddedFontPrograms`
+  // above — and checks the glyph data itself, not pdf-lib's in-memory idea of the font.
+  it('does not corrupt the embedded font’s glyph tables — every glyph decodes, and the actually-drawn Latin letters have real outlines', async () => {
+    const qrPngBytes = await generateCertificateQrPng('T12PDFFIXTST');
+
+    const bytes = await buildCertificatePdf({
+      certificate: {
+        id: '660e8400-e29b-41d4-a716-446655440099',
+        // 'Bobur Aliyev' — this task's own named repro string; drawn bold (holderName is
+        // `bold: true` in `DEFAULT_SYSTEM_CERTIFICATE_LAYOUT`, so it goes through the
+        // SAME bold font program checked below).
+        holderName: 'Bobur Aliyev',
+        titleSnapshot: 'T12 Fix Verification',
+        issuerName: 'T12 Issuer',
+        scorePercent: 100,
+        code: 'T12PDFFIXTST',
+        issuedAt: new Date('2026-08-29T00:00:00.000Z'),
+      },
+      layout: DEFAULT_SYSTEM_CERTIFICATE_LAYOUT,
+      qrPngBytes,
+    });
+
+    const fontPrograms = await extractEmbeddedFontPrograms(bytes);
+    // Regular + Bold — `buildCertificatePdf` always embeds exactly these two. Asserted so
+    // a future extraction-logic bug (finding zero or the wrong streams) can't silently
+    // make the rest of this test vacuously pass.
+    expect(fontPrograms).toHaveLength(2);
+
+    for (const font of fontPrograms) {
+      // The direct root-cause check: with `subset: true`, reading certain glyphs back out
+      // of the subsetter's own rebuilt `glyf`/`loca` tables throws ("Trying to access
+      // beyond buffer length") partway through the font — reproduced against this exact
+      // pinned `pdf-lib@1.17.1` + `@pdf-lib/fontkit@1.1.1` pair. With `subset: false` (the
+      // original, untouched font bytes) every glyph in the whole font decodes cleanly.
+      // Loop-invariant across every `gid` below (the ternary and `indexOf` scan only
+      // depend on which of the two fonts we're on) — hoisted out of the 7.6k-glyph loop
+      // so it isn't recomputed 7.6k times; `gid` itself still goes into the message per
+      // iteration, so per-glyph failure diagnostics are unchanged.
+      const fontLabel = fontPrograms.indexOf(font) === 0 ? 'first' : 'second';
+      for (let gid = 0; gid < font.numGlyphs; gid++) {
+        expect(() => {
+          const glyph = font.getGlyph(gid);
+          // Force the lazy glyf/loca read fontkit defers until first access — the
+          // corruption throws HERE, not at `getGlyph()` itself.
+          void glyph.path.toSVG();
+          void glyph.bbox;
+        }, `glyph id ${gid} in a ${fontLabel} embedded font program failed to decode`).not.toThrow();
+      }
+
+      // The positive half, in the task's own named characters: 'B','o','b','u','r' from
+      // 'Bobur Aliyev' must resolve to REAL (non-empty) outlines, not just "didn't throw".
+      // `glyphForCodePoint` needs the font's own cmap table — present and correct with
+      // `subset: false`, but ALWAYS absent from a `subset: true` embed (the subsetter's
+      // table list never includes `cmap` — see `certificate-pdf-builder.ts`'s `subset:
+      // false` comment), so this throws under the corrupted setting too. 'А', 'б', 'я'
+      // (Cyrillic, from a holder-name-plausible set) are checked alongside the Latin
+      // letters — Cyrillic holder names are the entire reason this font is vendored (see
+      // the other test in this file), so a Latin-only positive check would miss a cmap
+      // regression that only breaks Cyrillic.
+      for (const char of ['B', 'o', 'b', 'u', 'r', 'А', 'б', 'я']) {
+        const glyph = font.glyphForCodePoint(char.codePointAt(0)!);
+        expect(glyph.path.toSVG().length, `'${char}' glyph outline`).toBeGreaterThan(0);
+        expect(glyph.bbox.minX, `'${char}' glyph bbox`).not.toBeNull();
+      }
+    }
   });
 
   it('omits the score line entirely when scorePercent is null (manual issue)', async () => {
@@ -185,13 +307,14 @@ describe('buildCertificatePdf', () => {
     });
 
     // Reproduce the exact fit calculation `buildCertificatePdf` runs for `holderName`,
-    // against the real embedded font, and assert the result actually fits — the positive
-    // half of the proof a rendered PDF's content stream cannot cheaply give us.
+    // against the real embedded font (`subset: false` — matches production, T12,
+    // 2026-08-29), and assert the result actually fits — the positive half of the proof
+    // a rendered PDF's content stream cannot cheaply give us.
     const doc = await PDFDocument.create();
     const fontkitModule = (await import('@pdf-lib/fontkit')).default;
     doc.registerFontkit(fontkitModule);
     const { loadCertificateFontBold } = await import('./certificate-fonts');
-    const font = await doc.embedFont(loadCertificateFontBold(), { subset: true });
+    const font = await doc.embedFont(loadCertificateFontBold(), { subset: false });
     const field = DEFAULT_SYSTEM_CERTIFICATE_LAYOUT.fields.holderName;
     const [pageWidth] = CERTIFICATE_PAGE_SIZE_A4_LANDSCAPE;
     const maxWidth = pageWidth - 20 - field.x;

@@ -292,8 +292,32 @@ export async function buildCertificatePdf(input: {
   const doc = await PDFDocument.create();
   doc.registerFontkit(fontkit);
 
-  const regularFont = await doc.embedFont(loadCertificateFontRegular(), { subset: true });
-  const boldFont = await doc.embedFont(loadCertificateFontBold(), { subset: true });
+  // `subset: false` — NOT a stylistic choice (T12, repro'd 2026-08-29, pinned
+  // `pdf-lib@1.17.1` + `@pdf-lib/fontkit@1.1.1`): `doc.embedFont(bytes, { subset: true })`
+  // corrupts the vendored NotoSans TTFs' rebuilt `glyf`/`loca` tables. Confirmed with a
+  // minimal repro (embed the same bytes both ways, draw the same text, save): with
+  // `subset: true`, `@pdf-lib/fontkit`'s subset re-encoder throws
+  // "Trying to access beyond buffer length" reading certain glyphs back out of its OWN
+  // rebuilt font program, and BOTH poppler and Ghostscript render the affected text as
+  // missing/garbled glyphs; with `subset: false` (the ORIGINAL, untouched font bytes,
+  // just wrapped in a Type0/CIDFontType2 dict — no re-encoding step at all) every glyph
+  // is intact and both renderers show clean text. `certificate-pdf-builder.test.ts`'s
+  // "does not corrupt the embedded font's glyph tables" test pins this by extracting the
+  // FontFile2 program straight back out of `buildCertificatePdf`'s own output and
+  // reading every glyph with fontkit; flip this back to `true` and that test goes red.
+  // Accepted cost: embedding the FULL Regular + Bold NotoSans TTFs (~550 KB each
+  // uncompressed; pdf-lib Flate-compresses each into its own PDF stream, ~265 KB apiece)
+  // instead of a per-certificate subset pushes each certificate PDF to roughly 0.6 MB —
+  // measured directly off a real `buildCertificatePdf` output, not estimated (T12,
+  // 2026-08-29), against ~13 KB for the same certificate subsetted. A certificate is a
+  // one-off keepsake download, not a hot path asset served at volume — that size is an
+  // accepted tradeoff for correct glyphs, not a regression to chase back down. At scale
+  // that is roughly 0.57 MB/certificate — call it ~5.6 GB across 10k issued certificates,
+  // sitting on both the VPS's own disk AND the nightly MinIO mirror; the existing 80%
+  // disk-usage alert is the tripwire that would flag this footprint growing into a real
+  // problem, not a size limit enforced here.
+  const regularFont = await doc.embedFont(loadCertificateFontRegular(), { subset: false });
+  const boldFont = await doc.embedFont(loadCertificateFontBold(), { subset: false });
   // Computed once per embedded font (T8 third fix-pass NIT G) — six fields share just
   // these two fonts, so this is a constant per font rather than a per-field recomputation.
   const regularCharacterSet = new Set(regularFont.getCharacterSet());
