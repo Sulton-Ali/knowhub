@@ -1,3 +1,5 @@
+import { eq } from 'drizzle-orm';
+
 import type { DbClient } from './client';
 import { badges, badge_translations } from './schema';
 
@@ -8,19 +10,23 @@ import { badges, badge_translations } from './schema';
  * increasing with the badge's difficulty; `teachers-choice` carries no points, since a
  * teacher choosing WHEN to award it is the reward.
  *
- * Idempotent, keyed on `slug` (`badges.slug` is `UNIQUE`) via `onConflictDoUpdate`, the
- * same pattern `seedDefaultCategory` (`seed.ts`) uses for `categories.slug` — running
- * `db:seed` twice yields one row per slug, not a duplicate or an error.
+ * Idempotent, keyed on `slug` (`badges.slug` is `UNIQUE`) — running `db:seed` twice
+ * yields one row per slug, not a duplicate or an error.
  *
- * On conflict, only `is_active` is force-set back to `true` — the same narrow footprint
- * `seedDefaultCategory` uses for `categories` (`set: { isActive: true }`). `kind`, `rule`
- * and `points_reward` are deliberately left out of the update set: a re-seed only needs
- * to guarantee the row and its slug exist and are active, not to overwrite whatever an
- * admin has since edited through the catalogue. Widening this to every column (as an
- * earlier version of this seed did) would silently clobber a manual edit on every
- * `db:seed` run. Translations are still upserted on every run, same as before — reseeding
- * a name/description is exactly seeding, and it carries no consequence like a rule or
- * points change would (reviewer MINOR-2).
+ * On conflict, the `badges` row is left COMPLETELY untouched (`ON CONFLICT (slug) DO
+ * NOTHING`) — not even `is_active`. This diverges from `seedDefaultCategory`'s
+ * (`seed.ts`) `categories` pattern, which force-sets `is_active` back to `true` on every
+ * re-seed via `onConflictDoUpdate({ set: { isActive: true } })`. That precedent does not
+ * apply here: `is_active = false` on a badge is a deliberate catalogue-retirement action
+ * (owner ruling 2026-08-29, `BADGE_INACTIVE`) that blocks BOTH the automatic evaluator
+ * and the manual-award endpoint. A re-seed silently flipping a retired badge back to
+ * active would undo that decision behind the admin's back. `kind`, `rule` and
+ * `points_reward` are likewise never touched on conflict, for the pre-existing reason: a
+ * re-seed only needs to guarantee the row and its slug exist, not overwrite whatever an
+ * admin has since edited through the catalogue (reviewer MINOR-2). Translations are still
+ * upserted on every run, same as before — reseeding a name/description is exactly
+ * seeding, and it carries no consequence like a rule or points or active-state change
+ * would.
  */
 type SeedBadgeTranslation = { locale: 'uz' | 'ru' | 'en'; name: string; description: string };
 
@@ -134,7 +140,7 @@ const BADGE_SEED: SeedBadgeSpec[] = [
 
 export async function seedBadges(client: DbClient): Promise<void> {
   for (const spec of BADGE_SEED) {
-    const [badge] = await client.db
+    const insertedRows = await client.db
       .insert(badges)
       .values({
         slug: spec.slug,
@@ -143,20 +149,29 @@ export async function seedBadges(client: DbClient): Promise<void> {
         pointsReward: spec.pointsReward,
         isActive: true,
       })
-      .onConflictDoUpdate({
-        target: badges.slug,
-        set: { isActive: true },
-      })
+      .onConflictDoNothing({ target: badges.slug })
       .returning({ id: badges.id });
 
-    if (!badge) {
+    let badgeId = insertedRows[0]?.id;
+    if (badgeId === undefined) {
+      // The insert conflicted — the row already exists and was left untouched (see the
+      // doc comment above). Read its id back so translations still upsert below.
+      const existingRows = await client.db
+        .select({ id: badges.id })
+        .from(badges)
+        .where(eq(badges.slug, spec.slug))
+        .limit(1);
+      badgeId = existingRows[0]?.id;
+    }
+
+    if (badgeId === undefined) {
       throw new Error(`Failed to seed badge ${spec.slug}`);
     }
 
     for (const translation of spec.translations) {
       await client.db
         .insert(badge_translations)
-        .values({ badgeId: badge.id, ...translation })
+        .values({ badgeId, ...translation })
         .onConflictDoUpdate({
           target: [badge_translations.badgeId, badge_translations.locale],
           set: { name: translation.name, description: translation.description },

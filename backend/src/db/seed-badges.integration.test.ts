@@ -106,4 +106,24 @@ describe('seedBadges (Testcontainers)', () => {
     const [firstPass] = await client.db.select().from(badges).where(eq(badges.slug, 'first-pass'));
     expect(firstPass?.pointsReward).toBe(999);
   });
+
+  it('re-seeding after a deliberate deactivation does not reactivate the badge (BADGE_INACTIVE ruling, 2026-08-29)', async (context) => {
+    if (!dockerAvailable || !client) {
+      context.skip();
+      return;
+    }
+
+    await seedBadges(client);
+
+    // A moderator deliberately retires the badge, outside the seed script.
+    await client.db.update(badges).set({ isActive: false }).where(eq(badges.slug, 'perfect-score'));
+
+    await seedBadges(client); // re-seed — must not undo the deactivation
+
+    const [perfectScore] = await client.db
+      .select()
+      .from(badges)
+      .where(eq(badges.slug, 'perfect-score'));
+    expect(perfectScore?.isActive).toBe(false);
+  });
 });
