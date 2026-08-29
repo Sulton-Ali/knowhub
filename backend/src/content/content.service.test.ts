@@ -260,6 +260,44 @@ describe('ContentService', () => {
       expect(result.status).toBe('draft');
     });
 
+    // MINOR-7 fix (2026-08-29): `reopenIfRejected` used to run before the slug
+    // validation, so a `SLUG_TAKEN` failure still left the item flipped to `draft` even
+    // though the write never happened. It now runs only after the write succeeds.
+    it('upsertTranslation leaves a rejected item rejected when the slug is already taken', async () => {
+      vi.mocked(repository.findItemById).mockResolvedValue(rejectedRow);
+      vi.mocked(repository.slugTakenByOtherContent).mockResolvedValue(true);
+
+      await expect(
+        service.upsertTranslation('teacher_1', rejectedRow.id, 'ru', {
+          title: 'Title',
+          slug: 'taken-slug',
+          bodyJson: validBodyJson,
+        }),
+      ).rejects.toMatchObject({ code: ErrorCode.SLUG_TAKEN });
+
+      expect(repository.updateItem).not.toHaveBeenCalled();
+      expect(repository.upsertTranslation).not.toHaveBeenCalled();
+    });
+
+    // Same fix, the other failure path into `repository.upsertTranslation` itself: a
+    // DB-level unique-violation race caught by `isUniqueViolation`, not the pre-check.
+    it('upsertTranslation leaves a rejected item rejected when the write hits a unique-violation race', async () => {
+      vi.mocked(repository.findItemById).mockResolvedValue(rejectedRow);
+      vi.mocked(repository.slugTakenByOtherContent).mockResolvedValue(false);
+      const uniqueViolation = Object.assign(new Error('duplicate key'), { code: '23505' });
+      vi.mocked(repository.upsertTranslation).mockRejectedValue(uniqueViolation);
+      vi.mocked(repository.isUniqueViolation).mockReturnValue(true);
+
+      await expect(
+        service.upsertTranslation('teacher_1', rejectedRow.id, 'ru', {
+          title: 'Title',
+          bodyJson: validBodyJson,
+        }),
+      ).rejects.toMatchObject({ code: ErrorCode.SLUG_TAKEN });
+
+      expect(repository.updateItem).not.toHaveBeenCalled();
+    });
+
     it('deleteTranslation moves a rejected item back to draft in the response — regression for the stale-row bug', async () => {
       vi.mocked(repository.findItemById).mockResolvedValue(rejectedRow);
       vi.mocked(repository.updateItem).mockResolvedValue({ ...rejectedRow, status: 'draft' });
