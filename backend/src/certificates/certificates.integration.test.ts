@@ -4,7 +4,7 @@ import path from 'node:path';
 import { getQueueToken } from '@nestjs/bullmq';
 import { type INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { Client } from 'minio';
 import request from 'supertest';
@@ -591,6 +591,7 @@ describe('Certificates HTTP (Testcontainers)', () => {
     }
     const templateId = await seedSystemDefaultTemplate(dbClient);
     const now = new Date('2026-08-29T12:00:00.000Z');
+    vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(now);
 
     try {
@@ -616,29 +617,31 @@ describe('Certificates HTTP (Testcontainers)', () => {
     }
     const cert = await issueManualCertificate();
 
+    // No `targetIdParam` on the create action (the id does not exist as a route param
+    // yet) — same precedent as `tags-admin.controller.ts#create`/`category.create`. The
+    // created certificate's id is still captured, in `after`, so filter on it directly —
+    // the same "unique to this certificate" precision the revoke test below gets for
+    // free from `targetId`. `teacherAToken` issues many certificates across this file, so
+    // filtering on actor + action alone (with no cap) would over-match.
     const rows = await dbClient.db
       .select({
         action: audit_log.action,
         actorId: audit_log.actorId,
         targetType: audit_log.targetType,
+        after: audit_log.after,
       })
       .from(audit_log)
-      .where(and(eq(audit_log.action, 'certificate.issue'), eq(audit_log.actorId, teacherAId)))
-      .orderBy(desc(audit_log.id))
-      .limit(1);
+      .where(
+        and(
+          eq(audit_log.action, 'certificate.issue'),
+          eq(audit_log.actorId, teacherAId),
+          sql`${audit_log.after} ->> 'id' = ${cert.id}`,
+        ),
+      );
 
     expect(rows).toHaveLength(1);
     expect(rows[0]?.targetType).toBe('certificate');
-    // No `targetIdParam` on the create action (the id does not exist as a route param
-    // yet) — same precedent as `tags-admin.controller.ts#create`/`category.create`.
-    // The created certificate's id is still captured, in `after`.
-    const [full] = await dbClient.db
-      .select({ after: audit_log.after })
-      .from(audit_log)
-      .where(and(eq(audit_log.action, 'certificate.issue'), eq(audit_log.actorId, teacherAId)))
-      .orderBy(desc(audit_log.id))
-      .limit(1);
-    expect((full?.after as Record<string, unknown> | null)?.['id']).toBe(cert.id);
+    expect((rows[0]?.after as Record<string, unknown> | null)?.['id']).toBe(cert.id);
   });
 
   it('POST /certificates/{id}/revoke writes an audit_log row targeting the certificate', async (context) => {

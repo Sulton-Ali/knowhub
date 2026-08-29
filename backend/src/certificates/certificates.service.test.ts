@@ -306,8 +306,9 @@ describe('CertificatesService.manualIssue', () => {
     );
   });
 
-  it('rejects an expiresAt in the past with VALIDATION_FAILED/MUST_BE_FUTURE, before touching Redis or the DB', async () => {
+  it('rejects an expiresAt in the past with VALIDATION_FAILED/MUST_BE_FUTURE, before touching Redis', async () => {
     const { service, repository, idempotency } = makeService();
+    vi.mocked(repository.userExists).mockResolvedValue(true);
 
     await expect(
       service.manualIssue('teacher-1', '11111111-1111-4111-8111-111111111111', {
@@ -320,12 +321,36 @@ describe('CertificatesService.manualIssue', () => {
       details: { fields: [{ path: 'expiresAt', code: 'MUST_BE_FUTURE' }] },
     });
     expect(idempotency.executeIssueIdempotent).not.toHaveBeenCalled();
-    expect(repository.userExists).not.toHaveBeenCalled();
+    expect(repository.insertManual).not.toHaveBeenCalled();
+  });
+
+  it('collects expiresAt AND userId errors into one VALIDATION_FAILED throw, not just the first (docs/05-API.md § Errors)', async () => {
+    const { service, repository, idempotency } = makeService();
+    vi.mocked(repository.userExists).mockResolvedValue(false);
+
+    await expect(
+      service.manualIssue('teacher-1', '11111111-1111-4111-8111-111111111111', {
+        userId: 'ghost',
+        title: 'Title',
+        expiresAt: '2020-01-01T00:00:00.000Z',
+      }),
+    ).rejects.toMatchObject({
+      code: ErrorCode.VALIDATION_FAILED,
+      details: {
+        fields: [
+          { path: 'expiresAt', code: 'MUST_BE_FUTURE' },
+          { path: 'userId', code: 'NOT_FOUND' },
+        ],
+      },
+    });
+    expect(idempotency.executeIssueIdempotent).not.toHaveBeenCalled();
   });
 
   it('rejects expiresAt === now (the exact boundary is invalid, not just the strict past)', async () => {
-    const { service, idempotency } = makeService();
+    const { service, repository, idempotency } = makeService();
+    vi.mocked(repository.userExists).mockResolvedValue(true);
     const now = new Date('2026-08-29T12:00:00.000Z');
+    vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(now);
 
     try {

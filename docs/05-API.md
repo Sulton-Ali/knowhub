@@ -836,8 +836,7 @@ time — `expiresAt <= now` (including exactly `now`) is `400 VALIDATION_FAILED`
 {
   "userId": "0192…",
   "title": "Constitutional Law — Foundations",
-  "templateId": "0192…",
-  "expiresAt": null
+  "templateId": "0192…"
 }
 ```
 

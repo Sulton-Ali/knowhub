@@ -184,25 +184,37 @@ export class CertificatesService {
   ): Promise<Certificate> {
     const idempotencyKey = this.validateIdempotencyKey(idempotencyKeyRaw);
 
+    // `docs/05-API.md` § Errors: "Validation failures list every offending field at once,
+    // not just the first." Every body-field check below runs regardless of the others —
+    // none short-circuits — and any failures are collected into ONE throw, before the
+    // idempotency claim (and therefore before Redis or the DB is written to).
+    const fieldErrors: Array<{ path: string; code: string }> = [];
+
     // Server-clock check, at request time — a certificate issued already-expired is
     // useless and almost certainly a mistake. `<=` (not `<`): a certificate expiring at
     // the exact instant it is issued is just as useless as one expiring a moment earlier.
     if (body.expiresAt !== undefined && new Date(body.expiresAt).getTime() <= Date.now()) {
-      throwCertificatesDomainError(ErrorCode.VALIDATION_FAILED, {
-        fields: [{ path: 'expiresAt', code: 'MUST_BE_FUTURE' }],
-      });
+      fieldErrors.push({ path: 'expiresAt', code: 'MUST_BE_FUTURE' });
+    }
+
+    const [userExists, templateExists] = await Promise.all([
+      this.repository.userExists(body.userId),
+      body.templateId === undefined ? true : this.repository.templateExists(body.templateId),
+    ]);
+    if (!userExists) {
+      fieldErrors.push({ path: 'userId', code: 'NOT_FOUND' });
+    }
+    if (body.templateId !== undefined && !templateExists) {
+      fieldErrors.push({ path: 'templateId', code: 'NOT_FOUND' });
+    }
+
+    if (fieldErrors.length > 0) {
+      throwCertificatesDomainError(ErrorCode.VALIDATION_FAILED, { fields: fieldErrors });
     }
 
     const bodyHash = hashIdempotencyBody(body);
 
     return this.idempotency.executeIssueIdempotent(issuedBy, idempotencyKey, bodyHash, async () => {
-      const userExists = await this.repository.userExists(body.userId);
-      if (!userExists) {
-        throwCertificatesDomainError(ErrorCode.VALIDATION_FAILED, {
-          fields: [{ path: 'userId', code: 'NOT_FOUND' }],
-        });
-      }
-
       let templateId = body.templateId;
       if (templateId === undefined) {
         const systemDefault = await this.repository.findSystemDefaultTemplateId();
@@ -212,13 +224,6 @@ export class CertificatesService {
           throwCertificatesDomainError(ErrorCode.INTERNAL_ERROR);
         }
         templateId = systemDefault;
-      } else {
-        const exists = await this.repository.templateExists(templateId);
-        if (!exists) {
-          throwCertificatesDomainError(ErrorCode.VALIDATION_FAILED, {
-            fields: [{ path: 'templateId', code: 'NOT_FOUND' }],
-          });
-        }
       }
 
       const [holderName, issuerName] = await Promise.all([

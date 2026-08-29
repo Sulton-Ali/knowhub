@@ -205,6 +205,46 @@ describe('CertificatesIdempotencyService', () => {
     expect(success).toHaveBeenCalledOnce();
     expect(result.id).toBe(retryId);
   });
+
+  it('lost the claim race with a mismatched body already stored: IDEMPOTENCY_KEY_REUSED, create never called', async () => {
+    const key = `kh:idempotency:certificates:${userId}:${idempotencyKey}`;
+    const originalSet = redis.set.bind(redis);
+    // Simulate another request's `SET … NX` landing, with a DIFFERENT body, between our
+    // own `readRecord` (saw nothing) and our own `SET … NX` call.
+    vi.spyOn(redis, 'set').mockImplementationOnce(async () => {
+      await originalSet(key, JSON.stringify({ bodyHash: otherBodyHash }), 'EX', 900);
+      return null;
+    });
+
+    const create = vi.fn(async () => certificate());
+    await expect(
+      service.executeIssueIdempotent(userId, idempotencyKey, bodyHash, create),
+    ).rejects.toMatchObject({ code: 'IDEMPOTENCY_KEY_REUSED' });
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("lost the claim race but the key is already gone (the winner's create failed): re-attempts the claim instead of waiting", async () => {
+    let setCalls = 0;
+    const originalSet = redis.set.bind(redis);
+    vi.spyOn(redis, 'set').mockImplementation(async (...args) => {
+      setCalls += 1;
+      if (setCalls === 1) {
+        // First `SET … NX`: lose the race, but leave nothing behind — the racing
+        // winner's `create()` already failed and deleted its own claim.
+        return null;
+      }
+      return originalSet(...(args as [string, string, ...Array<string | number>]));
+    });
+
+    const create = vi.fn(async () => certificate());
+    const result = await service.executeIssueIdempotent(userId, idempotencyKey, bodyHash, create);
+
+    // 1: the lost `SET … NX`. 2: the re-attempted `SET … NX`, which wins this time.
+    // 3: storing the final response once `create` resolves.
+    expect(setCalls).toBe(3);
+    expect(create).toHaveBeenCalledOnce();
+    expect(certificateSchema.parse(result)).toEqual(result);
+  });
 });
 
 describe('CertificatesIdempotencyService wait timeout', () => {

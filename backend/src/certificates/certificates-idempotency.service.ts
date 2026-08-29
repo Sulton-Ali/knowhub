@@ -103,7 +103,12 @@ export class CertificatesIdempotencyService {
       // got there first between our `readRecord` above and this `SET NX`.
       const raced = await this.readRecord(key);
       if (raced === undefined) {
-        return this.waitForFinalResponse(key, bodyHash);
+        // The key is gone again: the racing winner's `create()` already failed and
+        // deleted it (between our failed `SET NX` above and this `readRecord`). Nothing
+        // will ever fill in a `response` for a record that no longer exists, so waiting
+        // on it would just burn the full timeout for nothing. The key is free — re-attempt
+        // the claim instead of waiting on it.
+        return this.executeIssueIdempotent(userId, idempotencyKey, bodyHash, create);
       }
       this.assertBodyHashMatches(raced.bodyHash, bodyHash);
       if (raced.response !== undefined) {

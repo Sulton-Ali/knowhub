@@ -36,14 +36,6 @@ export class CertificateStorageService {
     return this.config.get('S3_BUCKET_CERTIFICATES', { infer: true });
   }
 
-  async ensureBucket(): Promise<void> {
-    const bucket = this.bucket();
-    const exists = await this.client.bucketExists(bucket);
-    if (!exists) {
-      await this.client.makeBucket(bucket, this.config.get('S3_REGION', { infer: true }));
-    }
-  }
-
   async presignedDownloadUrl(objectKey: string, expirySeconds: number): Promise<string> {
     return this.client.presignedGetObject(this.bucket(), objectKey, expirySeconds);
   }
