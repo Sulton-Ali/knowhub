@@ -233,10 +233,7 @@ describe('Learning paths HTTP (Testcontainers)', () => {
 
     const pathId = await createDraftPath('title-leak');
     const draftContentId = await insertContentRowWithTitle('draft', 'Secret Draft Title XYZ');
-    const publishedContentId = await insertContentRowWithTitle(
-      'published',
-      'Published Title ABC',
-    );
+    const publishedContentId = await insertContentRowWithTitle('published', 'Published Title ABC');
 
     const putItems = await request(app.getHttpServer())
       .put(`/v1/paths/${pathId}/items`)
