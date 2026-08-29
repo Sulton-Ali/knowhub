@@ -209,27 +209,6 @@ export class PathsRepository {
     });
   }
 
-  /**
-   * `draft` → `in_review`, gated by `status = 'draft'` in the `WHERE` clause — mirrors
-   * `AssessmentRepository#submitTestForReview`. `undefined` on zero rows (wrong status,
-   * or a concurrent write already moved it), mapped by the caller to `400
-   * VALIDATION_FAILED`/`INVALID_TRANSITION`.
-   */
-  async submitForReview(pathId: string): Promise<LearningPathRow | undefined> {
-    const [row] = await this.dbClient.db
-      .update(learning_paths)
-      .set({ status: 'in_review' })
-      .where(
-        and(
-          eq(learning_paths.id, pathId),
-          eq(learning_paths.status, 'draft'),
-          isNull(learning_paths.deletedAt),
-        ),
-      )
-      .returning();
-    return row;
-  }
-
   private publishedVisibilityWhere(authenticated: boolean) {
     const accessWhere = authenticated
       ? inArray(learning_paths.accessLevel, ['public', 'registered'])
