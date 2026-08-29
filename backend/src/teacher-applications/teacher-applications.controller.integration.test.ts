@@ -466,25 +466,29 @@ describe('Teacher applications — apply, list, decide (Testcontainers)', () => 
         await lockGate;
       });
 
-      await waitUntil(() => lockAcquired, LOCK_WAIT_BUDGET_MS);
+      let decide1: Promise<Awaited<ReturnType<typeof decide>>>;
+      let decide2: Promise<Awaited<ReturnType<typeof decide>>>;
 
-      // `decide(...)` is a supertest `Test` — it resolves with the `Response` even for a
-      // non-2xx status (no `.expect()` chained here), so there is no early-rejection window
-      // to guard against, unlike the service-layer promise `attempts-answers-lock`'s own
-      // helper swallows. The `.then((r) => r)` matters: a superagent `Test` does not send its
-      // HTTP request until something calls `.then()`/awaits it — without this, both requests
-      // would sit UNSENT until the `Promise.all` below, which only runs AFTER the lock is
-      // already released, and `waitForBlockedCount` would then wait forever for backends that
-      // were never dispatched.
-      const decide1 = decide(moderatorToken, created.id, { decision: 'approved' }).then((r) => r);
-      const decide2 = decide(moderatorToken, created.id, { decision: 'approved' }).then((r) => r);
-
-      // `releaseLock` is wrapped in `finally` (owner-prescribed hardening, 2026-08-29): if
-      // `waitForBlockedCount` throws (its budget expires before both backends are seen
-      // queued on the lock), the held `holder` transaction must still release — otherwise
+      // `releaseLock` is wrapped in `finally` (owner-prescribed hardening, 2026-08-29), and
+      // the `try` starts BEFORE the first `waitUntil` below, not after it: that first wait
+      // has its own timeout budget and can throw, and if it does, the `holder` transaction
+      // above has already taken its `FOR UPDATE` lock and must still be released — otherwise
       // it sits open on a real Postgres connection for the rest of the suite, turning one
       // flaky assertion into a pool exhaustion that fails unrelated tests too.
       try {
+        await waitUntil(() => lockAcquired, LOCK_WAIT_BUDGET_MS);
+
+        // `decide(...)` is a supertest `Test` — it resolves with the `Response` even for a
+        // non-2xx status (no `.expect()` chained here), so there is no early-rejection window
+        // to guard against, unlike the service-layer promise `attempts-answers-lock`'s own
+        // helper swallows. The `.then((r) => r)` matters: a superagent `Test` does not send its
+        // HTTP request until something calls `.then()`/awaits it — without this, both requests
+        // would sit UNSENT until the `Promise.all` below, which only runs AFTER the lock is
+        // already released, and `waitForBlockedCount` would then wait forever for backends that
+        // were never dispatched.
+        decide1 = decide(moderatorToken, created.id, { decision: 'approved' }).then((r) => r);
+        decide2 = decide(moderatorToken, created.id, { decision: 'approved' }).then((r) => r);
+
         await waitForBlockedCount(db.db, 2, LOCK_WAIT_BUDGET_MS);
       } finally {
         releaseLock();
@@ -683,10 +687,12 @@ describe('Teacher applications — apply, list, decide (Testcontainers)', () => 
     expect(mine.status).toBe('rejected');
     expect(mine.reason).toBe(rejectReason);
     expect(mine.reviewedAt).not.toBeNull();
-    // Narrower than `teacherApplicationSchema` — no `id`/`motivation`/`credentials`/
+    // `id` IS present — needed to correlate this endpoint's response against an
+    // `application.rejected` notification's `{applicationId}` payload (owner ruling).
+    expect(mine.id).toBe(created.id);
+    // Narrower than `teacherApplicationSchema` — no `motivation`/`credentials`/
     // `subjectIds`/`userId`/`reviewedBy` on the wire, per the owner ruling this endpoint
     // implements.
-    expect(res.body).not.toHaveProperty('id');
     expect(res.body).not.toHaveProperty('motivation');
   });
 
@@ -699,6 +705,7 @@ describe('Teacher applications — apply, list, decide (Testcontainers)', () => 
     const [firstToken] = await signUpStudent('teacher-apps-get-mine-scope-a@example.com');
     const firstApplyRes = await apply(firstToken, applyBody());
     expect(firstApplyRes.status).toBe(201);
+    const firstCreated = teacherApplicationSchema.parse(firstApplyRes.body);
 
     // Applied AFTER the first user, then decided — so this row is the globally most
     // recent `teacher_applications` row by `createdAt`, which is exactly what would leak
@@ -719,6 +726,10 @@ describe('Teacher applications — apply, list, decide (Testcontainers)', () => 
     const mine = meTeacherApplicationSchema.parse(res.body);
     expect(mine.status).toBe('pending');
     expect(mine.reason).toBeNull();
+    // The `id` on the wire is the caller's OWN application, not the decoy's — the precise
+    // proof of scoping now that `id` is part of this endpoint's response.
+    expect(mine.id).toBe(firstCreated.id);
+    expect(mine.id).not.toBe(secondCreated.id);
 
     // Sanity: the decoy row really is the second user's, not accidentally the first's.
     const decoyRows = await db.db

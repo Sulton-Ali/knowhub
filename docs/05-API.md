@@ -1093,14 +1093,17 @@ soft-deleted account cannot meaningfully apply at all. Response is the created
 **`GET /me/teacher-application`** (owner ruling, 2026-08-29 — closes Opus review finding
 m1). Returns the caller's LATEST `teacher_applications` row (newest `created_at`, `id`
 DESC tie-break — the same order `GET /moderation/applications` sorts by), narrowed to
-`{ status, reason, createdAt, reviewedAt }` (`meTeacherApplicationSchema`,
+`{ id, status, reason, createdAt, reviewedAt }` (`meTeacherApplicationSchema`,
 `packages/contracts/src/teacher-applications.ts`) — not the full shape `POST
 /me/teacher-application` and `GET /moderation/applications` return, since the applicant
 already has their own `motivation`/`credentials`/`subjectIds`; this endpoint answers
-"where does my application stand", not "what did I submit". `404 NOT_FOUND` when the
-caller has never applied. Self-scoped: there is no `id` path parameter — the query is
-always `WHERE user_id = <caller>` — so one user's application is never visible through
-another user's session.
+"where does my application stand", not "what did I submit". `id` IS kept, though: the
+`application.approved`/`application.rejected` notifications carry `{applicationId}`, and
+without `id` here a client cannot tell whether a notification still describes the
+caller's LATEST application or a superseded one (e.g. rejected, then reapplied). `404
+NOT_FOUND` when the caller has never applied. Self-scoped: there is no `id` path
+parameter — the query is always `WHERE user_id = <caller>` — so one user's application is
+never visible through another user's session.
 
 **Active-account gate on `POST /me/teacher-application` and `POST
 /moderation/applications/{id}/decide`** (owner ruling, 2026-08-29 — closes Opus review

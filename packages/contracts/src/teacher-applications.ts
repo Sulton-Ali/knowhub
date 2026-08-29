@@ -100,13 +100,18 @@ export type DecideTeacherApplicationRequest = z.infer<typeof decideTeacherApplic
 /**
  * `GET /me/teacher-application` response (docs/05-API.md § Moderation — owner ruling
  * 2026-08-29). The caller's LATEST `teacher_applications` row, narrowed to
- * `status`/`reason`/`createdAt`/`reviewedAt` — deliberately NOT the full
+ * `id`/`status`/`reason`/`createdAt`/`reviewedAt` — deliberately NOT the full
  * `teacherApplicationSchema` shape: the applicant already has their own
  * `motivation`/`credentials`/`subjectIds` (they wrote them), so this endpoint answers
- * "where does my application stand", not "what did I submit". `404 NOT_FOUND` when the
- * caller has never applied — there is no empty-object response for that case.
+ * "where does my application stand", not "what did I submit". `id` IS kept (unlike those
+ * fields): `application.approved`/`application.rejected` notifications carry
+ * `{applicationId}`, so a client needs it here to confirm a notification's `applicationId`
+ * still matches the caller's LATEST row rather than a superseded one (e.g. rejected, then
+ * reapplied). `404 NOT_FOUND` when the caller has never applied — there is no empty-object
+ * response for that case.
  */
 export const meTeacherApplicationSchema = z.object({
+  id: z.uuid(),
   status: teacherApplicationStatusSchema,
   reason: z.string().nullable(),
   createdAt: z.iso.datetime(),
