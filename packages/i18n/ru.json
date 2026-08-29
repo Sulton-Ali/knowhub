@@ -13,7 +13,9 @@
     "content": "Контент",
     "search": "Поиск",
     "categories": "Категории",
-    "library": "Библиотека"
+    "library": "Библиотека",
+    "leaderboard": "Рейтинг",
+    "profile": "Профиль"
   },
   "search": {
     "title": "Поиск",
@@ -274,6 +276,39 @@
     "empty": "В этой попытке нет вопросов для разбора.",
     "errorTitle": "Не удаётся показать этот результат"
   },
+  "certificateVerify": {
+    "heading": "Проверка сертификата",
+    "loading": "Проверяем сертификат…",
+    "valid": {
+      "badge": "Сертификат действителен",
+      "holderLabel": "Выдан на имя",
+      "titleLabel": "Название сертификата",
+      "issuerLabel": "Выдал",
+      "scoreLabel": "Результат",
+      "scoreValue": "{{score}}%",
+      "issuedLabel": "Дата выдачи",
+      "expiresLabel": "Действителен до"
+    },
+    "revoked": {
+      "badge": "Отозван",
+      "message": "Этот сертификат отозван и больше не действителен.",
+      "dateLabel": "Дата отзыва"
+    },
+    "expired": {
+      "badge": "Истёк",
+      "message": "Срок действия этого сертификата истёк, он больше не действителен.",
+      "dateLabel": "Дата истечения"
+    },
+    "notFound": {
+      "title": "Сертификат не найден",
+      "message": "Сертификат с таким кодом не найден. Проверьте код и попробуйте снова."
+    },
+    "rateLimited": {
+      "title": "Слишком много попыток",
+      "message": "Слишком много запросов на проверку. Попробуйте снова через минуту."
+    },
+    "genericErrorTitle": "Не удалось проверить этот сертификат"
+  },
   "teachers": {
     "followerCount": "{{count}} подписчиков",
     "publishedContent": "Опубликованный контент",
@@ -336,6 +371,58 @@
     "VALIDATION_FAILED": "Данные запроса неверны.",
     "RATE_LIMITED": "Слишком много запросов. Подождите.",
     "INTERNAL_ERROR": "Что-то пошло не так. Попробуйте снова."
+  },
+  "profile": {
+    "title": "Мой профиль",
+    "stats": {
+      "pointsLabel": "Баллы",
+      "rankLabel": "Место",
+      "rankPlaceholder": "Пока без места",
+      "testsAttemptedLabel": "Пройдено попыток",
+      "testsPassedLabel": "Тестов сдано",
+      "certificatesLabel": "Сертификаты"
+    },
+    "points": {
+      "heading": "История баллов",
+      "empty": "Пока нет баллов.",
+      "source": {
+        "test_attempt": "Попытка теста",
+        "badge": "Значок",
+        "path_completion": "Завершён учебный путь",
+        "manual_grant": "Начислено вручную",
+        "penalty": "Штраф"
+      }
+    },
+    "badges": {
+      "heading": "Значки",
+      "empty": "Пока нет значков.",
+      "pointsRewardValue": "+{{points}} баллов"
+    },
+    "certificates": {
+      "heading": "Сертификаты",
+      "empty": "Пока нет сертификатов.",
+      "issuedLabel": "Выдан",
+      "revokedBadge": "Аннулирован",
+      "downloadButton": "Скачать",
+      "downloading": "Скачивание…"
+    }
+  },
+  "leaderboard": {
+    "heading": {
+      "global": "Общий рейтинг",
+      "category": "Рейтинг по категории",
+      "teacher": "Рейтинг преподавателя"
+    },
+    "periodLabel": "Период",
+    "period": {
+      "all_time": "За всё время",
+      "monthly": "За месяц",
+      "weekly": "За неделю"
+    },
+    "rankHeader": "Место",
+    "nameHeader": "Имя",
+    "pointsHeader": "Баллы",
+    "empty": "Пока никто не набрал баллов."
   },
   "errors": {
     "VALIDATION_FAILED": "Данные запроса неверны.",

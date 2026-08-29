@@ -1,6 +1,7 @@
 import { Routes } from '@angular/router';
 
 import { teacherSessionGuard } from './features/content-editor/teacher-session.guard';
+import { profileSessionGuard } from './features/profile/profile-session.guard';
 
 export const routes: Routes = [
   {
@@ -55,11 +56,35 @@ export const routes: Routes = [
       import('./features/attempts/take-attempt.component').then((m) => m.TakeAttemptComponent),
   },
   {
+    // Public, session-free — the URL every certificate's QR code encodes
+    // (docs/03-ARCHITECTURE.md § 5). Deliberately not linked from main navigation.
+    path: 'verify/:code',
+    loadComponent: () =>
+      import('./features/certificates/certificate-verify.component').then(
+        (m) => m.CertificateVerifyComponent,
+      ),
+  },
+  {
     path: 'teachers/:id',
     loadComponent: () =>
       import('./features/teachers/teacher-profile.component').then(
         (m) => m.TeacherProfileComponent,
       ),
+  },
+  {
+    // Public, cursor-paginated — scope has no picker in this MVP (`leaderboard-query.ts`);
+    // `scope`/`scopeId` are deep-link-only query params.
+    path: 'leaderboard',
+    loadComponent: () =>
+      import('./features/leaderboard/leaderboard.component').then((m) => m.LeaderboardComponent),
+  },
+  {
+    // The caller's own points, rank, badges and certificates — `req.knowHubUserId`-scoped,
+    // never a shell worth prerendering (see `app.routes.server.ts`).
+    path: 'profile',
+    canActivate: [profileSessionGuard],
+    loadComponent: () =>
+      import('./features/profile/profile.component').then((m) => m.ProfileComponent),
   },
   {
     path: 'auth/sign-in',

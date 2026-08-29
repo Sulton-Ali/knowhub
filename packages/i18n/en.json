@@ -13,7 +13,9 @@
     "content": "Content",
     "search": "Search",
     "categories": "Categories",
-    "library": "Library"
+    "library": "Library",
+    "leaderboard": "Leaderboard",
+    "profile": "Profile"
   },
   "search": {
     "title": "Search",
@@ -274,6 +276,39 @@
     "empty": "This attempt has no questions to review.",
     "errorTitle": "We cannot show this result"
   },
+  "certificateVerify": {
+    "heading": "Certificate verification",
+    "loading": "Checking the certificate…",
+    "valid": {
+      "badge": "Valid certificate",
+      "holderLabel": "Issued to",
+      "titleLabel": "Certificate title",
+      "issuerLabel": "Issued by",
+      "scoreLabel": "Score",
+      "scoreValue": "{{score}}%",
+      "issuedLabel": "Issued on",
+      "expiresLabel": "Expires on"
+    },
+    "revoked": {
+      "badge": "Revoked",
+      "message": "This certificate has been revoked and is no longer valid.",
+      "dateLabel": "Revoked on"
+    },
+    "expired": {
+      "badge": "Expired",
+      "message": "This certificate has expired and is no longer valid.",
+      "dateLabel": "Expired on"
+    },
+    "notFound": {
+      "title": "Certificate not found",
+      "message": "There is no certificate with this code. Check the code and try again."
+    },
+    "rateLimited": {
+      "title": "Too many attempts",
+      "message": "Too many verification attempts. Please try again in a minute."
+    },
+    "genericErrorTitle": "Could not verify this certificate"
+  },
   "teachers": {
     "followerCount": "{{count}} followers",
     "publishedContent": "Published content",
@@ -336,6 +371,58 @@
     "VALIDATION_FAILED": "The request data is invalid.",
     "RATE_LIMITED": "Too many requests. Please wait.",
     "INTERNAL_ERROR": "Something went wrong. Please try again."
+  },
+  "profile": {
+    "title": "My profile",
+    "stats": {
+      "pointsLabel": "Points",
+      "rankLabel": "Rank",
+      "rankPlaceholder": "Not ranked yet",
+      "testsAttemptedLabel": "Tests attempted",
+      "testsPassedLabel": "Tests passed",
+      "certificatesLabel": "Certificates"
+    },
+    "points": {
+      "heading": "Points history",
+      "empty": "No points yet.",
+      "source": {
+        "test_attempt": "Test attempt",
+        "badge": "Badge",
+        "path_completion": "Learning path completed",
+        "manual_grant": "Manual grant",
+        "penalty": "Penalty"
+      }
+    },
+    "badges": {
+      "heading": "Badges",
+      "empty": "No badges yet.",
+      "pointsRewardValue": "+{{points}} pts"
+    },
+    "certificates": {
+      "heading": "Certificates",
+      "empty": "No certificates yet.",
+      "issuedLabel": "Issued",
+      "revokedBadge": "Revoked",
+      "downloadButton": "Download",
+      "downloading": "Downloading…"
+    }
+  },
+  "leaderboard": {
+    "heading": {
+      "global": "Global leaderboard",
+      "category": "Category leaderboard",
+      "teacher": "Teacher leaderboard"
+    },
+    "periodLabel": "Period",
+    "period": {
+      "all_time": "All time",
+      "monthly": "This month",
+      "weekly": "This week"
+    },
+    "rankHeader": "Rank",
+    "nameHeader": "Name",
+    "pointsHeader": "Points",
+    "empty": "No one has scored points yet."
   },
   "errors": {
     "VALIDATION_FAILED": "The request data is invalid.",

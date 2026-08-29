@@ -13,7 +13,9 @@
     "content": "Kontent",
     "search": "Qidiruv",
     "categories": "Kategoriyalar",
-    "library": "Kutubxona"
+    "library": "Kutubxona",
+    "leaderboard": "Reyting",
+    "profile": "Profil"
   },
   "search": {
     "title": "Qidiruv",
@@ -274,6 +276,39 @@
     "empty": "Bu urinishda tahlil qilinadigan savollar yoʻq.",
     "errorTitle": "Bu natijani koʻrsata olmaymiz"
   },
+  "certificateVerify": {
+    "heading": "Sertifikatni tekshirish",
+    "loading": "Sertifikat tekshirilmoqda…",
+    "valid": {
+      "badge": "Sertifikat haqiqiy",
+      "holderLabel": "Kimga berilgan",
+      "titleLabel": "Sertifikat nomi",
+      "issuerLabel": "Kim tomonidan berilgan",
+      "scoreLabel": "Natija",
+      "scoreValue": "{{score}}%",
+      "issuedLabel": "Berilgan sana",
+      "expiresLabel": "Amal qilish muddati"
+    },
+    "revoked": {
+      "badge": "Bekor qilingan",
+      "message": "Bu sertifikat bekor qilingan va endi haqiqiy emas.",
+      "dateLabel": "Bekor qilingan sana"
+    },
+    "expired": {
+      "badge": "Muddati tugagan",
+      "message": "Bu sertifikatning amal qilish muddati tugagan va endi haqiqiy emas.",
+      "dateLabel": "Tugagan sana"
+    },
+    "notFound": {
+      "title": "Sertifikat topilmadi",
+      "message": "Bu kod bilan sertifikat topilmadi. Kodni tekshirib, qayta urinib koʻring."
+    },
+    "rateLimited": {
+      "title": "Juda koʻp urinish",
+      "message": "Tekshirish soʻrovlari juda koʻp yuborildi. Bir necha daqiqadan soʻng qayta urinib koʻring."
+    },
+    "genericErrorTitle": "Bu sertifikatni tekshira olmadik"
+  },
   "teachers": {
     "followerCount": "{{count}} kuzatuvchi",
     "publishedContent": "Nashr etilgan kontent",
@@ -336,6 +371,58 @@
     "VALIDATION_FAILED": "Soʻrov maʼlumotlari notoʻgʻri.",
     "RATE_LIMITED": "Juda koʻp soʻrov. Biroz kuting.",
     "INTERNAL_ERROR": "Xatolik yuz berdi. Qayta urinib koʻring."
+  },
+  "profile": {
+    "title": "Mening profilim",
+    "stats": {
+      "pointsLabel": "Ballar",
+      "rankLabel": "Oʻrin",
+      "rankPlaceholder": "Hali reytingda yoʻq",
+      "testsAttemptedLabel": "Urinishlar soni",
+      "testsPassedLabel": "Topshirilgan testlar",
+      "certificatesLabel": "Sertifikatlar"
+    },
+    "points": {
+      "heading": "Ballar tarixi",
+      "empty": "Hozircha ball yoʻq.",
+      "source": {
+        "test_attempt": "Test urinishi",
+        "badge": "Nishon",
+        "path_completion": "Oʻquv yoʻli yakunlandi",
+        "manual_grant": "Qoʻlda berilgan",
+        "penalty": "Jarima"
+      }
+    },
+    "badges": {
+      "heading": "Nishonlar",
+      "empty": "Hozircha nishon yoʻq.",
+      "pointsRewardValue": "+{{points}} ball"
+    },
+    "certificates": {
+      "heading": "Sertifikatlar",
+      "empty": "Hozircha sertifikat yoʻq.",
+      "issuedLabel": "Berilgan",
+      "revokedBadge": "Bekor qilingan",
+      "downloadButton": "Yuklab olish",
+      "downloading": "Yuklanmoqda…"
+    }
+  },
+  "leaderboard": {
+    "heading": {
+      "global": "Umumiy reyting",
+      "category": "Kategoriya reytingi",
+      "teacher": "Oʻqituvchi reytingi"
+    },
+    "periodLabel": "Davr",
+    "period": {
+      "all_time": "Butun davr",
+      "monthly": "Shu oy",
+      "weekly": "Shu hafta"
+    },
+    "rankHeader": "Oʻrin",
+    "nameHeader": "Ism",
+    "pointsHeader": "Ballar",
+    "empty": "Hozircha hech kim ball toʻplamagan."
   },
   "errors": {
     "VALIDATION_FAILED": "Soʻrov maʼlumotlari notoʻgʻri.",

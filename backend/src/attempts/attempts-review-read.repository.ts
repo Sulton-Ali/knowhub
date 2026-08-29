@@ -7,6 +7,7 @@ import type { DbClient } from '../db/client';
 import { DRIZZLE } from '../db/db.constants';
 import { tests } from '../db/schema/assessment.schema';
 import { attempt_answers, attempt_questions, test_attempts } from '../db/schema/attempts.schema';
+import { user_profiles } from '../db/schema/identity.schema';
 import { point_events } from '../db/schema/scoring.schema';
 
 /**
@@ -38,6 +39,11 @@ import { point_events } from '../db/schema/scoring.schema';
 
 export type GradedAttemptRow = {
   userId: string;
+  /** T7: which test this attempt belongs to — the post-grading orchestration needs it to
+   * check `tests.grants_certificate` and to call `CertificatesService#issueForAttempt`
+   * without a caller having to carry a `testId` it did not otherwise need. Additive only:
+   * `AttemptsReviewService` (T9) reads the same row and ignores this field. */
+  testId: string;
   status: AttemptStatus;
   locale: LocaleCode;
   /** The raw stored `numeric(5,2)`, or `null` on an `abandoned` attempt that was never
@@ -82,6 +88,7 @@ export class AttemptsReviewReadRepository {
     const [row] = await this.dbClient.db
       .select({
         userId: test_attempts.userId,
+        testId: test_attempts.testId,
         status: test_attempts.status,
         locale: test_attempts.locale,
         scorePercent: test_attempts.scorePercent,
@@ -167,5 +174,40 @@ export class AttemptsReviewReadRepository {
         ),
       );
     return row?.points ?? 0;
+  }
+
+  /**
+   * T7: gates whether the post-grading orchestration is even allowed to call
+   * `CertificatesService#issueForAttempt` at all. `issueForAttempt` itself throws a plain
+   * (non-domain) `Error` when `!test.grantsCertificate` — correct for a caller that knows
+   * a certificate is expected and treats the throw as a bug, wrong for a caller that has
+   * no idea yet, where "this test does not grant one" is the ORDINARY case for most
+   * passing attempts, not a failure to log loudly. This one-column read is what lets the
+   * ordinary case take a quiet branch instead of a caught exception.
+   */
+  async findTestGrantsCertificate(testId: string): Promise<boolean> {
+    const [row] = await this.dbClient.db
+      .select({ grantsCertificate: tests.grantsCertificate })
+      .from(tests)
+      .where(eq(tests.id, testId));
+    return row?.grantsCertificate ?? false;
+  }
+
+  /**
+   * T7: the locale badge-name translations resolve against for `newBadges` — the SAME
+   * source `CertificatesService#issueForAttempt` reads for a certificate's holder-facing
+   * locale (`certificates.repository.ts#findProfileLocale`), not the attempt's own frozen
+   * `locale` (the language the PAPER was taken in) and not a request's `Accept-Language`
+   * header (which the sweep, having no HTTP request, does not have). A badge name is a
+   * property of the STUDENT, not of one test attempt, so it follows the student's saved
+   * preference. `undefined` when no `user_profiles` row exists yet — the caller falls
+   * back to `'uz'`, mirroring `certificates.service.ts`'s own `studentLocale ?? 'uz'`.
+   */
+  async findProfileLocale(userId: string): Promise<LocaleCode | undefined> {
+    const [row] = await this.dbClient.db
+      .select({ locale: user_profiles.locale })
+      .from(user_profiles)
+      .where(eq(user_profiles.userId, userId));
+    return row?.locale as LocaleCode | undefined;
   }
 }

@@ -12,6 +12,8 @@ describe('app routes', () => {
     expect(paths).toContain('library');
     expect(paths).toContain('library/:id');
     expect(paths).toContain('teachers/:id');
+    expect(paths).toContain('leaderboard');
+    expect(paths).toContain('profile');
     expect(paths).toContain('author/content');
     expect(paths).toContain('author/content/:id/edit');
     expect(paths).toContain('author/assessment/banks');

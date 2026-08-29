@@ -25,6 +25,7 @@ describe('meStatsResponseSchema', () => {
     currentStreakDays: 3,
     longestStreakDays: 10,
     lastActiveDate: '2026-08-27',
+    rank: 4,
     updatedAt: '2026-08-27T10:00:00Z',
   };
 
@@ -45,6 +46,21 @@ describe('meStatsResponseSchema', () => {
 
   it('rejects a non-integer totalPoints', () => {
     const parsed = meStatsResponseSchema.safeParse({ ...validStats, totalPoints: 1.5 });
+    expect(parsed.success).toBe(false);
+  });
+
+  it('accepts rank: null for a caller with no leaderboard_entries row yet', () => {
+    const parsed = meStatsResponseSchema.safeParse({ ...validStats, rank: null });
+    expect(parsed.success).toBe(true);
+  });
+
+  it('rejects rank: 0 — ranks are 1-based, same as leaderboardEntrySchema.rank', () => {
+    const parsed = meStatsResponseSchema.safeParse({ ...validStats, rank: 0 });
+    expect(parsed.success).toBe(false);
+  });
+
+  it('rejects a negative rank', () => {
+    const parsed = meStatsResponseSchema.safeParse({ ...validStats, rank: -1 });
     expect(parsed.success).toBe(false);
   });
 });
@@ -170,11 +186,21 @@ describe('leaderboardQuerySchema', () => {
     const parsed = leaderboardQuerySchema.safeParse({ scope: 'friends', period: 'weekly' });
     expect(parsed.success).toBe(false);
   });
+
+  it('rejects a stray scopeId on scope: global — strictObject, not stripped', () => {
+    const parsed = leaderboardQuerySchema.safeParse({
+      scope: 'global',
+      period: 'all_time',
+      scopeId: badgeId,
+    });
+    expect(parsed.success).toBe(false);
+  });
 });
 
 describe('leaderboardEntrySchema and leaderboardResponseSchema', () => {
   const validEntry = {
     userId,
+    displayName: 'Aziza Karimova',
     rank: 1,
     points: 340,
     computedAt: '2026-08-27T00:00:00Z',
@@ -187,6 +213,18 @@ describe('leaderboardEntrySchema and leaderboardResponseSchema', () => {
 
   it('rejects rank: 0 — ranks are 1-based', () => {
     const parsed = leaderboardEntrySchema.safeParse({ ...validEntry, rank: 0 });
+    expect(parsed.success).toBe(false);
+  });
+
+  it('accepts a negative points value — a scope×period board can rank a net-penalised user', () => {
+    const parsed = leaderboardEntrySchema.safeParse({ ...validEntry, points: -3 });
+    expect(parsed.success).toBe(true);
+  });
+
+  it('rejects a row missing displayName — it is hydrated at read time, never optional', () => {
+    const withoutDisplayName: Record<string, unknown> = { ...validEntry };
+    delete withoutDisplayName['displayName'];
+    const parsed = leaderboardEntrySchema.safeParse(withoutDisplayName);
     expect(parsed.success).toBe(false);
   });
 

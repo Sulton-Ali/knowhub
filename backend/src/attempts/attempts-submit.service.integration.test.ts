@@ -4,16 +4,19 @@ import path from 'node:path';
 import type { ConfigService } from '@nestjs/config';
 import { and, eq, sql } from 'drizzle-orm';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { ErrorCode } from '@knowhub/contracts';
 
 import type { Env } from '../config/env.schema';
 import { closeDbClient, createDbClient, type DbClient } from '../db/client';
 import { seedDatabase } from '../db/seed';
-import { tests } from '../db/schema/assessment.schema';
+import { tests, test_translations } from '../db/schema/assessment.schema';
 import { test_attempts } from '../db/schema/attempts.schema';
+import { user_badges } from '../db/schema/badges.schema';
+import { certificate_templates, certificates } from '../db/schema/certificates.schema';
 import { point_events } from '../db/schema/scoring.schema';
+import type { ScoringRebuildQueueService } from '../scoring/scoring-rebuild-queue.service';
 import {
   isContainerRuntimeAvailable,
   startInfraTestContainers,
@@ -28,6 +31,7 @@ import { AttemptsReviewReadRepository } from './attempts-review-read.repository'
 import { AttemptsShortAnswerMarkingRepository } from './attempts-short-answer-marking.repository';
 import { AttemptsSubmitService } from './attempts-submit.service';
 import {
+  buildRealPostGradingService,
   insertUser,
   seedGradingFixture,
   seedQuestionExplanation,
@@ -84,7 +88,11 @@ describe('AttemptsSubmitService.submit (Testcontainers)', () => {
     await infra?.stop();
   });
 
-  function buildService(dbClient: DbClient, graceSeconds: number): AttemptsSubmitService {
+  function buildService(
+    dbClient: DbClient,
+    graceSeconds: number,
+    scoringRebuildQueue?: ScoringRebuildQueueService,
+  ): AttemptsSubmitService {
     const gradingRepository = new AttemptsGradingRepository(dbClient);
     return new AttemptsSubmitService(
       new AttemptsGradingService(
@@ -97,7 +105,39 @@ describe('AttemptsSubmitService.submit (Testcontainers)', () => {
       ),
       new AttemptsReviewReadRepository(dbClient),
       gradingRepository,
+      buildRealPostGradingService(dbClient, scoringRebuildQueue),
     );
+  }
+
+  /** T7: makes `fixture.testId` a certificate-granting test — `seedGradingFixture` never
+   * sets `grants_certificate` (it predates certificates), so this adds exactly the three
+   * things `CertificatesService#issueForAttempt` needs: a template, the flag itself, and a
+   * `test_translations` title to snapshot. Built locally rather than imported from
+   * `certificates/certificates-test-fixtures.ts` (which does something similar but
+   * hardcodes `passed: true` directly, bypassing the real grading this file exists to
+   * exercise) — this task's file scope is `backend/src/attempts/**` only. */
+  async function grantCertificate(
+    db: DbClient['db'],
+    testId: string,
+    suffix: string,
+  ): Promise<void> {
+    const [template] = await db
+      .insert(certificate_templates)
+      .values({ name: `T7 fixture template ${suffix}`, layout: {}, isSystem: false })
+      .returning({ id: certificate_templates.id });
+    if (!template) {
+      throw new Error('certificate_templates insert returned no row');
+    }
+    await db
+      .update(tests)
+      .set({ grantsCertificate: true, certificateTemplateId: template.id })
+      .where(eq(tests.id, testId));
+    await db.insert(test_translations).values({
+      testId,
+      locale: 'uz',
+      title: `T7 certificate fixture title ${suffix}`,
+      slug: `t7-certificate-fixture-${suffix}`,
+    });
   }
 
   function ready(): { db: DbClient['db']; dbClient: DbClient; svc: AttemptsSubmitService } {
@@ -200,9 +240,15 @@ describe('AttemptsSubmitService.submit (Testcontainers)', () => {
       passed: true,
       pointsEarned: 12,
     });
-    // Phase 6 fields stay absent, not null (the contract makes them optional).
+    // `MIXED_PAPER`'s test never sets `grants_certificate` — the ordinary case for most
+    // tests — so `certificateCode` stays absent (acceptance 3: a non-certificate test).
     expect(result.body.certificateCode).toBeUndefined();
-    expect(result.body.newBadges).toBeUndefined();
+    // This IS this fresh student's first ever pass, so `first-pass` (docs/db/seed-badges.ts)
+    // is genuinely awarded here — T7's badge wiring is exercised by every passing fixture
+    // in this file, not only the ones that name it, because `seedGradingFixture` always
+    // mints a brand-new student. The name is 'uz' because `insertUser` writes no
+    // `user_profiles` row, so `findProfileLocale` falls back to `'uz'`.
+    expect(result.body.newBadges).toEqual([{ slug: 'first-pass', name: "Birinchi g'alaba" }]);
 
     expect(result.body.review).toHaveLength(3);
     const [choice, shortAnswer, unanswered] = result.body.review;
@@ -291,7 +337,21 @@ describe('AttemptsSubmitService.submit (Testcontainers)', () => {
       context.skip();
       return;
     }
-    const { db, dbClient, svc } = ready();
+    const { db, dbClient } = ready();
+
+    // A spy on `enqueueUserRebuild`, the same mechanism "T7 acceptance 1+4" below uses —
+    // it only fires from inside `AttemptsPostGradingService.runAfterFreshPass`, so a call
+    // count of 1 (not 2) after two `submit`s directly proves the post-grading chain,
+    // badge evaluation included, did not re-run on the replay. The row-count assertion
+    // below it is necessary but not sufficient on its own: it would still pass if
+    // `isFreshGrade`'s gate were dropped, because `BadgesEvaluationService` is a fixpoint
+    // that no-ops on an already-awarded badge.
+    const scoringRebuildQueue: ScoringRebuildQueueService = {
+      enqueueUserRebuild: vi.fn(async () => undefined),
+      enqueueFullRebuild: vi.fn(),
+      ensureScheduledFullRebuild: vi.fn(),
+    } as unknown as ScoringRebuildQueueService;
+    const svc = buildService(dbClient, DEFAULT_GRACE_SECONDS, scoringRebuildQueue);
 
     const fixture = await seedGradingFixture(dbClient, {
       suffix: 'submit-replay',
@@ -304,10 +364,18 @@ describe('AttemptsSubmitService.submit (Testcontainers)', () => {
     const first = await svc.submit(fixture.studentId, fixture.attemptId);
     const second = await svc.submit(fixture.studentId, fixture.attemptId);
 
-    expect(second).toEqual(first);
-    if (second.outcome !== 'graded') {
+    if (first.outcome !== 'graded' || second.outcome !== 'graded') {
       throw new Error('unreachable');
     }
+    // T7: `newBadges` is the ONE field a replay is not required to reproduce — this IS
+    // this fresh student's first pass, so `first-pass` lands on the FIRST call only
+    // (docs/05-API.md's replay ruling, dated 2026-08-29). Every other field must still
+    // match exactly, so the comparison below is `toEqual(first)` with `newBadges`
+    // stripped from BOTH sides rather than a full-object `toEqual`.
+    expect(first.body.newBadges).toEqual([{ slug: 'first-pass', name: "Birinchi g'alaba" }]);
+    expect(second.body.newBadges).toEqual([]);
+    expect(second.body).toEqual({ ...first.body, newBadges: second.body.newBadges });
+
     // The load-bearing assertion: `gradeAttempt` awards nothing on the replay, so a
     // `pointsEarned` taken from the grading call would be 0 here instead of 9 —
     // `findAwardedPoints` has to read the ORIGINAL award back off the ledger. Its three
@@ -329,14 +397,201 @@ describe('AttemptsSubmitService.submit (Testcontainers)', () => {
         ),
       );
     expect(ledger).toHaveLength(1);
+
+    // T7 acceptance 4 (row-count half): the replay must not re-run badge evaluation — one
+    // `user_badges` row for this student, not two, despite `submit` having been called
+    // twice.
+    const badgeRows = await db
+      .select({ id: user_badges.id })
+      .from(user_badges)
+      .where(eq(user_badges.userId, fixture.studentId));
+    expect(badgeRows).toHaveLength(1);
+
+    // The direct proof: `enqueueUserRebuild` fires once per fresh pass, never on a
+    // replay, so two `submit` calls (row 5 then row 2) must leave the spy called exactly
+    // once.
+    expect(scoringRebuildQueue.enqueueUserRebuild).toHaveBeenCalledTimes(1);
   });
 
-  it('row 4: a submit past the deadline and grace reports deadline_passed, and the attempt is graded into expired', async (context) => {
+  it('T7 acceptance 1+4: a passing attempt on a certificate-granting test awards a badge, issues a certificate, enqueues the rebuild only after badges land, and a replay adds no new rows', async (context) => {
     if (!dockerAvailable) {
       context.skip();
       return;
     }
-    const { db, dbClient, svc } = ready();
+    const { db, dbClient } = ready();
+
+    // Exactly at the 50% pass bar, deliberately NOT 100%: a perfect score would also
+    // satisfy the seeded `perfect-score` badge rule, which would make `newBadges` a
+    // two-element array and complicate the assertions below with a fact this test does
+    // not exist to prove. One right, one wrong, both worth 5, scores exactly 50.00.
+    const fixture = await seedGradingFixture(dbClient, {
+      suffix: 'submit-cert-badge',
+      passScorePercent: '50.00',
+      pointsReward: 7,
+      questions: [
+        {
+          type: 'single_choice',
+          pointsPossible: 5,
+          options: [true, false],
+          answer: { selectedOptionIndexes: [0] },
+          sortOrder: 0,
+        },
+        {
+          type: 'single_choice',
+          pointsPossible: 5,
+          options: [true, false],
+          answer: { selectedOptionIndexes: [1] },
+          sortOrder: 1,
+        },
+      ],
+    });
+    await grantCertificate(db, fixture.testId, 'submit-cert-badge');
+
+    // Ordering (hard constraint, this task): badges land BEFORE the scoring-rebuild
+    // enqueue. Asserted by looking at the DATABASE from inside the enqueue call itself —
+    // the strongest form, because it does not depend on which order two independent spies
+    // happened to be invoked in, only on what state had actually committed by the time the
+    // enqueue fired.
+    const enqueuedFor: string[] = [];
+    const scoringRebuildQueue: ScoringRebuildQueueService = {
+      enqueueUserRebuild: vi.fn(async (userId: string) => {
+        const badgeRowsAtEnqueueTime = await db
+          .select({ id: user_badges.id })
+          .from(user_badges)
+          .where(eq(user_badges.userId, userId));
+        expect(badgeRowsAtEnqueueTime.length).toBeGreaterThan(0);
+        enqueuedFor.push(userId);
+      }),
+      enqueueFullRebuild: vi.fn(),
+      ensureScheduledFullRebuild: vi.fn(),
+    } as unknown as ScoringRebuildQueueService;
+    const svcWithSpy = buildService(dbClient, DEFAULT_GRACE_SECONDS, scoringRebuildQueue);
+
+    const first = await svcWithSpy.submit(fixture.studentId, fixture.attemptId);
+    if (first.outcome !== 'graded') {
+      throw new Error('unreachable');
+    }
+
+    expect(first.body).toMatchObject({ scorePercent: 50, passed: true, pointsEarned: 7 });
+    expect(first.body.newBadges).toEqual([{ slug: 'first-pass', name: "Birinchi g'alaba" }]);
+    expect(first.body.certificateCode).toEqual(expect.stringMatching(/^[0-9A-Z]{12}$/));
+    expect(enqueuedFor).toEqual([fixture.studentId]);
+
+    // point_events: one attempt award (source_type='test_attempt') + one badge award
+    // (source_type='badge') — the ledger is append-only, never a single row updated.
+    const ledgerRows = await db
+      .select({ sourceType: point_events.sourceType, points: point_events.points })
+      .from(point_events)
+      .where(eq(point_events.userId, fixture.studentId));
+    expect(ledgerRows).toHaveLength(2);
+    expect(ledgerRows).toEqual(
+      expect.arrayContaining([
+        { sourceType: 'test_attempt', points: 7 },
+        { sourceType: 'badge', points: 10 }, // first-pass's seeded pointsReward
+      ]),
+    );
+
+    const badgeRows = await db
+      .select({ id: user_badges.id })
+      .from(user_badges)
+      .where(eq(user_badges.userId, fixture.studentId));
+    expect(badgeRows).toHaveLength(1);
+
+    const certificateRows = await db
+      .select({ id: certificates.id, code: certificates.code, attemptId: certificates.attemptId })
+      .from(certificates)
+      .where(eq(certificates.attemptId, fixture.attemptId));
+    expect(certificateRows).toHaveLength(1);
+    expect(certificateRows[0]?.code).toBe(first.body.certificateCode);
+
+    // REPLAY — acceptance 4: same result, `newBadges: []`, and NO new rows anywhere.
+    const second = await svcWithSpy.submit(fixture.studentId, fixture.attemptId);
+    if (second.outcome !== 'graded') {
+      throw new Error('unreachable');
+    }
+    expect(second.body.scorePercent).toBe(50);
+    expect(second.body.pointsEarned).toBe(7);
+    expect(second.body.certificateCode).toBe(first.body.certificateCode);
+    expect(second.body.newBadges).toEqual([]);
+    // The enqueue must not fire again on a replay — badge evaluation is what it depends
+    // on, and that must not re-run either.
+    expect(enqueuedFor).toEqual([fixture.studentId]);
+
+    const ledgerRowsAfterReplay = await db
+      .select({ id: point_events.id })
+      .from(point_events)
+      .where(eq(point_events.userId, fixture.studentId));
+    expect(ledgerRowsAfterReplay).toHaveLength(2);
+    const badgeRowsAfterReplay = await db
+      .select({ id: user_badges.id })
+      .from(user_badges)
+      .where(eq(user_badges.userId, fixture.studentId));
+    expect(badgeRowsAfterReplay).toHaveLength(1);
+    const certificateRowsAfterReplay = await db
+      .select({ id: certificates.id })
+      .from(certificates)
+      .where(eq(certificates.attemptId, fixture.attemptId));
+    expect(certificateRowsAfterReplay).toHaveLength(1);
+  });
+
+  it('T7 acceptance 2: a FAILING attempt on a certificate-granting test earns no certificate, no badge, and enqueues nothing', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+    const { db, dbClient } = ready();
+
+    const fixture = await seedGradingFixture(dbClient, {
+      suffix: 'submit-cert-fail',
+      passScorePercent: '90.00',
+      pointsReward: 7,
+      questions: [
+        {
+          type: 'single_choice',
+          pointsPossible: 10,
+          options: [true, false],
+          // Wrong on purpose — fails a 90% pass bar.
+          answer: { selectedOptionIndexes: [1] },
+        },
+      ],
+    });
+    await grantCertificate(db, fixture.testId, 'submit-cert-fail');
+
+    const scoringRebuildQueue: ScoringRebuildQueueService = {
+      enqueueUserRebuild: vi.fn(),
+      enqueueFullRebuild: vi.fn(),
+      ensureScheduledFullRebuild: vi.fn(),
+    } as unknown as ScoringRebuildQueueService;
+    const svcWithSpy = buildService(dbClient, DEFAULT_GRACE_SECONDS, scoringRebuildQueue);
+
+    const result = await svcWithSpy.submit(fixture.studentId, fixture.attemptId);
+    if (result.outcome !== 'graded') {
+      throw new Error('unreachable');
+    }
+
+    expect(result.body).toMatchObject({ passed: false, pointsEarned: 0 });
+    expect(result.body.certificateCode).toBeUndefined();
+    expect(result.body.newBadges).toEqual([]);
+    expect(scoringRebuildQueue.enqueueUserRebuild).not.toHaveBeenCalled();
+
+    const certificateRows = await db
+      .select({ id: certificates.id })
+      .from(certificates)
+      .where(eq(certificates.attemptId, fixture.attemptId));
+    expect(certificateRows).toHaveLength(0);
+    const badgeRows = await db
+      .select({ id: user_badges.id })
+      .from(user_badges)
+      .where(eq(user_badges.userId, fixture.studentId));
+    expect(badgeRows).toHaveLength(0);
+  });
+
+  it('row 4: a submit past the deadline and grace reports deadline_passed, grades the attempt into expired, and — CRITICAL C-1 — still runs the full award chain as a side effect even though the 410 body carries none of it', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+    const { db, dbClient } = ready();
 
     const fixture = await seedGradingFixture(dbClient, {
       suffix: 'submit-late',
@@ -344,9 +599,17 @@ describe('AttemptsSubmitService.submit (Testcontainers)', () => {
       pointsReward: 4,
       questions: MIXED_PAPER,
     });
+    await grantCertificate(db, fixture.testId, 'submit-late');
     await setDeadline(db, fixture.attemptId, new Date(Date.now() - 60_000));
 
-    expect(await svc.submit(fixture.studentId, fixture.attemptId)).toEqual({
+    const scoringRebuildQueue: ScoringRebuildQueueService = {
+      enqueueUserRebuild: vi.fn(),
+      enqueueFullRebuild: vi.fn(),
+      ensureScheduledFullRebuild: vi.fn(),
+    } as unknown as ScoringRebuildQueueService;
+    const svcWithSpy = buildService(dbClient, DEFAULT_GRACE_SECONDS, scoringRebuildQueue);
+
+    expect(await svcWithSpy.submit(fixture.studentId, fixture.attemptId)).toEqual({
       outcome: 'deadline_passed',
     });
 
@@ -364,6 +627,91 @@ describe('AttemptsSubmitService.submit (Testcontainers)', () => {
     expect(row?.scorePercent).toBe('75.00');
     // A late submit is still a submit (docs/04-DATA-MODEL.md § 7, owner ruling 2026-08-21).
     expect(row?.submittedAt).toBeInstanceOf(Date);
+
+    // C-1: this is the ENTIRE point of the fix — a passing row 4 must award identically to
+    // a passing row 5 or a passing sweep (`04-DATA-MODEL.md` § 7, "the sweep must never be
+    // able to change the outcome"). No result body carries these, but the durable rows must
+    // exist, mirroring `attempts-sweep.integration.test.ts`'s "T7 acceptance 5" assertions.
+    expect(scoringRebuildQueue.enqueueUserRebuild).toHaveBeenCalledWith(fixture.studentId);
+
+    const ledgerRows = await db
+      .select({ sourceType: point_events.sourceType, points: point_events.points })
+      .from(point_events)
+      .where(eq(point_events.userId, fixture.studentId));
+    expect(ledgerRows).toHaveLength(2);
+    expect(ledgerRows).toEqual(
+      expect.arrayContaining([
+        { sourceType: 'test_attempt', points: 4 },
+        { sourceType: 'badge', points: 10 }, // first-pass's seeded pointsReward
+      ]),
+    );
+
+    const badgeRows = await db
+      .select({ id: user_badges.id })
+      .from(user_badges)
+      .where(eq(user_badges.userId, fixture.studentId));
+    expect(badgeRows).toHaveLength(1);
+
+    const certificateRows = await db
+      .select({ id: certificates.id })
+      .from(certificates)
+      .where(eq(certificates.attemptId, fixture.attemptId));
+    expect(certificateRows).toHaveLength(1);
+  });
+
+  it('row 4 negative twin: a FAILING submit past the deadline and grace still reports deadline_passed, but awards nothing', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+    const { db, dbClient } = ready();
+
+    const fixture = await seedGradingFixture(dbClient, {
+      suffix: 'submit-late-fail',
+      passScorePercent: '90.00',
+      pointsReward: 4,
+      questions: MIXED_PAPER, // scores 75.00 — fails a 90% bar
+    });
+    await grantCertificate(db, fixture.testId, 'submit-late-fail');
+    await setDeadline(db, fixture.attemptId, new Date(Date.now() - 60_000));
+
+    const scoringRebuildQueue: ScoringRebuildQueueService = {
+      enqueueUserRebuild: vi.fn(),
+      enqueueFullRebuild: vi.fn(),
+      ensureScheduledFullRebuild: vi.fn(),
+    } as unknown as ScoringRebuildQueueService;
+    const svcWithSpy = buildService(dbClient, DEFAULT_GRACE_SECONDS, scoringRebuildQueue);
+
+    expect(await svcWithSpy.submit(fixture.studentId, fixture.attemptId)).toEqual({
+      outcome: 'deadline_passed',
+    });
+
+    const [row] = await db
+      .select({ status: test_attempts.status, scorePercent: test_attempts.scorePercent })
+      .from(test_attempts)
+      .where(eq(test_attempts.id, fixture.attemptId));
+    expect(row?.status).toBe('expired');
+    expect(row?.scorePercent).toBe('75.00');
+
+    expect(scoringRebuildQueue.enqueueUserRebuild).not.toHaveBeenCalled();
+
+    const ledgerRows = await db
+      .select({ id: point_events.id })
+      .from(point_events)
+      .where(eq(point_events.userId, fixture.studentId));
+    expect(ledgerRows).toHaveLength(0);
+
+    const badgeRows = await db
+      .select({ id: user_badges.id })
+      .from(user_badges)
+      .where(eq(user_badges.userId, fixture.studentId));
+    expect(badgeRows).toHaveLength(0);
+
+    const certificateRows = await db
+      .select({ id: certificates.id })
+      .from(certificates)
+      .where(eq(certificates.attemptId, fixture.attemptId));
+    expect(certificateRows).toHaveLength(0);
   });
 
   it('row 3: an already-expired attempt reports deadline_passed and is never re-graded', async (context) => {

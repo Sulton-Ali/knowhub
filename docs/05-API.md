@@ -632,6 +632,36 @@ always `0` when `passed` is `false` — no `point_events` row, no points
 (`04-DATA-MODEL.md` § 7, "The `point_events` award"). `packages/contracts/src/attempts.ts`
 makes the field required, so a controller must send `0` explicitly rather than omit it.
 
+**`certificateCode` and `newBadges` on a REPLAY** (owner ruling, 2026-08-29, closing the
+gap this paragraph used to leave open once T7 wired badges/certificates into grading).
+`certificateCode` is STABLE across a replay: `CertificatesService#issueForAttempt` is
+idempotent (`(user_id, test_id, attempt_id)` unique, `ON CONFLICT DO NOTHING`), so calling
+it again on a replay re-reads the SAME row rather than minting a second one — the field is
+therefore re-derived on every call that returns a `200` result body over a passing,
+certificate-granting attempt (submit precedence table rows 2 and 5), first submit or
+replay alike, and reports the same code either way. `newBadges` is NOT re-derived: it is
+always `[]` on a replay, whatever the ORIGINAL call newly awarded.
+
+**Row 4 does not carry `certificateCode`/`newBadges` at all — it carries no body**
+(owner ruling, 2026-08-29, correcting this paragraph after a reviewer caught the award
+chain being skipped there entirely). A fresh grading write into `expired` that passes
+(row 4) still runs the full badges/certificate/enqueue chain — `AttemptsPostGradingService
+.runAfterFreshPass`, the same one row 5 runs — as a SIDE EFFECT, so the durable rows exist
+and `GET /me/badges` / `GET /me/certificates` see them; the `410` response itself carries
+no result body either way, by design, so there is no `certificateCode` field to derive on
+that path. A row-3 replay of an already-`expired` attempt also returns `410` and heals
+nothing further: the award chain already ran when the attempt was freshly graded, either
+by row 4 or by the sweep (`04-DATA-MODEL.md` § 7, "the sweep must never be able to change
+the outcome").
+
+Automatic badge evaluation runs only for the call that actually performed the grading
+write (never for a replay, which reuses an already-graded attempt), because
+`BadgesEvaluationService#evaluateBadgesForUser` is not idempotent to re-ask in the same
+sense a lookup is — re-running it does no harm to the ledger (`idempotent_award` still
+holds), but "which badges were NEWLY awarded BY THIS CALL" is a fact about the call, not
+about the attempt, and a replay is a second call. Clients that need the durable list read
+`GET /me/badges`, which is unaffected by which submit call happened to trigger an award.
+
 Submit checks the SAME attempt against exactly this precedence, in order — no row below
 re-grades an attempt another row already graded:
 
@@ -826,6 +856,90 @@ teacher, target is the badge.
 `GET /me/stats`'s `totalPoints` is a signed integer — a `penalty` `point_events` row can
 drive a user's sum below zero, and the response reports that honest total rather than
 clamping it (owner ruling, 2026-08-29).
+
+`GET /me/stats`'s `rank` is the caller's own rank in the GLOBAL / `all_time`
+`leaderboard_entries` partition (owner ruling, 2026-08-29) — the same materialised value
+`GET /leaderboard?scope=global&period=all_time` would show for this user, read directly by
+`(scope, scopeId, period, userId)` rather than by paging the board to find oneself.
+Nullable: `null` when the caller has no row in that partition yet (no points, or the
+hourly materialisation job hasn't run since their first points). Unlike `GET /leaderboard`,
+this read applies no `user_profiles.status = 'active'` filter — a caller reading their own
+rank always sees their own materialised value as-is.
+
+**`totalPoints` and `/leaderboard`'s `rank` run on different clocks and may briefly
+disagree** (owner ruling, 2026-08-29): `totalPoints` moves on the per-submit
+`scoring.rebuild` enqueue, which reflects a fresh `point_events` row almost immediately,
+while `rank` only moves once `leaderboard_entries` is next materialised — debounced (up to
+60s, subject to the active-run caveat below) or, on the floor, the next hourly tick. A
+user can therefore see their own updated `totalPoints` before the leaderboard reflects the
+attempt that earned it; this is by design, not a bug to reconcile.
+
+**`GET /leaderboard`** — public, no auth required, cursor-paginated. Reads the
+`leaderboard_entries` cache (`04-DATA-MODEL.md` § 8); it never computes a ranking live.
+
+- **`scope`** — `global` (no `scopeId`), `category` or `teacher` (`scopeId` required — the
+  category or test-author id the board is scoped to). `scope=category`/`teacher` without a
+  `scopeId`, or a `scopeId` on `scope=global`'s query shape, is `400 VALIDATION_FAILED`;
+  the query is a discriminated union on `scope` in `packages/contracts`, so this is a
+  structural parse failure, not a service-layer check.
+- **`period`** — `all_time`, `monthly` or `weekly`. **Calendar periods in UTC** (owner
+  ruling, 2026-08-29): `monthly` is the current UTC calendar month
+  (`date_trunc('month', now())` truncated in UTC regardless of server timezone),
+  `weekly` is the current **ISO week** (Monday 00:00 UTC start — Postgres's own
+  `date_trunc('week', …)` convention), `all_time` has no lower bound. An event one second
+  before a boundary belongs to the previous period and drops out of `monthly`/`weekly` on
+  the next materialisation, while still counting toward `all_time` forever.
+- **Attribution** — `global` sums **every** `point_events` row for a user in the period
+  (badges, manual grants, penalties included; a plain signed `SUM`, so a user with more
+  penalties than awards can rank negative). `category` and `teacher` sum **only**
+  `point_events` rows with `source_type = 'test_attempt'`, joined
+  `point_events.source_id → test_attempts.id → tests.category_id` (or `tests.author_id`
+  for `teacher`) — a badge or manual grant never moves a category/teacher board. A user
+  appears in a given `(scope, scopeId, period)` only if they have at least one qualifying
+  event in it; an empty partition is `200` with an empty page, not `404`. Because `global`
+  and `category`/`teacher` sum different subsets of `point_events`, **a user's `global`
+  total is not the sum of their `category`/`teacher` totals** — a client must not assume
+  otherwise.
+- **Ranking** — `RANK()` over `points DESC` within the partition: tied scores share a
+  rank (`1, 1, 3`, never `1, 2, 3`) and there is no secondary tiebreaker on `points` —
+  ties are ties. Negative-sum users are still ranked, at the bottom.
+- **Visibility** — only accounts with `user_profiles.status = 'active'` appear (owner
+  ruling, 2026-08-29): a suspended or soft-deleted account is filtered out at READ time,
+  after `rank` has already been computed by the materialisation job, so the visible rank
+  sequence can show gaps (e.g. `1, 3` with no `2`) once such an account is excluded — that
+  is accepted, not a bug. The account's certificates are a different artifact and still
+  verify.
+- **Pagination** — cursor identity is `(rank, userId)` ascending within the partition,
+  not `computedAt` (`04-DATA-MODEL.md` § 8, "`/leaderboard` cursor identity" — the table
+  has no primary key and `rank` alone is not a total order once `RANK()` produces ties).
+  Rows tied on `rank` are DISPLAYED in `userId` ascending order, and that display order is
+  the same order the cursor comparison walks — the two are coupled by construction, not by
+  coincidence: an `ORDER BY` changed independently of the cursor comparison (e.g. adding a
+  tiebreaker on `points`) would skip or repeat rows across pages.
+- **Response rows** — `rank`, `points`, `userId`, `displayName`, `computedAt`.
+  `displayName` is `auth_user.name`, hydrated at read time (join, not stored on the row —
+  the same source `CertificatesRepository.findDisplayName` reads for the same purpose, in
+  the separate certificates module); it is never absent because `leaderboard_entries.user_id`
+  cascades on `auth_user` deletion, so a row can only exist for a user that still exists.
+  `computedAt` is per-row: one hourly job run writes every row in one transaction, so in
+  practice every row from the same materialisation carries the same instant, but the
+  contract makes no promise that separate rows share it.
+- **Materialisation** — an hourly repeatable job recomputes every
+  `(scope, scopeId, period)` partition from `point_events`/`test_attempts`/`tests` with
+  set-based SQL and swaps the whole table (`DELETE` + `INSERT` in one transaction) rather
+  than patching rows in place, so a user whose qualifying events age out of a period (e.g. `weekly`
+  rolling over) disappears from that partition on the next run instead of leaving a stale
+  row. The job is idempotent — re-running it against unchanged source data reproduces the
+  same rows. Post-grading enqueues a debounced `leaderboard.materialise` run so a fresh
+  attempt shows up before the next hourly tick: a fixed `jobId`
+  (`LEADERBOARD_MATERIALISE_DEBOUNCE_JOB_ID`) plus a 60s delay collapse any number of
+  submits inside the window into ONE pending run. **"Before the next hourly tick" is the
+  common case, not a universal guarantee** (owner ruling, 2026-08-29): BullMQ's dedup on a
+  fixed `jobId` also matches an ALREADY-ACTIVE run of that id, not only a pending/delayed
+  one, so a pass that lands while a materialise job is mid-execution is absorbed into that
+  in-flight run's dedup and enqueues nothing new — it surfaces on the NEXT hourly tick
+  instead, same as if the debounce had not fired at all. The hourly job remains the floor —
+  cheap and safe to run ad hoc regardless of the debounced enqueue's health.
 
 ### Certificates
 

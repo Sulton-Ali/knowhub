@@ -7,7 +7,8 @@ import { auth_user } from '../db/schema/auth.schema';
 import { tests } from '../db/schema/assessment.schema';
 import { test_attempts } from '../db/schema/attempts.schema';
 import { certificate_templates, certificates } from '../db/schema/certificates.schema';
-import { point_events } from '../db/schema/scoring.schema';
+import { user_profiles } from '../db/schema/identity.schema';
+import { leaderboard_entries, point_events } from '../db/schema/scoring.schema';
 import { categories } from '../db/schema/taxonomy.schema';
 
 /** Test-only fixture helpers for `scoring`'s Testcontainers suites — deliberately minimal:
@@ -15,14 +16,36 @@ import { categories } from '../db/schema/taxonomy.schema';
  * `test_attempts`, so these fixtures skip the whole question/answer machinery
  * `attempts-test-fixtures.ts` builds for grading tests. */
 
-export async function insertUser(client: DbClient, id: string): Promise<string> {
+/**
+ * Inserts a fixture `auth_user` AND its `user_profiles` row (`status` defaults to
+ * `active`), mirroring `create-better-auth.ts`'s signup hook, which provisions both for
+ * every real user. `LeaderboardReadRepository.listEntries` INNER joins `user_profiles`
+ * and requires `status = 'active'` (owner ruling, 2026-08-29) — a fixture user without a
+ * profile row would silently never appear on a leaderboard.
+ *
+ * `name` defaults to `id` (a stable, collision-free value for fixtures that don't care
+ * about display), but callers proving `displayName` hydration should pass a name that is
+ * OBVIOUSLY not the id — otherwise a test that reads `id` back out of `displayName` can't
+ * tell hydration apart from a bug that just echoes the id.
+ */
+export async function insertUser(
+  client: DbClient,
+  id: string,
+  options?: { name?: string; status?: (typeof user_profiles.$inferInsert)['status'] },
+): Promise<string> {
   const [user] = await client.db
     .insert(auth_user)
-    .values({ id, name: id, email: `${id}@example.com` })
+    .values({ id, name: options?.name ?? id, email: `${id}@example.com` })
     .returning({ id: auth_user.id });
   if (!user) {
     throw new Error(`failed to insert test auth_user ${id}`);
   }
+  await client.db.insert(user_profiles).values({
+    userId: id,
+    firstName: 'Fixture',
+    lastName: 'User',
+    status: options?.status ?? 'active',
+  });
   return user.id;
 }
 
@@ -99,6 +122,31 @@ export async function insertPointEvent(
     sourceType: params.sourceType,
     sourceId: params.sourceId ?? null,
     points: params.points,
+  });
+}
+
+/** Inserts a `leaderboard_entries` row directly — a stand-in for the hourly
+ * materialisation job, which lives in `leaderboard-materialise.repository.ts` and is out
+ * of scope for the `/me/stats` rank read this fixture supports. Defaults `scope: 'global'`
+ * / `period: 'all_time'`, the only partition `ScoringRepository.findGlobalRank` reads.
+ * `scope`/`period` are overridable so a test can plant a decoy row in a DIFFERENT
+ * partition for the same user, to prove `findGlobalRank` doesn't pick it up. */
+export async function insertLeaderboardEntry(
+  client: DbClient,
+  params: {
+    userId: string;
+    rank: number;
+    points?: number;
+    scope?: string;
+    period?: string;
+  },
+): Promise<void> {
+  await client.db.insert(leaderboard_entries).values({
+    scope: params.scope ?? 'global',
+    period: params.period ?? 'all_time',
+    userId: params.userId,
+    rank: params.rank,
+    points: params.points ?? 0,
   });
 }
 
