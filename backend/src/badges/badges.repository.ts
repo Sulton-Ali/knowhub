@@ -64,12 +64,31 @@ export class BadgesRepository {
     return rows[0];
   }
 
-  /** `kind='automatic' AND is_active` — the evaluator's whole candidate set. */
+  /** `kind='automatic' AND is_active` — the evaluator's whole candidate set. `ORDER BY
+   * slug` makes the candidate order deterministic: the fixpoint loop in
+   * `BadgesEvaluationService.evaluateBadgesForUser` re-passes over this same set, and a
+   * stable order keeps that loop's behaviour independent of Postgres's physical row
+   * order (owner ruling, 2026-08-29). */
   async listActiveAutomaticBadges(executor: DbExecutor = this.dbClient.db): Promise<BadgeRow[]> {
     return executor
       .select()
       .from(badges)
-      .where(and(eq(badges.kind, 'automatic'), eq(badges.isActive, true)));
+      .where(and(eq(badges.kind, 'automatic'), eq(badges.isActive, true)))
+      .orderBy(badges.slug);
+  }
+
+  /** The set of `badge_id`s this user already holds. Used to skip already-held
+   * candidates before opening a transaction — a perf floor for the grading path, which
+   * will call `evaluateBadgesForUser` after every graded attempt. */
+  async listHeldBadgeIds(
+    userId: string,
+    executor: DbExecutor = this.dbClient.db,
+  ): Promise<Set<string>> {
+    const rows = await executor
+      .select({ badgeId: user_badges.badgeId })
+      .from(user_badges)
+      .where(eq(user_badges.userId, userId));
+    return new Set(rows.map((row) => row.badgeId));
   }
 
   async listTranslationsForBadgeIds(
@@ -97,7 +116,15 @@ export class BadgesRepository {
   }
 
   /** DISTINCT `test_id` with at least one `passed = true` attempt — a retake of an
-   * already-passed test does not advance this count (owner ruling, 2026-08-28). */
+   * already-passed test does not advance this count (owner ruling, 2026-08-28). A
+   * `test_attempts` row is graded when `status IN ('submitted', 'expired')`
+   * (`docs/04-DATA-MODEL.md` § 7, `graded_has_score`) — that constraint is a ONE-WAY
+   * implication (a graded status implies `scorePercent`/`passed` are non-null; it does
+   * NOT forbid a future writer from setting `passed = true` on an ungraded row), so this
+   * filters on `status IN ('submitted', 'expired')` explicitly rather than relying on the
+   * constraint alone. Must define "passed" identically to
+   * `ScoringRebuildRepository.rebuildAll`/`rebuildForUser` — the two modules read the
+   * same source rows and must never diverge on what counts. */
   async countDistinctPassedTests(
     userId: string,
     executor: DbExecutor = this.dbClient.db,
@@ -105,12 +132,19 @@ export class BadgesRepository {
     const [row] = await executor
       .select({ count: sql<number>`count(distinct ${test_attempts.testId})::int` })
       .from(test_attempts)
-      .where(and(eq(test_attempts.userId, userId), eq(test_attempts.passed, true)));
+      .where(
+        and(
+          eq(test_attempts.userId, userId),
+          eq(test_attempts.passed, true),
+          inArray(test_attempts.status, ['submitted', 'expired']),
+        ),
+      );
     return row?.count ?? 0;
   }
 
   /** Same as `countDistinctPassedTests`, scoped to tests in one category (the
-   * `tests_passed_in_category` rule). */
+   * `tests_passed_in_category` rule) — same `status IN ('submitted', 'expired')` filter
+   * and the same reason for it. */
   async countDistinctPassedTestsInCategory(
     userId: string,
     categoryId: string,
@@ -124,6 +158,7 @@ export class BadgesRepository {
         and(
           eq(test_attempts.userId, userId),
           eq(test_attempts.passed, true),
+          inArray(test_attempts.status, ['submitted', 'expired']),
           eq(tests.categoryId, categoryId),
         ),
       );
@@ -140,9 +175,12 @@ export class BadgesRepository {
     return row?.total ?? 0;
   }
 
-  /** Any attempt with `score_percent = 100`. `score_percent` is NULL for every
-   * `in_progress`/`abandoned` attempt (`graded_has_score`), so this predicate already
-   * excludes them without a separate status filter. */
+  /** Any attempt with `score_percent = 100`. `graded_has_score` is a ONE-WAY implication
+   * (a graded status implies `scorePercent` is non-null; it does NOT forbid a future
+   * writer from setting `scorePercent` on an ungraded row), so this filters on
+   * `status IN ('submitted', 'expired')` explicitly rather than relying on the constraint
+   * alone — same reasoning as `countDistinctPassedTests`, and the same predicate
+   * `ScoringRebuildRepository` uses for "graded". */
   async hasPerfectScoreAttempt(
     userId: string,
     executor: DbExecutor = this.dbClient.db,
@@ -150,7 +188,13 @@ export class BadgesRepository {
     const rows = await executor
       .select({ one: sql`1` })
       .from(test_attempts)
-      .where(and(eq(test_attempts.userId, userId), sql`${test_attempts.scorePercent} = 100`))
+      .where(
+        and(
+          eq(test_attempts.userId, userId),
+          sql`${test_attempts.scorePercent} = 100`,
+          inArray(test_attempts.status, ['submitted', 'expired']),
+        ),
+      )
       .limit(1);
     return rows.length > 0;
   }
@@ -192,8 +236,9 @@ export class BadgesRepository {
       .limit(1);
     const existingRow = existingRows[0];
     if (!existingRow) {
-      // Only reachable if the row was deleted between the failed INSERT and this SELECT,
-      // inside the SAME transaction — a caller bug (or a bug in this method), not a
+      // Only reachable at READ COMMITTED (Postgres's default, and this repo's isolation
+      // level) if a concurrent transaction deleted the row and committed between the
+      // failed INSERT and this SELECT — a caller bug (or a bug in this method), not a
       // client condition.
       throw new Error(
         `awardBadge: user_badges (${input.userId}, ${input.badgeId}) conflicted on INSERT but no row exists to read back`,

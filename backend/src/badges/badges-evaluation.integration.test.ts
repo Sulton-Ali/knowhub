@@ -208,6 +208,44 @@ describe('BadgesEvaluationService.evaluateBadgesForUser (Testcontainers)', () =>
     expect(atThreshold.some((b) => b.slug === slug)).toBe(true);
   });
 
+  /**
+   * The `graded_has_score` CHECK (`docs/04-DATA-MODEL.md` § 7) is a ONE-WAY implication:
+   * a graded status (`submitted`/`expired`) forces `score_percent`/`passed` non-null, but
+   * it does NOT forbid a non-null `passed` on an ungraded row. A real grading write path
+   * never produces this state, but the fixture CAN: this proves `countDistinctPassedTests`
+   * defends against it with its own `status IN ('submitted', 'expired')` filter, rather
+   * than trusting `passed = true` alone (reviewer MAJOR-2, matching
+   * `ScoringRebuildRepository`'s identical filter).
+   */
+  it('countDistinctPassedTests ignores passed=true on a non-graded (abandoned) attempt, set out-of-band', async (context) => {
+    if (!dockerAvailable || !client) {
+      context.skip();
+      return;
+    }
+
+    const userId = await insertUser();
+    const slug = `abandoned-passed-${userId}`;
+    await insertBadge({ slug, rule: { type: 'tests_passed', count: 1 } });
+
+    const testId = await insertTestRow(categoryId);
+    await client.db.insert(test_attempts).values({
+      testId,
+      userId,
+      attemptNo: 1,
+      status: 'abandoned',
+      locale: 'uz',
+      pointsPossible: 1,
+      scorePercent: '100.00',
+      passed: true,
+    });
+
+    const result = await service.evaluateBadgesForUser(userId, 'en');
+    expect(
+      result.some((b) => b.slug === slug),
+      'not awarded from an ungraded row',
+    ).toBe(false);
+  });
+
   it('total_points: awards AT the exact threshold, not below', async (context) => {
     if (!dockerAvailable || !client) {
       context.skip();
@@ -368,5 +406,83 @@ describe('BadgesEvaluationService.evaluateBadgesForUser (Testcontainers)', () =>
       );
     expect(pointEventRows, 'exactly one point_events row').toHaveLength(1);
     expect(pointEventRows[0]?.points).toBe(42);
+  });
+
+  /**
+   * The FIXPOINT pin (Opus reviewer finding, owner ruling 2026-08-29) — the reviewer's
+   * exact scenario. A student at 85 points passes their 5th distinct test: the
+   * `tests_passed` badge's own `points_reward` (+25 -> 110) crosses the `total_points`
+   * badge's threshold in the SAME `evaluateBadgesForUser` call. Slugs are prefixed
+   * `aaa-`/`zzz-` on purpose — `listActiveAutomaticBadges` orders candidates `ORDER BY
+   * slug`, so the DEPENDENT `total_points` badge is evaluated BEFORE the `tests_passed`
+   * badge that triggers it. That is the worst case for a single-pass evaluator, proving
+   * the fixpoint re-pass — not incidental in-pass ordering — is what makes this work.
+   *
+   * Mutation proof (report): collapsing the `for (;;)` fixpoint loop in
+   * `evaluateBadgesForUser` back to a single pass makes the two named assertions below
+   * fail — the `total_points` badge is read with the STALE (85-point) snapshot taken
+   * before `tests_passed` was awarded, so it never crosses 100 and is never awarded.
+   */
+  it('fixpoint: a badge chained on a DIFFERENT badge award lands in the SAME evaluation call, regardless of candidate order', async (context) => {
+    if (!dockerAvailable || !client) {
+      context.skip();
+      return;
+    }
+
+    const userId = await insertUser();
+    const totalPointsSlug = `aaa-fixpoint-total-points-${userId}`;
+    const testsPassedSlug = `zzz-fixpoint-tests-passed-${userId}`;
+    const totalPointsBadgeId = await insertBadge({
+      slug: totalPointsSlug,
+      rule: { type: 'total_points', points: 100 },
+      pointsReward: 15,
+    });
+    const testsPassedBadgeId = await insertBadge({
+      slug: testsPassedSlug,
+      rule: { type: 'tests_passed', count: 5 },
+      pointsReward: 25,
+    });
+
+    await insertPointEvent(userId, 85); // one short of the 100 threshold
+    for (let i = 0; i < 5; i += 1) {
+      await insertPassedTest(userId, categoryId);
+    }
+
+    const result = await service.evaluateBadgesForUser(userId, 'en');
+
+    expect(
+      result.some((b) => b.slug === testsPassedSlug),
+      'the badge that crosses the threshold is awarded',
+    ).toBe(true);
+    expect(
+      result.some((b) => b.slug === totalPointsSlug),
+      'the CHAINED badge is awarded in the SAME call, not left for a later call',
+    ).toBe(true);
+
+    const testsPassedPointsRows = await client.db
+      .select()
+      .from(point_events)
+      .where(
+        and(
+          eq(point_events.userId, userId),
+          eq(point_events.sourceType, 'badge'),
+          eq(point_events.sourceId, testsPassedBadgeId),
+        ),
+      );
+    expect(testsPassedPointsRows).toHaveLength(1);
+    expect(testsPassedPointsRows[0]?.points).toBe(25);
+
+    const totalPointsPointsRows = await client.db
+      .select()
+      .from(point_events)
+      .where(
+        and(
+          eq(point_events.userId, userId),
+          eq(point_events.sourceType, 'badge'),
+          eq(point_events.sourceId, totalPointsBadgeId),
+        ),
+      );
+    expect(totalPointsPointsRows).toHaveLength(1);
+    expect(totalPointsPointsRows[0]?.points).toBe(15);
   });
 });

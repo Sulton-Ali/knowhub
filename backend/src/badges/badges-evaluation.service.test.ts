@@ -42,12 +42,13 @@ describe('BadgesEvaluationService.evaluateBadgesForUser', () => {
   beforeEach(() => {
     repository = {
       listActiveAutomaticBadges: vi.fn(),
+      listHeldBadgeIds: vi.fn().mockResolvedValue(new Set()),
       countDistinctPassedTests: vi.fn(),
       countDistinctPassedTestsInCategory: vi.fn(),
       sumTotalPoints: vi.fn(),
       hasPerfectScoreAttempt: vi.fn(),
       awardBadge: vi.fn(),
-      awardBadgePoints: vi.fn(),
+      awardBadgePoints: vi.fn().mockResolvedValue({ inserted: true }),
       listTranslationsForBadgeIds: vi.fn(),
     } as unknown as BadgesRepository;
     service = new BadgesEvaluationService(fakeDbClient(), repository);
@@ -156,7 +157,7 @@ describe('BadgesEvaluationService.evaluateBadgesForUser', () => {
     expect(repository.awardBadgePoints).not.toHaveBeenCalled();
   });
 
-  it('memoises each metric read once even when several badges share the same rule type', async () => {
+  it('memoises each metric read once WITHIN A PASS, even when several badges share the same rule type', async () => {
     const fivePassed = badgeRow({
       id: 'five',
       slug: 'five',
@@ -171,24 +172,85 @@ describe('BadgesEvaluationService.evaluateBadgesForUser', () => {
       fivePassed,
       twentyFivePassed,
     ]);
-    vi.mocked(repository.countDistinctPassedTests).mockResolvedValue(10);
-    vi.mocked(repository.awardBadge).mockResolvedValue({
+    // Both conditions are met by the SAME read (30 >= 25 >= 5), so both badges resolve in
+    // ONE pass — no fixpoint re-pass is needed here, and the metric is read once.
+    vi.mocked(repository.countDistinctPassedTests).mockResolvedValue(30);
+    vi.mocked(repository.awardBadge).mockImplementation(async (_tx, input) => ({
       row: {
-        id: 'ub-five',
-        userId: 'user-1',
-        badgeId: 'five',
+        id: `ub-${input.badgeId}`,
+        userId: input.userId,
+        badgeId: input.badgeId,
         awardedBy: null,
         reason: null,
         awardedAt: new Date('2026-08-28T00:00:00Z'),
       },
       inserted: true,
-    });
+    }));
     vi.mocked(repository.listTranslationsForBadgeIds).mockResolvedValue([
       translationRow('five', 'en', 'Five'),
+      translationRow('twentyfive', 'en', 'Twenty Five'),
     ]);
 
     await service.evaluateBadgesForUser('user-1', 'en');
 
     expect(repository.countDistinctPassedTests).toHaveBeenCalledTimes(1);
+  });
+
+  /**
+   * The FIXPOINT pin at the unit level (Opus reviewer finding, owner ruling
+   * 2026-08-29). `totalPointsBadge` is placed FIRST in the candidate list — the worst
+   * case for a single-pass evaluator, since it depends on `testsPassedBadge`'s award
+   * (listed SECOND) landing first. `sumTotalPoints` returns 85 on its first read (pass
+   * 1, before `testsPassedBadge` has been awarded) and 110 on every read after (pass 2,
+   * once its +25 has landed) — modelling the ledger write `awardBadgePoints` makes
+   * mid-call. Both badges must appear in the SAME `evaluateBadgesForUser` call.
+   *
+   * Mutation proof (report): collapsing the fixpoint `for (;;)` loop in
+   * `evaluateBadgesForUser` to a single pass (return after the first inner `for`
+   * loop) makes `sumTotalPoints` resolve only once — at 85 — so `totalPointsBadge`
+   * never gets re-checked and this test's named assertion fails.
+   */
+  it('fixpoint: a badge chained on a DIFFERENT badge award lands in the SAME call, regardless of candidate order', async () => {
+    const totalPointsBadge = badgeRow({
+      id: 'total-points',
+      slug: 'aaa-total-points',
+      rule: { type: 'total_points', points: 100 },
+      pointsReward: 15,
+    });
+    const testsPassedBadge = badgeRow({
+      id: 'tests-passed',
+      slug: 'zzz-tests-passed',
+      rule: { type: 'tests_passed', count: 5 },
+      pointsReward: 25,
+    });
+    vi.mocked(repository.listActiveAutomaticBadges).mockResolvedValue([
+      totalPointsBadge,
+      testsPassedBadge,
+    ]);
+    vi.mocked(repository.countDistinctPassedTests).mockResolvedValue(5);
+    vi.mocked(repository.sumTotalPoints).mockResolvedValueOnce(85).mockResolvedValue(110);
+    vi.mocked(repository.awardBadge).mockImplementation(async (_tx, input) => ({
+      row: {
+        id: `ub-${input.badgeId}`,
+        userId: input.userId,
+        badgeId: input.badgeId,
+        awardedBy: null,
+        reason: null,
+        awardedAt: new Date('2026-08-28T00:00:00Z'),
+      },
+      inserted: true,
+    }));
+    vi.mocked(repository.listTranslationsForBadgeIds).mockResolvedValue([
+      translationRow('total-points', 'en', 'Century'),
+      translationRow('tests-passed', 'en', 'Five Down'),
+    ]);
+
+    const result = await service.evaluateBadgesForUser('user-1', 'en');
+
+    const slugs = result.map((b) => b.slug).sort();
+    expect(slugs, 'both the trigger and the chained badge are awarded in ONE call').toEqual([
+      'aaa-total-points',
+      'zzz-tests-passed',
+    ]);
   });
 });

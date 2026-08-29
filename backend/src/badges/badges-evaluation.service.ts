@@ -55,18 +55,25 @@ export class BadgesEvaluationService {
     }
   }
 
-  async evaluateBadgesForUser(userId: string, locale: LocaleCode): Promise<AttemptNewBadge[]> {
-    const candidates = await this.repository.listActiveAutomaticBadges();
-
-    // Memoised per call — several badges can share the same rule type (`first-pass`,
-    // `five-passed`, `twenty-five-passed` all read `countDistinctPassedTests`), and each
-    // metric only needs computing once against the SAME snapshot of the source tables.
+  /** Builds one pass's metric readers, each memoised for the DURATION OF THIS PASS only
+   * — several badges can share the same rule type (`first-pass`, `five-passed`,
+   * `twenty-five-passed` all read `countDistinctPassedTests`), so within one pass each
+   * metric is computed once, not once per badge. It is NOT memoised across passes: a
+   * fresh instance is built for every fixpoint pass in `evaluateBadgesForUser` below,
+   * because a prior pass's `awardBadgePoints` write just changed the source tables this
+   * metric reads. */
+  private createMetrics(userId: string): {
+    passedTestsCount: () => Promise<number>;
+    totalPoints: () => Promise<number>;
+    perfectScore: () => Promise<boolean>;
+    passedTestsInCategory: (categoryId: string) => Promise<number>;
+  } {
     let passedTestsCountPromise: Promise<number> | undefined;
     let totalPointsPromise: Promise<number> | undefined;
     let perfectScorePromise: Promise<boolean> | undefined;
     const passedTestsInCategoryPromises = new Map<string, Promise<number>>();
 
-    const metrics = {
+    return {
       passedTestsCount: (): Promise<number> => {
         passedTestsCountPromise ??= this.repository.countDistinctPassedTests(userId);
         return passedTestsCountPromise;
@@ -88,53 +95,98 @@ export class BadgesEvaluationService {
         return promise;
       },
     };
+  }
+
+  async evaluateBadgesForUser(userId: string, locale: LocaleCode): Promise<AttemptNewBadge[]> {
+    const allCandidates = await this.repository.listActiveAutomaticBadges();
+    const heldBadgeIds = await this.repository.listHeldBadgeIds(userId);
+    // Skip already-held candidates before opening any transaction — a perf floor for the
+    // grading path, which calls this after every graded attempt.
+    let remaining = allCandidates.filter((badge) => !heldBadgeIds.has(badge.id));
 
     const newlyAwarded: BadgeRow[] = [];
 
-    for (const badge of candidates) {
-      if (badge.rule === null) {
-        this.logger.warn(
-          `evaluateBadgesForUser: badge ${badge.slug} (${badge.id}) is automatic with rule=NULL — skipping`,
-        );
-        continue;
-      }
+    // FIXPOINT (owner ruling, 2026-08-29): rule types chain — awarding one badge's
+    // points can push `total_points` over a DIFFERENT badge's threshold in the SAME
+    // call (e.g. a student at 85 points passes their 5th distinct test: `five-passed`
+    // awards +25, taking them to 110, which should also award `hundred-points` in this
+    // same call). `listActiveAutomaticBadges` returns candidates in a deterministic
+    // `ORDER BY slug`, so this loop's outcome does not depend on candidate order.
+    // Each pass builds FRESH metrics (`createMetrics` above) and evaluates only the
+    // candidates still unresolved from the previous pass. A pass that awards nothing
+    // stops the loop; a pass that awards something removes those badges from
+    // `remaining` before the next pass. That bounds the loop to at most
+    // `remaining.length` passes — each continuing pass strictly shrinks `remaining`.
+    for (;;) {
+      const metrics = this.createMetrics(userId);
+      const stillRemaining: BadgeRow[] = [];
+      let awardedThisPass = false;
 
-      const parsedRule = badgeRuleSchema.safeParse(badge.rule);
-      if (!parsedRule.success) {
-        this.logger.warn(
-          `evaluateBadgesForUser: badge ${badge.slug} (${badge.id}) has an unrecognised rule — skipping: ${JSON.stringify(badge.rule)}`,
-        );
-        continue;
-      }
+      for (const badge of remaining) {
+        if (badge.rule === null) {
+          this.logger.warn(
+            `evaluateBadgesForUser: badge ${badge.slug} (${badge.id}) is automatic with rule=NULL — skipping`,
+          );
+          continue;
+        }
 
-      const conditionMet = await this.evaluateCondition(parsedRule.data, userId, metrics);
-      if (!conditionMet) {
-        continue;
-      }
+        const parsedRule = badgeRuleSchema.safeParse(badge.rule);
+        if (!parsedRule.success) {
+          this.logger.warn(
+            `evaluateBadgesForUser: badge ${badge.slug} (${badge.id}) has an unrecognised rule — skipping: ${JSON.stringify(badge.rule)}`,
+          );
+          continue;
+        }
 
-      const inserted = await this.dbClient.db.transaction(async (tx) => {
-        const award = await this.repository.awardBadge(tx, {
-          userId,
-          badgeId: badge.id,
-          awardedBy: null,
-          reason: null,
-        });
-        // Points are awarded ONLY when the insert actually inserted — a re-evaluation of
-        // an already-held badge must never re-award points (this task's design
-        // constraint; pinned by mutation-tested integration coverage).
-        if (award.inserted && badge.pointsReward > 0) {
-          await this.repository.awardBadgePoints(tx, {
+        const conditionMet = await this.evaluateCondition(parsedRule.data, userId, metrics);
+        if (!conditionMet) {
+          stillRemaining.push(badge);
+          continue;
+        }
+
+        const inserted = await this.dbClient.db.transaction(async (tx) => {
+          const award = await this.repository.awardBadge(tx, {
             userId,
             badgeId: badge.id,
-            points: badge.pointsReward,
+            awardedBy: null,
+            reason: null,
           });
-        }
-        return award.inserted;
-      });
+          // Points are awarded ONLY when the insert actually inserted — a re-evaluation
+          // of an already-held badge must never re-award points (this task's design
+          // constraint; pinned by mutation-tested integration coverage).
+          if (award.inserted && badge.pointsReward > 0) {
+            const pointsAward = await this.repository.awardBadgePoints(tx, {
+              userId,
+              badgeId: badge.id,
+              points: badge.pointsReward,
+            });
+            // `user_badges` was just inserted fresh, so `idempotent_award` should never
+            // already hold a (userId, 'badge', badgeId) row — this should be impossible.
+            // Log it rather than silently dropping the points, so a genuine divergence
+            // is visible instead of a student quietly missing a badge's points.
+            if (!pointsAward.inserted) {
+              this.logger.warn(
+                `evaluateBadgesForUser: awardBadgePoints no-op for a freshly-inserted badge — user ${userId}, badge ${badge.slug} (${badge.id})`,
+              );
+            }
+          }
+          return award.inserted;
+        });
 
-      if (inserted) {
-        newlyAwarded.push(badge);
+        if (inserted) {
+          newlyAwarded.push(badge);
+          awardedThisPass = true;
+        }
+        // `inserted === false` here means the badge was already held by a CONCURRENT
+        // award that won the race between the `heldBadgeIds` pre-filter and this
+        // transaction — no source-table state changed, so it is dropped rather than
+        // pushed back onto `stillRemaining`.
       }
+
+      if (!awardedThisPass) {
+        break;
+      }
+      remaining = stillRemaining;
     }
 
     if (newlyAwarded.length === 0) {
