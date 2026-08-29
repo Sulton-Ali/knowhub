@@ -55,6 +55,15 @@ export const routes: Routes = [
       import('./features/attempts/take-attempt.component').then((m) => m.TakeAttemptComponent),
   },
   {
+    // Public, session-free — the URL every certificate's QR code encodes
+    // (docs/03-ARCHITECTURE.md § 5). Deliberately not linked from main navigation.
+    path: 'verify/:code',
+    loadComponent: () =>
+      import('./features/certificates/certificate-verify.component').then(
+        (m) => m.CertificateVerifyComponent,
+      ),
+  },
+  {
     path: 'teachers/:id',
     loadComponent: () =>
       import('./features/teachers/teacher-profile.component').then(

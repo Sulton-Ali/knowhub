@@ -274,6 +274,39 @@
     "empty": "Bu urinishda tahlil qilinadigan savollar yoʻq.",
     "errorTitle": "Bu natijani koʻrsata olmaymiz"
   },
+  "certificateVerify": {
+    "heading": "Sertifikatni tekshirish",
+    "loading": "Sertifikat tekshirilmoqda…",
+    "valid": {
+      "badge": "Sertifikat haqiqiy",
+      "holderLabel": "Kimga berilgan",
+      "titleLabel": "Sertifikat nomi",
+      "issuerLabel": "Kim tomonidan berilgan",
+      "scoreLabel": "Natija",
+      "scoreValue": "{{score}}%",
+      "issuedLabel": "Berilgan sana",
+      "expiresLabel": "Amal qilish muddati"
+    },
+    "revoked": {
+      "badge": "Bekor qilingan",
+      "message": "Bu sertifikat bekor qilingan va endi haqiqiy emas.",
+      "dateLabel": "Bekor qilingan sana"
+    },
+    "expired": {
+      "badge": "Muddati tugagan",
+      "message": "Bu sertifikatning amal qilish muddati tugagan va endi haqiqiy emas.",
+      "dateLabel": "Tugagan sana"
+    },
+    "notFound": {
+      "title": "Sertifikat topilmadi",
+      "message": "Bu kod bilan sertifikat topilmadi. Kodni tekshirib, qayta urinib koʻring."
+    },
+    "rateLimited": {
+      "title": "Juda koʻp urinish",
+      "message": "Tekshirish soʻrovlari juda koʻp yuborildi. Bir necha daqiqadan soʻng qayta urinib koʻring."
+    },
+    "genericErrorTitle": "Bu sertifikatni tekshira olmadik"
+  },
   "teachers": {
     "followerCount": "{{count}} kuzatuvchi",
     "publishedContent": "Nashr etilgan kontent",
