@@ -46,6 +46,7 @@ describe('resolveLocaleEditorState', () => {
             bodyJson: VALID_DOC,
           },
         ],
+        latestReview: null,
       },
       locale: 'uz',
       sessionCache: null,

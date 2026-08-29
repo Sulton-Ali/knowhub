@@ -17,6 +17,7 @@ import {
 
 import type { AccessLevel, ContentStatus, ContentType, LocaleCode } from '@knowhub/contracts';
 
+import type { DbExecutor } from '../audit/audit.repository';
 import type { DbClient } from '../db/client';
 import { DRIZZLE } from '../db/db.constants';
 import { auth_user } from '../db/schema/auth.schema';
@@ -35,11 +36,18 @@ import {
   loadContentItemForTagCount,
 } from '../taxonomy/tag-usage';
 import { media_assets, media_variants } from '../db/schema/media.schema';
+import { moderation_reviews } from '../db/schema/moderation.schema';
 import { SearchOutboxWriter } from '../search/search-outbox.writer';
 import { PUBLIC_CONTENT_COVER_LABELS } from './content-public-cover';
 
 export type ContentItemRow = typeof content_items.$inferSelect;
 export type ContentTranslationRow = typeof content_translations.$inferSelect;
+
+export type LatestContentReviewRow = {
+  decision: string;
+  reason: string | null;
+  createdAt: Date;
+};
 
 export type InsertContentItemInput = {
   authorId: string;
@@ -242,9 +250,20 @@ export class ContentRepository {
    * `ALREADY_DECIDED`. Because the predicate guarantees the prior status was `in_review`,
    * which never counts toward `usage_count` (`countsTowardTagUsage`), a successful
    * transition always credits tag usage — no need to read the prior row first.
+   *
+   * `executor` defaults to the top-level `db` (a standalone call opens its own
+   * transaction, as before); `ModerationService#decide()` passes its own open
+   * transaction so this becomes a savepoint nested inside it — Drizzle 0.45.2 nests
+   * `.transaction()` calls via savepoints on `node-postgres` (verified against the
+   * installed version), so this needs no other change to stay atomic with the caller's
+   * `moderation_reviews` insert.
    */
-  async publishItem(contentId: string, publishedAt: Date): Promise<ContentItemRow | undefined> {
-    return this.dbClient.db.transaction(async (tx) => {
+  async publishItem(
+    contentId: string,
+    publishedAt: Date,
+    executor: DbExecutor = this.dbClient.db,
+  ): Promise<ContentItemRow | undefined> {
+    return executor.transaction(async (tx) => {
       const [row] = await tx
         .update(content_items)
         .set({ status: 'published', publishedAt })
@@ -282,8 +301,11 @@ export class ContentRepository {
    * `publishItem` above — `undefined` on zero rows, mapped to `ALREADY_DECIDED` by
    * `ContentService#reject`.
    */
-  async rejectItem(contentId: string): Promise<ContentItemRow | undefined> {
-    const [row] = await this.dbClient.db
+  async rejectItem(
+    contentId: string,
+    executor: DbExecutor = this.dbClient.db,
+  ): Promise<ContentItemRow | undefined> {
+    const [row] = await executor
       .update(content_items)
       .set({ status: 'rejected' })
       .where(
@@ -358,6 +380,33 @@ export class ContentRepository {
         });
       }
     });
+  }
+
+  /**
+   * The latest `moderation_reviews` decision for this content item (owner ruling,
+   * 2026-08-29 — `GET /content/mine/{id}`'s `latestReview`), so the author can read why
+   * it was rejected. `target_type` is part of the lookup predicate — `moderation_reviews`
+   * is a shared table across four target types and `target_id` alone is not guaranteed
+   * unique across them (mirrors `ModerationRepository#findLatestReviewRevisionNos`'
+   * MINOR-8 fix, same table, same reasoning). `undefined` when never decided.
+   */
+  async findLatestReview(contentId: string): Promise<LatestContentReviewRow | undefined> {
+    const [row] = await this.dbClient.db
+      .select({
+        decision: moderation_reviews.decision,
+        reason: moderation_reviews.reason,
+        createdAt: moderation_reviews.createdAt,
+      })
+      .from(moderation_reviews)
+      .where(
+        and(
+          eq(moderation_reviews.targetType, 'content'),
+          eq(moderation_reviews.targetId, contentId),
+        ),
+      )
+      .orderBy(desc(moderation_reviews.createdAt))
+      .limit(1);
+    return row;
   }
 
   async listTranslations(contentId: string): Promise<ContentTranslationRow[]> {

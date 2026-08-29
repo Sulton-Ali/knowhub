@@ -8,7 +8,7 @@ import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
-import { ErrorCode, apiErrorEnvelopeSchema } from '@knowhub/contracts';
+import { ErrorCode, apiErrorEnvelopeSchema, moderationReviewSchema } from '@knowhub/contracts';
 
 import { contentMineResponseSchema } from './content.dto';
 import { contentAuthoringDetailResponseSchema } from '@knowhub/contracts';
@@ -184,12 +184,21 @@ describe('Content authoring HTTP (Testcontainers)', () => {
     expect(revisions).toHaveLength(1);
     expect(revisions[0]?.revisionNo).toBe(1);
 
+    // `/content/{id}/publish` is an alias of the moderation decide flow (owner ruling,
+    // 2026-08-29) — its response is `ModerationReview`, not the content item; the
+    // updated item is read back via `GET /content/mine/{id}`.
     const publishRes = await request(app.getHttpServer())
       .post(`/v1/content/${contentId}/publish`)
       .set('Authorization', `Bearer ${moderatorToken}`);
     expect(publishRes.status).toBe(200);
-    expect(publishRes.body.status).toBe('published');
-    expect(publishRes.body.publishedAt).toBeTruthy();
+    const review = moderationReviewSchema.parse(publishRes.body);
+    expect(review.decision).toBe('approved');
+
+    const detailRes = await request(app.getHttpServer())
+      .get(`/v1/content/mine/${contentId}`)
+      .set('Authorization', `Bearer ${teacherToken}`);
+    expect(detailRes.body.status).toBe('published');
+    expect(detailRes.body.publishedAt).toBeTruthy();
   });
 
   it('GET /content/{id} returns translations with bodyJson for owner', async (context) => {

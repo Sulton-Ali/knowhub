@@ -49,6 +49,7 @@ describe('ContentService', () => {
       insertItem: vi.fn(),
       updateItem: vi.fn(),
       listTranslations: vi.fn(),
+      findLatestReview: vi.fn(async () => undefined),
       findTranslation: vi.fn(),
       upsertTranslation: vi.fn(),
       deleteTranslation: vi.fn(),
@@ -164,6 +165,27 @@ describe('ContentService', () => {
     const result = await service.getAuthoringDetail('teacher_1', draftRow.id);
 
     expect(result.translations[0]?.bodyJson).toEqual(validBodyJson);
+    // Owner ruling, 2026-08-29 — `findLatestReview` mocked to `undefined` (never
+    // decided) above resolves to `null` here, not an empty object or a thrown error.
+    expect(result.latestReview).toBeNull();
+  });
+
+  it('getAuthoringDetail surfaces the latest moderation_reviews decision as latestReview', async () => {
+    vi.mocked(repository.findItemById).mockResolvedValue(draftRow);
+    vi.mocked(repository.listTranslations).mockResolvedValue([]);
+    vi.mocked(repository.findLatestReview).mockResolvedValue({
+      decision: 'rejected',
+      reason: 'Needs a primary source',
+      createdAt: new Date('2026-08-29T00:00:00.000Z'),
+    });
+
+    const result = await service.getAuthoringDetail('teacher_1', draftRow.id);
+
+    expect(result.latestReview).toEqual({
+      decision: 'rejected',
+      reason: 'Needs a primary source',
+      createdAt: '2026-08-29T00:00:00.000Z',
+    });
   });
 
   describe('assertEditable (via patchContent)', () => {
@@ -263,13 +285,20 @@ describe('ContentService', () => {
       });
     });
 
-    it('throws VALIDATION_FAILED when status is not in_review', async () => {
+    // MAJOR-2 fix (2026-08-29): a separate `status !== 'in_review'` pre-check used to
+    // throw `VALIDATION_FAILED`/`INVALID_TRANSITION` here — a second, timing-dependent
+    // outcome alongside the atomic gate's `ALREADY_DECIDED` for the exact same race. Now
+    // there is one gate and one outcome: `rejectItem`'s `WHERE status = 'in_review'`
+    // predicate matches zero rows whether the item was never `in_review` or lost a race
+    // to get there, and both map to the same `409 ALREADY_DECIDED` here.
+    it('throws ALREADY_DECIDED (not a separate INVALID_TRANSITION) when status is not in_review', async () => {
       vi.mocked(repository.findItemById).mockResolvedValue(draftRow);
+      vi.mocked(repository.rejectItem).mockResolvedValue(undefined);
 
       await expect(service.reject('mod-1', draftRow.id)).rejects.toMatchObject({
-        code: ErrorCode.VALIDATION_FAILED,
+        code: ErrorCode.ALREADY_DECIDED,
       });
-      expect(repository.rejectItem).not.toHaveBeenCalled();
+      expect(repository.rejectItem).toHaveBeenCalledWith(draftRow.id, undefined);
     });
 
     it('throws ALREADY_DECIDED when rejectItem matches zero rows (lost race)', async () => {

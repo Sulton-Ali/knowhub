@@ -8,6 +8,7 @@ import {
   type UpsertTranslationRequest,
 } from '@knowhub/contracts';
 
+import type { DbExecutor } from '../audit/audit.repository';
 import {
   buildCursorPage,
   clampCursorLimit,
@@ -23,6 +24,7 @@ import {
   ContentRepository,
   type ContentItemRow,
   type ContentTranslationRow,
+  type LatestContentReviewRow,
 } from './content.repository';
 import type { ContentAuthoringDetail, ContentAuthoringItem, ContentMineQuery } from './content.dto';
 
@@ -85,6 +87,7 @@ function mapItemRow(
 function mapAuthoringDetailRow(
   row: ContentItemRow,
   translations: ContentTranslationRow[],
+  latestReview: LatestContentReviewRow | undefined,
 ): ContentAuthoringDetail {
   return {
     id: row.id,
@@ -111,6 +114,16 @@ function mapAuthoringDetailRow(
       summary: tr.summary,
       bodyJson: tr.bodyJson as ContentAuthoringDetail['translations'][number]['bodyJson'],
     })),
+    latestReview:
+      latestReview === undefined
+        ? null
+        : {
+            decision: latestReview.decision as NonNullable<
+              ContentAuthoringDetail['latestReview']
+            >['decision'],
+            reason: latestReview.reason,
+            createdAt: latestReview.createdAt.toISOString(),
+          },
   };
 }
 
@@ -231,7 +244,8 @@ export class ContentService {
   async getAuthoringDetail(userId: string, contentId: string): Promise<ContentAuthoringDetail> {
     const row = await this.loadOwnedItem(contentId, userId);
     const translations = await this.repository.listTranslations(contentId);
-    return mapAuthoringDetailRow(row, translations);
+    const latestReview = await this.repository.findLatestReview(contentId);
+    return mapAuthoringDetailRow(row, translations, latestReview);
   }
 
   async patchContent(
@@ -301,7 +315,6 @@ export class ContentService {
   ): Promise<ContentAuthoringItem> {
     const row = await this.loadOwnedItem(contentId, userId);
     this.assertEditable(row);
-    await this.reopenIfRejected(row);
 
     const processed = processRichText(body.bodyJson);
     const slug = body.slug ?? generateSlug(body.title);
@@ -327,6 +340,12 @@ export class ContentService {
       }
       throw error;
     }
+
+    // Reopen only after the write above actually succeeded — a `SLUG_TAKEN` failure (or
+    // the unique-violation race caught above) must leave `rejected` intact, matching
+    // `patchContent`/`deleteTranslation`'s placement. Moved after the validation/write on
+    // 2026-08-29 (was previously called eagerly, before either could fail).
+    await this.reopenIfRejected(row);
 
     if (locale === row.originalLocale) {
       await this.repository.updateItem(contentId, {
@@ -393,16 +412,25 @@ export class ContentService {
     return mapItemRow(updated, translations);
   }
 
-  async publish(_moderatorUserId: string, contentId: string): Promise<ContentAuthoringItem> {
+  /**
+   * `in_review` → `published`. Called both directly (`POST /content/{id}/publish`, no
+   * `executor` — opens its own transaction) and by `ModerationService#decide()` (which
+   * passes its own open transaction, so this join the same atomic unit as the
+   * `moderation_reviews` insert — owner ruling, 2026-08-29, "decide() owns ONE
+   * transaction"). MAJOR-2 fix: no separate `status !== 'in_review'` pre-check any more
+   * — it gave the race loser two different outcomes (`400 INVALID_TRANSITION` here vs
+   * `409 ALREADY_DECIDED` from the atomic gate) depending on timing. `publishItem`'s
+   * `WHERE status = 'in_review'` is the only gate now: not found, wrong status, and a
+   * lost concurrent decision all land on the same `409 ALREADY_DECIDED` here.
+   */
+  async publish(
+    _moderatorUserId: string,
+    contentId: string,
+    executor?: DbExecutor,
+  ): Promise<ContentAuthoringItem> {
     const row = await this.repository.findItemById(contentId);
     if (row === undefined) {
       throwContentDomainError(ErrorCode.NOT_FOUND);
-    }
-
-    if (row.status !== 'in_review') {
-      throwContentDomainError(ErrorCode.VALIDATION_FAILED, {
-        fields: [{ path: 'status', code: 'INVALID_TRANSITION' }],
-      });
     }
 
     const originalTranslation = await this.repository.findTranslation(
@@ -414,11 +442,8 @@ export class ContentService {
     }
 
     const publishedAt = new Date();
-    const updated = await this.repository.publishItem(contentId, publishedAt);
+    const updated = await this.repository.publishItem(contentId, publishedAt, executor);
     if (updated === undefined) {
-      // The pre-check above is a fast path only — the real gate is `publishItem`'s
-      // `WHERE status = 'in_review'` predicate. A concurrent decision that won the race
-      // between the pre-check and this call leaves zero rows matched here.
       throwContentDomainError(ErrorCode.ALREADY_DECIDED);
     }
     const translations = await this.repository.listTranslations(contentId);
@@ -429,23 +454,21 @@ export class ContentService {
    * `in_review` → `rejected` — the moderation module's reject/changes_requested decision
    * (`backend/src/moderation`) calls this directly rather than duplicating the
    * transition; no controller route exists for it on `/content` (docs/05-API.md § Moderation
-   * only names `POST /moderation/{targetType}/{id}/reject`).
+   * only names `POST /moderation/{targetType}/{id}/reject`). Same `executor`/MAJOR-2
+   * notes as `publish` above.
    */
-  async reject(_moderatorUserId: string, contentId: string): Promise<ContentAuthoringItem> {
+  async reject(
+    _moderatorUserId: string,
+    contentId: string,
+    executor?: DbExecutor,
+  ): Promise<ContentAuthoringItem> {
     const row = await this.repository.findItemById(contentId);
     if (row === undefined) {
       throwContentDomainError(ErrorCode.NOT_FOUND);
     }
 
-    if (row.status !== 'in_review') {
-      throwContentDomainError(ErrorCode.VALIDATION_FAILED, {
-        fields: [{ path: 'status', code: 'INVALID_TRANSITION' }],
-      });
-    }
-
-    const updated = await this.repository.rejectItem(contentId);
+    const updated = await this.repository.rejectItem(contentId, executor);
     if (updated === undefined) {
-      // Same race-guard rationale as `publish` above.
       throwContentDomainError(ErrorCode.ALREADY_DECIDED);
     }
     const translations = await this.repository.listTranslations(contentId);
