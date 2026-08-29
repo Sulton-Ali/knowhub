@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm';
 import { date, index, integer, pgTable, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
 
 import { auth_user } from './auth.schema';
@@ -85,9 +86,14 @@ export const leaderboard_entries = pgTable(
     // `leaderboard_entry_unique`'s equality prefix (scope, scope_id, period) serves the
     // partition filter, but `rank` is in no index — every GET /leaderboard read
     // (LeaderboardReadRepository#listEntries) sorts the whole partition by (rank,
-    // user_id) to build its cursor page. This covering index carries the full read shape
-    // so global/all_time — the largest partition, on an unauthenticated endpoint — never
-    // needs a sort or a heap lookup.
+    // user_id) to build its cursor page. This index makes a concrete-scope_id partition
+    // (category, teacher) sort-free: an equality qual on all three leading columns lets
+    // Postgres walk (rank, user_id) directly off the index. It does NOT do that for the
+    // global partition (scope_id IS NULL): a plain btree can't use a trailing key column
+    // for ordering once the qual on scope_id is IS NULL rather than `=`, so a global read
+    // still needs a Sort — see `leaderboard_entries_global_read` below, which covers
+    // exactly that partition. Neither index is index-only: `points`/`computed_at` still
+    // need a heap fetch, but that's 21 rows a page (limit + 1), cheap.
     index('leaderboard_entries_read').on(
       table.scope,
       table.scopeId,
@@ -95,5 +101,16 @@ export const leaderboard_entries = pgTable(
       table.rank,
       table.userId,
     ),
+    // Partial index for the global partition (review finding, 2026-08-29): putting
+    // `scope_id IS NULL` in the predicate instead of the key means an equality qual on
+    // `period` alone leaves the index ordered by (rank, user_id) with no Sort node —
+    // unlike the general index above, which can't use its trailing columns for ordering
+    // once `scope_id` is matched with IS NULL. `scope = 'global'` is redundant with
+    // `scope_id IS NULL` in this schema (scope_id is NULL only for global) but is kept in
+    // the predicate so it exactly matches the read's WHERE clause and the planner doesn't
+    // have to prove the correlation itself. Same heap-fetch caveat as the index above.
+    index('leaderboard_entries_global_read')
+      .on(table.period, table.rank, table.userId)
+      .where(sql`${table.scope} = 'global' AND ${table.scopeId} IS NULL`),
   ],
 );

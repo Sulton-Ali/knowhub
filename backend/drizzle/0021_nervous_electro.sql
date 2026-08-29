@@ -1,1 +1,0 @@
-CREATE INDEX "leaderboard_entries_read" ON "leaderboard_entries" USING btree ("scope","scope_id","period","rank","user_id");

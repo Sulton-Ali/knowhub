@@ -1,5 +1,5 @@
 {
-  "id": "cfc4e325-bbc0-4dd2-9ff3-353066060103",
+  "id": "3c730e0b-45c9-4119-bb04-52946892092b",
   "prevId": "888a1c8a-b7d4-4dc3-acac-064793f7903f",
   "version": "7",
   "dialect": "postgresql",
@@ -3806,6 +3806,34 @@
             }
           ],
           "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "leaderboard_entries_global_read": {
+          "name": "leaderboard_entries_global_read",
+          "columns": [
+            {
+              "expression": "period",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "rank",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"leaderboard_entries\".\"scope\" = 'global' AND \"leaderboard_entries\".\"scope_id\" IS NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}
