@@ -122,4 +122,37 @@ describe('CertificateRenderProcessor.onFailed', () => {
     await expect(processor.onFailed(job, new Error('boom'))).resolves.toBeUndefined();
     expect(recordRenderFailure).not.toHaveBeenCalled();
   });
+
+  // MAJOR A (T8 third fix-pass): `@OnWorkerEvent('failed')` is a bare EventEmitter
+  // listener — an unguarded rejection here would become an unhandledRejection and kill
+  // the whole worker process (Node 24 exits on one). `recordRenderFailure` throwing (e.g.
+  // Postgres is down at the exact moment a render job also finally fails) must not
+  // propagate out of `onFailed`.
+  it('does not throw when recordRenderFailure itself rejects — logs instead', async () => {
+    const { processor, recordRenderFailure } = makeProcessor();
+    recordRenderFailure.mockRejectedValueOnce(new Error('db down'));
+    const job = makeFailedJob({
+      data: { certificateId: CERT_ID },
+      attemptsMade: 5,
+      attempts: 5,
+    });
+    const errors: string[] = [];
+    // @ts-expect-error — reaching into the private logger to assert the loud log, the
+    // same pattern this suite's sibling files don't need because they inject a fake
+    // logger; `CertificateRenderProcessor` builds its own, so this spies on it instead.
+    vi.spyOn(processor['logger'], 'error').mockImplementation((message: string) => {
+      errors.push(message);
+    });
+
+    await expect(processor.onFailed(job, new Error('permanent boom'))).resolves.toBeUndefined();
+
+    expect(recordRenderFailure).toHaveBeenCalledWith(CERT_ID, 'permanent boom');
+    expect(
+      errors.some(
+        (m) => m.includes('certificate_render_job_failure_record_failed') && m.includes(CERT_ID),
+      ),
+    ).toBe(true);
+    // The exhausted-job log still fires even though recording the failure itself failed.
+    expect(errors.some((m) => m.includes('certificate_render_job_exhausted'))).toBe(true);
+  });
 });

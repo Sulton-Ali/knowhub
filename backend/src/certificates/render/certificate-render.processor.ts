@@ -58,7 +58,21 @@ export class CertificateRenderProcessor extends WorkerHost {
       return;
     }
 
-    await this.repository.recordRenderFailure(payload.data.certificateId, error.message);
+    // Guarded like the sweep's own `recordRenderFailure` call
+    // (`certificate-render-sweep.service.ts`'s `certificate_render_sweep_failure_record_failed`)
+    // — `@OnWorkerEvent('failed')` is registered by `@nestjs/bullmq` as a bare
+    // `EventEmitter` listener, so an unguarded rejection here becomes an
+    // `unhandledRejection` and Node 24 exits the whole worker process (email, sweep,
+    // everything) rather than just this one job.
+    try {
+      await this.repository.recordRenderFailure(payload.data.certificateId, error.message);
+    } catch (recordError) {
+      this.logger.error(
+        `certificate_render_job_failure_record_failed certificateId=${payload.data.certificateId} error=${
+          recordError instanceof Error ? recordError.message : String(recordError)
+        }`,
+      );
+    }
     this.logger.error(
       `certificate_render_job_exhausted certificateId=${payload.data.certificateId} attemptsMade=${job.attemptsMade} error=${error.message}`,
     );
