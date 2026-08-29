@@ -644,3 +644,7 @@ a teacher asks why their post does not come up.
 | Search returns 500              | The circuit breaker should have degraded instead. That is a bug — the fallback adapter is not wired.                                                                                  |
 | Certificate PDF missing         | Check the `certificate.render` queue for failures; the row exists before the PDF does, by design.                                                                                     |
 | Disk filling                    | MinIO originals bucket. Originals older than 90 days with `ready` variants can be pruned.                                                                                             |
+
+After deploying `phase-6/t8-render-worker`, run `pnpm --filter backend db:seed` once — the
+Phase 4 stub `certificate_templates` system-default layout predates the render worker's
+layout schema and is unparseable by it; the seed upgrades the row in place.
