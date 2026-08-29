@@ -632,6 +632,22 @@ always `0` when `passed` is `false` — no `point_events` row, no points
 (`04-DATA-MODEL.md` § 7, "The `point_events` award"). `packages/contracts/src/attempts.ts`
 makes the field required, so a controller must send `0` explicitly rather than omit it.
 
+**`certificateCode` and `newBadges` on a REPLAY** (owner ruling, 2026-08-29, closing the
+gap this paragraph used to leave open once T7 wired badges/certificates into grading).
+`certificateCode` is STABLE across a replay: `CertificatesService#issueForAttempt` is
+idempotent (`(user_id, test_id, attempt_id)` unique, `ON CONFLICT DO NOTHING`), so calling
+it again on a replay re-reads the SAME row rather than minting a second one — the field is
+therefore re-derived on every call that reaches a passing, certificate-granting attempt,
+first submit or replay alike, and reports the same code either way. `newBadges` is NOT
+re-derived: it is always `[]` on a replay, whatever the ORIGINAL call newly awarded.
+Automatic badge evaluation runs only for the call that actually performed the grading
+write (never for a replay, which reuses an already-graded attempt), because
+`BadgesEvaluationService#evaluateBadgesForUser` is not idempotent to re-ask in the same
+sense a lookup is — re-running it does no harm to the ledger (`idempotent_award` still
+holds), but "which badges were NEWLY awarded BY THIS CALL" is a fact about the call, not
+about the attempt, and a replay is a second call. Clients that need the durable list read
+`GET /me/badges`, which is unaffected by which submit call happened to trigger an award.
+
 Submit checks the SAME attempt against exactly this precedence, in order — no row below
 re-grades an attempt another row already graded:
 
