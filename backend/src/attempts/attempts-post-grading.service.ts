@@ -35,11 +35,13 @@ import { AttemptsReviewReadRepository } from './attempts-review-read.repository'
  * caller that needs the durable state after a degraded response
  * (`docs/05-API.md`'s replay ruling, dated 2026-08-29).
  *
- * **Ordering** (hard constraint, this task): badges land BEFORE the scoring-rebuild
- * enqueue — a badge award writes its own `point_events` row, and the rebuild must see it —
- * and the scoring-rebuild enqueue happens BEFORE the leaderboard enqueue. Certificate
- * issuance has no ordering constraint relative to the other two; it runs last here for no
- * reason beyond "somewhere has to be last".
+ * **Ordering** (hard constraint, this task): badges land BEFORE certificate issuance,
+ * which lands BEFORE the scoring-rebuild enqueue, which lands BEFORE the leaderboard
+ * enqueue. A badge award writes its own `point_events` row and a certificate issuance
+ * writes its own `certificates` row — the rebuild must see both, since it recomputes
+ * `user_stats.certificates_count` (as well as points) from committed state. Enqueueing
+ * the rebuild before the certificate row commits is exactly the bug T13 fixed: the worker
+ * can win the race and undercount `certificates_count` until the next scheduled rebuild.
  */
 @Injectable()
 export class AttemptsPostGradingService {
@@ -66,9 +68,9 @@ export class AttemptsPostGradingService {
     testId: string;
   }): Promise<{ newBadges: AttemptNewBadge[]; certificateCode: string | undefined }> {
     const newBadges = await this.evaluateBadges(params.userId);
+    const certificateCode = await this.resolveCertificateCode(params.attemptId, params.testId);
     await this.enqueueScoringRebuild(params.userId);
     await this.enqueueLeaderboardMaterialise();
-    const certificateCode = await this.resolveCertificateCode(params.attemptId, params.testId);
     return { newBadges, certificateCode };
   }
 

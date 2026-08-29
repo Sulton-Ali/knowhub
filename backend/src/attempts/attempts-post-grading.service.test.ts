@@ -92,7 +92,7 @@ function buildService(overrides?: {
 }
 
 describe('AttemptsPostGradingService.runAfterFreshPass', () => {
-  it('runs badges before the scoring-rebuild enqueue before the leaderboard enqueue, and resolves certificateCode', async () => {
+  it('runs badges before certificate issuance before the scoring-rebuild enqueue before the leaderboard enqueue, and resolves certificateCode', async () => {
     const { service, calls, leaderboardQueue } = buildService();
 
     const result = await service.runAfterFreshPass({
@@ -105,9 +105,12 @@ describe('AttemptsPostGradingService.runAfterFreshPass', () => {
       newBadges: [{ slug: 'first-pass', name: 'First Pass' }],
       certificateCode: 'CERT-CODE-1',
     });
-    // Ordering (hard constraint, this task): badges BEFORE the scoring-rebuild enqueue,
-    // BEFORE the leaderboard enqueue.
-    expect(calls.indexOf('badges')).toBeLessThan(calls.indexOf('rebuild-enqueue'));
+    // Ordering (hard constraint, this task): badges BEFORE certificate issuance, BEFORE
+    // the scoring-rebuild enqueue (so the rebuild sees the committed certificate row and
+    // does not undercount `user_stats.certificates_count`), BEFORE the leaderboard
+    // enqueue.
+    expect(calls.indexOf('badges')).toBeLessThan(calls.indexOf('certificate'));
+    expect(calls.indexOf('certificate')).toBeLessThan(calls.indexOf('rebuild-enqueue'));
     expect(calls.indexOf('rebuild-enqueue')).toBeLessThan(calls.indexOf('leaderboard-enqueue'));
     expect(leaderboardQueue.enqueueDebouncedMaterialise).toHaveBeenCalledTimes(1);
   });
@@ -186,7 +189,7 @@ describe('AttemptsPostGradingService.runAfterFreshPass', () => {
     errorSpy.mockRestore();
   });
 
-  it('the scoring-rebuild enqueue failing does not throw and does not block certificate issuance', async () => {
+  it('the scoring-rebuild enqueue failing does not throw and does not undo the already-resolved certificateCode', async () => {
     const errorSpy = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
     const { service } = buildService({ rebuildThrows: true });
 
@@ -202,7 +205,7 @@ describe('AttemptsPostGradingService.runAfterFreshPass', () => {
     errorSpy.mockRestore();
   });
 
-  it('the leaderboard enqueue failing does not throw and does not block certificate issuance', async () => {
+  it('the leaderboard enqueue failing does not throw and does not undo the already-resolved certificateCode', async () => {
     const errorSpy = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
     const { service } = buildService({ leaderboardThrows: true });
 
