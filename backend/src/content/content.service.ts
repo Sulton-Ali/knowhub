@@ -121,12 +121,32 @@ export class ContentService {
     private readonly mediaRepository: MediaRepository,
   ) {}
 
-  private assertDraftEditable(row: ContentItemRow): void {
-    if (row.status !== 'draft') {
+  /**
+   * `draft` and `rejected` are both editable — `03-ARCHITECTURE.md` § 2's state diagram
+   * has `rejected --> draft: teacher edits`, so a rejected item is not a dead end. The
+   * transition back to `draft` itself happens in the caller (`reopenIfRejected`), not
+   * here — this only gate-keeps which statuses may be mutated at all.
+   */
+  private assertEditable(row: ContentItemRow): void {
+    if (row.status !== 'draft' && row.status !== 'rejected') {
       throwContentDomainError(ErrorCode.VALIDATION_FAILED, {
         fields: [{ path: 'status', code: 'NOT_EDITABLE' }],
       });
     }
+  }
+
+  /**
+   * Moves a `rejected` item back to `draft` as part of a teacher's edit, per the state
+   * diagram cited above. A no-op for anything already `draft`. Called by every mutating
+   * authoring action (`patchContent`, `upsertTranslation`, `deleteTranslation`) — the
+   * diagram does not name a single specific action as "the" edit that reopens it, so all
+   * of them do.
+   */
+  private async reopenIfRejected(row: ContentItemRow): Promise<ContentItemRow> {
+    if (row.status !== 'rejected') {
+      return row;
+    }
+    return this.repository.updateItem(row.id, { status: 'draft' });
   }
 
   private async loadOwnedItem(contentId: string, userId: string): Promise<ContentItemRow> {
@@ -220,7 +240,7 @@ export class ContentService {
     body: PatchContentRequest,
   ): Promise<ContentAuthoringItem> {
     const row = await this.loadOwnedItem(contentId, userId);
-    this.assertDraftEditable(row);
+    this.assertEditable(row);
 
     if (body.videoUrl !== undefined && row.type !== 'video') {
       throwContentDomainError(ErrorCode.VALIDATION_FAILED, {
@@ -230,6 +250,9 @@ export class ContentService {
 
     const patch: Parameters<ContentRepository['updateItem']>[1] = {};
 
+    if (row.status === 'rejected') {
+      patch.status = 'draft';
+    }
     if (body.categoryId !== undefined) {
       patch.categoryId = body.categoryId;
     }
@@ -277,7 +300,8 @@ export class ContentService {
     body: UpsertTranslationRequest,
   ): Promise<ContentAuthoringItem> {
     const row = await this.loadOwnedItem(contentId, userId);
-    this.assertDraftEditable(row);
+    this.assertEditable(row);
+    await this.reopenIfRejected(row);
 
     const processed = processRichText(body.bodyJson);
     const slug = body.slug ?? generateSlug(body.title);
@@ -324,7 +348,7 @@ export class ContentService {
     locale: LocaleCode,
   ): Promise<ContentAuthoringItem> {
     const row = await this.loadOwnedItem(contentId, userId);
-    this.assertDraftEditable(row);
+    this.assertEditable(row);
 
     if (locale === row.originalLocale) {
       throwContentDomainError(ErrorCode.VALIDATION_FAILED, {
@@ -332,6 +356,7 @@ export class ContentService {
       });
     }
 
+    await this.reopenIfRejected(row);
     await this.repository.deleteTranslation(contentId, locale);
     const translations = await this.repository.listTranslations(contentId);
     return mapItemRow(row, translations);
@@ -390,6 +415,29 @@ export class ContentService {
 
     const publishedAt = new Date();
     const updated = await this.repository.publishItem(contentId, publishedAt);
+    const translations = await this.repository.listTranslations(contentId);
+    return mapItemRow(updated, translations);
+  }
+
+  /**
+   * `in_review` → `rejected` — the moderation module's reject/changes_requested decision
+   * (`backend/src/moderation`) calls this directly rather than duplicating the
+   * transition; no controller route exists for it on `/content` (docs/05-API.md § Moderation
+   * only names `POST /moderation/{targetType}/{id}/reject`).
+   */
+  async reject(_moderatorUserId: string, contentId: string): Promise<ContentAuthoringItem> {
+    const row = await this.repository.findItemById(contentId);
+    if (row === undefined) {
+      throwContentDomainError(ErrorCode.NOT_FOUND);
+    }
+
+    if (row.status !== 'in_review') {
+      throwContentDomainError(ErrorCode.VALIDATION_FAILED, {
+        fields: [{ path: 'status', code: 'INVALID_TRANSITION' }],
+      });
+    }
+
+    const updated = await this.repository.rejectItem(contentId);
     const translations = await this.repository.listTranslations(contentId);
     return mapItemRow(updated, translations);
   }

@@ -267,6 +267,24 @@ export class ContentRepository {
     });
   }
 
+  /**
+   * `in_review` → `rejected` (moderation reject/changes_requested — `backend/src/moderation`).
+   * No tag-usage adjustment and no search-outbox write: `in_review` never counted toward
+   * `usage_count` (`countsTowardTagUsage`) and was never indexed, so leaving `in_review`
+   * without ever having been `published` changes neither.
+   */
+  async rejectItem(contentId: string): Promise<ContentItemRow> {
+    const [row] = await this.dbClient.db
+      .update(content_items)
+      .set({ status: 'rejected' })
+      .where(and(eq(content_items.id, contentId), isNull(content_items.deletedAt)))
+      .returning();
+    if (!row) {
+      throw new Error('content_items reject returned no row');
+    }
+    return row;
+  }
+
   async archiveItem(contentId: string): Promise<ContentItemRow> {
     return this.dbClient.db.transaction(async (tx) => {
       const item = await loadContentItemForTagCount(tx, contentId);
