@@ -29,6 +29,8 @@ export const ERROR_CODE_HTTP_STATUS: Record<ErrorCodeType, number> = {
   [ErrorCode.ATTEMPT_ALREADY_SUBMITTED]: HttpStatus.CONFLICT,
   [ErrorCode.ATTEMPT_NOT_IN_PROGRESS]: HttpStatus.CONFLICT,
   [ErrorCode.ATTEMPT_NOT_GRADED]: HttpStatus.CONFLICT,
+  [ErrorCode.CERTIFICATE_NOT_RENDERED]: HttpStatus.CONFLICT,
+  [ErrorCode.IDEMPOTENCY_KEY_REUSED]: HttpStatus.CONFLICT,
   [ErrorCode.DUPLICATE_LIBRARY_URL]: HttpStatus.CONFLICT,
   [ErrorCode.SLUG_TAKEN]: HttpStatus.CONFLICT,
   [ErrorCode.ATTEMPT_DEADLINE_PASSED]: HttpStatus.GONE,

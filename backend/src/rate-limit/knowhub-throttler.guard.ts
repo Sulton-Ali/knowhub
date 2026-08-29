@@ -19,13 +19,25 @@ import { API_ERROR_MESSAGES } from '../http/api-error-messages';
 import { buildRateLimitStorageKey } from './rate-limit-key';
 import { resolveDefaultRateLimitTracker, type RateLimitAwareRequest } from './rate-limit-request';
 
-function routePathForKey(req: Request): string {
+/** Fixed key for the (unreachable in normal operation, but never trusted) case below. */
+const UNKNOWN_ROUTE_KEY = '(unknown-route)';
+
+/**
+ * `req.route.path` is Express's registered pattern (e.g. `/v1/certificates/verify/:code`)
+ * — set on `req` before any Nest guard runs for a matched route, so the fallback below is
+ * unreachable for a normally-dispatched request today. It stays defensive rather than
+ * dead code removed: do NOT fall back to `req.path`/`req.url` if it is ever hit. On a
+ * parameterised route those embed the actual parameter VALUE (e.g. the certificate code),
+ * which would turn one shared per-`(throttlerName, tracker)` bucket into one bucket PER
+ * PARAMETER VALUE — silent, unlimited enumeration on a public route like `GET
+ * /certificates/verify/{code}`. A fixed marker keeps an unknown route in one bucket per
+ * `(throttlerName, tracker)`, same as the `default` throttler's key shape already does.
+ */
+export function routePathForKey(req: Request): string {
   if (typeof req.route?.path === 'string') {
     return req.route.path;
   }
-  const path = req.path ?? req.url ?? '';
-  const q = path.indexOf('?');
-  return q === -1 ? path : path.slice(0, q);
+  return UNKNOWN_ROUTE_KEY;
 }
 
 @Injectable()

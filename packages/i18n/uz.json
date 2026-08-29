@@ -351,6 +351,8 @@
     "ATTEMPT_ALREADY_SUBMITTED": "Urinish allaqachon yuborilgan.",
     "ATTEMPT_NOT_IN_PROGRESS": "Bu urinish endi faol emas.",
     "ATTEMPT_NOT_GRADED": "Bu urinishda hali natija yoʻq.",
+    "CERTIFICATE_NOT_RENDERED": "Ushbu sertifikat uchun PDF hali tayyorlanmagan.",
+    "IDEMPOTENCY_KEY_REUSED": "Bu so'rov kaliti boshqa ma'lumotlar bilan allaqachon ishlatilgan.",
     "DUPLICATE_LIBRARY_URL": "Bu havola kutubxonada allaqachon bor.",
     "SLUG_TAKEN": "Bu slug allaqachon ishlatilgan.",
     "ATTEMPT_DEADLINE_PASSED": "Urinish muddati tugagan.",

@@ -317,9 +317,11 @@ export {
   meCertificatesResponseSchema,
   verifyCertificateResponseSchema,
   revokeCertificateRequestSchema,
+  manualIssueCertificateRequestSchema,
   type Certificate,
   type MeCertificatesQuery,
   type MeCertificatesResponse,
   type VerifyCertificateResponse,
   type RevokeCertificateRequest,
+  type ManualIssueCertificateRequest,
 } from './certificates.js';

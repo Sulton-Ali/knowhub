@@ -13,8 +13,8 @@ import { cursorPaginationMetaSchema } from './cursor-pagination.js';
  * purpose (the download endpoint is keyed by certificate id, not media id) and are left
  * out of these read shapes.
  *
- * Out of scope for this task (blocked on owner answers): `POST /certificates` (manual
- * issue), any teacher badge-award endpoint, certificate-template admin endpoints.
+ * Out of scope for this task: any teacher badge-award endpoint, certificate-template
+ * admin endpoints.
  */
 
 /** One of the caller's own certificates (`GET /me/certificates`), any status. */
@@ -74,10 +74,26 @@ export type VerifyCertificateResponse = z.infer<typeof verifyCertificateResponse
 
 /**
  * `POST /certificates/{id}/revoke` — teacher (issuer) or moderator, `reason` required
- * (docs/05-API.md § Certificates). The doc does not specify a response body for this
- * endpoint, so none is defined here — only the request shape it pins.
+ * (docs/05-API.md § Certificates). Response is `certificateSchema` — the certificate's
+ * current state — reused as-is, not redefined here. A second revoke is an idempotent
+ * `200` no-op: the first `revokedAt`/`revocationReason` are never overwritten.
  */
 export const revokeCertificateRequestSchema = z.strictObject({
   reason: z.string().min(1),
 });
 export type RevokeCertificateRequest = z.infer<typeof revokeCertificateRequestSchema>;
+
+/**
+ * `POST /certificates` — manual issue, teacher only, requires `Idempotency-Key`
+ * (docs/05-API.md § Certificates). `title` becomes `title_snapshot` verbatim, no
+ * translation resolution. `templateId` defaults to the system default template when
+ * omitted. Deliberately no `reason` field — `certificates` has no column to hold one
+ * (see the doc section this schema backs for why). Response is `certificateSchema`.
+ */
+export const manualIssueCertificateRequestSchema = z.strictObject({
+  userId: z.uuid(),
+  title: z.string().min(1),
+  templateId: z.uuid().optional(),
+  expiresAt: z.iso.datetime().optional(),
+});
+export type ManualIssueCertificateRequest = z.infer<typeof manualIssueCertificateRequestSchema>;

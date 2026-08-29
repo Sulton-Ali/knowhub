@@ -17,6 +17,7 @@ import { SearchModule } from './search/search.module';
 import { AssessmentModule } from './assessment/assessment.module';
 import { AttemptsModule } from './attempts/attempts.module';
 import { ScoringModule } from './scoring/scoring.module';
+import { CertificatesModule } from './certificates/certificates.module';
 
 @Module({
   imports: [
@@ -37,6 +38,7 @@ import { ScoringModule } from './scoring/scoring.module';
     AssessmentModule,
     AttemptsModule,
     ScoringModule,
+    CertificatesModule,
   ],
 })
 export class AppModule {}

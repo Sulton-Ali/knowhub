@@ -75,11 +75,11 @@ no test, and correctly so — the guard, not the decorator, is what the tests ex
 
 ## Request conventions
 
-| Header                            | Meaning                                                                                                                                                                                                        |
-| --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Accept-Language: uz \| ru \| en` | Content locale. Falls back per `03-ARCHITECTURE.md` § i18n. Defaults to `uz`.                                                                                                                                  |
-| `Idempotency-Key: <uuid>`         | Required on `POST /attempts/{id}/submit` and `POST /media/upload-intent`. Replaying a key returns the original response — structurally for submit, from a stored record for upload-intent (see each endpoint). |
-| `X-Request-Id: <uuid>`            | Optional; echoed back and attached to every log line and trace. Generated if absent.                                                                                                                           |
+| Header                            | Meaning                                                                                                                                                                                                                                                           |
+| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Accept-Language: uz \| ru \| en` | Content locale. Falls back per `03-ARCHITECTURE.md` § i18n. Defaults to `uz`.                                                                                                                                                                                     |
+| `Idempotency-Key: <uuid>`         | Required on `POST /attempts/{id}/submit`, `POST /media/upload-intent` and `POST /certificates`. Replaying a key returns the original response — structurally for submit, from a stored record for upload-intent and manual certificate issue (see each endpoint). |
+| `X-Request-Id: <uuid>`            | Optional; echoed back and attached to every log line and trace. Generated if absent.                                                                                                                                                                              |
 
 ## Response conventions
 
@@ -132,6 +132,11 @@ only. Clients translate `code` through their own i18n files and must never displ
 `message` to a user (`03-ARCHITECTURE.md` § i18n). `details` is optional and
 machine-readable.
 
+A body field that references another resource by id (e.g. `userId`, `templateId` on
+`POST /certificates`) which does not exist reports the same `400 VALIDATION_FAILED`
+envelope, with `{ path: '<field>', code: 'NOT_FOUND' }` in `details.fields` — a `NOT_FOUND`
+sub-code inside a `VALIDATION_FAILED` field entry, not a bare `404` on the endpoint.
+
 Transport-agnostic domain helpers throw plain `Error` objects that carry a catalogue
 `code` (duck-typed — no Nest imports in domain modules). `ApiExceptionFilter` maps those
 codes to the HTTP status in the table below and fills the response envelope from the
@@ -172,6 +177,8 @@ Validation failures list every offending field at once, not just the first:
 | 409  | `ATTEMPT_ALREADY_SUBMITTED` | **RESERVED** — defined in the enum, i18n and error map but not thrown by any endpoint today. A submit replay on an already-`submitted` attempt returns `200` with the original result instead, no error at all — see § Assessment — taking a test, submit precedence table, row 2 |
 | 409  | `ATTEMPT_NOT_IN_PROGRESS`   | Attempt is `submitted` — not writable. `expired`/`abandoned` are `ATTEMPT_DEADLINE_PASSED` — see the answer-write precedence table                                                                                                                                                |
 | 409  | `ATTEMPT_NOT_GRADED`        | Review requested for an attempt with no result (`in_progress`, or `abandoned`). See § Assessment — taking a test, `GET /attempts/{id}/review`                                                                                                                                     |
+| 409  | `CERTIFICATE_NOT_RENDERED`  | `GET /certificates/{id}/download` before the render worker has produced a PDF (`pdf_media_id IS NULL`) — see § Certificates                                                                                                                                                       |
+| 409  | `IDEMPOTENCY_KEY_REUSED`    | `Idempotency-Key` on `POST /certificates` replayed with a DIFFERENT request body — see § Certificates                                                                                                                                                                             |
 | 409  | `DUPLICATE_LIBRARY_URL`     | Normalised URL already in the library                                                                                                                                                                                                                                             |
 | 409  | `SLUG_TAKEN`                | Slug already used in this locale                                                                                                                                                                                                                                                  |
 | 410  | `ATTEMPT_DEADLINE_PASSED`   | Submitted after `deadline_at` + grace; also an answer write on an `expired`/`abandoned` attempt, or an answer write past `deadline_at` (answer writes have no grace)                                                                                                              |
@@ -803,15 +810,76 @@ clamping it (owner ruling, 2026-08-29).
 
 ### Certificates
 
-| Method | Path                          | Auth                          | Notes                                     |
-| ------ | ----------------------------- | ----------------------------- | ----------------------------------------- |
-| `GET`  | `/certificates/{id}/download` | auth + holder                 | 302 to a signed MinIO URL, 5 min TTL      |
-| `POST` | `/certificates`               | teacher                       | Issue by hand to a student, with a reason |
-| `POST` | `/certificates/{id}/revoke`   | teacher (issuer) or moderator | Reason required                           |
-| `GET`  | `/certificates/verify/{code}` | **public**                    | The whole point of a certificate          |
+| Method | Path                          | Auth                          | Notes                                                  |
+| ------ | ----------------------------- | ----------------------------- | ------------------------------------------------------ |
+| `GET`  | `/certificates/{id}/download` | auth + holder                 | 302 to a signed MinIO URL, 5 min TTL                   |
+| `POST` | `/certificates`               | teacher                       | Issue by hand to a student; requires `Idempotency-Key` |
+| `POST` | `/certificates/{id}/revoke`   | teacher (issuer) or moderator | Reason required                                        |
+| `GET`  | `/certificates/verify/{code}` | **public**                    | The whole point of a certificate                       |
+
+**`POST /certificates`** — manual issue, teacher only. Requires `Idempotency-Key`
+(`<uuid>`, same header convention as `POST /media/upload-intent` — § Request
+conventions); replaying a key with the SAME body returns the ORIGINAL certificate, not a
+second one. This is the only replay protection manual issue has — the `(user_id, test_id,
+attempt_id)` DB unique that protects the auto-issue path deliberately does not cover this
+path, since a manual issue carries `test_id`/`attempt_id` `NULL`.
+
+The stored idempotency record also carries a hash of the request body (owner ruling,
+2026-08-29). Replaying the same key with a DIFFERENT body is `409 IDEMPOTENCY_KEY_REUSED`
+— the second caller's certificate is never issued. This is a deliberate divergence from
+`POST /media/upload-intent`, whose idempotency store keys on `Idempotency-Key` alone with
+no body hash; manual issue names a specific student by id in the body, so silently
+returning the first call's certificate for a differently-bodied replay would hand teacher
+B's (or a retried, edited) request teacher A's earlier certificate instead of erroring.
+
+`expiresAt`, when given, must be strictly in the future of the server clock at request
+time — `expiresAt <= now` (including exactly `now`) is `400 VALIDATION_FAILED` with
+`{ path: 'expiresAt', code: 'MUST_BE_FUTURE' }`, never a certificate issued pre-expired.
+
+```json
+{
+  "userId": "0192…",
+  "title": "Constitutional Law — Foundations",
+  "templateId": "0192…"
+}
+```
+
+`userId` and `title` (free text, becomes `title_snapshot`) are required. `templateId` is
+optional and defaults to the system default template; `expiresAt` is optional and
+otherwise `null`. **There is no `reason` field.** This row used to read "Issue by hand to
+a student, with a reason", but `certificates` (`04-DATA-MODEL.md` § 8) has no column to
+hold one — `revocation_reason` exists only for the revoke path below. That sentence was
+aspirational, not a pinned contract; this commit corrects it rather than adding a schema
+column or silently accepting-and-discarding a field a caller might reasonably expect to
+be kept. `testId`/`attemptId` are `NULL` and `scorePercent` is `NULL` on a manually
+issued certificate; `issuedBy` is the calling teacher. Response is the created
+certificate, the same shape `GET /me/certificates` returns.
+
+**`POST /certificates/{id}/revoke`** — teacher (issuer) or moderator, `reason` required.
+Response is the certificate's current state (same shape as `GET /me/certificates`),
+`200`. **A second revoke is an idempotent no-op**, not a `409`: it returns `200` with the
+certificate's current state, and the FIRST revocation's `revokedAt`/`revocationReason`
+are never overwritten by a later call — including one with a different reason or from a
+different allowed caller.
+
+`revocationReason` is holder-visible: `GET /me/certificates` returns it to the holder of
+a revoked certificate (owner ruling, 2026-08-29). Moderators and teachers must write a
+reason they are comfortable with the student reading. It is omitted from the public `GET
+/certificates/verify/{code}` response — a verifier only sees `valid: false`.
+
+**`GET /certificates/{id}/download`** — `404 NOT_FOUND` for a wrong holder, the same
+existence-opaque carve-out attempts use (§ Authorization above), not `403 NOT_OWNER`. If
+`pdf_media_id` is `NULL` (rendering has not run yet — the render worker is a separate,
+later task), the response is `409 CERTIFICATE_NOT_RENDERED`, not a `404` and not an empty
+redirect.
 
 **`GET /certificates/verify/{code}`** — unauthenticated, rate-limited, deliberately
-minimal:
+minimal. Crockford confusables are folded before lookup: `I`/`i`/`L`/`l` → `1`, `O`/`o` →
+`0`; a code containing `U`/`u` is invalid input and treated as not found, since no real
+code ever contains it (`03-ARCHITECTURE.md` § 5 — the alphabet excludes `I`/`L`/`O`/`U`
+altogether). `citext` alone buys case-insensitivity; it does not fold the
+visually-confusable letter/digit swap a person reading a certificate aloud, or off a
+low-resolution print, is likely to make.
 
 ```json
 {
@@ -830,6 +898,12 @@ minimal:
 A revoked certificate returns `200` with `"valid": false` and `revokedAt` set — never
 `404`. A verifier needs to learn that a code _was_ issued and has since been revoked;
 returning "not found" would let a revoked certificate look like a typo.
+
+**A certificate past `expiresAt` also verifies `"valid": false`, but `revokedAt` stays
+`null`** — `expiresAt` in the response is what explains the invalidity (owner ruling,
+2026-08-29). Revocation is the only thing that ever sets `revokedAt`; `valid` is computed
+from the server clock at verify time, `revoked_at IS NULL AND (expires_at IS NULL OR
+expires_at > now())`, never a client-sent time.
 
 Fields come from the `*_snapshot` columns, so the response is exactly what was true at
 issue time (`04-DATA-MODEL.md` § 8).
