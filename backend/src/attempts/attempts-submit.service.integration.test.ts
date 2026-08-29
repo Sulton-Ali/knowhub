@@ -413,7 +413,7 @@ describe('AttemptsSubmitService.submit (Testcontainers)', () => {
     expect(scoringRebuildQueue.enqueueUserRebuild).toHaveBeenCalledTimes(1);
   });
 
-  it('T7 acceptance 1+4: a passing attempt on a certificate-granting test awards a badge, issues a certificate, enqueues the rebuild only after badges land, and a replay adds no new rows', async (context) => {
+  it('T7 acceptance 1+4 (T13 extended): a passing attempt on a certificate-granting test awards a badge, issues a certificate, enqueues the rebuild only after badges AND the certificate land, and a replay adds no new rows', async (context) => {
     if (!dockerAvailable) {
       context.skip();
       return;
@@ -447,11 +447,13 @@ describe('AttemptsSubmitService.submit (Testcontainers)', () => {
     });
     await grantCertificate(db, fixture.testId, 'submit-cert-badge');
 
-    // Ordering (hard constraint, this task): badges land BEFORE the scoring-rebuild
-    // enqueue. Asserted by looking at the DATABASE from inside the enqueue call itself —
-    // the strongest form, because it does not depend on which order two independent spies
-    // happened to be invoked in, only on what state had actually committed by the time the
-    // enqueue fired.
+    // Ordering (hard constraint, this task; extended by T13): badges AND certificate
+    // issuance land BEFORE the scoring-rebuild enqueue. Asserted by looking at the
+    // DATABASE from inside the enqueue call itself — the strongest form, because it does
+    // not depend on which order independent spies happened to be invoked in, only on what
+    // state had actually committed by the time the enqueue fired. The certificate half
+    // pins T13: `user_stats.certificates_count` is rebuilt from the `certificates` table,
+    // so a rebuild that fires before the certificate row commits undercounts it.
     const enqueuedFor: string[] = [];
     const scoringRebuildQueue: ScoringRebuildQueueService = {
       enqueueUserRebuild: vi.fn(async (userId: string) => {
@@ -460,6 +462,11 @@ describe('AttemptsSubmitService.submit (Testcontainers)', () => {
           .from(user_badges)
           .where(eq(user_badges.userId, userId));
         expect(badgeRowsAtEnqueueTime.length).toBeGreaterThan(0);
+        const certificateRowsAtEnqueueTime = await db
+          .select({ id: certificates.id })
+          .from(certificates)
+          .where(eq(certificates.attemptId, fixture.attemptId));
+        expect(certificateRowsAtEnqueueTime.length).toBeGreaterThan(0);
         enqueuedFor.push(userId);
       }),
       enqueueFullRebuild: vi.fn(),

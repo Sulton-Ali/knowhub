@@ -639,7 +639,7 @@ idempotent (`(user_id, test_id, attempt_id)` unique, `ON CONFLICT DO NOTHING`), 
 it again on a replay re-reads the SAME row rather than minting a second one — the field is
 therefore re-derived on every call that returns a `200` result body over a passing,
 certificate-granting attempt (submit precedence table rows 2 and 5), first submit or
-replay alike, and reports the same code either way. `newBadges` is NOT re-derived: it is
+replay alike, and reports the same code either way — on a transient re-derivation failure, the `200` response may omit `certificateCode`, though the award itself is durable and `GET /me/certificates` is the recovery source. The code is never different, only possibly absent. `newBadges` is NOT re-derived: it is
 always `[]` on a replay, whatever the ORIGINAL call newly awarded.
 
 **Row 4 does not carry `certificateCode`/`newBadges` at all — it carries no body**
