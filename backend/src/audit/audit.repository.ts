@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { and, desc, eq, lt } from 'drizzle-orm';
 
 import type { Db } from '../db/client';
 import type { DbClient } from '../db/client';
@@ -18,6 +19,19 @@ export type AuditWriteInput = {
   ipHash?: string | null;
 };
 
+export type AuditLogRow = typeof audit_log.$inferSelect;
+
+export type ListAuditLogParams = {
+  targetType?: string;
+  actorId?: string;
+  /** Row count to fetch — callers pass `limit + 1` to detect `hasMore`, same convention
+   * as every other cursor list in this repo. */
+  limit: number;
+  /** `id` (bigserial) is already a total, gap-free order on its own — no secondary
+   * tie-break column is needed the way `createdAt`-keyed lists need one. */
+  beforeId?: number;
+};
+
 @Injectable()
 export class AuditRepository {
   constructor(@Inject(DRIZZLE) private readonly dbClient: DbClient) {}
@@ -32,5 +46,22 @@ export class AuditRepository {
       after: entry.after ?? null,
       ipHash: entry.ipHash ?? null,
     });
+  }
+
+  /** `GET /admin/audit-log` (super_admin) — newest first, optional `targetType`/`actorId`
+   * filters, cursor-paginated on `id` alone. */
+  async list(params: ListAuditLogParams): Promise<AuditLogRow[]> {
+    const whereParts = [
+      params.targetType !== undefined ? eq(audit_log.targetType, params.targetType) : undefined,
+      params.actorId !== undefined ? eq(audit_log.actorId, params.actorId) : undefined,
+      params.beforeId !== undefined ? lt(audit_log.id, params.beforeId) : undefined,
+    ].filter((part) => part !== undefined);
+
+    return this.dbClient.db
+      .select()
+      .from(audit_log)
+      .where(whereParts.length > 0 ? and(...whereParts) : undefined)
+      .orderBy(desc(audit_log.id))
+      .limit(params.limit);
   }
 }
