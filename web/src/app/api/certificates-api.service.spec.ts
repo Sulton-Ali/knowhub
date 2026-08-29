@@ -1,4 +1,4 @@
-import { provideHttpClient } from '@angular/common/http';
+import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import { KNOWHUB_API_BASE_URL } from '../auth/knowhub-api-url';
 import { CertificatesApiService } from './certificates-api.service';
+import { knowhubApiErrorCodeAsync } from './knowhub-api-error';
 
 const CODE = 'K7H2M9QX4T3B';
 
@@ -120,6 +121,38 @@ describe('CertificatesApiService', () => {
     req.flush(blob);
 
     await expect(promise).resolves.toBeInstanceOf(Blob);
+    httpMock.verify();
+  });
+
+  it('surfaces CERTIFICATE_NOT_RENDERED from a real Blob-bodied 409 via knowhubApiErrorCodeAsync', async () => {
+    const failure = new Promise<unknown>((resolve) =>
+      service.download('0192-cert').subscribe({ error: resolve }),
+    );
+
+    const req = httpMock.expectOne('https://api.test/v1/certificates/0192-cert/download');
+    const blobBody = new Blob([JSON.stringify({ error: { code: 'CERTIFICATE_NOT_RENDERED' } })], {
+      type: 'application/json',
+    });
+    req.flush(blobBody, { status: 409, statusText: 'Conflict' });
+
+    const error = await failure;
+    expect(error).toBeInstanceOf(HttpErrorResponse);
+    expect((error as HttpErrorResponse).error).toBeInstanceOf(Blob);
+    await expect(knowhubApiErrorCodeAsync(error)).resolves.toBe('CERTIFICATE_NOT_RENDERED');
+    httpMock.verify();
+  });
+
+  it('falls back to the generic code for a malformed (non-JSON) Blob error body', async () => {
+    const failure = new Promise<unknown>((resolve) =>
+      service.download('0192-cert').subscribe({ error: resolve }),
+    );
+
+    const req = httpMock.expectOne('https://api.test/v1/certificates/0192-cert/download');
+    const blobBody = new Blob(['<html>not json</html>'], { type: 'text/html' });
+    req.flush(blobBody, { status: 500, statusText: 'Internal Server Error' });
+
+    const error = await failure;
+    await expect(knowhubApiErrorCodeAsync(error)).resolves.toBe('INTERNAL_ERROR');
     httpMock.verify();
   });
 });

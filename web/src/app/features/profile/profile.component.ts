@@ -6,7 +6,7 @@ import { type I18nLocale } from '@knowhub/i18n';
 import { firstValueFrom } from 'rxjs';
 
 import { CertificatesApiService } from '../../api/certificates-api.service';
-import { knowhubApiErrorCode } from '../../api/knowhub-api-error';
+import { knowhubApiErrorCode, knowhubApiErrorCodeAsync } from '../../api/knowhub-api-error';
 import { ScoringApiService } from '../../api/scoring-api.service';
 
 type DownloadState = { pending: boolean; errorCode: string | null };
@@ -413,9 +413,11 @@ export class ProfileComponent {
       URL.revokeObjectURL(url);
       this.setDownloadState(certificateId, { pending: false, errorCode: null });
     } catch (error: unknown) {
+      // `download()` uses `responseType: 'blob'` (docs/05-API.md § Certificates), so a
+      // failure body arrives as a Blob, not JSON — the sync reader can't see the code.
       this.setDownloadState(certificateId, {
         pending: false,
-        errorCode: knowhubApiErrorCode(error),
+        errorCode: await knowhubApiErrorCodeAsync(error),
       });
     }
   }
