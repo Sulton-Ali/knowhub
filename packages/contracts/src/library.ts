@@ -121,9 +121,10 @@ export type CreateLibraryItemRequest = z.infer<typeof createLibraryItemRequestSc
  * `rejected` on an `in_review` item routes through the moderation decide flow internally
  * (owner ruling, 2026-08-29 — docs/05-API.md § Library) — same `moderation_reviews` row,
  * notification and audit entry as `POST /moderation/library_item/{id}/approve|reject`.
- * `reason` mirrors `moderationRejectRequestSchema`'s `reason` and is required in that
- * case for `rejected` (`rejection_needs_reason`'s `length(trim(reason)) >= 10`); it is
- * ignored for every other patch.
+ * `reason` is moderator-only input, same as `status`: it mirrors
+ * `moderationRejectRequestSchema`'s `reason` and is required in that case for `rejected`
+ * (`rejection_needs_reason`'s `length(trim(reason)) >= 10`); it is ignored for every
+ * other patch, moderator or not.
  */
 export const patchLibraryItemRequestSchema = z.strictObject({
   itemType: libraryItemTypeSchema.optional(),
