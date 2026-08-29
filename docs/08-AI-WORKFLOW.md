@@ -231,6 +231,15 @@ reaching `main` = 0. Two reviewers on different models were used for the attempt
 answer-secrecy and analytics branches; one reviewer for queue wiring and UI, per the owner's
 2026-08-25 ruling that the two-reviewer gate is for correctness-critical work only.
 
+**Phase 6 actuals (2026-08-29):** human-written production lines = 0 (AI-native; orchestrator
+on Fable 5 never executed; Claude-only fleet). Escalations non-zero (certificate template
+admin CRUD, streaks, per-user rebuild paths, Testcontainers env capture, deleted-account
+moderation, Playwright e2e — all explicitly deferred to Phase 7/post-MVP by owner). Review
+catch rate > 0 (pdf-lib glyph subsetter issue, certificates_count staleness on rebuild
+ordering). Correctness-critical defects reaching `main` = 0. Two reviewers on different
+models were used for the scoring and certificates branches; one reviewer for badge,
+point-event, and leaderboard branches, per the correctness-critical scope rule.
+
 ## Known failure modes
 
 Written down because they _will_ happen, and recognising them fast is most of the skill:
