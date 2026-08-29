@@ -435,6 +435,7 @@
     "NOT_OWNER": "You cannot perform this action.",
     "TEACHER_NOT_VERIFIED": "Teacher application is not approved yet.",
     "ACCESS_DENIED": "Access denied.",
+    "CANNOT_REVOKE_OWN_SUPER_ADMIN": "You cannot remove your own super admin role.",
     "NOT_FOUND": "Not found.",
     "ATTEMPT_ALREADY_ACTIVE": "An active attempt already exists for this test.",
     "ATTEMPT_ALREADY_SUBMITTED": "This attempt was already submitted.",

@@ -435,6 +435,7 @@
     "NOT_OWNER": "Нет прав на это действие.",
     "TEACHER_NOT_VERIFIED": "Заявка преподавателя ещё не одобрена.",
     "ACCESS_DENIED": "Доступ запрещён.",
+    "CANNOT_REVOKE_OWN_SUPER_ADMIN": "Нельзя снять роль супер-администратора с самого себя.",
     "NOT_FOUND": "Не найдено.",
     "ATTEMPT_ALREADY_ACTIVE": "Для этого теста уже есть активная попытка.",
     "ATTEMPT_ALREADY_SUBMITTED": "Попытка уже отправлена.",

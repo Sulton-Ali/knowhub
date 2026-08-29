@@ -435,6 +435,7 @@
     "NOT_OWNER": "Bu amalni bajarish huquqi yoʻq.",
     "TEACHER_NOT_VERIFIED": "Oʻqituvchi arizasi hali tasdiqlanmagan.",
     "ACCESS_DENIED": "Kirish huquqi yoʻq.",
+    "CANNOT_REVOKE_OWN_SUPER_ADMIN": "Oʻzingizdan super admin rolini olib boʻlmaydi.",
     "NOT_FOUND": "Topilmadi.",
     "ATTEMPT_ALREADY_ACTIVE": "Bu test uchun faol urinish mavjud.",
     "ATTEMPT_ALREADY_SUBMITTED": "Urinish allaqachon yuborilgan.",

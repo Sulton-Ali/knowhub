@@ -174,6 +174,7 @@ Validation failures list every offending field at once, not just the first:
 | 403  | `NOT_OWNER`                           | Authenticated, right role, wrong owner — not attempts, which are `404 NOT_FOUND` instead, see the carve-out under § Authorization                                                                                                                                                                                                                   |
 | 403  | `TEACHER_NOT_VERIFIED`                | Teacher application not approved yet                                                                                                                                                                                                                                                                                                                |
 | 403  | `ACCESS_DENIED`                       | `access_level` not satisfied (no entitlement)                                                                                                                                                                                                                                                                                                       |
+| 403  | `CANNOT_REVOKE_OWN_SUPER_ADMIN`       | `DELETE /admin/users/{id}/roles?role=super_admin` targeting the CALLER's own user id — a super_admin may not revoke their own `super_admin` role (owner ruling, 2026-08-29, self-lockout guard). Revoking any other role from themselves, or `super_admin` from a different user, is unaffected                                                  |
 | 404  | `NOT_FOUND`                           | Absent, or soft-deleted, or not visible to this caller                                                                                                                                                                                                                                                                                              |
 | 409  | `ATTEMPT_ALREADY_ACTIVE`              | An in-progress attempt exists for this test                                                                                                                                                                                                                                                                                                         |
 | 409  | `ATTEMPT_ALREADY_SUBMITTED`           | **RESERVED** — defined in the enum, i18n and error map but not thrown by any endpoint today. A submit replay on an already-`submitted` attempt returns `200` with the original result instead, no error at all — see § Assessment — taking a test, submit precedence table, row 2                                                                   |
@@ -1071,6 +1072,31 @@ issue time (`04-DATA-MODEL.md` § 8).
 | `GET`                   | `/admin/audit-log`                                              | super_admin                                               |
 | `GET`                   | `/admin/stats`                                                  | moderator — platform dashboard                            |
 | `POST`/`PATCH`/`DELETE` | `/admin/categories`, `/admin/tags`, `/admin/badges`             | moderator                                                 |
+
+**Role management** (Phase 7 T7 — delegated placement, owner ruling 2026-08-29). `GET
+/admin/users` lists `auth_user` joined to `user_profiles` and each user's `user_roles`
+row set, cursor-paginated newest-`auth_user.created_at`-first. `POST
+/admin/users/{id}/roles` grants a role — `user_roles` primary-keys on `(user_id, role)`,
+so granting a role the target already holds is an idempotent no-op, same posture as
+`POST /badges/{id}/award`. `DELETE /admin/users/{id}/roles?role=` revokes a role — a role
+the target does not hold is also an idempotent no-op, not a `404`. **Self-revocation of
+one's own `super_admin` role is forbidden** — `409` is the wrong shape for it (nothing
+about the target's *state* conflicts; the actor's *identity* does), so revoking is
+`403 CANNOT_REVOKE_OWN_SUPER_ADMIN` when `{id}` is the caller's own id and `role=
+super_admin`, checked before any write. No other self-lockout rule exists: a
+super_admin may freely revoke their own non-`super_admin` roles, or any role — including
+`super_admin` — from a different user. `04-DATA-MODEL.md` § 1's "every insert or delete
+[to `user_roles`] writes an `audit_log` row — no exceptions" holds for both endpoints.
+`GET /admin/audit-log` reads `audit_log` read-only, newest-`id`-first (a `bigserial` is
+already a total, gap-free order — no secondary tie-break column needed).
+
+**`GET /admin/stats`** (moderator). Every field is computed at request time, never a
+stored/cached value (`AGENTS.md` hard rule 7) — see `packages/contracts/src/admin.ts`'s
+`adminStatsResponseSchema` header comment for the exact per-field derivation this task
+settled on, including the null-not-zero-on-empty-denominator pass rate (same rule
+`GET /tests/{testId}/analytics`'s `passRatePercent` already uses) and the
+`moderationQueueDepth` composition across the moderation queue's four `in_review` target
+tables plus pending `teacher_applications` and open `reports`.
 
 **`POST /me/teacher-application`** (Phase 7 T2 — delegated placement, owner ruling
 2026-08-29: this row did not exist before this task; `teacher_applications`,

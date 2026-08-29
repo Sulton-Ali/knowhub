@@ -26,6 +26,7 @@ export const ERROR_CODE_HTTP_STATUS: Record<ErrorCodeType, number> = {
   [ErrorCode.NOT_OWNER]: HttpStatus.FORBIDDEN,
   [ErrorCode.TEACHER_NOT_VERIFIED]: HttpStatus.FORBIDDEN,
   [ErrorCode.ACCESS_DENIED]: HttpStatus.FORBIDDEN,
+  [ErrorCode.CANNOT_REVOKE_OWN_SUPER_ADMIN]: HttpStatus.FORBIDDEN,
   [ErrorCode.NOT_FOUND]: HttpStatus.NOT_FOUND,
   [ErrorCode.ATTEMPT_ALREADY_ACTIVE]: HttpStatus.CONFLICT,
   [ErrorCode.ATTEMPT_ALREADY_SUBMITTED]: HttpStatus.CONFLICT,
