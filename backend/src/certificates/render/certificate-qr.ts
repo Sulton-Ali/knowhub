@@ -12,7 +12,10 @@ export async function generateCertificateQrPng(code: string): Promise<Buffer> {
   return QRCode.toBuffer(certificateVerifyUrl(code), {
     type: 'png',
     errorCorrectionLevel: 'M',
-    margin: 1,
+    // ISO/IEC 18004's own default quiet zone is 4 modules, not 1 (T8 fix-pass MINOR 8) —
+    // too thin a border risks a scanner misreading the QR against a busy background
+    // (a certificate's border/decoration sits right next to it).
+    margin: 4,
     width: 400,
   });
 }

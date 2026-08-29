@@ -863,9 +863,9 @@ time — `expiresAt <= now` (including exactly `now`) is `400 VALIDATION_FAILED`
 }
 ```
 
-`userId` and `title` (free text, becomes `title_snapshot`) are required. `templateId` is
-optional and defaults to the system default template; `expiresAt` is optional and
-otherwise `null`. **There is no `reason` field.** This row used to read "Issue by hand to
+`userId` and `title` (free text, becomes `title_snapshot`, capped at 200 characters —
+Phase 6 T8 fix pass) are required. `templateId` is optional and defaults to the system
+default template; `expiresAt` is optional and otherwise `null`. **There is no `reason` field.** This row used to read "Issue by hand to
 a student, with a reason", but `certificates` (`04-DATA-MODEL.md` § 8) has no column to
 hold one — `revocation_reason` exists only for the revoke path below. That sentence was
 aspirational, not a pinned contract; this commit corrects it rather than adding a schema

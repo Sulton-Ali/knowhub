@@ -15,6 +15,15 @@ import { z } from 'zod';
  * so a layout's `x`/`y` map directly onto `page.drawText({ x, y })` with no translation.
  */
 
+/**
+ * A4 landscape only (`docs` design note default) — the one page size this MVP schema
+ * offers. Points: 841.89 x 595.28 at 72 dpi, rounded to the whole-point values pdf-lib
+ * examples commonly use (`842 x 595`); a fraction of a point has no visible effect.
+ * Declared before the field/QR schemas below so their own `x`/`y` bounds can reference it.
+ */
+export const CERTIFICATE_PAGE_SIZE_A4_LANDSCAPE: readonly [number, number] = [842, 595];
+const [PAGE_WIDTH, PAGE_HEIGHT] = CERTIFICATE_PAGE_SIZE_A4_LANDSCAPE;
+
 /** 0–1 RGB triple (pdf-lib's own `rgb()` range), defaulting to black. */
 const layoutColorSchema = z.tuple([
   z.number().min(0).max(1),
@@ -22,30 +31,42 @@ const layoutColorSchema = z.tuple([
   z.number().min(0).max(1),
 ]);
 
+/**
+ * Field/QR position bounds (T8 fix-pass MINOR 7) — no admin authoring UI exists yet
+ * (this file's own header), so nothing but a developer writes a layout row today, but a
+ * malformed one must still fail loudly at read time rather than draw off the page. `x`/`y`
+ * are clamped to the page box itself, not "page box minus the field's own width" — pdf-lib
+ * has no notion of a field's rendered width at schema-validation time (that depends on the
+ * font and the text drawn into it, resolved later at render time), so this bound only
+ * catches the unambiguous case: a coordinate that is negative or already past the page
+ * edge before a single glyph is drawn.
+ */
+const layoutXSchema = z.number().min(0).max(PAGE_WIDTH);
+const layoutYSchema = z.number().min(0).max(PAGE_HEIGHT);
+
+/** A sane font-size range — large enough for a certificate title, small enough that a
+ * degenerate value (e.g. `0.5` or `10000`) is rejected rather than silently drawn. */
+const layoutFontSizeSchema = z.number().min(6).max(96);
+
 const layoutFieldSchema = z.object({
-  x: z.number(),
-  y: z.number(),
-  fontSize: z.number().positive(),
+  x: layoutXSchema,
+  y: layoutYSchema,
+  fontSize: layoutFontSizeSchema,
   bold: z.boolean().default(false),
   color: layoutColorSchema.default([0, 0, 0]),
 });
 
 export type CertificateLayoutField = z.infer<typeof layoutFieldSchema>;
 
+/** `size` floors at 60pt — the smallest edge length most phone scanners can still read
+ * reliably at arm's length (T8 fix-pass MINOR 7's own stated example). */
 const layoutQrSchema = z.object({
-  x: z.number(),
-  y: z.number(),
-  size: z.number().positive(),
+  x: layoutXSchema,
+  y: layoutYSchema,
+  size: z.number().min(60),
 });
 
 export type CertificateLayoutQr = z.infer<typeof layoutQrSchema>;
-
-/**
- * A4 landscape only (`docs` design note default) — the one page size this MVP schema
- * offers. Points: 841.89 x 595.28 at 72 dpi, rounded to the whole-point values pdf-lib
- * examples commonly use (`842 x 595`); a fraction of a point has no visible effect.
- */
-export const CERTIFICATE_PAGE_SIZE_A4_LANDSCAPE: readonly [number, number] = [842, 595];
 
 export const certificateLayoutSchema = z.object({
   pageSize: z.literal('a4-landscape').default('a4-landscape'),
