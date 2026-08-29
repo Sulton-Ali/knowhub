@@ -27,9 +27,13 @@ export type AwardBadgeRequest = z.infer<typeof awardBadgeRequestSchema>;
  * The awarded (or already-held — this endpoint is idempotent, docs/05-API.md) `user_badges`
  * row, resolved the same way `GET /me/badges` resolves one. `awardedBy` is the teacher's
  * user id; always set here, unlike `userBadgeSchema`'s automatic-award rows where it is
- * `NULL`.
+ * `NULL`. `userId` is the recipient — `userBadgeSchema` omits it because `GET /me/badges`
+ * is already scoped to the caller, but this endpoint's `@Audited` `after` payload IS this
+ * response, and an audit row that can't name who received the badge without a join back
+ * to `user_badges` defeats the point of auditing a manual award.
  */
 export const awardBadgeResponseSchema = userBadgeSchema.extend({
+  userId: z.string().min(1),
   awardedBy: z.string(),
 });
 export type AwardBadgeResponse = z.infer<typeof awardBadgeResponseSchema>;

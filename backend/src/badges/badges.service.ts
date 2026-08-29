@@ -138,8 +138,10 @@ export class BadgesService {
    * an obviously-bad request (wrong kind, already-retired badge) fails fast with a clean
    * error and no DB write; and once again inside the award transaction below, re-reading
    * `badges` there. The first check is a friendly fast-fail — a moderator can deactivate
-   * or edit the badge between the two reads, and only the in-transaction re-read is the
-   * actual enforcement against that race.
+   * or edit the badge between the two reads. The in-transaction re-read narrows that race
+   * window (a plain `SELECT`, not a lock), it does not close it absolutely — a
+   * conditional insert or `SELECT ... FOR SHARE` is deferred to the Phase 7 badge-admin
+   * work.
    */
   async awardBadgeManually(
     badgeId: string,
@@ -167,7 +169,7 @@ export class BadgesService {
     }
 
     const award = await this.dbClient.db.transaction(async (tx) => {
-      // The enforcement re-read (see the doc comment above) — a fresh row from INSIDE
+      // The race-narrowing re-read (see the doc comment above) — a fresh row from INSIDE
       // this transaction, not the `badge` fetched before it opened.
       const currentBadge = await this.repository.findBadgeById(badgeId, tx);
       if (!currentBadge) {
@@ -215,6 +217,7 @@ export class BadgesService {
 
     return {
       id: award.result.row.id,
+      userId: award.result.row.userId,
       slug: award.badge.slug,
       kind: award.badge.kind,
       iconMediaId: award.badge.iconMediaId,

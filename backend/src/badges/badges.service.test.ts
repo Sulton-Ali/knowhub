@@ -69,6 +69,24 @@ describe('BadgesService.awardBadgeManually', () => {
     expect(repository.awardBadge).not.toHaveBeenCalled();
   });
 
+  it('rejects with BADGE_INACTIVE when the in-transaction re-read sees a badge deactivated after the pre-check passed', async () => {
+    // The pre-check (before the transaction opens) sees an active badge; the
+    // in-transaction re-read (see the doc comment on `awardBadgeManually`) sees a badge a
+    // moderator deactivated in between — this pins that the re-read is what actually
+    // stops the award, not just the pre-check, and that a domain error thrown INSIDE
+    // `db.transaction` surfaces as the BADGE_INACTIVE code, not an unhandled 500.
+    vi.mocked(repository.findBadgeById)
+      .mockResolvedValueOnce(badgeRow({ isActive: true }))
+      .mockResolvedValue(badgeRow({ isActive: false }));
+    vi.mocked(repository.userExists).mockResolvedValue(true);
+
+    await expect(
+      service.awardBadgeManually('badge-1', 'user-1', 'teacher-1', undefined, 'en'),
+    ).rejects.toMatchObject({ code: 'BADGE_INACTIVE' });
+    expect(repository.awardBadge).not.toHaveBeenCalled();
+    expect(repository.awardBadgePoints).not.toHaveBeenCalled();
+  });
+
   it('rejects a missing badge with NOT_FOUND', async () => {
     vi.mocked(repository.findBadgeById).mockResolvedValue(undefined);
 

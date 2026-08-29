@@ -207,6 +207,12 @@ describe('POST /badges/{id}/award, GET /me/badges (Testcontainers)', () => {
     expect(rows.length).toBeGreaterThan(0);
     expect(rows.every((row) => row.actorId === teacherId)).toBe(true);
     expect(rows.every((row) => row.targetType === 'badge')).toBe(true);
+    // The recipient (`studentId`) must be recoverable from the audit_log row's `after`
+    // payload alone, with no join back to `user_badges` — `after` is the parsed
+    // AwardBadgeResponse, which now carries `userId`.
+    expect(
+      rows.every((row) => (row.after as { userId?: string } | null)?.userId === studentId),
+    ).toBe(true);
   });
 
   it('awarding a kind=automatic badge by hand is 400 BADGE_NOT_MANUAL, not a silent bypass', async (context) => {
