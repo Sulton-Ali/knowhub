@@ -57,10 +57,13 @@ import { AttemptsReviewReadRepository } from './attempts-review-read.repository'
  * leaderboard.
  *
  * **Crash-window trade, this task's reorder:** `certificateStep` below wraps
- * `resolveCertificateCode` — including its eligibility read — for this call site only, so
- * a death between the certificate row committing and the two enqueues below still returns
- * a degraded result instead of losing the enqueues outright (they would otherwise only
- * heal at the 03:00 nightly rebuild — worse than the staleness window this branch fixes).
+ * `resolveCertificateCode` — including its eligibility read — for the fresh-pass call site
+ * here, so a death between the certificate row committing and the two enqueues below still
+ * returns a degraded result instead of losing the enqueues outright (they would otherwise
+ * only heal at the 03:00 nightly rebuild — worse than the staleness window this branch
+ * fixes). `AttemptsSubmitService`'s row-2 replay call site reuses the same wrapper for the
+ * same reason, minus the enqueues it never owed in the first place: a transient throw there
+ * must degrade to `certificateCode: undefined` on the already-graded `200`, not a `500`.
  * The equivalent crash window before this task's reorder could instead lose the
  * certificate row itself, which self-heals via `CertificateRenderSweepService`'s
  * reconciliation pass — a candidate at least `CERTIFICATE_RECONCILE_MIN_AGE_MINUTES` (5)
@@ -85,9 +88,9 @@ export class AttemptsPostGradingService {
   /**
    * Runs ONLY for the call that actually performed the grading write for a PASS
    * (`AttemptsGradingService#gradeAttempt`'s `outcome: 'graded'` — never a replay's
-   * `already_finalised`). `AttemptsSubmitService`'s replay path calls
-   * `resolveCertificateCode` alone instead — see that method's own comment for why
-   * certificate issuance, unlike badge evaluation, is safe and correct to re-run.
+   * `already_finalised`). `AttemptsSubmitService`'s replay path calls `certificateStep`
+   * alone instead — see that method's own comment for why certificate issuance, unlike
+   * badge evaluation, is safe and correct to re-run.
    */
   async runAfterFreshPass(params: {
     userId: string;
@@ -150,11 +153,13 @@ export class AttemptsPostGradingService {
    * comment: the "ordinary, not a failure" no-certificate case must never log at `error`
    * level, and that read has to run before the try starts to keep it out). That leaves the
    * eligibility read unguarded at the `resolveCertificateCode` level — this wrapper closes
-   * that gap for the FRESH-PASS call site only, so a transient throw from the eligibility
-   * read cannot skip the scoring-rebuild and leaderboard enqueues that follow it in
-   * `runAfterFreshPass` (badges have already committed their `point_events` rows by then;
-   * losing the enqueues would mean those points wait for the 03:00 nightly rebuild). */
-  private async certificateStep(attemptId: string, testId: string): Promise<string | undefined> {
+   * that gap for BOTH callers that need `certificateCode` alone without the rest of
+   * `runAfterFreshPass`'s failure surface: the fresh-pass path here (badges have already
+   * committed their `point_events` rows by the time this runs; losing the two enqueues that
+   * follow would mean those points wait for the 03:00 nightly rebuild) and
+   * `AttemptsSubmitService`'s row-2 replay call site (a transient throw there must degrade
+   * the already-graded `200` to `certificateCode: undefined`, never turn it into a `500`). */
+  async certificateStep(attemptId: string, testId: string): Promise<string | undefined> {
     try {
       return await this.resolveCertificateCode(attemptId, testId);
     } catch (error) {
@@ -166,9 +171,10 @@ export class AttemptsPostGradingService {
   }
 
   /**
-   * Resolves `certificateCode` for a passing, graded attempt — callable standalone
-   * (submit's replay path) or as part of `runAfterFreshPass` (a fresh pass, the sweep).
-   * Safe to call on EVERY graded-and-passed response, not only a fresh pass:
+   * Resolves `certificateCode` for a passing, graded attempt — reached via the guarded
+   * `certificateStep` wrapper above from both callers: submit's replay path calling it
+   * alone, and `runAfterFreshPass` (a fresh pass, the sweep) calling it as one step among
+   * several. Safe to call on EVERY graded-and-passed response, not only a fresh pass:
    * `CertificatesService#issueForAttempt` is idempotent by its own `(user_id, test_id,
    * attempt_id)` unique constraint — a replay re-reads the SAME row rather than inserting
    * a second one — which is exactly what `docs/05-API.md`'s replay ruling means by

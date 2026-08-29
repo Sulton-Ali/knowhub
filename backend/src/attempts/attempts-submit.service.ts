@@ -52,9 +52,11 @@ import {
  * this file only decides WHEN to call it, never what it does. `runAfterFreshPass` runs
  * exactly once per genuinely fresh pass — `gradeAttempt`'s `outcome === 'graded'`, never a
  * replay's `already_finalised` — because badge evaluation is not safe to re-run (see that
- * class's own header). `resolveCertificateCode` alone is safe on EVERY graded-and-passed
- * response, including a replay, because `issueForAttempt` is idempotent
- * (`docs/05-API.md`'s replay ruling, dated 2026-08-29).
+ * class's own header). `certificateStep` (the guarded wrapper around `resolveCertificateCode`)
+ * alone is safe on EVERY graded-and-passed response, including a replay, because
+ * `issueForAttempt` is idempotent (`docs/05-API.md`'s replay ruling, dated 2026-08-29) and
+ * `certificateStep` degrades a transient eligibility-read failure to `certificateCode:
+ * undefined` instead of throwing, so a replay's `200` is never turned into a `500`.
  *
  * **Row 4 (a fresh grade into `expired` that still passes) owes the chain too** (owner
  * ruling, 2026-08-29, fixing a CRITICAL a reviewer caught: the early `410` return used to
@@ -208,8 +210,15 @@ export class AttemptsSubmitService {
       } else {
         // Replay (row 2): `newBadges` stays `[]` by design — see
         // `AttemptsPostGradingService`'s header and `docs/05-API.md`'s replay ruling.
-        // `certificateCode` still re-derives, because `issueForAttempt` is idempotent.
-        certificateCode = await this.postGrading.resolveCertificateCode(attemptId, attempt.testId);
+        // `certificateCode` still re-derives, because `issueForAttempt` is idempotent. Goes
+        // through the SAME guarded `certificateStep` wrapper the fresh-pass path uses (that
+        // method's own comment): the eligibility read inside it is not guarded by its own
+        // `try`, so calling `resolveCertificateCode` directly here would let a transient
+        // throw turn this already-graded `200` into a `500` — the client would then retry a
+        // replay that has nothing left to grade. `certificateStep` degrades to `undefined`
+        // and logs instead, matching the chain's collect-never-throw posture; the client
+        // recovers the durable state via `GET /me/certificates`.
+        certificateCode = await this.postGrading.certificateStep(attemptId, attempt.testId);
       }
     }
 

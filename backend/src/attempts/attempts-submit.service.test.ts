@@ -94,6 +94,88 @@ function buildService(revealAnswers: 'never' | 'after_submit' | 'after_test_clos
   return { service, gradingRepository };
 }
 
+/**
+ * A ROW-2 REPLAY (`gradeAttempt`'s `outcome: 'already_finalised'`) rebuilding the `200`
+ * body from a passing attempt. `postGrading.resolveCertificateCode` stands in for the
+ * UNGUARDED direct call the T13 addendum removed from this call site: it rejects, so a
+ * regression that reverts to calling it directly turns this replay's `200` into a
+ * rejection. `postGrading.certificateStep` stands in for the GUARDED wrapper the call site
+ * now goes through — the same one `runAfterFreshPass` uses — and resolves cleanly to
+ * `undefined`, exactly the shape that method degrades to internally when the eligibility
+ * read it wraps throws (pinned at that layer in `attempts-post-grading.service.test.ts`).
+ */
+function buildReplayService() {
+  const gradingService = {
+    gradeAttempt: vi.fn().mockResolvedValue({
+      outcome: 'already_finalised',
+      status: 'submitted',
+      pointsAwarded: 1,
+      scorePercent: '100.00',
+      passed: true,
+      pointsEarned: 0,
+    }),
+  };
+
+  const reviewRepository = {
+    findGradedAttempt: vi.fn().mockResolvedValue({
+      userId: 'user-1',
+      testId: '00000000-0000-4000-8000-000000000004',
+      status: 'submitted',
+      locale: 'uz',
+      scorePercent: '100.00',
+      passed: true,
+      pointsAwarded: 1,
+      pointsPossible: 1,
+    }),
+    findRevealSettings: vi.fn().mockResolvedValue({ revealAnswers: 'never', availableTo: null }),
+    findReviewPaper: vi.fn().mockResolvedValue([]),
+    findReviewAnswers: vi.fn().mockResolvedValue([]),
+    findAwardedPoints: vi.fn().mockResolvedValue(1),
+  };
+
+  const gradingRepository = {
+    findReviewCorrectAnswers: vi.fn().mockResolvedValue([]),
+    findExplanationsForQuestionIds: vi.fn().mockResolvedValue([]),
+  };
+
+  const postGrading = {
+    runAfterFreshPass: vi.fn().mockResolvedValue({ newBadges: [], certificateCode: undefined }),
+    certificateStep: vi.fn().mockResolvedValue(undefined),
+    resolveCertificateCode: vi.fn().mockRejectedValue(new Error('eligibility read boom')),
+  };
+
+  const service = new AttemptsSubmitService(
+    gradingService as never,
+    reviewRepository as never,
+    gradingRepository as never,
+    postGrading as never,
+  );
+  return { service, postGrading };
+}
+
+describe('AttemptsSubmitService — row-2 replay, certificate eligibility read', () => {
+  it(
+    'a replay whose certificate eligibility read throws stays a graded 200 with ' +
+      'certificateCode undefined, never a rejection (routes through the guarded ' +
+      'certificateStep, not resolveCertificateCode directly)',
+    async () => {
+      const { service, postGrading } = buildReplayService();
+
+      const result = await service.submit('user-1', ATTEMPT_ID);
+
+      if (result.outcome !== 'graded') {
+        throw new Error('unreachable');
+      }
+      expect(result.body.certificateCode).toBeUndefined();
+      expect(postGrading.certificateStep).toHaveBeenCalledWith(
+        ATTEMPT_ID,
+        '00000000-0000-4000-8000-000000000004',
+      );
+      expect(postGrading.resolveCertificateCode).not.toHaveBeenCalled();
+    },
+  );
+});
+
 describe('AttemptsSubmitService — the reveal gate (unit, stubbed)', () => {
   it("withholds the answer key even when the repository hands it over anyway (reveal 'never')", async () => {
     const { service } = buildService('never');
