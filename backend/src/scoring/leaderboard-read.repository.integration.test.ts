@@ -105,11 +105,46 @@ describe('LeaderboardReadRepository (Testcontainers)', () => {
     // 2nd row), c and d land on page2 — exactly the shape that needs the tie arm
     // (`and(eq(rank, after.rank), gt(userId, after.userId))`) to keep paging through the
     // REST of a tied rank instead of jumping straight past it once `rank > after.rank`.
-    await insertEntry(db, { scope: 'global', scopeId: null, period, userId: userA, rank: 1, points: 100 });
-    await insertEntry(db, { scope: 'global', scopeId: null, period, userId: userB, rank: 2, points: 50 });
-    await insertEntry(db, { scope: 'global', scopeId: null, period, userId: userC, rank: 2, points: 50 });
-    await insertEntry(db, { scope: 'global', scopeId: null, period, userId: userD, rank: 2, points: 50 });
-    await insertEntry(db, { scope: 'global', scopeId: null, period, userId: userE, rank: 5, points: 10 });
+    await insertEntry(db, {
+      scope: 'global',
+      scopeId: null,
+      period,
+      userId: userA,
+      rank: 1,
+      points: 100,
+    });
+    await insertEntry(db, {
+      scope: 'global',
+      scopeId: null,
+      period,
+      userId: userB,
+      rank: 2,
+      points: 50,
+    });
+    await insertEntry(db, {
+      scope: 'global',
+      scopeId: null,
+      period,
+      userId: userC,
+      rank: 2,
+      points: 50,
+    });
+    await insertEntry(db, {
+      scope: 'global',
+      scopeId: null,
+      period,
+      userId: userD,
+      rank: 2,
+      points: 50,
+    });
+    await insertEntry(db, {
+      scope: 'global',
+      scopeId: null,
+      period,
+      userId: userE,
+      rank: 5,
+      points: 10,
+    });
 
     const pageSize = 2;
     const seenOrder: string[] = [];
@@ -165,8 +200,22 @@ describe('LeaderboardReadRepository (Testcontainers)', () => {
       await insertUser(dbClient, id);
     }
 
-    await insertEntry(db, { scope: 'global', scopeId: null, period, userId: userX, rank: 1, points: 100 });
-    await insertEntry(db, { scope: 'global', scopeId: null, period, userId: userY, rank: 2, points: 50 });
+    await insertEntry(db, {
+      scope: 'global',
+      scopeId: null,
+      period,
+      userId: userX,
+      rank: 1,
+      points: 100,
+    });
+    await insertEntry(db, {
+      scope: 'global',
+      scopeId: null,
+      period,
+      userId: userY,
+      rank: 2,
+      points: 50,
+    });
     // A row the real `LeaderboardMaterialiseRepository` SQL would never itself write
     // (materialise always pairs `scope: 'global'` with `scope_id: NULL`) but the schema
     // does not forbid — nothing but the read query's `isNull(scopeId)` branch keeps it out

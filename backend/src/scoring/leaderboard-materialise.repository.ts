@@ -62,7 +62,9 @@ export class LeaderboardMaterialiseRepository {
       // two overlapping `materialise` transactions now SERIALIZE on this lock instead of
       // racing the DELETE+INSERT swap below and one of them aborting on
       // `leaderboard_entry_unique`.
-      await tx.execute(sql`SELECT pg_advisory_xact_lock(${LEADERBOARD_MATERIALISE_ADVISORY_LOCK_KEY})`);
+      await tx.execute(
+        sql`SELECT pg_advisory_xact_lock(${LEADERBOARD_MATERIALISE_ADVISORY_LOCK_KEY})`,
+      );
 
       await tx.execute(sql`DELETE FROM leaderboard_entries`);
 
