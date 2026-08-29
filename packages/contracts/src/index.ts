@@ -371,12 +371,14 @@ export {
   teacherApplicationsQuerySchema,
   teacherApplicationsResponseSchema,
   decideTeacherApplicationRequestSchema,
+  meTeacherApplicationSchema,
   type TeacherApplicationStatus,
   type TeacherApplication,
   type ApplyTeacherRequest,
   type TeacherApplicationsQuery,
   type TeacherApplicationsResponse,
   type DecideTeacherApplicationRequest,
+  type MeTeacherApplication,
 } from './teacher-applications.js';
 export {
   REPORT_TARGET_TYPES,

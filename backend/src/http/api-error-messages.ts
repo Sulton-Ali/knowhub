@@ -11,6 +11,7 @@ export const API_ERROR_MESSAGES: Record<ErrorCodeType, string> = {
   [ErrorCode.EMAIL_NOT_VERIFIED]: 'Verified email is required for this action.',
   [ErrorCode.NOT_OWNER]: 'Authenticated user does not own this resource.',
   [ErrorCode.TEACHER_NOT_VERIFIED]: 'Teacher application is not approved yet.',
+  [ErrorCode.ACCOUNT_NOT_ACTIVE]: 'Account is suspended or deleted.',
   [ErrorCode.ACCESS_DENIED]: 'Access level not satisfied.',
   [ErrorCode.NOT_FOUND]: 'Resource was not found or is not visible.',
   [ErrorCode.ATTEMPT_ALREADY_ACTIVE]: 'An in-progress attempt already exists.',
@@ -26,6 +27,8 @@ export const API_ERROR_MESSAGES: Record<ErrorCodeType, string> = {
   [ErrorCode.TEACHER_APPLICATION_ALREADY_PENDING]:
     'A pending teacher application already exists for this user.',
   [ErrorCode.TEACHER_ALREADY_VERIFIED]: 'This user is already a verified teacher.',
+  [ErrorCode.TEACHER_APPLICANT_NOT_ACTIVE]:
+    'The applicant is no longer an active account and cannot be decided on.',
   [ErrorCode.BADGE_IN_USE]: 'Badge has been awarded to at least one user and cannot be deleted.',
   [ErrorCode.ATTEMPT_DEADLINE_PASSED]: 'Attempt deadline has passed.',
   [ErrorCode.MAX_ATTEMPTS_REACHED]: 'Maximum attempts reached for this test.',
