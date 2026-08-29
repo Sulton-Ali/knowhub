@@ -1,0 +1,1 @@
+CREATE INDEX "test_attempts_user_id" ON "test_attempts" USING btree ("user_id");

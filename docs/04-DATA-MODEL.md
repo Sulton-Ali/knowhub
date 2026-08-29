@@ -1623,6 +1623,7 @@ Beyond primary and foreign keys:
 | `UNIQUE (locale, slug)` on every translation table | Per-locale URL uniqueness                                                                                     |
 | `one_active_attempt_per_test` (partial unique)     | Blocks concurrent attempts                                                                                    |
 | `attempts_sweep` (partial on `deadline_at`)        | Expiry job scans only live attempts                                                                           |
+| `test_attempts_user_id`                            | `rebuildForUser` and other per-user attempt scans                                                             |
 | `idempotent_award` (`UNIQUE NULLS NOT DISTINCT`)   | Blocks double point awards                                                                                    |
 | `library_url_unique` (partial on `url_hash`)       | Deduplicates links, ignores soft-deleted                                                                      |
 | `notifications_unread` (partial)                   | Unread badge count without a full scan                                                                        |
