@@ -23,6 +23,7 @@ import { BadgesEvaluationService } from '../badges/badges-evaluation.service';
 import { BadgesRepository } from '../badges/badges.repository';
 import { CertificatesRepository } from '../certificates/certificates.repository';
 import { CertificatesService } from '../certificates/certificates.service';
+import type { LeaderboardQueueService } from '../scoring/leaderboard-queue.service';
 import type { ScoringRebuildQueueService } from '../scoring/scoring-rebuild-queue.service';
 import { AttemptsPostGradingService } from './attempts-post-grading.service';
 import { AttemptsReviewReadRepository } from './attempts-review-read.repository';
@@ -899,14 +900,16 @@ export async function seedQuestionExplanation(
  * one-line query wrapper with no external dependency of its own, so there is no reason to
  * stub it, even though `issueForAttempt` does not call it either.
  *
- * `scoringRebuildQueue` defaults to a no-op stub — these suites assert DB rows
- * (`user_badges`, `certificates`, `point_events`), not BullMQ enqueue calls, and standing
- * up a real `Queue` here would need a real Redis connection this fixture has no other
- * reason to open. A caller that DOES want to assert the enqueue call passes its own spy.
+ * `scoringRebuildQueue`/`leaderboardQueue` default to no-op stubs — these suites assert
+ * DB rows (`user_badges`, `certificates`, `point_events`), not BullMQ enqueue calls, and
+ * standing up a real `Queue` here would need a real Redis connection this fixture has no
+ * other reason to open. A caller that DOES want to assert an enqueue call passes its own
+ * spy.
  */
 export function buildRealPostGradingService(
   client: DbClient,
   scoringRebuildQueue?: ScoringRebuildQueueService,
+  leaderboardQueue?: LeaderboardQueueService,
 ): AttemptsPostGradingService {
   const reviewRepository = new AttemptsReviewReadRepository(client);
   const badgesEvaluationService = new BadgesEvaluationService(client, new BadgesRepository(client));
@@ -916,13 +919,17 @@ export function buildRealPostGradingService(
     {} as never, // CertificateStorageService — unreachable through issueForAttempt
     new AuthzService(client),
   );
-  const queue =
+  const rebuildQueue =
     scoringRebuildQueue ??
     ({ enqueueUserRebuild: async () => undefined } as unknown as ScoringRebuildQueueService);
+  const materialiseQueue =
+    leaderboardQueue ??
+    ({ enqueueDebouncedMaterialise: async () => undefined } as unknown as LeaderboardQueueService);
   return new AttemptsPostGradingService(
     reviewRepository,
     badgesEvaluationService,
     certificatesService,
-    queue,
+    rebuildQueue,
+    materialiseQueue,
   );
 }

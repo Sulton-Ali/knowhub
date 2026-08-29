@@ -46,6 +46,53 @@ describe('LeaderboardQueueService', () => {
     );
   });
 
+  it('enqueues a debounced materialise run under a fixed jobId with a 60s delay, and removes the job immediately once finished', async () => {
+    const add = vi.fn(async () => undefined);
+    const service = await createService({ add });
+
+    await service.enqueueDebouncedMaterialise();
+
+    expect(add).toHaveBeenCalledWith(
+      'materialise',
+      {},
+      expect.objectContaining({
+        // Literal: `LEADERBOARD_MATERIALISE_DEBOUNCE_JOB_ID` is the thing under test —
+        // the FIXED id is the entire debounce mechanism (see this file's own header).
+        jobId: 'leaderboard-debounce',
+        delay: 60_000,
+        // NOT `100`/`500` like `enqueueMaterialise` above: a retained (not immediately
+        // removed) finished job under this SAME fixed id would block every later
+        // debounce window forever — see `enqueueDebouncedMaterialise`'s own comment.
+        removeOnComplete: true,
+        removeOnFail: true,
+        attempts: 3,
+        backoff: { type: 'exponential', delay: 1000 },
+      }),
+    );
+  });
+
+  it('a second debounced enqueue while one is already pending does not add a duplicate job (BullMQ jobId no-op)', async () => {
+    // BullMQ's own `add` no-ops a repeat call under an existing jobId — it does not
+    // throw and does not invoke the queue a second time in any way this service could
+    // observe or need to guard against. This pins that `enqueueDebouncedMaterialise`
+    // does not add its OWN dedup logic on top: it calls `add` plainly, every time, and
+    // trusts BullMQ's jobId collapse to do the work — same posture `enqueueMaterialise`
+    // and `ensureScheduledMaterialise` already take toward the queue.
+    const add = vi.fn(async () => undefined);
+    const service = await createService({ add });
+
+    await service.enqueueDebouncedMaterialise();
+    await service.enqueueDebouncedMaterialise();
+
+    expect(add).toHaveBeenCalledTimes(2);
+    const expectedOpts = expect.objectContaining({
+      jobId: 'leaderboard-debounce',
+      delay: 60_000,
+    });
+    expect(add).toHaveBeenNthCalledWith(1, 'materialise', {}, expectedOpts);
+    expect(add).toHaveBeenNthCalledWith(2, 'materialise', {}, expectedOpts);
+  });
+
   it('registers the hourly materialise scheduler at minute 0 UTC every hour under a stable job id', async () => {
     const upsertJobScheduler = vi.fn(async () => undefined);
     const service = await createService({ upsertJobScheduler });

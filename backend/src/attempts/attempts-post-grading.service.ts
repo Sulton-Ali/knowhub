@@ -4,6 +4,7 @@ import type { AttemptNewBadge } from '@knowhub/contracts';
 
 import { BadgesEvaluationService } from '../badges/badges-evaluation.service';
 import { CertificatesService } from '../certificates/certificates.service';
+import { LeaderboardQueueService } from '../scoring/leaderboard-queue.service';
 import { ScoringRebuildQueueService } from '../scoring/scoring-rebuild-queue.service';
 import { AttemptsReviewReadRepository } from './attempts-review-read.repository';
 
@@ -36,9 +37,9 @@ import { AttemptsReviewReadRepository } from './attempts-review-read.repository'
  *
  * **Ordering** (hard constraint, this task): badges land BEFORE the scoring-rebuild
  * enqueue — a badge award writes its own `point_events` row, and the rebuild must see it —
- * and the scoring-rebuild enqueue happens BEFORE the (not-yet-mergeable) leaderboard
- * enqueue. Certificate issuance has no ordering constraint relative to the other two; it
- * runs last here for no reason beyond "somewhere has to be last".
+ * and the scoring-rebuild enqueue happens BEFORE the leaderboard enqueue. Certificate
+ * issuance has no ordering constraint relative to the other two; it runs last here for no
+ * reason beyond "somewhere has to be last".
  */
 @Injectable()
 export class AttemptsPostGradingService {
@@ -49,6 +50,7 @@ export class AttemptsPostGradingService {
     private readonly badgesEvaluationService: BadgesEvaluationService,
     private readonly certificatesService: CertificatesService,
     private readonly scoringRebuildQueue: ScoringRebuildQueueService,
+    private readonly leaderboardQueue: LeaderboardQueueService,
   ) {}
 
   /**
@@ -65,7 +67,7 @@ export class AttemptsPostGradingService {
   }): Promise<{ newBadges: AttemptNewBadge[]; certificateCode: string | undefined }> {
     const newBadges = await this.evaluateBadges(params.userId);
     await this.enqueueScoringRebuild(params.userId);
-    this.enqueueLeaderboardMaterialise();
+    await this.enqueueLeaderboardMaterialise();
     const certificateCode = await this.resolveCertificateCode(params.attemptId, params.testId);
     return { newBadges, certificateCode };
   }
@@ -99,20 +101,19 @@ export class AttemptsPostGradingService {
     }
   }
 
-  /**
-   * TODO(phase-6/t4-leaderboard): the intended call here is
-   * `LeaderboardQueueService.enqueueMaterialise()` — it exists on the parallel
-   * `phase-6/t4-leaderboard` branch (`backend/src/scoring/leaderboard-queue.service.ts`),
-   * unmerged as of this task (T7). This module deliberately does not import across that
-   * branch boundary (T7's instructions: "DO NOT depend on it"). Once t4 merges, inject
-   * `LeaderboardQueueService` into this class's constructor and replace this method's body
-   * with a guarded `await this.leaderboardQueue.enqueueMaterialise()`, the same shape as
-   * `enqueueScoringRebuild` above. Left as a single, clearly marked no-op call site rather
-   * than a stub queue token or a fake provider, so there is exactly one place to change and
-   * nothing to un-fake.
-   */
-  private enqueueLeaderboardMaterialise(): void {
-    // Intentionally a no-op until phase-6/t4-leaderboard merges — see doc comment above.
+  /** Guarded — this class's own header. Debounced: `LeaderboardQueueService
+   * #enqueueDebouncedMaterialise`'s fixed `jobId` + short `delay` collapse any number of
+   * fresh passes inside the window into ONE pending `leaderboard.materialise` run (see
+   * that method's own comment). A failure here means BullMQ/Redis rejected the enqueue
+   * call itself, same posture as `enqueueScoringRebuild` above. */
+  private async enqueueLeaderboardMaterialise(): Promise<void> {
+    try {
+      await this.leaderboardQueue.enqueueDebouncedMaterialise();
+    } catch (error) {
+      this.logger.error(
+        `attempts_post_grading_leaderboard_enqueue_failed error=${errorMessage(error)}`,
+      );
+    }
   }
 
   /**

@@ -22,6 +22,24 @@ export const LEADERBOARD_MATERIALISE_SCHEDULE_JOB_ID = 'leaderboard-materialise-
 export const LEADERBOARD_MATERIALISE_CRON_PATTERN = '0 * * * *';
 
 /**
+ * Fixed `jobId` for `LeaderboardQueueService#enqueueDebouncedMaterialise`'s on-submit
+ * call site (`AttemptsPostGradingService`, phase-6/t7). A constant id, not a
+ * per-attempt one, is the whole mechanism: BullMQ's `add` no-ops (returns the existing
+ * job id, does not throw, does not create a second job) when a job with the given
+ * `jobId` already exists — so any number of fresh passes inside the debounce window
+ * collapse into the ONE job this id names.
+ */
+export const LEADERBOARD_MATERIALISE_DEBOUNCE_JOB_ID = 'leaderboard-debounce';
+
+/**
+ * 60s debounce window (owner ruling, phase-6/t7, T4 second review NIT-A) for the
+ * on-submit enqueue above — long enough that a burst of passing submits collapses into
+ * one recompute, short enough that a fresh attempt still shows up on `/leaderboard`
+ * well before the next hourly tick.
+ */
+export const LEADERBOARD_MATERIALISE_DEBOUNCE_DELAY_MS = 60_000;
+
+/**
  * Transaction-scoped `pg_advisory_xact_lock` key `LeaderboardMaterialiseRepository`
  * takes at the top of `materialise` (2026-08-29 review, MINOR-3) — serializes overlapping
  * runs instead of letting two of them race the `DELETE FROM leaderboard_entries` +

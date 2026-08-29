@@ -21,6 +21,7 @@ function buildService(overrides?: {
   badgesThrows?: boolean;
   certificateThrows?: boolean;
   rebuildThrows?: boolean;
+  leaderboardThrows?: boolean;
 }) {
   const calls: string[] = [];
 
@@ -62,11 +63,21 @@ function buildService(overrides?: {
     }),
   };
 
+  const leaderboardQueue = {
+    enqueueDebouncedMaterialise: vi.fn(async () => {
+      calls.push('leaderboard-enqueue');
+      if (overrides?.leaderboardThrows) {
+        throw new Error('leaderboard enqueue boom');
+      }
+    }),
+  };
+
   const service = new AttemptsPostGradingService(
     reviewRepository as never,
     badgesEvaluationService as never,
     certificatesService as never,
     scoringRebuildQueue as never,
+    leaderboardQueue as never,
   );
 
   return {
@@ -76,12 +87,13 @@ function buildService(overrides?: {
     badgesEvaluationService,
     certificatesService,
     scoringRebuildQueue,
+    leaderboardQueue,
   };
 }
 
 describe('AttemptsPostGradingService.runAfterFreshPass', () => {
-  it('runs badges before the scoring-rebuild enqueue, and resolves certificateCode', async () => {
-    const { service, calls } = buildService();
+  it('runs badges before the scoring-rebuild enqueue before the leaderboard enqueue, and resolves certificateCode', async () => {
+    const { service, calls, leaderboardQueue } = buildService();
 
     const result = await service.runAfterFreshPass({
       userId: USER_ID,
@@ -93,8 +105,11 @@ describe('AttemptsPostGradingService.runAfterFreshPass', () => {
       newBadges: [{ slug: 'first-pass', name: 'First Pass' }],
       certificateCode: 'CERT-CODE-1',
     });
-    // Ordering (hard constraint, this task): badges BEFORE the scoring-rebuild enqueue.
+    // Ordering (hard constraint, this task): badges BEFORE the scoring-rebuild enqueue,
+    // BEFORE the leaderboard enqueue.
     expect(calls.indexOf('badges')).toBeLessThan(calls.indexOf('rebuild-enqueue'));
+    expect(calls.indexOf('rebuild-enqueue')).toBeLessThan(calls.indexOf('leaderboard-enqueue'));
+    expect(leaderboardQueue.enqueueDebouncedMaterialise).toHaveBeenCalledTimes(1);
   });
 
   it("resolves badge translations against the student's PROFILE locale, not a hardcoded one", async () => {
@@ -187,18 +202,35 @@ describe('AttemptsPostGradingService.runAfterFreshPass', () => {
     errorSpy.mockRestore();
   });
 
+  it('the leaderboard enqueue failing does not throw and does not block certificate issuance', async () => {
+    const errorSpy = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    const { service } = buildService({ leaderboardThrows: true });
+
+    const result = await service.runAfterFreshPass({
+      userId: USER_ID,
+      attemptId: ATTEMPT_ID,
+      testId: TEST_ID,
+    });
+
+    expect(result.certificateCode).toBe('CERT-CODE-1');
+    expect(result.newBadges).toEqual([{ slug: 'first-pass', name: 'First Pass' }]);
+    expect(errorSpy).toHaveBeenCalledTimes(1);
+    errorSpy.mockRestore();
+  });
+
   it('every step failing at once still returns a fully degraded result instead of throwing', async () => {
     const errorSpy = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
     const { service } = buildService({
       badgesThrows: true,
       certificateThrows: true,
       rebuildThrows: true,
+      leaderboardThrows: true,
     });
 
     await expect(
       service.runAfterFreshPass({ userId: USER_ID, attemptId: ATTEMPT_ID, testId: TEST_ID }),
     ).resolves.toEqual({ newBadges: [], certificateCode: undefined });
-    expect(errorSpy).toHaveBeenCalledTimes(3);
+    expect(errorSpy).toHaveBeenCalledTimes(4);
     errorSpy.mockRestore();
   });
 });
