@@ -163,12 +163,23 @@ export type LeaderboardQuery = z.infer<typeof leaderboardQuerySchema>;
 
 /**
  * One `leaderboard_entries` row for the requested scope/period — scope, `scopeId` and
- * period are echoed by the query, not repeated per row. `userId` is the only identity
- * `leaderboard_entries` itself carries; there is no documented join for a display name or
- * avatar, so this schema does not invent one (see this task's final report).
+ * period are echoed by the query, not repeated per row.
+ *
+ * `displayName` is hydrated at read time from `auth_user.name` (docs/05-API.md §
+ * Scoring and gamification), the same source `findDisplayName` uses elsewhere in this
+ * module — `leaderboard_entries` itself carries only `userId`. It is REQUIRED, not
+ * nullable: `auth_user.name` is `NOT NULL`, and `leaderboard_entries.user_id` references
+ * `auth_user(id) ON DELETE CASCADE` (docs/04-DATA-MODEL.md § 8), so a leaderboard row can
+ * never outlive the user it names — there is no orphan row for the join to miss.
+ *
+ * `computedAt` is per row on purpose, not hoisted to the response `meta`: the
+ * materialisation job writes every row of a run in one transaction, so in practice every
+ * row from the same run shares an instant, but the schema makes no promise that rows
+ * from different `(scope, scopeId, period)` partitions do.
  */
 export const leaderboardEntrySchema = z.object({
   userId: z.string(),
+  displayName: z.string(),
   rank: z.number().int().positive(),
   points: z.number().int(),
   computedAt: z.iso.datetime(),
