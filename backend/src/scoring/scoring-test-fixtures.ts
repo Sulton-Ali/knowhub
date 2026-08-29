@@ -7,6 +7,7 @@ import { auth_user } from '../db/schema/auth.schema';
 import { tests } from '../db/schema/assessment.schema';
 import { test_attempts } from '../db/schema/attempts.schema';
 import { certificate_templates, certificates } from '../db/schema/certificates.schema';
+import { user_profiles } from '../db/schema/identity.schema';
 import { point_events } from '../db/schema/scoring.schema';
 import { categories } from '../db/schema/taxonomy.schema';
 
@@ -15,14 +16,36 @@ import { categories } from '../db/schema/taxonomy.schema';
  * `test_attempts`, so these fixtures skip the whole question/answer machinery
  * `attempts-test-fixtures.ts` builds for grading tests. */
 
-export async function insertUser(client: DbClient, id: string): Promise<string> {
+/**
+ * Inserts a fixture `auth_user` AND its `user_profiles` row (`status` defaults to
+ * `active`), mirroring `create-better-auth.ts`'s signup hook, which provisions both for
+ * every real user. `LeaderboardReadRepository.listEntries` INNER joins `user_profiles`
+ * and requires `status = 'active'` (owner ruling, 2026-08-29) — a fixture user without a
+ * profile row would silently never appear on a leaderboard.
+ *
+ * `name` defaults to `id` (a stable, collision-free value for fixtures that don't care
+ * about display), but callers proving `displayName` hydration should pass a name that is
+ * OBVIOUSLY not the id — otherwise a test that reads `id` back out of `displayName` can't
+ * tell hydration apart from a bug that just echoes the id.
+ */
+export async function insertUser(
+  client: DbClient,
+  id: string,
+  options?: { name?: string; status?: (typeof user_profiles.$inferInsert)['status'] },
+): Promise<string> {
   const [user] = await client.db
     .insert(auth_user)
-    .values({ id, name: id, email: `${id}@example.com` })
+    .values({ id, name: options?.name ?? id, email: `${id}@example.com` })
     .returning({ id: auth_user.id });
   if (!user) {
     throw new Error(`failed to insert test auth_user ${id}`);
   }
+  await client.db.insert(user_profiles).values({
+    userId: id,
+    firstName: 'Fixture',
+    lastName: 'User',
+    status: options?.status ?? 'active',
+  });
   return user.id;
 }
 

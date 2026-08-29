@@ -843,6 +843,65 @@ teacher, target is the badge.
 drive a user's sum below zero, and the response reports that honest total rather than
 clamping it (owner ruling, 2026-08-29).
 
+**`GET /leaderboard`** — public, no auth required, cursor-paginated. Reads the
+`leaderboard_entries` cache (`04-DATA-MODEL.md` § 8); it never computes a ranking live.
+
+- **`scope`** — `global` (no `scopeId`), `category` or `teacher` (`scopeId` required — the
+  category or test-author id the board is scoped to). `scope=category`/`teacher` without a
+  `scopeId`, or a `scopeId` on `scope=global`'s query shape, is `400 VALIDATION_FAILED`;
+  the query is a discriminated union on `scope` in `packages/contracts`, so this is a
+  structural parse failure, not a service-layer check.
+- **`period`** — `all_time`, `monthly` or `weekly`. **Calendar periods in UTC** (owner
+  ruling, 2026-08-29): `monthly` is the current UTC calendar month
+  (`date_trunc('month', now())` truncated in UTC regardless of server timezone),
+  `weekly` is the current **ISO week** (Monday 00:00 UTC start — Postgres's own
+  `date_trunc('week', …)` convention), `all_time` has no lower bound. An event one second
+  before a boundary belongs to the previous period and drops out of `monthly`/`weekly` on
+  the next materialisation, while still counting toward `all_time` forever.
+- **Attribution** — `global` sums **every** `point_events` row for a user in the period
+  (badges, manual grants, penalties included; a plain signed `SUM`, so a user with more
+  penalties than awards can rank negative). `category` and `teacher` sum **only**
+  `point_events` rows with `source_type = 'test_attempt'`, joined
+  `point_events.source_id → test_attempts.id → tests.category_id` (or `tests.author_id`
+  for `teacher`) — a badge or manual grant never moves a category/teacher board. A user
+  appears in a given `(scope, scopeId, period)` only if they have at least one qualifying
+  event in it; an empty partition is `200` with an empty page, not `404`. Because `global`
+  and `category`/`teacher` sum different subsets of `point_events`, **a user's `global`
+  total is not the sum of their `category`/`teacher` totals** — a client must not assume
+  otherwise.
+- **Ranking** — `RANK()` over `points DESC` within the partition: tied scores share a
+  rank (`1, 1, 3`, never `1, 2, 3`) and there is no secondary tiebreaker on `points` —
+  ties are ties. Negative-sum users are still ranked, at the bottom.
+- **Visibility** — only accounts with `user_profiles.status = 'active'` appear (owner
+  ruling, 2026-08-29): a suspended or soft-deleted account is filtered out at READ time,
+  after `rank` has already been computed by the materialisation job, so the visible rank
+  sequence can show gaps (e.g. `1, 3` with no `2`) once such an account is excluded — that
+  is accepted, not a bug. The account's certificates are a different artifact and still
+  verify.
+- **Pagination** — cursor identity is `(rank, userId)` ascending within the partition,
+  not `computedAt` (`04-DATA-MODEL.md` § 8, "`/leaderboard` cursor identity" — the table
+  has no primary key and `rank` alone is not a total order once `RANK()` produces ties).
+  Rows tied on `rank` are DISPLAYED in `userId` ascending order, and that display order is
+  the same order the cursor comparison walks — the two are coupled by construction, not by
+  coincidence: an `ORDER BY` changed independently of the cursor comparison (e.g. adding a
+  tiebreaker on `points`) would skip or repeat rows across pages.
+- **Response rows** — `rank`, `points`, `userId`, `displayName`, `computedAt`.
+  `displayName` is `auth_user.name`, hydrated at read time (join, not stored on the row —
+  the same source `CertificatesRepository.findDisplayName` reads for the same purpose, in
+  the separate certificates module); it is never absent because `leaderboard_entries.user_id`
+  cascades on `auth_user` deletion, so a row can only exist for a user that still exists.
+  `computedAt` is per-row: one hourly job run writes every row in one transaction, so in
+  practice every row from the same materialisation carries the same instant, but the
+  contract makes no promise that separate rows share it.
+- **Materialisation** — an hourly repeatable job recomputes every
+  `(scope, scopeId, period)` partition from `point_events`/`test_attempts`/`tests` with
+  set-based SQL and swaps the whole table (`DELETE` + `INSERT` in one transaction) rather
+  than patching rows in place, so a user whose qualifying events age out of a period (e.g. `weekly`
+  rolling over) disappears from that partition on the next run instead of leaving a stale
+  row. The job is idempotent — re-running it against unchanged source data reproduces the
+  same rows. A debounced on-submit enqueue (so a fresh attempt shows up before the next
+  hourly tick) is a later task; this job only needs to be cheap and safe to run ad hoc.
+
 ### Certificates
 
 | Method | Path                          | Auth                          | Notes                                                  |
