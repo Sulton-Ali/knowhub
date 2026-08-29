@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 
 import {
   ErrorCode,
@@ -54,6 +54,8 @@ function mapUserBadge(
 
 @Injectable()
 export class BadgesService {
+  private readonly logger = new Logger(BadgesService.name);
+
   constructor(
     @Inject(DRIZZLE) private readonly dbClient: DbClient,
     private readonly repository: BadgesRepository,
@@ -131,6 +133,13 @@ export class BadgesService {
    * award of the same badge to the same user returns the ALREADY-HELD row rather than a
    * `409` (`user_badges (user_id, badge_id)` is `UNIQUE`), so this method never throws on
    * a repeat call with the same inputs.
+   *
+   * The `kind`/`is_active` checks run TWICE: once here, before opening a transaction, so
+   * an obviously-bad request (wrong kind, already-retired badge) fails fast with a clean
+   * error and no DB write; and once again inside the award transaction below, re-reading
+   * `badges` there. The first check is a friendly fast-fail — a moderator can deactivate
+   * or edit the badge between the two reads, and only the in-transaction re-read is the
+   * actual enforcement against that race.
    */
   async awardBadgeManually(
     badgeId: string,
@@ -158,6 +167,19 @@ export class BadgesService {
     }
 
     const award = await this.dbClient.db.transaction(async (tx) => {
+      // The enforcement re-read (see the doc comment above) — a fresh row from INSIDE
+      // this transaction, not the `badge` fetched before it opened.
+      const currentBadge = await this.repository.findBadgeById(badgeId, tx);
+      if (!currentBadge) {
+        throwBadgesDomainError(ErrorCode.NOT_FOUND);
+      }
+      if (currentBadge.kind !== 'manual') {
+        throwBadgesDomainError(ErrorCode.BADGE_NOT_MANUAL);
+      }
+      if (!currentBadge.isActive) {
+        throwBadgesDomainError(ErrorCode.BADGE_INACTIVE);
+      }
+
       const result = await this.repository.awardBadge(tx, {
         userId,
         badgeId,
@@ -166,14 +188,23 @@ export class BadgesService {
       });
       // Points are awarded ONLY when the insert actually inserted — a re-award (or a
       // concurrent request that lost the ON CONFLICT race) must never re-award points.
-      if (result.inserted && badge.pointsReward > 0) {
-        await this.repository.awardBadgePoints(tx, {
+      if (result.inserted && currentBadge.pointsReward > 0) {
+        const pointsAward = await this.repository.awardBadgePoints(tx, {
           userId,
           badgeId,
-          points: badge.pointsReward,
+          points: currentBadge.pointsReward,
         });
+        // `user_badges` was just inserted fresh, so `idempotent_award` should never
+        // already hold a (userId, 'badge', badgeId) row — this should be impossible. Log
+        // it rather than silently dropping the points, so a genuine divergence is visible
+        // instead of a student quietly missing a badge's points.
+        if (!pointsAward.inserted) {
+          this.logger.warn(
+            `awardBadgeManually: awardBadgePoints no-op for a freshly-inserted badge — user ${userId}, badge ${currentBadge.slug} (${badgeId})`,
+          );
+        }
       }
-      return result;
+      return { result, badge: currentBadge };
     });
 
     const translations = await this.repository.listTranslationsForBadgeIds([badgeId]);
@@ -183,21 +214,21 @@ export class BadgesService {
     }
 
     return {
-      id: award.row.id,
-      slug: badge.slug,
-      kind: badge.kind,
-      iconMediaId: badge.iconMediaId,
-      pointsReward: badge.pointsReward,
+      id: award.result.row.id,
+      slug: award.badge.slug,
+      kind: award.badge.kind,
+      iconMediaId: award.badge.iconMediaId,
+      pointsReward: award.badge.pointsReward,
       locale: resolved.locale,
       translationFallback: resolved.translationFallback,
       name: resolved.translation.name,
       description: resolved.translation.description,
-      awardedAt: award.row.awardedAt.toISOString(),
-      reason: award.row.reason,
-      // `award.row.awardedBy` is always this call's `awardedBy` on first insert, and the
-      // ORIGINAL awarder on a replay — never overwritten by a second award, same as every
-      // other idempotent-award reasoning in this module.
-      awardedBy: award.row.awardedBy ?? awardedBy,
+      awardedAt: award.result.row.awardedAt.toISOString(),
+      reason: award.result.row.reason,
+      // `award.result.row.awardedBy` is always this call's `awardedBy` on first insert,
+      // and the ORIGINAL awarder on a replay — never overwritten by a second award, same
+      // as every other idempotent-award reasoning in this module.
+      awardedBy: award.result.row.awardedBy ?? awardedBy,
     };
   }
 }

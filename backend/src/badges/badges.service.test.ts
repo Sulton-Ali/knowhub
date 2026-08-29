@@ -44,7 +44,7 @@ describe('BadgesService.awardBadgeManually', () => {
       findBadgeById: vi.fn(),
       userExists: vi.fn(),
       awardBadge: vi.fn(),
-      awardBadgePoints: vi.fn(),
+      awardBadgePoints: vi.fn().mockResolvedValue({ inserted: true }),
       listTranslationsForBadgeIds: vi.fn(),
     } as unknown as BadgesRepository;
     service = new BadgesService(fakeDbClient(), repository);
