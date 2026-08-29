@@ -276,6 +276,20 @@ rejected item is not a dead end. `PATCH /content/{id}`,
 a `rejected` item, and the first successful write on it reopens it to `draft`;
 `POST /content/{id}/submit` then works as normal from there.
 
+`published --> in_review: teacher edits published item` (`03-ARCHITECTURE.md` § 2, same
+diagram) — the SAME three endpoints (`PATCH /content/{id}`,
+`PUT /content/{id}/translations/{locale}`, `DELETE …/translations/{locale}`) also accept a
+`published` item, but the write never touches the live `content_items`/
+`content_translations` rows: it stages into a pending `content_revisions` snapshot instead
+(one snapshot per pending edit — several calls before a decision merge into the same
+snapshot rather than stacking several). The response is the item exactly as it was before
+the call (`status` still `published`, every field still its live value) — a client that
+wants to see its own pending edit echoed back has no endpoint for that yet (no diff view;
+`06-ROADMAP.md` Phase 7 still lists it unchecked). The pending revision surfaces in `GET
+/moderation/queue` like any other `content` candidate, and a moderator's decide flow
+(below) either swaps its snapshot into the live rows (approve) or discards it, leaving the
+live item untouched either way (reject).
+
 `/content/{id}/publish` is an **alias of `POST /moderation/content/{id}/approve`**
 (owner ruling, 2026-08-29 — not a separate "interim door" any more, now that
 `moderation_reviews` exists): same `in_review` → `published` transition and
@@ -284,6 +298,12 @@ notification and an audit-log entry, exactly as calling the moderation endpoint 
 would. Its response is the `ModerationReview` shape (§ Moderation below), not a content
 item — re-fetch via `GET /content/mine/{id}` for the updated item, which also carries
 `latestReview` (see the paragraph below).
+
+For a `published` item with a pending edit revision, `/content/{id}/publish` (and `POST
+/moderation/content/{id}/approve`/`reject`) decide THAT revision instead: `content_items
+.status` never leaves `published` for this path, so there is no `in_review` → `published`
+transition to log — only the swap (approve) or discard (reject) described above, plus the
+same `moderation_reviews` row, notification and audit-log entry as any other decision.
 
 `GET /content/mine/{id}` additionally returns `latestReview: { decision, reason,
 createdAt } | null` — the most recent `moderation_reviews` decision for this item, so its
