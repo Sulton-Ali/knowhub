@@ -772,6 +772,30 @@ export class AssessmentRepository {
     return row;
   }
 
+  /**
+   * `in_review` → `rejected` (moderation reject/changes_requested — `backend/src/moderation`).
+   * No search-outbox write: unlike `content_items`/`library_items`, `publishTest` above
+   * never writes one either — the `test` search entity (`enums.ts` `searchEntityEnum`) has
+   * no outbox producer anywhere in this codebase yet (deferred from Phase 4, per
+   * `06-ROADMAP.md`'s Phase 4 carry-forward note: "Meilisearch `tests` index (no outbox
+   * wiring in Phase 4)"). Rejecting cannot regress a wiring that does not exist; approving
+   * a test through moderation is equally silent on searchability today, which is a
+   * pre-existing gap, not one this task introduces — see the T4a report.
+   */
+  async rejectTest(testId: string): Promise<TestRow> {
+    const [row] = await this.dbClient.db
+      .update(tests)
+      .set({ status: 'rejected' })
+      .where(
+        and(eq(tests.id, testId), eq(tests.status, 'in_review'), sql`${tests.deletedAt} IS NULL`),
+      )
+      .returning();
+    if (!row) {
+      throw new Error('tests reject update returned no row');
+    }
+    return row;
+  }
+
   isUniqueViolation(error: unknown): boolean {
     return (
       typeof error === 'object' &&

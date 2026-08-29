@@ -786,6 +786,29 @@ export class AssessmentService {
     return mapTestItem(updated, translations);
   }
 
+  /**
+   * `in_review` → `rejected` — the moderation module's reject/changes_requested decision
+   * (`backend/src/moderation`) calls this directly rather than duplicating the
+   * transition; no controller route exists for it on `/tests` (docs/05-API.md § Moderation
+   * only names `POST /moderation/{targetType}/{id}/reject`).
+   */
+  async rejectTest(_moderatorUserId: string, testId: string): Promise<TestAuthoringItem> {
+    const row = await this.repository.findTestById(testId);
+    if (row === undefined) {
+      throwAssessmentDomainError(ErrorCode.NOT_FOUND);
+    }
+
+    if (row.status !== 'in_review') {
+      throwAssessmentDomainError(ErrorCode.VALIDATION_FAILED, {
+        fields: [{ path: 'status', code: 'INVALID_TRANSITION' }],
+      });
+    }
+
+    const updated = await this.repository.rejectTest(testId);
+    const translations = await this.repository.listTestTranslations(testId);
+    return mapTestItem(updated, translations);
+  }
+
   private mapListItem(
     row: QuestionRow,
     translations: QuestionTranslationRow[],
