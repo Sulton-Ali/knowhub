@@ -149,8 +149,13 @@ export class AdminUsersService {
   /** `DELETE /admin/users/{id}/roles?role=`. Idempotent — revoking a role the target does
    * not hold is a no-op, not a `404`. `CANNOT_REVOKE_OWN_SUPER_ADMIN` is checked BEFORE
    * any write: a super_admin may not revoke their own `super_admin` role (owner ruling,
-   * 2026-08-29) — every other combination (a different user's `super_admin`, or the
-   * caller's own non-`super_admin` role) is unaffected. */
+   * 2026-08-29). A SECOND guard, `CANNOT_REMOVE_LAST_SUPER_ADMIN` (owner ruling,
+   * 2026-08-29), lives one layer down in `UsersRolesService.revokeRole` itself, not
+   * here — it blocks revoking `super_admin` from ANY user, self or not, when they are
+   * the platform's only super_admin. Only a `super_admin` revoke that clears BOTH guards
+   * (not self, and not the last one) succeeds; the caller's own non-`super_admin` roles,
+   * and any role revoked from a different user while another super_admin remains, are
+   * unaffected by either. */
   async revokeRole(
     req: Request,
     actorId: string,

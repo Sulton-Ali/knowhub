@@ -26,7 +26,12 @@ import { tests } from '../db/schema/assessment.schema';
 import { test_attempts } from '../db/schema/attempts.schema';
 import { learning_paths } from '../db/schema/paths.schema';
 import { categories } from '../db/schema/taxonomy.schema';
-import { audit_log, teacher_applications, user_roles } from '../db/schema/identity.schema';
+import {
+  audit_log,
+  teacher_applications,
+  teacher_profiles,
+  user_roles,
+} from '../db/schema/identity.schema';
 import { reports } from '../db/schema/moderation.schema';
 import { routesOutsideV1Prefix } from '../http-routes-outside-v1';
 import { ApiExceptionFilter } from '../http/api-exception.filter';
@@ -358,6 +363,111 @@ describe('Admin roles, audit log, stats (Testcontainers)', () => {
       );
       expect(res.status).toBe(200);
       expect(adminUserSchema.parse(res.body).roles.sort()).toEqual(['student', 'super_admin']);
+    });
+  });
+
+  describe('DELETE .../roles?role=teacher — also un-verifies the teacher profile', () => {
+    it("revoking teacher rejects the verified profile and kills @Auth('teacher') access end to end", async (context) => {
+      if (!dockerAvailable) {
+        context.skip();
+        return;
+      }
+
+      // Make targetId a verified teacher: grant the role through the real endpoint, and
+      // insert a `verified` teacher_profiles row directly — this worktree has no
+      // teacher-application-approval endpoint yet that would produce one through the API.
+      await asSuperAdmin(
+        request(app.getHttpServer()).post(`/v1/admin/users/${targetId}/roles`),
+      ).send({ role: 'teacher' });
+      await db.db.insert(teacher_profiles).values({
+        userId: targetId,
+        status: 'verified',
+        verifiedAt: new Date(),
+        verifiedBy: superAdminId,
+      });
+
+      const targetSignIn = await auth.api.signInEmail({
+        body: { email: 'admin-target@example.com', password: 'ValidPass123!' },
+        headers: new Headers(),
+      });
+      const targetToken = targetSignIn.token;
+
+      // The capability actually exists before revoke.
+      const before = await request(app.getHttpServer())
+        .get('/v1/content/mine')
+        .set('Authorization', `Bearer ${targetToken}`);
+      expect(before.status).toBe(200);
+
+      const revoke = await asSuperAdmin(
+        request(app.getHttpServer()).delete(`/v1/admin/users/${targetId}/roles?role=teacher`),
+      );
+      expect(revoke.status).toBe(200);
+      expect(adminUserSchema.parse(revoke.body).roles).toEqual(['student']);
+
+      const [profile] = await db.db
+        .select()
+        .from(teacher_profiles)
+        .where(eq(teacher_profiles.userId, targetId));
+      expect(profile?.status).toBe('rejected');
+      expect(profile?.verifiedAt).toBeNull();
+      expect(profile?.verifiedBy).toBeNull();
+
+      // The capability actually dies — this is the point of the ruling, not a side note.
+      const after = await request(app.getHttpServer())
+        .get('/v1/content/mine')
+        .set('Authorization', `Bearer ${targetToken}`);
+      expect(after.status).toBe(403);
+      expect(after.body.error.code).toBe('TEACHER_NOT_VERIFIED');
+
+      // The endpoint-level audit row's `after` reflects the demotion, not just the role SET.
+      const adminRows = await db.db
+        .select()
+        .from(audit_log)
+        .where(and(eq(audit_log.action, 'admin.role.revoke'), eq(audit_log.targetId, targetId)));
+      const lastRow = adminRows.at(-1);
+      expect((lastRow?.after as Record<string, unknown> | null)?.['teacherProfileStatus']).toBe(
+        'rejected',
+      );
+    });
+
+    it('revoking a non-teacher role touches no teacher_profiles row', async (context) => {
+      if (!dockerAvailable) {
+        context.skip();
+        return;
+      }
+
+      await asSuperAdmin(
+        request(app.getHttpServer()).post(`/v1/admin/users/${plainId}/roles`),
+      ).send({ role: 'moderator' });
+      const res = await asSuperAdmin(
+        request(app.getHttpServer()).delete(`/v1/admin/users/${plainId}/roles?role=moderator`),
+      );
+      expect(res.status).toBe(200);
+
+      const rows = await db.db
+        .select()
+        .from(teacher_profiles)
+        .where(eq(teacher_profiles.userId, plainId));
+      expect(rows).toHaveLength(0);
+    });
+
+    it('an idempotent revoke of an absent teacher role touches nothing', async (context) => {
+      if (!dockerAvailable) {
+        context.skip();
+        return;
+      }
+
+      // plainId has never held `teacher` and has no teacher_profiles row.
+      const res = await asSuperAdmin(
+        request(app.getHttpServer()).delete(`/v1/admin/users/${plainId}/roles?role=teacher`),
+      );
+      expect(res.status).toBe(200);
+
+      const rows = await db.db
+        .select()
+        .from(teacher_profiles)
+        .where(eq(teacher_profiles.userId, plainId));
+      expect(rows).toHaveLength(0);
     });
   });
 

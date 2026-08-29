@@ -42,6 +42,15 @@ class AuditTestController {
     req.auditBefore = { roles: ['student'] };
     return { id, roles: ['student', 'teacher'] };
   }
+
+  @Public()
+  @UseInterceptors(AuditInterceptor)
+  @Audited({ action: 'test.action.withAfterExtra', targetType: 'user', targetIdParam: 'id' })
+  @Get(':id/ping-with-after-extra')
+  pingWithAfterExtra(@Req() req: Request, @Param('id') id: string) {
+    req.auditAfterExtra = { teacherProfileStatus: 'rejected' };
+    return { id, roles: ['student'] };
+  }
 }
 
 @Module({
@@ -115,6 +124,23 @@ describe('AuditInterceptor', () => {
         targetId: 'user_abc',
         before: { roles: ['student'] },
         after: { id: 'user_abc', roles: ['student', 'teacher'] },
+      }),
+    );
+  });
+
+  it('merges a handler-set req.auditAfterExtra into the audit row after, alongside the response body', async () => {
+    const response = await request(app.getHttpServer()).get(
+      '/audit-test/user_abc/ping-with-after-extra',
+    );
+    expect(response.status).toBe(200);
+
+    expect(writeFromRequest).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        action: 'test.action.withAfterExtra',
+        targetType: 'user',
+        targetId: 'user_abc',
+        after: { id: 'user_abc', roles: ['student'], teacherProfileStatus: 'rejected' },
       }),
     );
   });

@@ -4,9 +4,10 @@ import { and, eq } from 'drizzle-orm';
 import type { DbClient } from '../db/client';
 import type { DbExecutor } from '../audit/audit.repository';
 import { DRIZZLE } from '../db/db.constants';
-import { user_roles } from '../db/schema/identity.schema';
+import { teacher_profiles, user_roles } from '../db/schema/identity.schema';
 
 export type UserRoleRow = typeof user_roles.$inferSelect;
+export type TeacherProfileRow = typeof teacher_profiles.$inferSelect;
 
 @Injectable()
 export class UsersRolesRepository {
@@ -56,6 +57,45 @@ export class UsersRolesRepository {
     const rows = await executor
       .delete(user_roles)
       .where(and(eq(user_roles.userId, userId), eq(user_roles.role, role)))
+      .returning();
+    return rows[0];
+  }
+
+  /** Locks every `super_admin` row `FOR UPDATE` and returns them. Used by
+   * `UsersRolesService.revokeRole`'s last-super-admin guard — MUST run inside the same
+   * transaction as the delete it guards. Locking the whole role, not just the row for
+   * the target user, is what the guard needs: it is what makes two concurrent revokes of
+   * TWO DIFFERENT super_admins serialise against each other. Whichever transaction gets
+   * here first holds every `super_admin` row until it commits or rolls back; the second
+   * transaction blocks on the same `FOR UPDATE`, and once unblocked re-reads the table as
+   * it now stands post-commit (READ COMMITTED re-fetches the latest committed version of
+   * a row it was blocked on) — so it sees the first transaction's delete and can count
+   * correctly, rather than deciding from a stale snapshot taken before that delete. */
+  async lockSuperAdminRoles(executor: DbExecutor): Promise<UserRoleRow[]> {
+    return executor
+      .select()
+      .from(user_roles)
+      .where(eq(user_roles.role, 'super_admin'))
+      .for('update');
+  }
+
+  /** Un-verifies a teacher profile — used by `UsersRolesService.revokeRole` when the
+   * revoked role is `teacher` (owner ruling, 2026-08-29): `@Auth('teacher')`
+   * (`AuthzService.isVerifiedTeacher`) gates purely on `teacher_profiles.status`, never
+   * on `user_roles`, so revoking the role alone leaves the capability intact unless this
+   * also runs, in the SAME transaction as the `user_roles` delete. Only touches a row
+   * that is currently `verified` — a user with no profile, or a profile that was never
+   * verified, is untouched (idempotent no-op, same posture as the role delete itself).
+   * Returns the row when it demoted one, `undefined` otherwise, so the caller knows
+   * whether to reflect the demotion in the endpoint-level audit trail. */
+  async unverifyTeacherProfile(
+    userId: string,
+    executor: DbExecutor,
+  ): Promise<TeacherProfileRow | undefined> {
+    const rows = await executor
+      .update(teacher_profiles)
+      .set({ status: 'rejected', verifiedAt: null, verifiedBy: null })
+      .where(and(eq(teacher_profiles.userId, userId), eq(teacher_profiles.status, 'verified')))
       .returning();
     return rows[0];
   }
