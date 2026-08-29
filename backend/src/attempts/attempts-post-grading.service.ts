@@ -35,13 +35,40 @@ import { AttemptsReviewReadRepository } from './attempts-review-read.repository'
  * caller that needs the durable state after a degraded response
  * (`docs/05-API.md`'s replay ruling, dated 2026-08-29).
  *
- * **Ordering** (hard constraint, this task): badges land BEFORE certificate issuance,
+ * **Ordering, fresh-pass path** (this task): badges land BEFORE certificate issuance,
  * which lands BEFORE the scoring-rebuild enqueue, which lands BEFORE the leaderboard
  * enqueue. A badge award writes its own `point_events` row and a certificate issuance
  * writes its own `certificates` row — the rebuild must see both, since it recomputes
  * `user_stats.certificates_count` (as well as points) from committed state. Enqueueing
  * the rebuild before the certificate row commits is exactly the bug T13 fixed: the worker
  * can win the race and undercount `certificates_count` until the next scheduled rebuild.
+ * This claim is scoped to a fresh pass going through `runAfterFreshPass` below —
+ * reconciliation, manual issuance and revocation each write `certificates`/`certificates_count`
+ * on their own paths and still lag until the next scheduled rebuild; bringing those onto
+ * the same enqueue-after-write discipline is a separate, unstarted piece of work.
+ *
+ * Certificate-BEFORE-rebuild is a real data dependency (above). Rebuild-BEFORE-leaderboard
+ * is NOT: `LeaderboardMaterialiseRepository#materialise` recomputes straight from
+ * `point_events`/`test_attempts`/`tests`, never from `user_stats`, so a leaderboard
+ * materialise running before a scoring rebuild would still see every committed point —
+ * just through a different query than the rebuild uses. The two enqueues are ordered this
+ * way by convention (badges/certificates/points-affecting writes before either
+ * derived-state refresh is requested), not because swapping them would produce a wrong
+ * leaderboard.
+ *
+ * **Crash-window trade, this task's reorder:** `certificateStep` below wraps
+ * `resolveCertificateCode` — including its eligibility read — for this call site only, so
+ * a death between the certificate row committing and the two enqueues below still returns
+ * a degraded result instead of losing the enqueues outright (they would otherwise only
+ * heal at the 03:00 nightly rebuild — worse than the staleness window this branch fixes).
+ * The equivalent crash window before this task's reorder could instead lose the
+ * certificate row itself, which self-heals via `CertificateRenderSweepService`'s
+ * reconciliation pass — a candidate at least `CERTIFICATE_RECONCILE_MIN_AGE_MINUTES` (5)
+ * old gets picked up on the sweep's own `CERTIFICATE_RENDER_SWEEP_INTERVAL_MS` (15-minute)
+ * tick. Durable data (the certificate row) is now the thing protected;
+ * cache-like derived state (the enqueue, and therefore the rebuild/leaderboard refresh) is
+ * the thing exposed to the slower nightly heal instead — a deliberate trade, not an
+ * oversight.
  */
 @Injectable()
 export class AttemptsPostGradingService {
@@ -68,7 +95,7 @@ export class AttemptsPostGradingService {
     testId: string;
   }): Promise<{ newBadges: AttemptNewBadge[]; certificateCode: string | undefined }> {
     const newBadges = await this.evaluateBadges(params.userId);
-    const certificateCode = await this.resolveCertificateCode(params.attemptId, params.testId);
+    const certificateCode = await this.certificateStep(params.attemptId, params.testId);
     await this.enqueueScoringRebuild(params.userId);
     await this.enqueueLeaderboardMaterialise();
     return { newBadges, certificateCode };
@@ -115,6 +142,26 @@ export class AttemptsPostGradingService {
       this.logger.error(
         `attempts_post_grading_leaderboard_enqueue_failed error=${errorMessage(error)}`,
       );
+    }
+  }
+
+  /** Guarded — this class's own header. `resolveCertificateCode`'s FIRST statement
+   * (`findTestGrantsCertificate`) is deliberately outside that method's own `try` (see its
+   * comment: the "ordinary, not a failure" no-certificate case must never log at `error`
+   * level, and that read has to run before the try starts to keep it out). That leaves the
+   * eligibility read unguarded at the `resolveCertificateCode` level — this wrapper closes
+   * that gap for the FRESH-PASS call site only, so a transient throw from the eligibility
+   * read cannot skip the scoring-rebuild and leaderboard enqueues that follow it in
+   * `runAfterFreshPass` (badges have already committed their `point_events` rows by then;
+   * losing the enqueues would mean those points wait for the 03:00 nightly rebuild). */
+  private async certificateStep(attemptId: string, testId: string): Promise<string | undefined> {
+    try {
+      return await this.resolveCertificateCode(attemptId, testId);
+    } catch (error) {
+      this.logger.error(
+        `attempts_post_grading_certificate_step_failed attemptId=${attemptId} error=${errorMessage(error)}`,
+      );
+      return undefined;
     }
   }
 

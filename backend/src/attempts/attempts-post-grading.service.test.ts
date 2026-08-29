@@ -18,6 +18,7 @@ const TEST_ID = '00000000-0000-4000-8000-000000000002';
 function buildService(overrides?: {
   profileLocale?: string | undefined;
   grantsCertificate?: boolean;
+  grantsCertificateThrows?: boolean;
   badgesThrows?: boolean;
   certificateThrows?: boolean;
   rebuildThrows?: boolean;
@@ -31,7 +32,12 @@ function buildService(overrides?: {
       .mockResolvedValue(
         overrides && 'profileLocale' in overrides ? overrides.profileLocale : 'ru',
       ),
-    findTestGrantsCertificate: vi.fn().mockResolvedValue(overrides?.grantsCertificate ?? true),
+    findTestGrantsCertificate: vi.fn(async () => {
+      if (overrides?.grantsCertificateThrows) {
+        throw new Error('eligibility read boom');
+      }
+      return overrides?.grantsCertificate ?? true;
+    }),
   };
 
   const badgesEvaluationService = {
@@ -184,6 +190,27 @@ describe('AttemptsPostGradingService.runAfterFreshPass', () => {
 
     expect(result.certificateCode).toBeUndefined();
     expect(result.newBadges).toEqual([{ slug: 'first-pass', name: 'First Pass' }]);
+    expect(errorSpy).toHaveBeenCalledTimes(1);
+    expect(errorSpy.mock.calls[0]?.[0]).toContain(ATTEMPT_ID);
+    errorSpy.mockRestore();
+  });
+
+  it('the certificate eligibility read throwing does not throw — degrades to certificateCode: undefined, and still runs both enqueues (MAJOR 1 fix pass)', async () => {
+    const errorSpy = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    const { service, scoringRebuildQueue, leaderboardQueue } = buildService({
+      grantsCertificateThrows: true,
+    });
+
+    const result = await service.runAfterFreshPass({
+      userId: USER_ID,
+      attemptId: ATTEMPT_ID,
+      testId: TEST_ID,
+    });
+
+    expect(result.certificateCode).toBeUndefined();
+    expect(result.newBadges).toEqual([{ slug: 'first-pass', name: 'First Pass' }]);
+    expect(scoringRebuildQueue.enqueueUserRebuild).toHaveBeenCalledTimes(1);
+    expect(leaderboardQueue.enqueueDebouncedMaterialise).toHaveBeenCalledTimes(1);
     expect(errorSpy).toHaveBeenCalledTimes(1);
     expect(errorSpy.mock.calls[0]?.[0]).toContain(ATTEMPT_ID);
     errorSpy.mockRestore();
