@@ -63,6 +63,9 @@ export const test_attempts = pgTable(
     index('attempts_sweep')
       .on(table.deadlineAt)
       .where(sql`${table.status} = 'in_progress'`),
+    // rebuildForUser (scoring) filters on user_id alone; no existing index has it
+    // leading (one_active_attempt_per_test is (test_id, user_id)).
+    index('test_attempts_user_id').on(table.userId),
   ],
 );
 
