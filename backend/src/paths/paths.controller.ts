@@ -1,0 +1,132 @@
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Put,
+  Query,
+  Req,
+} from '@nestjs/common';
+import type { Request } from 'express';
+
+import {
+  createPathRequestSchema,
+  ErrorCode,
+  pathDetailResponseSchema,
+  pathItemsResponseSchema,
+  pathListQuerySchema,
+  pathAuthoringItemSchema,
+  pathProgressResponseSchema,
+  pathsResponseSchema,
+  patchPathRequestSchema,
+  putPathItemsRequestSchema,
+  type CreatePathRequest,
+  type PatchPathRequest,
+  type PutPathItemsRequest,
+} from '@knowhub/contracts';
+
+import { Auth } from '../auth/decorators/auth.decorator';
+import { Public } from '../auth/decorators/public.decorator';
+import { throwPathDomainError } from './paths-domain.error';
+import { parseOptionalQueryLocale } from './paths-query-locale';
+import { zodErrorToValidationFields } from './paths-validation';
+import { PathsService } from './paths.service';
+
+@Controller('paths')
+export class PathsController {
+  constructor(private readonly paths: PathsService) {}
+
+  private resolveRequestedLocale(
+    req: Request,
+    queryLocale: ReturnType<typeof parseOptionalQueryLocale>,
+  ) {
+    return queryLocale ?? req.locale;
+  }
+
+  @Public()
+  @Get()
+  async list(@Req() req: Request, @Query() queryRaw: Record<string, unknown>) {
+    const parsed = pathListQuerySchema.safeParse(queryRaw);
+    if (!parsed.success) {
+      throwPathDomainError(ErrorCode.VALIDATION_FAILED, {
+        fields: zodErrorToValidationFields(parsed.error),
+      });
+    }
+    const page = await this.paths.listPublished(parsed.data, req.locale, req.knowHubUserId);
+    return pathsResponseSchema.parse(page);
+  }
+
+  @Auth('teacher')
+  @Post()
+  @HttpCode(201)
+  async create(@Req() req: Request, @Body() body: CreatePathRequest) {
+    const parsed = createPathRequestSchema.safeParse(body);
+    if (!parsed.success) {
+      throwPathDomainError(ErrorCode.VALIDATION_FAILED, {
+        fields: zodErrorToValidationFields(parsed.error),
+      });
+    }
+    const item = await this.paths.createPath(req.knowHubUserId!, parsed.data);
+    return pathAuthoringItemSchema.parse(item);
+  }
+
+  @Get(':id/progress')
+  async progress(@Req() req: Request, @Param('id', ParseUUIDPipe) pathId: string) {
+    const result = await this.paths.getProgress(req.knowHubUserId!, pathId);
+    return pathProgressResponseSchema.parse(result);
+  }
+
+  @Patch(':id')
+  async patch(
+    @Req() req: Request,
+    @Param('id', ParseUUIDPipe) pathId: string,
+    @Body() body: PatchPathRequest,
+  ) {
+    const parsed = patchPathRequestSchema.safeParse(body);
+    if (!parsed.success) {
+      throwPathDomainError(ErrorCode.VALIDATION_FAILED, {
+        fields: zodErrorToValidationFields(parsed.error),
+      });
+    }
+    const item = await this.paths.patchPath(req.knowHubUserId!, pathId, parsed.data);
+    return pathAuthoringItemSchema.parse(item);
+  }
+
+  @Auth('teacher')
+  @Put(':id/items')
+  async replaceItems(
+    @Req() req: Request,
+    @Param('id', ParseUUIDPipe) pathId: string,
+    @Body() body: PutPathItemsRequest,
+  ) {
+    const parsed = putPathItemsRequestSchema.safeParse(body);
+    if (!parsed.success) {
+      throwPathDomainError(ErrorCode.VALIDATION_FAILED, {
+        fields: zodErrorToValidationFields(parsed.error),
+      });
+    }
+    const items = await this.paths.replaceItems(
+      req.knowHubUserId!,
+      pathId,
+      parsed.data,
+      req.locale,
+    );
+    return pathItemsResponseSchema.parse({ items });
+  }
+
+  @Public()
+  @Get(':slug')
+  async bySlug(
+    @Req() req: Request,
+    @Param('slug') slug: string,
+    @Query('locale') localeRaw: string | undefined,
+  ) {
+    const requestedLocale = this.resolveRequestedLocale(req, parseOptionalQueryLocale(localeRaw));
+    const detail = await this.paths.getBySlug(slug, requestedLocale, req.knowHubUserId);
+    return pathDetailResponseSchema.parse(detail);
+  }
+}

@@ -24,6 +24,7 @@ import { ReportsModule } from './reports/reports.module';
 import { AdminModule } from './admin/admin.module';
 import { TeacherApplicationsModule } from './teacher-applications/teacher-applications.module';
 import { ModerationModule } from './moderation/moderation.module';
+import { PathsModule } from './paths/paths.module';
 
 @Module({
   imports: [
@@ -51,6 +52,7 @@ import { ModerationModule } from './moderation/moderation.module';
     AdminModule,
     TeacherApplicationsModule,
     ModerationModule,
+    PathsModule,
   ],
 })
 export class AppModule {}
