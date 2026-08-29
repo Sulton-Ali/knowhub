@@ -332,6 +332,20 @@ export class PathsRepository {
    * without a temporary/negative sort value. Mirrors
    * `AssessmentRepository#replaceTestPool`. `sortOrder` is the array index, never
    * client-supplied (`putPathItemsRequestSchema`'s doc comment).
+   *
+   * LATENT CASCADE TRAP — flagged, no behavior change here. The `DELETE` above cascades
+   * to `learning_path_completions.path_item_id` (`ON DELETE CASCADE`,
+   * `04-DATA-MODEL.md` § 9). Today that is harmless: `PathsService#loadOwnedEditablePath`
+   * only allows `replaceItems` while the path is `draft`/`rejected`, and a completion can
+   * only exist against a `published` path's items (`GET /paths/{id}/progress` requires
+   * `findPublishedPathById`), so no completion row can exist yet when this method runs.
+   * That protection disappears the moment a `learning_path_completions` WRITER lands —
+   * this task found none (see `PathsService#getProgress`'s doc comment) — because a
+   * writer could complete an item, the path could later be reopened/re-edited, and this
+   * delete-then-reinsert would silently wipe every learner's progress on the path by
+   * cascading through the deleted item rows, even though the new rows describe the "same"
+   * curriculum with fresh ids. Whoever builds that writer (owner-ruled as a follow-up,
+   * T9b) must account for this before it ships.
    */
   async replaceItems(pathId: string, items: ReplacePathItemInput[]): Promise<void> {
     await this.dbClient.db.transaction(async (tx) => {
