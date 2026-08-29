@@ -27,6 +27,7 @@ import {
 
 import { Auth } from '../auth/decorators/auth.decorator';
 import { Public } from '../auth/decorators/public.decorator';
+import { Audited } from '../audit/decorators/audited.decorator';
 import { ThrottleCertificateVerify } from '../rate-limit/rate-limit.decorators';
 import { throwCertificatesDomainError } from './certificates-domain.error';
 import { zodErrorToValidationFields } from './certificates-validation';
@@ -37,6 +38,7 @@ export class CertificatesController {
   constructor(private readonly certificates: CertificatesService) {}
 
   @Auth('teacher')
+  @Audited({ action: 'certificate.issue', targetType: 'certificate' })
   @Post()
   @HttpCode(201)
   async manualIssue(
@@ -59,6 +61,7 @@ export class CertificatesController {
   }
 
   @Auth()
+  @Audited({ action: 'certificate.revoke', targetType: 'certificate', targetIdParam: 'id' })
   @Post(':id/revoke')
   @HttpCode(200)
   async revoke(
