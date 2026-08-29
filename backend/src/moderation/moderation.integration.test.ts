@@ -25,7 +25,7 @@ import { ContentRepository } from '../content/content.repository';
 import { closeDbClient, createDbClient } from '../db/client';
 import { seedDatabase } from '../db/seed';
 import { audit_log } from '../db/schema/identity.schema';
-import { content_items } from '../db/schema/content.schema';
+import { content_items, content_revisions, content_translations } from '../db/schema/content.schema';
 import { library_items } from '../db/schema/library.schema';
 import { moderation_reviews } from '../db/schema/moderation.schema';
 import { notifications } from '../db/schema/notifications.schema';
@@ -185,6 +185,17 @@ describe('Moderation queue + decisions HTTP (Testcontainers)', () => {
     expect(submitRes.status).toBe(200);
     expect(submitRes.body.status).toBe('in_review');
 
+    return contentId;
+  }
+
+  /** `createSubmittedContent` plus a moderator approve — a live, `published` item. */
+  async function createPublishedContent(title: string): Promise<string> {
+    const contentId = await createSubmittedContent(title);
+    const approveRes = await request(app.getHttpServer())
+      .post(`/v1/moderation/content/${contentId}/approve`)
+      .set('Authorization', `Bearer ${moderatorToken}`)
+      .send({});
+    expect(approveRes.status).toBe(200);
     return contentId;
   }
 
@@ -870,6 +881,325 @@ describe('Moderation queue + decisions HTTP (Testcontainers)', () => {
       .from(audit_log)
       .where(and(eq(audit_log.action, 'moderation.reject'), eq(audit_log.targetId, libraryId)));
     expect(auditRows).toHaveLength(1);
+
+    await closeDbClient(client);
+  });
+
+  /**
+   * P7-T4b — published-edit revision flow (`03-ARCHITECTURE.md` § 2: "published -->
+   * in_review: teacher edits published item"). `content_items`/`content_translations`
+   * never change for this whole flow until a moderator approves; the pending edit lives
+   * only in `content_revisions`. Mutation-proof: revert `ContentService#assertEditable`'s
+   * `row.status !== 'published'` branch (blocking published edits again, as before this
+   * task) and the first assertion below (`patchRes.status === 200`) fails with `400
+   * VALIDATION_FAILED`.
+   */
+  it('editing published content stages a pending revision and leaves the live item + translations untouched — and surfaces in the queue', async (context) => {
+    if (!dockerAvailable) {
+      return context.skip();
+    }
+
+    const contentId = await createPublishedContent('Published edit source post');
+
+    const client = createDbClient(process.env['DATABASE_URL']!);
+    const [beforeRow] = await client.db
+      .select()
+      .from(content_items)
+      .where(eq(content_items.id, contentId));
+    expect(beforeRow?.status).toBe('published');
+    expect(beforeRow?.accessLevel).toBe('public');
+
+    const patchRes = await request(app.getHttpServer())
+      .patch(`/v1/content/${contentId}`)
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .send({ accessLevel: 'registered' });
+    expect(patchRes.status).toBe(200);
+    // The response is the UNCHANGED live value, not the just-submitted one — nothing on
+    // `content_items` was written by this call.
+    expect(patchRes.body.accessLevel).toBe('public');
+    expect(patchRes.body.status).toBe('published');
+
+    const trRes = await request(app.getHttpServer())
+      .put(`/v1/content/${contentId}/translations/uz`)
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .send({ title: 'Updated title pending review', bodyJson: VALID_DOC });
+    expect(trRes.status).toBe(200);
+    expect(trRes.body.translations[0]?.title).toBe('Published edit source post');
+
+    const [afterRow] = await client.db
+      .select()
+      .from(content_items)
+      .where(eq(content_items.id, contentId));
+    expect(afterRow?.status).toBe('published');
+    expect(afterRow?.accessLevel).toBe('public');
+
+    const [liveTranslation] = await client.db
+      .select()
+      .from(content_translations)
+      .where(and(eq(content_translations.contentId, contentId), eq(content_translations.locale, 'uz')));
+    expect(liveTranslation?.title).toBe('Published edit source post');
+
+    const revisions = await client.db
+      .select()
+      .from(content_revisions)
+      .where(eq(content_revisions.contentId, contentId));
+    const pending = revisions.filter((row) => row.status === 'in_review');
+    // The PATCH and the PUT translation above merged into ONE pending revision, not two.
+    expect(pending).toHaveLength(1);
+    const snapshot = pending[0]?.snapshot as {
+      item: { accessLevel: string };
+      translations: { locale: string; title: string }[];
+    };
+    expect(snapshot.item.accessLevel).toBe('registered');
+    expect(snapshot.translations.find((tr) => tr.locale === 'uz')?.title).toBe(
+      'Updated title pending review',
+    );
+
+    const queueRes = await request(app.getHttpServer())
+      .get('/v1/moderation/queue')
+      .set('Authorization', `Bearer ${moderatorToken}`);
+    const queue = moderationQueueResponseSchema.parse(queueRes.body);
+    const queued = queue.data.find(
+      (item) => item.targetId === contentId && item.targetType === 'content',
+    );
+    expect(queued).toBeDefined();
+
+    await closeDbClient(client);
+  });
+
+  it('approving a published-edit revision swaps the snapshot atomically, including a same-tx search_outbox row', async (context) => {
+    if (!dockerAvailable) {
+      return context.skip();
+    }
+
+    const contentId = await createPublishedContent('Approve swap source post');
+
+    const patchRes = await request(app.getHttpServer())
+      .patch(`/v1/content/${contentId}`)
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .send({ accessLevel: 'registered' });
+    expect(patchRes.status).toBe(200);
+
+    const client = createDbClient(process.env['DATABASE_URL']!);
+    const outboxBefore = await client.db
+      .select()
+      .from(search_outbox)
+      .where(and(eq(search_outbox.entity, 'content'), eq(search_outbox.entityId, contentId)));
+
+    const approveRes = await request(app.getHttpServer())
+      .post(`/v1/moderation/content/${contentId}/approve`)
+      .set('Authorization', `Bearer ${moderatorToken}`)
+      .send({});
+    expect(approveRes.status).toBe(200);
+    expect(approveRes.body.decision).toBe('approved');
+
+    const [afterRow] = await client.db
+      .select()
+      .from(content_items)
+      .where(eq(content_items.id, contentId));
+    expect(afterRow?.status).toBe('published');
+    expect(afterRow?.accessLevel).toBe('registered');
+
+    const revisions = await client.db
+      .select()
+      .from(content_revisions)
+      .where(eq(content_revisions.contentId, contentId));
+    const decided = revisions.find((row) => row.revisionNo === 2);
+    expect(decided?.status).toBe('published');
+
+    const outboxAfter = await client.db
+      .select()
+      .from(search_outbox)
+      .where(and(eq(search_outbox.entity, 'content'), eq(search_outbox.entityId, contentId)));
+    expect(outboxAfter.length).toBeGreaterThan(outboxBefore.length);
+    expect(outboxAfter.some((row) => row.op === 'upsert')).toBe(true);
+
+    await closeDbClient(client);
+  });
+
+  /**
+   * Same crash-simulation pattern as the first-submission test above, exercised for the
+   * PUBLISHED-EDIT swap path specifically. Mutation-proof: if
+   * `ContentRepository#applyRevisionSnapshot`/`claimPendingRevision` ran outside
+   * `ModerationService#decide()`'s shared transaction (e.g. each opened its own top-level
+   * transaction instead of joining the caller's), this test fails — `content_items
+   * .accessLevel` would show `'registered'` (the swap survives) despite `insertReview`
+   * having thrown.
+   */
+  it('crash-simulation: insertReview throwing rolls back a published-edit approve — swap AND search_outbox both undone', async (context) => {
+    if (!dockerAvailable) {
+      return context.skip();
+    }
+
+    const contentId = await createPublishedContent('Crash simulation published-edit post');
+
+    const patchRes = await request(app.getHttpServer())
+      .patch(`/v1/content/${contentId}`)
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .send({ accessLevel: 'registered' });
+    expect(patchRes.status).toBe(200);
+
+    const client = createDbClient(process.env['DATABASE_URL']!);
+    const outboxBefore = await client.db
+      .select()
+      .from(search_outbox)
+      .where(and(eq(search_outbox.entity, 'content'), eq(search_outbox.entityId, contentId)));
+    // `createPublishedContent` already made ONE decision (the initial approve) — this
+    // baseline captures that, so the assertion below proves no SECOND row was added by the
+    // crash-simulated attempt, not that zero rows exist.
+    const reviewRowsBefore = await client.db
+      .select()
+      .from(moderation_reviews)
+      .where(
+        and(
+          eq(moderation_reviews.targetType, 'content'),
+          eq(moderation_reviews.targetId, contentId),
+        ),
+      );
+
+    const insertReviewSpy = vi
+      .spyOn(moderationRepository, 'insertReview')
+      .mockRejectedValueOnce(new Error('simulated crash inside decide() (published-edit)'));
+
+    await expect(moderationService.approve(moderatorId, 'content', contentId)).rejects.toThrow(
+      'simulated crash inside decide() (published-edit)',
+    );
+
+    insertReviewSpy.mockRestore();
+
+    const [row] = await client.db
+      .select({ status: content_items.status, accessLevel: content_items.accessLevel })
+      .from(content_items)
+      .where(eq(content_items.id, contentId));
+    expect(row?.status).toBe('published');
+    expect(row?.accessLevel).toBe('public');
+
+    const revisions = await client.db
+      .select()
+      .from(content_revisions)
+      .where(eq(content_revisions.contentId, contentId));
+    const pending = revisions.filter((r) => r.status === 'in_review');
+    expect(pending).toHaveLength(1);
+
+    const reviewRowsAfter = await client.db
+      .select()
+      .from(moderation_reviews)
+      .where(
+        and(
+          eq(moderation_reviews.targetType, 'content'),
+          eq(moderation_reviews.targetId, contentId),
+        ),
+      );
+    expect(reviewRowsAfter).toHaveLength(reviewRowsBefore.length);
+
+    const outboxAfter = await client.db
+      .select()
+      .from(search_outbox)
+      .where(and(eq(search_outbox.entity, 'content'), eq(search_outbox.entityId, contentId)));
+    expect(outboxAfter).toHaveLength(outboxBefore.length);
+
+    await closeDbClient(client);
+  });
+
+  it('rejecting a published-edit revision leaves the live item published and untouched, marks the revision rejected', async (context) => {
+    if (!dockerAvailable) {
+      return context.skip();
+    }
+
+    const contentId = await createPublishedContent('Reject published-edit post');
+
+    const patchRes = await request(app.getHttpServer())
+      .patch(`/v1/content/${contentId}`)
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .send({ accessLevel: 'registered' });
+    expect(patchRes.status).toBe(200);
+
+    const rejectRes = await request(app.getHttpServer())
+      .post(`/v1/moderation/content/${contentId}/reject`)
+      .set('Authorization', `Bearer ${moderatorToken}`)
+      .send({ reason: 'Please clarify the new access level rationale' });
+    expect(rejectRes.status).toBe(200);
+    expect(rejectRes.body.decision).toBe('rejected');
+
+    const client = createDbClient(process.env['DATABASE_URL']!);
+    const [row] = await client.db
+      .select({ status: content_items.status, accessLevel: content_items.accessLevel })
+      .from(content_items)
+      .where(eq(content_items.id, contentId));
+    expect(row?.status).toBe('published');
+    expect(row?.accessLevel).toBe('public');
+
+    const revisions = await client.db
+      .select()
+      .from(content_revisions)
+      .where(eq(content_revisions.contentId, contentId));
+    const rejected = revisions.find((r) => r.revisionNo === 2);
+    expect(rejected?.status).toBe('rejected');
+
+    await closeDbClient(client);
+  });
+
+  /**
+   * `rejected --> draft: teacher edits` (`03-ARCHITECTURE.md` § 2) exercised together
+   * with the revision-status wiring (item 3): the FIRST submission's revision is marked
+   * `rejected` on reject, the teacher's edit reopens `content_items` to `draft` exactly as
+   * before this task, resubmitting creates a SECOND `content_revisions` row rather than
+   * resurrecting the first, and approving marks only that second row `published` — the
+   * first stays `rejected`, untouched, as the historical record.
+   */
+  it('rejected->draft reopen: first revision stays rejected, resubmission creates and decides a new one', async (context) => {
+    if (!dockerAvailable) {
+      return context.skip();
+    }
+
+    const contentId = await createSubmittedContent('Revision status wiring post');
+
+    const rejectRes = await request(app.getHttpServer())
+      .post(`/v1/moderation/content/${contentId}/reject`)
+      .set('Authorization', `Bearer ${moderatorToken}`)
+      .send({ reason: 'Needs a citation before this can go live' });
+    expect(rejectRes.status).toBe(200);
+
+    const client = createDbClient(process.env['DATABASE_URL']!);
+    const afterReject = await client.db
+      .select()
+      .from(content_revisions)
+      .where(eq(content_revisions.contentId, contentId));
+    expect(afterReject).toHaveLength(1);
+    expect(afterReject[0]?.status).toBe('rejected');
+    expect(afterReject[0]?.revisionNo).toBe(1);
+
+    const patchRes = await request(app.getHttpServer())
+      .patch(`/v1/content/${contentId}`)
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .send({ categoryId });
+    expect(patchRes.status).toBe(200);
+    expect(patchRes.body.status).toBe('draft');
+
+    const resubmitRes = await request(app.getHttpServer())
+      .post(`/v1/content/${contentId}/submit`)
+      .set('Authorization', `Bearer ${teacherToken}`);
+    expect(resubmitRes.status).toBe(200);
+
+    const afterResubmit = await client.db
+      .select()
+      .from(content_revisions)
+      .where(eq(content_revisions.contentId, contentId));
+    expect(afterResubmit).toHaveLength(2);
+    expect(afterResubmit.find((row) => row.revisionNo === 2)?.status).toBe('in_review');
+
+    const approveRes = await request(app.getHttpServer())
+      .post(`/v1/moderation/content/${contentId}/approve`)
+      .set('Authorization', `Bearer ${moderatorToken}`)
+      .send({});
+    expect(approveRes.status).toBe(200);
+
+    const afterApprove = await client.db
+      .select()
+      .from(content_revisions)
+      .where(eq(content_revisions.contentId, contentId));
+    expect(afterApprove.find((row) => row.revisionNo === 1)?.status).toBe('rejected');
+    expect(afterApprove.find((row) => row.revisionNo === 2)?.status).toBe('published');
 
     await closeDbClient(client);
   });
