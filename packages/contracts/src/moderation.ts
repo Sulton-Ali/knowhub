@@ -46,6 +46,11 @@ export type ModerationDecision = z.infer<typeof moderationDecisionSchema>;
  * `title` and `locale` are resolved from the target's `original_locale` translation, not
  * the viewer's `Accept-Language` — a moderator reviews the content as authored, not as it
  * would render for an arbitrary reader.
+ *
+ * `authorId` is not a single column name across the four tables — it unifies whichever
+ * column each target uses to record who owns it: `content.author_id`, `tests.author_id`
+ * and `learning_paths.author_id` directly, but `library_items.submitted_by` (that table
+ * has no `author_id` column).
  */
 export const moderationQueueItemSchema = z.object({
   targetType: moderationTargetTypeSchema,

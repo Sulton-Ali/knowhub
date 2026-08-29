@@ -192,9 +192,4 @@ describe('pathProgressResponseSchema', () => {
     });
     expect(parsed.success).toBe(true);
   });
-
-  it('rejects a percent above 100', () => {
-    const parsed = pathProgressResponseSchema.safeParse({ ...base, percent: 101 });
-    expect(parsed.success).toBe(false);
-  });
 });

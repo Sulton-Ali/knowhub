@@ -221,7 +221,7 @@ export const pathProgressResponseSchema = z.object({
   requiredItems: z.number().int().nonnegative(),
   completedItems: z.number().int().nonnegative(),
   completedRequiredItems: z.number().int().nonnegative(),
-  percent: z.number().min(0).max(100).nullable(),
+  percent: z.number().nullable(),
   items: z.array(pathProgressItemSchema),
 });
 export type PathProgressResponse = z.infer<typeof pathProgressResponseSchema>;

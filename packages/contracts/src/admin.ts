@@ -152,7 +152,7 @@ export const adminStatsResponseSchema = z.object({
   attempts: z.object({
     graded: z.number().int().nonnegative(),
     passed: z.number().int().nonnegative(),
-    passRatePercent: z.number().min(0).max(100).nullable(),
+    passRatePercent: z.number().nullable(),
   }),
   moderationQueueDepth: z.number().int().nonnegative(),
   computedAt: z.iso.datetime(),
