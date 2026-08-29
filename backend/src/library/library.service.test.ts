@@ -189,6 +189,30 @@ describe('LibraryService', () => {
       expect(patchModeration.reject).not.toHaveBeenCalled();
     });
 
+    // NIT-A fix (round 3): the field/translation write now runs BEFORE the moderation
+    // decision, so a duplicate-URL 409 on the same PATCH body leaves the item `in_review`
+    // — no `moderation_reviews` row, no notification, no audit-log entry. Before the fix,
+    // the decision ran first and committed regardless of what the rest of the body did.
+    it('a duplicate-URL failure on the same PATCH body leaves an in_review item undecided', async () => {
+      vi.mocked(patchAuthz.satisfiesRoleRequirement).mockImplementation(async (_userId, role) => {
+        return role === 'moderator';
+      });
+      vi.mocked(patchRepository.patchItemWithSearchOutbox).mockRejectedValue(new Error('dup'));
+      vi.mocked(patchRepository.isUrlHashUniqueViolation).mockReturnValue(true);
+
+      await expect(
+        patchService.patchItem(
+          'mod-id',
+          itemId,
+          { status: 'published', url: 'https://taken.example/dup' },
+          'uz',
+        ),
+      ).rejects.toMatchObject({ code: ErrorCode.DUPLICATE_LIBRARY_URL });
+
+      expect(patchModeration.approve).not.toHaveBeenCalled();
+      expect(patchAudit.write).not.toHaveBeenCalled();
+    });
+
     it('does not route through the moderation decide flow for a status other than in_review', async () => {
       vi.mocked(patchAuthz.satisfiesRoleRequirement).mockImplementation(async (_userId, role) => {
         return role === 'moderator';

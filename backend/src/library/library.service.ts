@@ -279,38 +279,13 @@ export class LibraryService {
       row.status === 'in_review' &&
       (body.status === 'published' || body.status === 'rejected');
 
-    let current = row;
-    if (isModerationDecision) {
-      if (body.status === 'published') {
-        await this.moderation.approve(userId, 'library_item', libraryItemId);
-      } else {
-        if (body.reason === undefined) {
-          throwLibraryDomainError(ErrorCode.VALIDATION_FAILED, {
-            fields: [{ path: 'reason', code: 'REQUIRED' }],
-          });
-        }
-        await this.moderation.reject(
-          userId,
-          'library_item',
-          libraryItemId,
-          'rejected',
-          body.reason,
-        );
-      }
-      // `@Audited` is a whole-route decorator and this route also serves ordinary
-      // teacher edits — writing the audit row here, only on this branch, keeps it out of
-      // the log for every PATCH that is not a moderation decision.
-      await this.audit.write({
-        actorId: userId,
-        action: body.status === 'published' ? 'moderation.approve' : 'moderation.reject',
-        targetType: 'moderation_decision',
-        targetId: libraryItemId,
+    // Validated up front, before any write — a missing `reason` on a reject must never
+    // let the field/translation patch below commit only to be followed by a validation
+    // failure with nothing to show for it.
+    if (isModerationDecision && body.status === 'rejected' && body.reason === undefined) {
+      throwLibraryDomainError(ErrorCode.VALIDATION_FAILED, {
+        fields: [{ path: 'reason', code: 'REQUIRED' }],
       });
-      const refreshed = await this.repository.findItemById(libraryItemId);
-      if (refreshed === undefined) {
-        throwLibraryDomainError(ErrorCode.NOT_FOUND);
-      }
-      current = refreshed;
     }
 
     const patch: UpdateLibraryItemPatch = {};
@@ -356,20 +331,53 @@ export class LibraryService {
       }
     }
 
-    let updated = current;
+    // The field/translation write runs BEFORE the moderation decision below — a
+    // duplicate-URL 409 (or any other write failure) here must leave the item
+    // `in_review`, undecided, not `published`/`rejected` with the rest of the same PATCH
+    // body silently dropped. Mirrors the MINOR-7 lesson on
+    // `ContentService#upsertTranslation`: the write that can fail runs first, the step
+    // that can't be undone runs only once it has succeeded.
+    let updated = row;
     if (Object.keys(patch).length > 0 || translationUpdates.length > 0) {
       try {
-        updated = await this.repository.patchItemWithSearchOutbox(
-          current,
-          patch,
-          translationUpdates,
-        );
+        updated = await this.repository.patchItemWithSearchOutbox(row, patch, translationUpdates);
       } catch (error) {
         if (this.repository.isUrlHashUniqueViolation(error)) {
           throwLibraryDomainError(ErrorCode.DUPLICATE_LIBRARY_URL);
         }
         throw error;
       }
+    }
+
+    if (isModerationDecision) {
+      if (body.status === 'published') {
+        await this.moderation.approve(userId, 'library_item', libraryItemId);
+      } else {
+        await this.moderation.reject(
+          userId,
+          'library_item',
+          libraryItemId,
+          'rejected',
+          // Validated non-undefined up front, above — `isModerationDecision` and
+          // `body.status === 'rejected'` here are the exact same guard that check ran
+          // under.
+          body.reason as string,
+        );
+      }
+      // `@Audited` is a whole-route decorator and this route also serves ordinary
+      // teacher edits — writing the audit row here, only on this branch, keeps it out of
+      // the log for every PATCH that is not a moderation decision.
+      await this.audit.write({
+        actorId: userId,
+        action: body.status === 'published' ? 'moderation.approve' : 'moderation.reject',
+        targetType: 'moderation_decision',
+        targetId: libraryItemId,
+      });
+      const refreshed = await this.repository.findItemById(libraryItemId);
+      if (refreshed === undefined) {
+        throwLibraryDomainError(ErrorCode.NOT_FOUND);
+      }
+      updated = refreshed;
     }
 
     const translations = await this.repository.listTranslations(libraryItemId);
