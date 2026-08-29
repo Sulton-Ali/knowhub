@@ -337,7 +337,21 @@ describe('AttemptsSubmitService.submit (Testcontainers)', () => {
       context.skip();
       return;
     }
-    const { db, dbClient, svc } = ready();
+    const { db, dbClient } = ready();
+
+    // A spy on `enqueueUserRebuild`, the same mechanism "T7 acceptance 1+4" below uses —
+    // it only fires from inside `AttemptsPostGradingService.runAfterFreshPass`, so a call
+    // count of 1 (not 2) after two `submit`s directly proves the post-grading chain,
+    // badge evaluation included, did not re-run on the replay. The row-count assertion
+    // below it is necessary but not sufficient on its own: it would still pass if
+    // `isFreshGrade`'s gate were dropped, because `BadgesEvaluationService` is a fixpoint
+    // that no-ops on an already-awarded badge.
+    const scoringRebuildQueue: ScoringRebuildQueueService = {
+      enqueueUserRebuild: vi.fn(async () => undefined),
+      enqueueFullRebuild: vi.fn(),
+      ensureScheduledFullRebuild: vi.fn(),
+    } as unknown as ScoringRebuildQueueService;
+    const svc = buildService(dbClient, DEFAULT_GRACE_SECONDS, scoringRebuildQueue);
 
     const fixture = await seedGradingFixture(dbClient, {
       suffix: 'submit-replay',
@@ -392,6 +406,11 @@ describe('AttemptsSubmitService.submit (Testcontainers)', () => {
       .from(user_badges)
       .where(eq(user_badges.userId, fixture.studentId));
     expect(badgeRows).toHaveLength(1);
+
+    // The direct proof: `enqueueUserRebuild` fires once per fresh pass, never on a
+    // replay, so two `submit` calls (row 5 then row 2) must leave the spy called exactly
+    // once.
+    expect(scoringRebuildQueue.enqueueUserRebuild).toHaveBeenCalledTimes(1);
   });
 
   it('T7 acceptance 1+4: a passing attempt on a certificate-granting test awards a badge, issues a certificate, enqueues the rebuild only after badges land, and a replay adds no new rows', async (context) => {
