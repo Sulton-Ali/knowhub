@@ -1,0 +1,464 @@
+import path from 'node:path';
+
+import { getQueueToken } from '@nestjs/bullmq';
+import { type INestApplication } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import { and, eq } from 'drizzle-orm';
+import { migrate } from 'drizzle-orm/node-postgres/migrator';
+import request from 'supertest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import {
+  ErrorCode,
+  apiErrorEnvelopeSchema,
+  moderationQueueResponseSchema,
+} from '@knowhub/contracts';
+
+import { AppModule } from '../app.module';
+import { BETTER_AUTH } from '../auth/auth.constants';
+import type { KnowHubAuth } from '../auth/create-better-auth';
+import { AppConfigModule } from '../config/app-config.module';
+import { validEnvFixture } from '../config/env.schema';
+import { closeDbClient, createDbClient } from '../db/client';
+import { seedDatabase } from '../db/seed';
+import { audit_log } from '../db/schema/identity.schema';
+import { moderation_reviews } from '../db/schema/moderation.schema';
+import { notifications } from '../db/schema/notifications.schema';
+import { search_outbox } from '../db/schema/search.schema';
+import { teacher_profiles, user_roles } from '../db/schema/identity.schema';
+import { categories } from '../db/schema/taxonomy.schema';
+import { routesOutsideV1Prefix } from '../http-routes-outside-v1';
+import { ApiExceptionFilter } from '../http/api-exception.filter';
+import { MEDIA_PROCESS_QUEUE } from '../media/media-process.constants';
+import {
+  isContainerRuntimeAvailable,
+  startInfraTestContainers,
+  type StartedInfraTestContainers,
+} from '../testing/infra-containers';
+import { IntegrationConfigModule } from '../testing/integration-config.module';
+
+const VALID_DOC = {
+  type: 'doc',
+  content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Moderation body' }] }],
+};
+
+describe('Moderation queue + decisions HTTP (Testcontainers)', () => {
+  let infra: StartedInfraTestContainers | undefined;
+  let dockerAvailable = false;
+  let app: INestApplication;
+  let auth: KnowHubAuth;
+  let teacherToken: string;
+  let moderatorToken: string;
+  let categoryId: string;
+
+  beforeAll(async () => {
+    dockerAvailable = await isContainerRuntimeAvailable();
+    if (!dockerAvailable) {
+      return;
+    }
+
+    infra = await startInfraTestContainers();
+    Object.assign(process.env, validEnvFixture, infra.env);
+
+    const client = createDbClient(process.env['DATABASE_URL']!);
+    await migrate(client.db, { migrationsFolder: path.join(__dirname, '../../drizzle') });
+    await seedDatabase(client);
+    const [category] = await client.db.select({ id: categories.id }).from(categories).limit(1);
+    if (!category) {
+      throw new Error('seed category missing');
+    }
+    categoryId = category.id;
+    await closeDbClient(client);
+
+    const moduleRef = await Test.createTestingModule({
+      imports: [AppModule],
+    })
+      .overrideModule(AppConfigModule)
+      .useModule(IntegrationConfigModule.register())
+      .overrideProvider(getQueueToken(MEDIA_PROCESS_QUEUE))
+      .useValue({
+        add: async () => undefined,
+        getJob: async () => undefined,
+      })
+      .compile();
+
+    app = moduleRef.createNestApplication();
+    app.useGlobalFilters(new ApiExceptionFilter());
+    app.setGlobalPrefix('v1', { exclude: [...routesOutsideV1Prefix] });
+    await app.init();
+
+    auth = moduleRef.get(BETTER_AUTH);
+
+    async function signUpAndVerifyTeacher(
+      email: string,
+      name: string,
+    ): Promise<{ token: string; id: string }> {
+      await auth.api.signUpEmail({
+        body: { name, email, password: 'ValidPass123!' } as never,
+        headers: new Headers(),
+      });
+      const signIn = await auth.api.signInEmail({
+        body: { email, password: 'ValidPass123!' },
+        headers: new Headers(),
+      });
+      const session = await auth.api.getSession({
+        headers: new Headers({ authorization: `Bearer ${signIn.token}` }),
+      });
+      const userId = session!.user!.id;
+      const db = createDbClient(process.env['DATABASE_URL']!);
+      await db.db
+        .insert(teacher_profiles)
+        .values({ userId, status: 'verified' })
+        .onConflictDoUpdate({
+          target: teacher_profiles.userId,
+          set: { status: 'verified' },
+        });
+      await closeDbClient(db);
+      return { token: signIn.token, id: userId };
+    }
+
+    const teacher = await signUpAndVerifyTeacher('moderation-teacher@example.com', 'Mod Teacher');
+    teacherToken = teacher.token;
+
+    await auth.api.signUpEmail({
+      body: {
+        name: 'Moderator',
+        email: 'moderation-mod@example.com',
+        password: 'ValidPass123!',
+      } as never,
+      headers: new Headers(),
+    });
+    const modSignIn = await auth.api.signInEmail({
+      body: { email: 'moderation-mod@example.com', password: 'ValidPass123!' },
+      headers: new Headers(),
+    });
+    moderatorToken = modSignIn.token;
+    const modSession = await auth.api.getSession({
+      headers: new Headers({ authorization: `Bearer ${moderatorToken}` }),
+    });
+    const modUserId = modSession!.user!.id;
+    const db = createDbClient(process.env['DATABASE_URL']!);
+    await db.db.insert(user_roles).values({ userId: modUserId, role: 'moderator' });
+    await closeDbClient(db);
+  }, 180_000);
+
+  afterAll(async () => {
+    await app?.close();
+    await infra?.stop();
+  });
+
+  async function createSubmittedContent(title: string): Promise<string> {
+    const createRes = await request(app.getHttpServer())
+      .post('/v1/content')
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .send({ type: 'post', categoryId, originalLocale: 'uz' });
+    expect(createRes.status).toBe(201);
+    const contentId = createRes.body.id as string;
+
+    const trRes = await request(app.getHttpServer())
+      .put(`/v1/content/${contentId}/translations/uz`)
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .send({ title, bodyJson: VALID_DOC });
+    expect(trRes.status).toBe(200);
+
+    const submitRes = await request(app.getHttpServer())
+      .post(`/v1/content/${contentId}/submit`)
+      .set('Authorization', `Bearer ${teacherToken}`);
+    expect(submitRes.status).toBe(200);
+    expect(submitRes.body.status).toBe('in_review');
+
+    return contentId;
+  }
+
+  it(
+    'the Done-when middle: submit → queue → reject (reason) → notify+audit → teacher edits ' +
+      'rejected→draft → resubmit → approve → published + same-tx search_outbox row + notify+audit',
+    async (context) => {
+      if (!dockerAvailable) {
+        return context.skip();
+      }
+
+      const contentId = await createSubmittedContent('Done-when flow post');
+
+      const queueRes = await request(app.getHttpServer())
+        .get('/v1/moderation/queue')
+        .set('Authorization', `Bearer ${moderatorToken}`);
+      expect(queueRes.status).toBe(200);
+      const queue = moderationQueueResponseSchema.parse(queueRes.body);
+      const queued = queue.data.find((item) => item.targetId === contentId);
+      expect(queued).toBeDefined();
+      expect(queued?.targetType).toBe('content');
+      expect(queued?.title).toBe('Done-when flow post');
+      expect(queued?.revisionNo).toBeNull();
+
+      const rejectRes = await request(app.getHttpServer())
+        .post(`/v1/moderation/content/${contentId}/reject`)
+        .set('Authorization', `Bearer ${moderatorToken}`)
+        .send({ reason: 'Needs more sources for this claim' });
+      expect(rejectRes.status).toBe(200);
+      expect(rejectRes.body.decision).toBe('rejected');
+      expect(rejectRes.body.targetType).toBe('content');
+      expect(rejectRes.body.targetId).toBe(contentId);
+
+      const client = createDbClient(process.env['DATABASE_URL']!);
+
+      const reviewRows = await client.db
+        .select()
+        .from(moderation_reviews)
+        .where(
+          and(
+            eq(moderation_reviews.targetType, 'content'),
+            eq(moderation_reviews.targetId, contentId),
+          ),
+        );
+      expect(reviewRows).toHaveLength(1);
+      expect(reviewRows[0]?.decision).toBe('rejected');
+      expect(reviewRows[0]?.reason).toBe('Needs more sources for this claim');
+
+      const contentDetail = await request(app.getHttpServer())
+        .get(`/v1/content/mine/${contentId}`)
+        .set('Authorization', `Bearer ${teacherToken}`);
+      expect(contentDetail.body.status).toBe('rejected');
+
+      const teacherSession = await auth.api.getSession({
+        headers: new Headers({ authorization: `Bearer ${teacherToken}` }),
+      });
+      const teacherId = teacherSession!.user!.id;
+
+      const notifRows = await client.db
+        .select()
+        .from(notifications)
+        .where(eq(notifications.userId, teacherId));
+      const rejectNotif = notifRows.find((row) => row.type === 'content.rejected');
+      expect(rejectNotif).toBeDefined();
+      expect(rejectNotif?.payload).toMatchObject({ targetType: 'content', targetId: contentId });
+
+      const modSession = await auth.api.getSession({
+        headers: new Headers({ authorization: `Bearer ${moderatorToken}` }),
+      });
+      const moderatorId = modSession!.user!.id;
+
+      const auditRows = await client.db
+        .select()
+        .from(audit_log)
+        .where(and(eq(audit_log.action, 'moderation.reject'), eq(audit_log.targetId, contentId)));
+      expect(auditRows).toHaveLength(1);
+      expect(auditRows[0]?.actorId).toBe(moderatorId);
+
+      // Teacher edits the rejected item — rejected → draft — then resubmits.
+      const patchRes = await request(app.getHttpServer())
+        .patch(`/v1/content/${contentId}`)
+        .set('Authorization', `Bearer ${teacherToken}`)
+        .send({ categoryId });
+      expect(patchRes.status).toBe(200);
+      expect(patchRes.body.status).toBe('draft');
+
+      const resubmitRes = await request(app.getHttpServer())
+        .post(`/v1/content/${contentId}/submit`)
+        .set('Authorization', `Bearer ${teacherToken}`);
+      expect(resubmitRes.status).toBe(200);
+      expect(resubmitRes.body.status).toBe('in_review');
+
+      const queueAfterResubmit = await request(app.getHttpServer())
+        .get('/v1/moderation/queue')
+        .set('Authorization', `Bearer ${moderatorToken}`);
+      const parsedQueueAfter = moderationQueueResponseSchema.parse(queueAfterResubmit.body);
+      const requeued = parsedQueueAfter.data.find((item) => item.targetId === contentId);
+      expect(requeued).toBeDefined();
+      // The prior REJECT decision's own revision_no (the content_revisions row it decided
+      // on, revision 1 — the first submission) is what "most recent moderation_reviews
+      // row" surfaces here, not a count of how many times this item has been resubmitted.
+      expect(requeued?.revisionNo).toBe(1);
+
+      const approveRes = await request(app.getHttpServer())
+        .post(`/v1/moderation/content/${contentId}/approve`)
+        .set('Authorization', `Bearer ${moderatorToken}`)
+        .send({});
+      expect(approveRes.status).toBe(200);
+      expect(approveRes.body.decision).toBe('approved');
+
+      const publishedDetail = await request(app.getHttpServer())
+        .get(`/v1/content/mine/${contentId}`)
+        .set('Authorization', `Bearer ${teacherToken}`);
+      expect(publishedDetail.body.status).toBe('published');
+      expect(publishedDetail.body.publishedAt).toBeTruthy();
+
+      const outboxRows = await client.db
+        .select()
+        .from(search_outbox)
+        .where(and(eq(search_outbox.entity, 'content'), eq(search_outbox.entityId, contentId)));
+      expect(outboxRows.length).toBeGreaterThan(0);
+      expect(outboxRows.some((row) => row.op === 'upsert')).toBe(true);
+
+      const approveNotifRows = await client.db
+        .select()
+        .from(notifications)
+        .where(eq(notifications.userId, teacherId));
+      const approveNotif = approveNotifRows.find((row) => row.type === 'content.approved');
+      expect(approveNotif).toBeDefined();
+
+      const approveAuditRows = await client.db
+        .select()
+        .from(audit_log)
+        .where(and(eq(audit_log.action, 'moderation.approve'), eq(audit_log.targetId, contentId)));
+      expect(approveAuditRows).toHaveLength(1);
+      expect(approveAuditRows[0]?.actorId).toBe(moderatorId);
+
+      await closeDbClient(client);
+    },
+  );
+
+  it('changes_requested: same rejected transition, decision label preserved', async (context) => {
+    if (!dockerAvailable) {
+      return context.skip();
+    }
+
+    const contentId = await createSubmittedContent('Changes requested post');
+
+    const rejectRes = await request(app.getHttpServer())
+      .post(`/v1/moderation/content/${contentId}/reject`)
+      .set('Authorization', `Bearer ${moderatorToken}`)
+      .send({ reason: 'Please cite a primary source', decision: 'changes_requested' });
+    expect(rejectRes.status).toBe(200);
+    expect(rejectRes.body.decision).toBe('changes_requested');
+
+    const client = createDbClient(process.env['DATABASE_URL']!);
+    const contentDetail = await request(app.getHttpServer())
+      .get(`/v1/content/mine/${contentId}`)
+      .set('Authorization', `Bearer ${teacherToken}`);
+    expect(contentDetail.body.status).toBe('rejected');
+
+    const reviewRows = await client.db
+      .select()
+      .from(moderation_reviews)
+      .where(
+        and(
+          eq(moderation_reviews.targetType, 'content'),
+          eq(moderation_reviews.targetId, contentId),
+        ),
+      );
+    expect(reviewRows).toHaveLength(1);
+    expect(reviewRows[0]?.decision).toBe('changes_requested');
+    await closeDbClient(client);
+  });
+
+  it('returns 400 VALIDATION_FAILED for a reject reason under 10 chars', async (context) => {
+    if (!dockerAvailable) {
+      return context.skip();
+    }
+
+    const contentId = await createSubmittedContent('Short reason post');
+
+    const rejectRes = await request(app.getHttpServer())
+      .post(`/v1/moderation/content/${contentId}/reject`)
+      .set('Authorization', `Bearer ${moderatorToken}`)
+      .send({ reason: 'too short' });
+    expect(rejectRes.status).toBe(400);
+    expect(apiErrorEnvelopeSchema.parse(rejectRes.body).error.code).toBe(
+      ErrorCode.VALIDATION_FAILED,
+    );
+  });
+
+  it('queue is moderator-only — 403 for a teacher', async (context) => {
+    if (!dockerAvailable) {
+      return context.skip();
+    }
+
+    const res = await request(app.getHttpServer())
+      .get('/v1/moderation/queue')
+      .set('Authorization', `Bearer ${teacherToken}`);
+    expect(res.status).toBe(403);
+    expect(apiErrorEnvelopeSchema.parse(res.body).error.code).toBe(ErrorCode.ACCESS_DENIED);
+  });
+
+  it('a second decision on the same target returns ALREADY_DECIDED, no duplicate review row', async (context) => {
+    if (!dockerAvailable) {
+      return context.skip();
+    }
+
+    const contentId = await createSubmittedContent('Double decision post');
+
+    const first = await request(app.getHttpServer())
+      .post(`/v1/moderation/content/${contentId}/approve`)
+      .set('Authorization', `Bearer ${moderatorToken}`)
+      .send({});
+    expect(first.status).toBe(200);
+
+    const second = await request(app.getHttpServer())
+      .post(`/v1/moderation/content/${contentId}/approve`)
+      .set('Authorization', `Bearer ${moderatorToken}`)
+      .send({});
+    expect(second.status).toBe(409);
+    expect(apiErrorEnvelopeSchema.parse(second.body).error.code).toBe(ErrorCode.ALREADY_DECIDED);
+
+    const client = createDbClient(process.env['DATABASE_URL']!);
+    const reviewRows = await client.db
+      .select()
+      .from(moderation_reviews)
+      .where(
+        and(
+          eq(moderation_reviews.targetType, 'content'),
+          eq(moderation_reviews.targetId, contentId),
+        ),
+      );
+    expect(reviewRows).toHaveLength(1);
+    await closeDbClient(client);
+  });
+
+  it('unifies content and library items in the queue, cursor-walked', async (context) => {
+    if (!dockerAvailable) {
+      return context.skip();
+    }
+
+    const contentId = await createSubmittedContent('Cursor walk content post');
+
+    const libraryRes = await request(app.getHttpServer())
+      .post('/v1/library')
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .send({
+        itemType: 'article',
+        categoryId,
+        url: `https://example.com/moderation-cursor-${contentId}`,
+        contentLocale: 'uz',
+        translations: { uz: { title: 'Cursor walk library item', description: 'desc' } },
+      });
+    expect(libraryRes.status).toBe(201);
+    const libraryId = libraryRes.body.id as string;
+
+    const fullQueue = await request(app.getHttpServer())
+      .get('/v1/moderation/queue')
+      .set('Authorization', `Bearer ${moderatorToken}`);
+    const parsedFull = moderationQueueResponseSchema.parse(fullQueue.body);
+    expect(
+      parsedFull.data.some((item) => item.targetId === contentId && item.targetType === 'content'),
+    ).toBe(true);
+    expect(
+      parsedFull.data.some(
+        (item) => item.targetId === libraryId && item.targetType === 'library_item',
+      ),
+    ).toBe(true);
+
+    // Walk the queue one item at a time and confirm every prior item is eventually seen,
+    // with no repeats — proves the cursor advances rather than looping.
+    const seen = new Set<string>();
+    let cursor: string | undefined;
+    let guard = 0;
+    do {
+      const page = await request(app.getHttpServer())
+        .get('/v1/moderation/queue')
+        .query({ limit: 1, ...(cursor ? { cursor } : {}) })
+        .set('Authorization', `Bearer ${moderatorToken}`);
+      const parsed = moderationQueueResponseSchema.parse(page.body);
+      expect(parsed.data.length).toBeLessThanOrEqual(1);
+      for (const item of parsed.data) {
+        expect(seen.has(item.targetId)).toBe(false);
+        seen.add(item.targetId);
+      }
+      cursor = parsed.meta.nextCursor;
+      guard += 1;
+    } while (cursor !== undefined && guard < 50);
+
+    expect(seen.has(contentId)).toBe(true);
+    expect(seen.has(libraryId)).toBe(true);
+  });
+});
