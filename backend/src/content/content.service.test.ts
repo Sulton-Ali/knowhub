@@ -68,9 +68,20 @@ describe('ContentService', () => {
       publishItem: vi.fn(),
       rejectItem: vi.fn(),
       findPendingRevision: vi.fn(async () => undefined),
-      upsertPendingRevisionSnapshot: vi.fn(),
+      // Default: the update-in-place/insert succeeds (a defined row) — the specific
+      // lost-race tests below override this per-call with `mockResolvedValueOnce`.
+      upsertPendingRevisionSnapshot: vi.fn(async () => ({
+        id: 'rev_default',
+        contentId: 'unused',
+        revisionNo: 1,
+        snapshot: { item: {}, translations: [] },
+        status: 'in_review' as const,
+        createdBy: 'unused',
+        createdAt: new Date(),
+      })),
       claimPendingRevision: vi.fn(async () => undefined),
       applyRevisionSnapshot: vi.fn(),
+      archiveItem: vi.fn(),
       isUniqueViolation: vi.fn(),
     } as unknown as ContentRepository;
 
@@ -350,6 +361,131 @@ describe('ContentService', () => {
 
       expect(repository.deleteTranslation).not.toHaveBeenCalled();
       expect(repository.upsertPendingRevisionSnapshot).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  // CRITICAL fix, 2026-08-30: `upsertPendingRevisionSnapshot`'s update-in-place branch is
+  // gated `WHERE id = … AND status = 'in_review'` and returns `undefined` when the
+  // revision it targeted was decided concurrently (a moderator's `claimPendingRevision`
+  // landed first). `stageRevisionEdit` must react to that `undefined` by re-running the
+  // whole staging flow against a FRESH baseline exactly once, never by silently inserting
+  // the stale merge. This is the deterministic, mock-level half of the fix's proof — the
+  // Testcontainers suite proves the repository's own gate and byte-for-byte snapshot
+  // preservation against a real Postgres row.
+  describe('stageRevisionEdit retries once against a concurrent moderator decision (CRITICAL fix, 2026-08-30)', () => {
+    const publishedRow = {
+      ...draftRow,
+      status: 'published' as const,
+      categoryId: 'cat-live-original',
+      accessLevel: 'public' as const,
+      publishedAt: new Date('2026-01-02T00:00:00.000Z'),
+    };
+
+    const staleSnapshot = {
+      item: {
+        categoryId: 'cat-live-original',
+        coverMediaId: null,
+        videoProvider: null,
+        videoUrl: null,
+        videoId: null,
+        accessLevel: 'public' as const,
+        readingTimeMinutes: null,
+      },
+      translations: [],
+    };
+
+    const staleRevision = {
+      id: 'rev_R1',
+      contentId: publishedRow.id,
+      revisionNo: 2,
+      snapshot: staleSnapshot,
+      status: 'in_review' as const,
+      createdBy: 'teacher_1',
+      createdAt: new Date(),
+    };
+
+    it('re-stages the edit against the freshly-decided live baseline, in a brand-new revision, when the first attempt loses the race', async () => {
+      vi.mocked(repository.findItemById)
+        .mockResolvedValueOnce(publishedRow) // loadOwnedItem, the request's own read
+        .mockResolvedValueOnce({
+          // stageRevisionEdit's retry re-read — reflects what the moderator's concurrent
+          // approve just swapped into the live row (`accessLevel` changed, `categoryId`
+          // untouched by that particular edit).
+          ...publishedRow,
+          accessLevel: 'registered' as const,
+        });
+      vi.mocked(repository.findPendingRevision)
+        .mockResolvedValueOnce(staleRevision) // first baseline read: R1 still looks pending
+        .mockResolvedValueOnce(undefined); // retry's baseline read: R1 was just decided
+      vi.mocked(repository.listTranslations).mockResolvedValue([]);
+      vi.mocked(repository.upsertPendingRevisionSnapshot)
+        .mockResolvedValueOnce(undefined) // lost race: R1 no longer `in_review`
+        .mockResolvedValueOnce({
+          id: 'rev_R2',
+          contentId: publishedRow.id,
+          revisionNo: 3,
+          snapshot: { item: {}, translations: [] },
+          status: 'in_review',
+          createdBy: 'teacher_1',
+          createdAt: new Date(),
+        });
+
+      await service.patchContent('teacher_1', publishedRow.id, { categoryId: 'cat-teacher-edit' });
+
+      expect(repository.upsertPendingRevisionSnapshot).toHaveBeenCalledTimes(2);
+      expect(repository.upsertPendingRevisionSnapshot).toHaveBeenNthCalledWith(1, {
+        contentId: publishedRow.id,
+        existingRevisionId: 'rev_R1',
+        snapshot: {
+          item: { ...staleSnapshot.item, categoryId: 'cat-teacher-edit' },
+          translations: [],
+        },
+        createdBy: 'teacher_1',
+      });
+      // The retry starts a BRAND-NEW revision (`existingRevisionId: undefined` — never a
+      // second attempt at `rev_R1`) and merges the SAME edit onto the FRESH baseline:
+      // `accessLevel: 'registered'` is what the moderator just approved, not `staleSnapshot`
+      // .item's `'public'` — proof the retry actually re-read live state rather than
+      // reusing the stale merge.
+      expect(repository.upsertPendingRevisionSnapshot).toHaveBeenNthCalledWith(2, {
+        contentId: publishedRow.id,
+        existingRevisionId: undefined,
+        snapshot: {
+          item: {
+            categoryId: 'cat-teacher-edit',
+            coverMediaId: null,
+            videoProvider: null,
+            videoUrl: null,
+            videoId: null,
+            accessLevel: 'registered',
+            readingTimeMinutes: null,
+          },
+          translations: [],
+        },
+        createdBy: 'teacher_1',
+      });
+    });
+
+    // Mutation-proof companion: if `stageRevisionEdit` retried against the SAME stale
+    // baseline instead of re-reading, this test would still pass (it does not distinguish
+    // a lucky match from a real re-read) — the previous test's `accessLevel` assertion is
+    // what catches that regression. This test instead proves the retry gives up after ONE
+    // more attempt rather than looping forever.
+    it('throws ALREADY_DECIDED when the retry also loses the race, without a third attempt', async () => {
+      vi.mocked(repository.findItemById)
+        .mockResolvedValueOnce(publishedRow)
+        .mockResolvedValueOnce({ ...publishedRow, accessLevel: 'registered' as const });
+      vi.mocked(repository.findPendingRevision)
+        .mockResolvedValueOnce(staleRevision)
+        .mockResolvedValueOnce(undefined);
+      vi.mocked(repository.listTranslations).mockResolvedValue([]);
+      vi.mocked(repository.upsertPendingRevisionSnapshot).mockResolvedValue(undefined);
+
+      await expect(
+        service.patchContent('teacher_1', publishedRow.id, { categoryId: 'cat-teacher-edit' }),
+      ).rejects.toMatchObject({ code: ErrorCode.ALREADY_DECIDED });
+
+      expect(repository.upsertPendingRevisionSnapshot).toHaveBeenCalledTimes(2);
     });
   });
 
@@ -728,6 +864,48 @@ describe('ContentService', () => {
       await expect(service.reject('mod-1', publishedRow.id)).rejects.toMatchObject({
         code: ErrorCode.ALREADY_DECIDED,
       });
+    });
+  });
+
+  // MAJOR-2 fix, owner ruling 2026-08-30: `archiveItem`'s atomic `NOT EXISTS` gate refuses
+  // to archive a `published` item with a pending `in_review` revision — `undefined` back
+  // means the gate blocked it, mapped here to `409 REVISION_PENDING`
+  // (`05-API.md` § Content — authoring). The Testcontainers suite proves the gate itself
+  // against a real Postgres row; this is the mock-level assertion of the service's mapping.
+  describe('archive()', () => {
+    const publishedRow = { ...draftRow, status: 'published' as const };
+
+    it('throws REVISION_PENDING when archiveItem is blocked by a pending revision', async () => {
+      vi.mocked(repository.findItemById).mockResolvedValue(publishedRow);
+      vi.mocked(repository.archiveItem).mockResolvedValue(undefined);
+
+      await expect(service.archive('teacher_1', publishedRow.id)).rejects.toMatchObject({
+        code: ErrorCode.REVISION_PENDING,
+      });
+      expect(repository.listTranslations).not.toHaveBeenCalled();
+    });
+
+    it('archives successfully when archiveItem returns the archived row', async () => {
+      vi.mocked(repository.findItemById).mockResolvedValue(publishedRow);
+      vi.mocked(repository.archiveItem).mockResolvedValue({
+        ...publishedRow,
+        status: 'archived',
+      });
+      vi.mocked(repository.listTranslations).mockResolvedValue([]);
+
+      const result = await service.archive('teacher_1', publishedRow.id);
+
+      expect(result.status).toBe('archived');
+    });
+
+    it('throws VALIDATION_FAILED without calling archiveItem when already archived', async () => {
+      const archivedRow = { ...draftRow, status: 'archived' as const };
+      vi.mocked(repository.findItemById).mockResolvedValue(archivedRow);
+
+      await expect(service.archive('teacher_1', archivedRow.id)).rejects.toMatchObject({
+        code: ErrorCode.VALIDATION_FAILED,
+      });
+      expect(repository.archiveItem).not.toHaveBeenCalled();
     });
   });
 });

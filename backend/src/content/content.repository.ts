@@ -11,6 +11,7 @@ import {
   max,
   ne,
   not,
+  notExists,
   or,
   sql,
 } from 'drizzle-orm';
@@ -333,25 +334,61 @@ export class ContentRepository {
     return row;
   }
 
-  async archiveItem(contentId: string): Promise<ContentItemRow> {
+  /**
+   * `draft`/`rejected`/`published` → `archived`. Gated in ONE atomic `UPDATE` — `WHERE …
+   * AND NOT EXISTS (SELECT 1 FROM content_revisions WHERE content_id = … AND status =
+   * 'in_review')` (MAJOR-2 fix, owner ruling 2026-08-30) — rather than a separate
+   * pre-check `SELECT` before this call. A plain read-then-write leaves a gap between the
+   * two statements where a teacher's OWN concurrent edit (`ContentService#patchContent`/
+   * `upsertTranslation`/`deleteTranslation`'s `published` branch) can insert a fresh
+   * `in_review` revision after the check passed but before the archive write lands,
+   * stranding it under content no decide endpoint reaches again. Folding both into one
+   * `UPDATE … WHERE` closes that gap: under READ COMMITTED, the `NOT EXISTS` subquery
+   * reads the committed state at THIS statement's own execution — in the same round trip
+   * as the write it gates, so there is no "in between" left for anything to land in.
+   *
+   * `undefined` on zero rows means the `NOT EXISTS` gate failed: a pending revision
+   * blocked the archive (the item's own existence and `deleted_at IS NULL` were already
+   * confirmed above by `loadContentItemForTagCount`, which throws first if the row is
+   * gone). The caller (`ContentService#archive`) maps `undefined` to `409
+   * REVISION_PENDING`. Tag-usage and `search_outbox` bookkeeping now run AFTER the gate
+   * succeeds, not before — nothing to undo for an archive that never happened.
+   */
+  async archiveItem(contentId: string): Promise<ContentItemRow | undefined> {
     return this.dbClient.db.transaction(async (tx) => {
       const item = await loadContentItemForTagCount(tx, contentId);
       if (item === undefined) {
         throw new Error('content_items archive: not found');
       }
 
-      if (countsTowardTagUsage(item.status, item.deletedAt)) {
-        const tagIds = await listTagIdsForContentInTx(tx, contentId);
-        await adjustTagUsageCounts(tx, tagIds, -1);
-      }
-
       const [row] = await tx
         .update(content_items)
         .set({ status: 'archived' })
-        .where(and(eq(content_items.id, contentId), isNull(content_items.deletedAt)))
+        .where(
+          and(
+            eq(content_items.id, contentId),
+            isNull(content_items.deletedAt),
+            notExists(
+              tx
+                .select({ one: sql`1` })
+                .from(content_revisions)
+                .where(
+                  and(
+                    eq(content_revisions.contentId, contentId),
+                    eq(content_revisions.status, 'in_review'),
+                  ),
+                ),
+            ),
+          ),
+        )
         .returning();
       if (!row) {
-        throw new Error('content_items archive returned no row');
+        return undefined;
+      }
+
+      if (countsTowardTagUsage(item.status, item.deletedAt)) {
+        const tagIds = await listTagIdsForContentInTx(tx, contentId);
+        await adjustTagUsageCounts(tx, tagIds, -1);
       }
       if (item.status === 'published') {
         await this.searchOutbox.enqueue(tx, {
@@ -562,23 +599,42 @@ export class ContentRepository {
    * `input.existingRevisionId`'s snapshot in place when the caller already found one
    * (accumulating several edits into ONE revision awaiting review, rather than stacking a
    * fresh `content_revisions` row per PATCH/PUT/DELETE call), otherwise inserts a new
-   * `in_review` row at `revision_no = max + 1` — same max-then-insert shape as
-   * `submitForReview` above (same pre-existing, accepted race window: this is a single
-   * owner's own authoring flow, not a contended resource).
+   * `in_review` row at `revision_no = max + 1`.
+   *
+   * The update-in-place branch is gated `WHERE id = … AND status = 'in_review'`
+   * (CRITICAL fix, 2026-08-30) — without it, a teacher's edit racing a moderator's
+   * decision on the SAME revision (`claimPendingRevision` above flips it to `published`/
+   * `rejected`) would silently land on the now-decided row, overwriting the historical
+   * record of what was approved/rejected, while the edit itself never reaches the queue
+   * (every reader filters `status = 'in_review'`). `undefined` on zero rows tells the
+   * caller (`ContentService`) the merge it built `input.snapshot` from is stale; it must
+   * not fall back to inserting that stale snapshot as a new row either — the baseline it
+   * was merged against is gone — so it re-runs the whole staging flow from a fresh
+   * baseline instead (`ContentService`'s own retry, not this method's job).
+   *
+   * The insert branch keeps the same max-then-insert shape as `submitForReview` above,
+   * with the same pre-existing race window: two concurrent calls can compute the same
+   * `revision_no` and one loses to the `unique(content_id, revision_no)` constraint with a
+   * raw `23505` unique-violation the caller does not currently catch. For THIS branch
+   * (nothing pending yet) that is a double-click or a client retry on the same edit, not a
+   * genuinely contended resource — still a real failure mode a caller could hit, just an
+   * accepted one (item 4, 2026-08-30 review), not silently assumed away.
    */
   async upsertPendingRevisionSnapshot(
     input: UpsertPendingRevisionSnapshotInput,
     executor: DbExecutor = this.dbClient.db,
-  ): Promise<ContentRevisionRow> {
+  ): Promise<ContentRevisionRow | undefined> {
     if (input.existingRevisionId !== undefined) {
       const [row] = await executor
         .update(content_revisions)
         .set({ snapshot: input.snapshot })
-        .where(eq(content_revisions.id, input.existingRevisionId))
+        .where(
+          and(
+            eq(content_revisions.id, input.existingRevisionId),
+            eq(content_revisions.status, 'in_review'),
+          ),
+        )
         .returning();
-      if (!row) {
-        throw new Error('content_revisions snapshot update returned no row');
-      }
       return row;
     }
 
@@ -647,6 +703,13 @@ export class ContentRepository {
    * transaction. The `search_outbox` row is written in the same transaction (ADR-002 /
    * hard rule 8) — approving an edit to already-indexed content must re-index it, exactly
    * like `publishItem`'s own enqueue for a first-time publish.
+   *
+   * Accepted property (item 3, 2026-08-30 review): `snapshot` was validated (ADR-005
+   * node/mark allow-list, video URL parsing, etc.) once, at staging time
+   * (`upsertPendingRevisionSnapshot`'s callers in `ContentService`), not re-validated here
+   * on approve. This mirrors the FIRST-submission path exactly — `publishItem` above never
+   * re-validates `submitForReview`'s snapshot either — so it is a pre-existing, consistent
+   * property of the whole publish/approve flow, not a gap specific to published edits.
    */
   async applyRevisionSnapshot(
     contentId: string,

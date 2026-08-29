@@ -2,8 +2,8 @@ import path from 'node:path';
 
 import { getQueueToken } from '@nestjs/bullmq';
 import { type INestApplication } from '@nestjs/common';
-import { Test } from '@nestjs/testing';
-import { eq } from 'drizzle-orm';
+import { Test, type TestingModule } from '@nestjs/testing';
+import { and, eq } from 'drizzle-orm';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -14,6 +14,8 @@ import { contentMineResponseSchema } from './content.dto';
 import { contentAuthoringDetailResponseSchema } from '@knowhub/contracts';
 
 import { AppModule } from '../app.module';
+import { parseContentRevisionSnapshot } from './content-revision-snapshot';
+import { ContentRepository } from './content.repository';
 import { BETTER_AUTH } from '../auth/auth.constants';
 import type { KnowHubAuth } from '../auth/create-better-auth';
 import { AppConfigModule } from '../config/app-config.module';
@@ -41,9 +43,12 @@ const VALID_DOC = {
 describe('Content authoring HTTP (Testcontainers)', () => {
   let infra: StartedInfraTestContainers | undefined;
   let dockerAvailable = false;
+  let moduleRef: TestingModule;
   let app: INestApplication;
   let auth: KnowHubAuth;
+  let contentRepository: ContentRepository;
   let teacherToken: string;
+  let teacherId: string;
   let otherTeacherToken: string;
   let moderatorToken: string;
   let categoryId: string;
@@ -67,7 +72,7 @@ describe('Content authoring HTTP (Testcontainers)', () => {
     categoryId = category.id;
     await closeDbClient(client);
 
-    const moduleRef = await Test.createTestingModule({
+    moduleRef = await Test.createTestingModule({
       imports: [AppModule],
     })
       .overrideModule(AppConfigModule)
@@ -85,6 +90,7 @@ describe('Content authoring HTTP (Testcontainers)', () => {
     await app.init();
 
     auth = moduleRef.get(BETTER_AUTH);
+    contentRepository = moduleRef.get(ContentRepository);
 
     async function signUpAndVerifyTeacher(
       email: string,
@@ -116,6 +122,7 @@ describe('Content authoring HTTP (Testcontainers)', () => {
 
     const teacher = await signUpAndVerifyTeacher('content-teacher@example.com', 'Content Teacher');
     teacherToken = teacher.token;
+    teacherId = teacher.id;
 
     const other = await signUpAndVerifyTeacher('content-other@example.com', 'Other Teacher');
     otherTeacherToken = other.token;
@@ -146,6 +153,30 @@ describe('Content authoring HTTP (Testcontainers)', () => {
     await app?.close();
     await infra?.stop();
   });
+
+  /** draft -> translate uz -> submit -> publish, via HTTP, returning the new contentId. */
+  async function createPublishedContent(): Promise<string> {
+    const createRes = await request(app.getHttpServer())
+      .post('/v1/content')
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .send({ type: 'post', categoryId, originalLocale: 'uz' });
+    const contentId = createRes.body.id as string;
+
+    await request(app.getHttpServer())
+      .put(`/v1/content/${contentId}/translations/uz`)
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .send({ title: `Race post ${contentId}`, bodyJson: VALID_DOC });
+
+    await request(app.getHttpServer())
+      .post(`/v1/content/${contentId}/submit`)
+      .set('Authorization', `Bearer ${teacherToken}`);
+
+    await request(app.getHttpServer())
+      .post(`/v1/content/${contentId}/publish`)
+      .set('Authorization', `Bearer ${moderatorToken}`);
+
+    return contentId;
+  }
 
   it('draft → submit → publish happy path', async (context) => {
     if (!dockerAvailable) {
@@ -427,5 +458,135 @@ describe('Content authoring HTTP (Testcontainers)', () => {
     for (const id of ids) {
       expect(fetched.has(id)).toBe(true);
     }
+  });
+
+  // CRITICAL fix, 2026-08-30 — edit-vs-approve race (`ContentRepository
+  // #upsertPendingRevisionSnapshot`'s update-in-place branch). Deterministic interleaving:
+  // the moderator's approve is made to COMMIT before the teacher's stale write is attempted,
+  // reproducing exactly what a real race leaves behind — a revision the teacher's browser
+  // still believes is `in_review` but the database has already decided.
+  it('CRITICAL fix: gated update-in-place refuses a revision the moderator already decided, leaving its snapshot byte-untouched', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+    }
+
+    const contentId = await createPublishedContent();
+
+    const patchRes = await request(app.getHttpServer())
+      .patch(`/v1/content/${contentId}`)
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .send({ accessLevel: 'registered' });
+    expect(patchRes.status).toBe(200);
+    // The response reflects the untouched LIVE row (still `public`) — the edit is staged,
+    // not applied — `patchContent`'s own published-edit comment.
+    expect(patchRes.body.accessLevel).toBe('public');
+
+    const client = createDbClient(process.env['DATABASE_URL']!);
+    const pendingRows = await client.db
+      .select()
+      .from(content_revisions)
+      .where(
+        and(eq(content_revisions.contentId, contentId), eq(content_revisions.status, 'in_review')),
+      );
+    expect(pendingRows).toHaveLength(1);
+    const pending = pendingRows[0]!;
+
+    // The moderator's concurrent approve — this is the "teacher read R1, then it got
+    // decided" half of the interleaving, and it COMMITS here.
+    const approveRes = await request(app.getHttpServer())
+      .post(`/v1/content/${contentId}/publish`)
+      .set('Authorization', `Bearer ${moderatorToken}`);
+    expect(approveRes.status).toBe(200);
+
+    const [decided] = await client.db
+      .select()
+      .from(content_revisions)
+      .where(eq(content_revisions.id, pending.id));
+    expect(decided?.status).toBe('published');
+    const approvedSnapshot = parseContentRevisionSnapshot(decided!.snapshot);
+    expect(approvedSnapshot.item.accessLevel).toBe('registered');
+
+    const detailAfterApprove = await request(app.getHttpServer())
+      .get(`/v1/content/mine/${contentId}`)
+      .set('Authorization', `Bearer ${teacherToken}`);
+    expect(detailAfterApprove.body.accessLevel).toBe('registered');
+
+    // The teacher's OWN staged edit, built against the STALE `pending.id` read before the
+    // approve — the gated update-in-place branch must refuse it: `WHERE id = … AND status
+    // = 'in_review'` matches zero rows now, not the just-`published` row.
+    const staleResult = await contentRepository.upsertPendingRevisionSnapshot({
+      contentId,
+      existingRevisionId: pending.id,
+      snapshot: {
+        item: { ...approvedSnapshot.item, accessLevel: 'public' },
+        translations: approvedSnapshot.translations,
+      },
+      createdBy: teacherId,
+    });
+    expect(staleResult).toBeUndefined();
+
+    const [untouched] = await client.db
+      .select()
+      .from(content_revisions)
+      .where(eq(content_revisions.id, pending.id));
+    expect(untouched?.status).toBe('published');
+    // Byte-for-byte: the refused update never wrote its `accessLevel: 'public'` snapshot —
+    // the approved revision's own historical record is exactly what it was right after
+    // approval, not the teacher's stale merge.
+    expect(untouched?.snapshot).toEqual(decided!.snapshot);
+
+    // The live item stays exactly what the approve swapped in — the refused update never
+    // touched it, and never reached the queue either (it never became `in_review`).
+    const detailAfterStaleAttempt = await request(app.getHttpServer())
+      .get(`/v1/content/mine/${contentId}`)
+      .set('Authorization', `Bearer ${teacherToken}`);
+    expect(detailAfterStaleAttempt.body.accessLevel).toBe('registered');
+    expect(detailAfterStaleAttempt.body.status).toBe('published');
+
+    await closeDbClient(client);
+  });
+
+  // MAJOR-2 fix, owner ruling 2026-08-30 — `05-API.md` § Content — authoring.
+  it('MAJOR-2 fix: archive is blocked with 409 REVISION_PENDING while a revision is in_review, and succeeds once it is decided', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+    }
+
+    const contentId = await createPublishedContent();
+
+    await request(app.getHttpServer())
+      .patch(`/v1/content/${contentId}`)
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .send({ accessLevel: 'registered' });
+
+    const blockedRes = await request(app.getHttpServer())
+      .post(`/v1/content/${contentId}/archive`)
+      .set('Authorization', `Bearer ${teacherToken}`);
+    expect(blockedRes.status).toBe(409);
+    expect(apiErrorEnvelopeSchema.parse(blockedRes.body).error.code).toBe(
+      ErrorCode.REVISION_PENDING,
+    );
+
+    // Cheap race-shape check: the repository's own atomic gate refuses it too, directly —
+    // not just the service-level status check above — and the item is genuinely NOT
+    // archived, still `published`.
+    const directResult = await contentRepository.archiveItem(contentId);
+    expect(directResult).toBeUndefined();
+
+    const stillPublished = await request(app.getHttpServer())
+      .get(`/v1/content/mine/${contentId}`)
+      .set('Authorization', `Bearer ${teacherToken}`);
+    expect(stillPublished.body.status).toBe('published');
+
+    // Once the revision is decided, the same archive request succeeds.
+    await request(app.getHttpServer())
+      .post(`/v1/content/${contentId}/publish`)
+      .set('Authorization', `Bearer ${moderatorToken}`);
+
+    const archivedRes = await request(app.getHttpServer())
+      .post(`/v1/content/${contentId}/archive`)
+      .set('Authorization', `Bearer ${teacherToken}`);
+    expect(archivedRes.status).toBe(200);
+    expect(archivedRes.body.status).toBe('archived');
   });
 });

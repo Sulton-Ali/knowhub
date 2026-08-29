@@ -197,22 +197,70 @@ export class ContentService {
     };
   }
 
+  /**
+   * Stages a published-edit mutation into the pending revision, retrying ONCE against a
+   * concurrent moderator decision (CRITICAL fix, 2026-08-30).
+   * `ContentRepository#upsertPendingRevisionSnapshot`'s update-in-place branch is gated
+   * `WHERE id = … AND status = 'in_review'`, so it returns `undefined` when the revision
+   * `buildSnapshot` merged against was claimed and decided
+   * (`ContentRepository#claimPendingRevision`) between this call's own read and its write
+   * — without that gate, the update would silently land on the now-decided row,
+   * overwriting the historical record of what was approved/rejected, while the edit
+   * itself never reached the queue (every reader filters `status = 'in_review'`).
+   *
+   * On a lost race this re-reads the LIVE item (`baseline.pendingId` from before is stale)
+   * and re-runs the whole staging flow from a fresh baseline: `loadPublishedEditBaseline`
+   * finds no pending revision any more (it was just decided) and seeds from the
+   * now-current live row/translations instead, so `buildSnapshot` re-applies the caller's
+   * edit on top of what the moderator actually decided — landing in a brand-new `in_review`
+   * revision (the insert branch, not the gated update branch, so it cannot lose this same
+   * race again). A second lost race surfaces as `409 ALREADY_DECIDED` rather than retrying
+   * forever — this mirrors the SAME code used for a first-submission decide race
+   * (`publish`/`reject`'s own `ALREADY_DECIDED` below), reused here because the underlying
+   * fact is identical: the target this call was working against was already decided.
+   */
+  private async stageRevisionEdit(
+    row: ContentItemRow,
+    userId: string,
+    buildSnapshot: (baseline: ContentRevisionSnapshot) => ContentRevisionSnapshot,
+  ): Promise<void> {
+    const baseline = await this.loadPublishedEditBaseline(row);
+    const result = await this.repository.upsertPendingRevisionSnapshot({
+      contentId: row.id,
+      existingRevisionId: baseline.pendingId,
+      snapshot: buildSnapshot(baseline.snapshot),
+      createdBy: userId,
+    });
+    if (result !== undefined) {
+      return;
+    }
+
+    const freshRow = await this.repository.findItemById(row.id);
+    if (freshRow === undefined) {
+      throwContentDomainError(ErrorCode.NOT_FOUND);
+    }
+    const retryBaseline = await this.loadPublishedEditBaseline(freshRow);
+    const retryResult = await this.repository.upsertPendingRevisionSnapshot({
+      contentId: row.id,
+      existingRevisionId: retryBaseline.pendingId,
+      snapshot: buildSnapshot(retryBaseline.snapshot),
+      createdBy: userId,
+    });
+    if (retryResult === undefined) {
+      throwContentDomainError(ErrorCode.ALREADY_DECIDED);
+    }
+  }
+
   /** Merges an item-level patch into the pending published-edit revision's snapshot. */
   private async stagePublishedItemEdit(
     row: ContentItemRow,
     userId: string,
     itemPatch: Partial<ContentRevisionSnapshotItem>,
   ): Promise<void> {
-    const baseline = await this.loadPublishedEditBaseline(row);
-    await this.repository.upsertPendingRevisionSnapshot({
-      contentId: row.id,
-      existingRevisionId: baseline.pendingId,
-      snapshot: {
-        item: { ...baseline.snapshot.item, ...itemPatch },
-        translations: baseline.snapshot.translations,
-      },
-      createdBy: userId,
-    });
+    await this.stageRevisionEdit(row, userId, (snapshot) => ({
+      item: { ...snapshot.item, ...itemPatch },
+      translations: snapshot.translations,
+    }));
   }
 
   /**
@@ -414,22 +462,18 @@ export class ContentService {
         bodyHtml: processed.bodyHtml,
         bodyText: processed.bodyText,
       };
-      const baseline = await this.loadPublishedEditBaseline(row);
-      const translations = baseline.snapshot.translations
-        .filter((tr) => tr.locale !== locale)
-        .concat([newTranslation]);
-      const item =
-        locale === row.originalLocale
-          ? {
-              ...baseline.snapshot.item,
-              readingTimeMinutes: computeReadingTimeMinutes(processed.bodyText),
-            }
-          : baseline.snapshot.item;
-      await this.repository.upsertPendingRevisionSnapshot({
-        contentId,
-        existingRevisionId: baseline.pendingId,
-        snapshot: { item, translations },
-        createdBy: userId,
+      await this.stageRevisionEdit(row, userId, (snapshot) => {
+        const translations = snapshot.translations
+          .filter((tr) => tr.locale !== locale)
+          .concat([newTranslation]);
+        const item =
+          locale === row.originalLocale
+            ? {
+                ...snapshot.item,
+                readingTimeMinutes: computeReadingTimeMinutes(processed.bodyText),
+              }
+            : snapshot.item;
+        return { item, translations };
       });
       const liveTranslations = await this.repository.listTranslations(contentId);
       return mapItemRow(row, liveTranslations);
@@ -490,14 +534,10 @@ export class ContentService {
     // `published` stages the removal into the pending revision — see `assertEditable`'s
     // JSDoc. The response reflects the untouched LIVE translations (still present).
     if (row.status === 'published') {
-      const baseline = await this.loadPublishedEditBaseline(row);
-      const translations = baseline.snapshot.translations.filter((tr) => tr.locale !== locale);
-      await this.repository.upsertPendingRevisionSnapshot({
-        contentId,
-        existingRevisionId: baseline.pendingId,
-        snapshot: { item: baseline.snapshot.item, translations },
-        createdBy: userId,
-      });
+      await this.stageRevisionEdit(row, userId, (snapshot) => ({
+        item: snapshot.item,
+        translations: snapshot.translations.filter((tr) => tr.locale !== locale),
+      }));
       const liveTranslations = await this.repository.listTranslations(contentId);
       return mapItemRow(row, liveTranslations);
     }
@@ -675,6 +715,13 @@ export class ContentService {
     return mapItemRow(updated, translations);
   }
 
+  /**
+   * `undefined` from `archiveItem` means its atomic `NOT EXISTS` gate refused the archive
+   * because an `in_review` published-edit revision is still pending a decision (MAJOR-2
+   * fix, owner ruling 2026-08-30 — `05-API.md` § Content — authoring). Mapped to `409
+   * REVISION_PENDING`, not silently treated like `ALREADY_ARCHIVED` above: the item is not
+   * archived at all here, the archive itself was refused.
+   */
   async archive(userId: string, contentId: string): Promise<ContentAuthoringItem> {
     const row = await this.loadOwnedItem(contentId, userId);
     if (row.status === 'archived') {
@@ -684,6 +731,9 @@ export class ContentService {
     }
 
     const updated = await this.repository.archiveItem(contentId);
+    if (updated === undefined) {
+      throwContentDomainError(ErrorCode.REVISION_PENDING);
+    }
     const translations = await this.repository.listTranslations(contentId);
     return mapItemRow(updated, translations);
   }
