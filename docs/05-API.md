@@ -1086,11 +1086,14 @@ three values — `approved`, `rejected`, `changes_requested` — but the endpoin
 the two rows above: `changes_requested` is a body option on `POST
 /moderation/{targetType}/{id}/reject`, not a third endpoint. Mechanically it is
 "reject, softer label": same `reason` ≥ 10 chars requirement, same status-machine
-effect (the target goes back to `draft`, same as a plain reject), and the same
+effect (the state diagram, `03-ARCHITECTURE.md` § 2, has one `in_review → rejected`
+transition, not two — both decisions set the target's status to `rejected`; only the
+teacher's subsequent edit moves it `rejected → draft` for resubmission), and the same
 `moderation_reviews` insert with `decision` set from the body instead of hardcoded to
 `'rejected'`. The two labels exist so a moderator can tell a teacher "needs work,
 resubmit" apart from "rejected, done" without a second endpoint duplicating the reason
-validation and audit-log wiring reject already has.
+validation and audit-log wiring reject already has — `moderation_reviews.decision`
+carries that softer signal for display; the target's `status` column does not.
 
 **`POST /reports`** (Phase 7 T2 — this row did not exist before this task; `reports`,
 `04-DATA-MODEL.md` § 9, was already normative). Body: `{ targetType, targetId, reason,
