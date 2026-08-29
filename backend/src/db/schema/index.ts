@@ -11,3 +11,6 @@ export * from './assessment.schema';
 export * from './attempts.schema';
 export * from './scoring.schema';
 export * from './badges.schema';
+export * from './paths.schema';
+export * from './notifications.schema';
+export * from './moderation.schema';

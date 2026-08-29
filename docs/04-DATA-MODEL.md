@@ -1608,7 +1608,7 @@ CREATE TABLE learning_path_items (
   content_id uuid REFERENCES content_items(id) ON DELETE CASCADE,
   test_id    uuid REFERENCES tests(id) ON DELETE CASCADE,
   is_required boolean NOT NULL DEFAULT true,
-  UNIQUE (path_id, sort_order) DEFERRABLE INITIALLY DEFERRED,
+  UNIQUE (path_id, sort_order),
   CONSTRAINT exactly_one_target CHECK (
     (item_type = 'content' AND content_id IS NOT NULL AND test_id IS NULL) OR
     (item_type = 'test'    AND test_id    IS NOT NULL AND content_id IS NULL)
@@ -1623,9 +1623,12 @@ CREATE TABLE learning_path_completions (
 );
 ```
 
-`UNIQUE (path_id, sort_order) DEFERRABLE INITIALLY DEFERRED` matters: reordering items
-in a drag-and-drop UI sends a batch of updates that transiently collide. Deferring the
-check to commit lets the batch succeed without the API inventing temporary sort values.
+**Learning path items — immediate unique, not deferred** (owner ruling, 2026-08-29):
+drizzle-kit 0.45.2 cannot generate `DEFERRABLE INITIALLY DEFERRED` on unique constraints,
+and hand-written DDL is forbidden (AGENTS.md hard rule #2). Item reordering is implemented via full-list
+replacement (`PUT /paths/{id}/items` deletes old items and inserts new ones in a single
+transaction), so an immediate constraint never blocks the operation. If in-place swap
+reordering is ever needed, that task requires an owner-approved hand-DDL exception.
 
 Path progress is **computed** (`completions ÷ required items`), never stored as a column.
 A stored percentage goes stale the moment a teacher adds an item to the path.
