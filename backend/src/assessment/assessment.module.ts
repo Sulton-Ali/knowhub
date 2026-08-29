@@ -1,6 +1,7 @@
-import { Module } from '@nestjs/common';
+import { forwardRef, Module } from '@nestjs/common';
 
 import { DbModule } from '../db/db.module';
+import { ModerationModule } from '../moderation/moderation.module';
 import { AssessmentAttemptSafeRepository } from './assessment-attempt-safe.repository';
 import { AssessmentSnapshotSourceRepository } from './assessment-snapshot-source.repository';
 import { AssessmentRepository } from './assessment.repository';
@@ -13,7 +14,9 @@ import { TestAnalyticsService } from './test-analytics.service';
 import { TestsController } from './tests.controller';
 
 @Module({
-  imports: [DbModule],
+  // `forwardRef` — `TestsController#publish` calls `ModerationService` directly (owner
+  // ruling, 2026-08-29 — see `ModerationModule`'s doc comment for the cycle rationale).
+  imports: [DbModule, forwardRef(() => ModerationModule)],
   controllers: [QuestionBanksController, QuestionsController, TestsController],
   providers: [
     AssessmentRepository,

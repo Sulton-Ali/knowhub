@@ -3,6 +3,7 @@ import { and, asc, desc, eq, inArray, lt, ne, or, sql } from 'drizzle-orm';
 
 import type { Difficulty, LocaleCode, MatchMode, QuestionType } from '@knowhub/contracts';
 
+import type { DbExecutor } from '../audit/audit.repository';
 import type { DbClient } from '../db/client';
 import { DRIZZLE } from '../db/db.constants';
 import {
@@ -120,6 +121,13 @@ export type TestTranslationInput = {
 };
 
 export type UpdateTestFieldsPatch = {
+  /**
+   * `rejected` → `draft` reopen, bundled into the same atomic `UPDATE` as the rest of
+   * the patch so it only ever lands alongside a write that actually succeeded (see
+   * `AssessmentService`'s `assertDraftTestEditable`/reopen comment — mirrors
+   * `ContentService.patchContent`'s placement, not `upsertTranslation`'s pre-fix bug).
+   */
+  status?: 'draft';
   categoryId?: string;
   accessLevel?: 'public' | 'registered';
   timeLimitSeconds?: number | null;
@@ -591,6 +599,9 @@ export class AssessmentRepository {
     patch: UpdateTestFieldsPatch,
   ): Promise<TestRow | undefined> {
     const set: Record<string, unknown> = {};
+    if (patch.status !== undefined) {
+      set['status'] = patch.status;
+    }
     if (patch.categoryId !== undefined) {
       set['categoryId'] = patch.categoryId;
     }
@@ -763,10 +774,16 @@ export class AssessmentRepository {
    * the atomic concurrency guard for moderation's decide() (see `ModerationService`'s own
    * comment). A losing concurrent decision matches zero rows and gets `undefined` back;
    * the caller (`AssessmentService#publishTest`) maps that to `ALREADY_DECIDED` rather
-   * than throwing a bare `Error`.
+   * than throwing a bare `Error`. `executor` defaults to the top-level `db` —
+   * `ModerationService#decide()` passes its own open transaction so this joins the same
+   * atomic unit as the `moderation_reviews` insert (owner ruling, 2026-08-29).
    */
-  async publishTest(testId: string, publishedAt: Date): Promise<TestRow | undefined> {
-    const [row] = await this.dbClient.db
+  async publishTest(
+    testId: string,
+    publishedAt: Date,
+    executor: DbExecutor = this.dbClient.db,
+  ): Promise<TestRow | undefined> {
+    const [row] = await executor
       .update(tests)
       .set({ status: 'published', publishedAt })
       .where(
@@ -786,8 +803,11 @@ export class AssessmentRepository {
    * a test through moderation is equally silent on searchability today, which is a
    * pre-existing gap, not one this task introduces — see the T4a report.
    */
-  async rejectTest(testId: string): Promise<TestRow | undefined> {
-    const [row] = await this.dbClient.db
+  async rejectTest(
+    testId: string,
+    executor: DbExecutor = this.dbClient.db,
+  ): Promise<TestRow | undefined> {
+    const [row] = await executor
       .update(tests)
       .set({ status: 'rejected' })
       .where(

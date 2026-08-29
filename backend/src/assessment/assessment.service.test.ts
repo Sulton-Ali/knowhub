@@ -287,5 +287,19 @@ describe('AssessmentService', () => {
         code: ErrorCode.ALREADY_DECIDED,
       });
     });
+
+    // MAJOR-2 fix (2026-08-29): mirrors the equivalent content.service.test.ts fix — no
+    // separate `status !== 'in_review'` pre-check any more, so a `draft` test publish
+    // attempt also lands on the atomic gate's `409 ALREADY_DECIDED`, the one outcome for
+    // "not currently in_review", not a second `400 INVALID_TRANSITION`.
+    it('rejectTest throws ALREADY_DECIDED (not a separate INVALID_TRANSITION) when status is not in_review', async () => {
+      vi.mocked(repository.findTestById).mockResolvedValue(testRow);
+      vi.mocked(repository.rejectTest).mockResolvedValue(undefined);
+
+      await expect(service.rejectTest('mod-1', testRow.id)).rejects.toMatchObject({
+        code: ErrorCode.ALREADY_DECIDED,
+      });
+      expect(repository.rejectTest).toHaveBeenCalledWith(testRow.id, undefined);
+    });
   });
 });
