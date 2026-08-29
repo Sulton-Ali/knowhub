@@ -320,6 +320,8 @@ export {
   badgeDefinitionSchema,
   createBadgeRequestSchema,
   patchBadgeRequestSchema,
+  adminBadgesQuerySchema,
+  adminBadgesResponseSchema,
   type AwardBadgeRequest,
   type AwardBadgeResponse,
   type BadgeRule,
@@ -328,6 +330,8 @@ export {
   type BadgeDefinition,
   type CreateBadgeRequest,
   type PatchBadgeRequest,
+  type AdminBadgesQuery,
+  type AdminBadgesResponse,
 } from './badges.js';
 export {
   certificateSchema,
