@@ -4,10 +4,11 @@ import path from 'node:path';
 import { getQueueToken } from '@nestjs/bullmq';
 import { type INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import { eq } from 'drizzle-orm';
+import { and, desc, eq } from 'drizzle-orm';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
+import { Client } from 'minio';
 import request from 'supertest';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import {
   apiErrorEnvelopeSchema,
@@ -26,8 +27,14 @@ import { closeDbClient, createDbClient, type DbClient } from '../db/client';
 import { DRIZZLE } from '../db/db.constants';
 import { seedDatabase } from '../db/seed';
 import { certificates } from '../db/schema/certificates.schema';
+import {
+  audit_log,
+  teacher_profiles,
+  user_profiles,
+  user_roles,
+} from '../db/schema/identity.schema';
 import { media_assets } from '../db/schema/media.schema';
-import { teacher_profiles, user_profiles, user_roles } from '../db/schema/identity.schema';
+import { parseS3Endpoint } from '../health/s3-endpoint';
 import { routesOutsideV1Prefix } from '../http-routes-outside-v1';
 import { ApiExceptionFilter } from '../http/api-exception.filter';
 import { MEDIA_PROCESS_QUEUE } from '../media/media-process.constants';
@@ -37,6 +44,7 @@ import {
   type StartedInfraTestContainers,
 } from '../testing/infra-containers';
 import { IntegrationConfigModule } from '../testing/integration-config.module';
+import { generateCertificateCode } from './certificate-code';
 import {
   seedPassingCertificateAttempt,
   seedSystemDefaultTemplate,
@@ -79,6 +87,22 @@ describe('Certificates HTTP (Testcontainers)', () => {
     await migrate(migrationClient.db, { migrationsFolder: path.join(__dirname, '../../drizzle') });
     await seedDatabase(migrationClient);
     await closeDbClient(migrationClient);
+
+    // `certificates.service.ts#download` deliberately does NOT provision this bucket
+    // (that belongs to the render worker/infra, a later task — reviewer MINOR fix); tests
+    // create it directly, the same way `media.integration.test.ts` creates its own bucket.
+    const { endPoint, port, useSSL } = parseS3Endpoint(process.env['S3_ENDPOINT']!);
+    const minio = new Client({
+      endPoint,
+      port,
+      useSSL,
+      accessKey: process.env['S3_ACCESS_KEY']!,
+      secretKey: process.env['S3_SECRET_KEY']!,
+    });
+    const certificatesBucket = process.env['S3_BUCKET_CERTIFICATES']!;
+    if (!(await minio.bucketExists(certificatesBucket))) {
+      await minio.makeBucket(certificatesBucket, process.env['S3_REGION'] ?? 'us-east-1');
+    }
 
     const moduleRef = await Test.createTestingModule({
       imports: [AppModule],
@@ -146,6 +170,24 @@ describe('Certificates HTTP (Testcontainers)', () => {
   function nextSuffix(): string {
     userCounter += 1;
     return `int-${userCounter}`;
+  }
+
+  /** A fresh, plain (no role) student — for tests that need a SECOND student beyond the
+   * shared `studentId`/`studentToken` fixture set up in `beforeAll`. */
+  async function signUpStudent(name: string): Promise<{ token: string; id: string }> {
+    const email = `${name}@example.com`;
+    await auth.api.signUpEmail({
+      body: { name, email, password: 'ValidPass123!' } as never,
+      headers: new Headers(),
+    });
+    const signIn = await auth.api.signInEmail({
+      body: { email, password: 'ValidPass123!' },
+      headers: new Headers(),
+    });
+    const session = await auth.api.getSession({
+      headers: new Headers({ authorization: `Bearer ${signIn.token}` }),
+    });
+    return { token: signIn.token, id: session!.user!.id };
   }
 
   function manualIssue(
@@ -247,15 +289,36 @@ describe('Certificates HTTP (Testcontainers)', () => {
     if (!dockerAvailable) {
       context.skip();
     }
-    const past = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
-    const cert = await issueManualCertificate({ expiresAt: past });
+    // Manual issue now REJECTS a past `expiresAt` at creation time (reviewer MINOR fix —
+    // see the `expiresAt` describe block below), so the only way to observe an
+    // already-expired certificate is one that expired after issuance, or — as here — a
+    // row seeded directly, the same "no endpoint can produce this state on demand"
+    // pattern `soft-deleting the issuing teacher` above uses.
+    const templateId = await seedSystemDefaultTemplate(dbClient);
+    const past = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const [row] = await dbClient.db
+      .insert(certificates)
+      .values({
+        code: generateCertificateCode(),
+        userId: studentId,
+        issuedBy: teacherAId,
+        templateId,
+        holderName: 'Past Expiry Holder',
+        titleSnapshot: 'Past Expiry Title',
+        issuerName: 'Past Expiry Issuer',
+        expiresAt: past,
+      })
+      .returning({ code: certificates.code });
+    if (!row) {
+      throw new Error('certificates insert returned no row');
+    }
 
-    const res = await verify(cert.code);
+    const res = await verify(row.code);
     expect(res.status).toBe(200);
     const body = verifyCertificateResponseSchema.parse(res.body);
     expect(body.valid).toBe(false);
     expect(body.revokedAt).toBeNull();
-    expect(body.expiresAt).toBe(past);
+    expect(body.expiresAt).toBe(past.toISOString());
   });
 
   it('a certificate expiring in the future verifies valid:true', async (context) => {
@@ -430,6 +493,176 @@ describe('Certificates HTTP (Testcontainers)', () => {
     expect(rows).toHaveLength(1);
   });
 
+  it('replaying the Idempotency-Key with a DIFFERENT body is 409 IDEMPOTENCY_KEY_REUSED — the second student gets no certificate (owner ruling 2026-08-29)', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+    }
+    const templateId = await seedSystemDefaultTemplate(dbClient);
+    const key = randomUUID();
+    const studentB = await signUpStudent(`certs-student-b-${nextSuffix()}`);
+
+    const first = await manualIssue(
+      teacherAToken,
+      { userId: studentId, title: `Original cert ${nextSuffix()}`, templateId },
+      key,
+    );
+    expect(first.status).toBe(201);
+    const firstCert = certificateSchema.parse(first.body);
+
+    const second = await manualIssue(
+      teacherAToken,
+      { userId: studentB.id, title: `Different body ${nextSuffix()}`, templateId },
+      key,
+    );
+    expect(second.status).toBe(409);
+    const body = apiErrorEnvelopeSchema.parse(second.body);
+    expect(body.error.code).toBe(ErrorCode.IDEMPOTENCY_KEY_REUSED);
+
+    const studentBCerts = await dbClient.db
+      .select({ id: certificates.id })
+      .from(certificates)
+      .where(eq(certificates.userId, studentB.id));
+    expect(studentBCerts).toHaveLength(0);
+
+    // The original certificate is unaffected by the rejected replay.
+    const originalStillThere = await dbClient.db
+      .select({ id: certificates.id })
+      .from(certificates)
+      .where(eq(certificates.id, firstCert.id));
+    expect(originalStillThere).toHaveLength(1);
+  });
+
+  it('replaying the Idempotency-Key with the SAME body still returns the ORIGINAL certificate — body-hash matches', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+    }
+    const templateId = await seedSystemDefaultTemplate(dbClient);
+    const key = randomUUID();
+    const body = { userId: studentId, title: `Same body ${nextSuffix()}`, templateId };
+
+    const first = await manualIssue(teacherAToken, body, key);
+    expect(first.status).toBe(201);
+    const firstCert = certificateSchema.parse(first.body);
+
+    const second = await manualIssue(teacherAToken, body, key);
+    expect(second.status).toBe(201);
+    expect(certificateSchema.parse(second.body).id).toBe(firstCert.id);
+  });
+
+  it('a non-teacher cannot POST /certificates', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+    }
+    const templateId = await seedSystemDefaultTemplate(dbClient);
+
+    const res = await manualIssue(
+      studentToken,
+      { userId: studentId, title: 'Not allowed', templateId },
+      randomUUID(),
+    );
+    expect(res.status).toBe(403);
+    const body = apiErrorEnvelopeSchema.parse(res.body);
+    expect(body.error.code).toBe(ErrorCode.TEACHER_NOT_VERIFIED);
+  });
+
+  it('rejects an expiresAt in the past with 400 VALIDATION_FAILED/MUST_BE_FUTURE — never issues a pre-expired certificate', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+    }
+    const templateId = await seedSystemDefaultTemplate(dbClient);
+    const past = new Date(Date.now() - 60_000).toISOString();
+
+    const res = await manualIssue(
+      teacherAToken,
+      { userId: studentId, title: 'Pre-expired', templateId, expiresAt: past },
+      randomUUID(),
+    );
+    expect(res.status).toBe(400);
+    const body = apiErrorEnvelopeSchema.parse(res.body);
+    expect(body.error.code).toBe(ErrorCode.VALIDATION_FAILED);
+    expect(body.error.details).toMatchObject({
+      fields: [{ path: 'expiresAt', code: 'MUST_BE_FUTURE' }],
+    });
+  });
+
+  it('rejects expiresAt exactly === now — the boundary is invalid, not just the strict past', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+    }
+    const templateId = await seedSystemDefaultTemplate(dbClient);
+    const now = new Date('2026-08-29T12:00:00.000Z');
+    vi.setSystemTime(now);
+
+    try {
+      const res = await manualIssue(
+        teacherAToken,
+        { userId: studentId, title: 'Exactly now', templateId, expiresAt: now.toISOString() },
+        randomUUID(),
+      );
+      expect(res.status).toBe(400);
+      const body = apiErrorEnvelopeSchema.parse(res.body);
+      expect(body.error.code).toBe(ErrorCode.VALIDATION_FAILED);
+      expect(body.error.details).toMatchObject({
+        fields: [{ path: 'expiresAt', code: 'MUST_BE_FUTURE' }],
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('POST /certificates writes an audit_log row for the issuing teacher', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+    }
+    const cert = await issueManualCertificate();
+
+    const rows = await dbClient.db
+      .select({
+        action: audit_log.action,
+        actorId: audit_log.actorId,
+        targetType: audit_log.targetType,
+      })
+      .from(audit_log)
+      .where(and(eq(audit_log.action, 'certificate.issue'), eq(audit_log.actorId, teacherAId)))
+      .orderBy(desc(audit_log.id))
+      .limit(1);
+
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.targetType).toBe('certificate');
+    // No `targetIdParam` on the create action (the id does not exist as a route param
+    // yet) — same precedent as `tags-admin.controller.ts#create`/`category.create`.
+    // The created certificate's id is still captured, in `after`.
+    const [full] = await dbClient.db
+      .select({ after: audit_log.after })
+      .from(audit_log)
+      .where(and(eq(audit_log.action, 'certificate.issue'), eq(audit_log.actorId, teacherAId)))
+      .orderBy(desc(audit_log.id))
+      .limit(1);
+    expect((full?.after as Record<string, unknown> | null)?.['id']).toBe(cert.id);
+  });
+
+  it('POST /certificates/{id}/revoke writes an audit_log row targeting the certificate', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+    }
+    const cert = await issueManualCertificate();
+
+    const res = await revoke(teacherAToken, cert.id, 'audited revoke');
+    expect(res.status).toBe(200);
+
+    const rows = await dbClient.db
+      .select({
+        action: audit_log.action,
+        actorId: audit_log.actorId,
+        targetId: audit_log.targetId,
+      })
+      .from(audit_log)
+      .where(and(eq(audit_log.action, 'certificate.revoke'), eq(audit_log.targetId, cert.id)));
+
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.actorId).toBe(teacherAId);
+  });
+
   it('missing Idempotency-Key on manual issue is 400 VALIDATION_FAILED (mirrors upload-intent)', async (context) => {
     if (!dockerAvailable) {
       context.skip();
@@ -548,5 +781,27 @@ describe('Certificates HTTP (Testcontainers)', () => {
     expect(res.status).toBe(200);
     const body = meCertificatesResponseSchema.parse(res.body);
     expect(body.data.some((c) => c.id === cert.id)).toBe(true);
+  });
+
+  it('GET /me/certificates never returns another user’s certificate — cross-user isolation', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+    }
+    const studentB = await signUpStudent(`certs-isolation-${nextSuffix()}`);
+    const cert = await issueManualCertificate({ userId: studentB.id });
+
+    const res = await request(app.getHttpServer())
+      .get('/v1/me/certificates')
+      .set('Authorization', `Bearer ${studentToken}`);
+    expect(res.status).toBe(200);
+    const body = meCertificatesResponseSchema.parse(res.body);
+    expect(body.data.some((c) => c.id === cert.id)).toBe(false);
+
+    const ownRes = await request(app.getHttpServer())
+      .get('/v1/me/certificates')
+      .set('Authorization', `Bearer ${studentB.token}`);
+    expect(ownRes.status).toBe(200);
+    const ownBody = meCertificatesResponseSchema.parse(ownRes.body);
+    expect(ownBody.data.some((c) => c.id === cert.id)).toBe(true);
   });
 });
