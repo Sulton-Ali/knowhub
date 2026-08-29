@@ -2,7 +2,10 @@ import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
 
 import { AssessmentModule } from '../assessment/assessment.module';
+import { BadgesModule } from '../badges/badges.module';
+import { CertificatesModule } from '../certificates/certificates.module';
 import { DbModule } from '../db/db.module';
+import { ScoringModule } from '../scoring/scoring.module';
 import { AttemptsAnswersController } from './attempts-answers.controller';
 import { AttemptsAnswersRepository } from './attempts-answers.repository';
 import { AttemptsAnswersService } from './attempts-answers.service';
@@ -11,6 +14,7 @@ import { AttemptsGradingWriteRepository } from './attempts-grading-write.reposit
 import { AttemptsGradingRepository } from './attempts-grading.repository';
 import { AttemptsGradingService } from './attempts-grading.service';
 import { AttemptsMarkingService } from './attempts-marking.service';
+import { AttemptsPostGradingService } from './attempts-post-grading.service';
 import { AttemptsSubmitService } from './attempts-submit.service';
 import { AttemptsReviewReadRepository } from './attempts-review-read.repository';
 import { AttemptsResumeController } from './attempts-resume.controller';
@@ -92,11 +96,24 @@ import { AttemptsRepository } from './attempts.repository';
  * strictly narrower surface. Duplicating grading's whole provider graph into a second
  * module was the other option considered and was rejected: it would hand-maintain
  * correctness-critical DI wiring in two files that can drift apart.
+ *
+ * `AttemptsPostGradingService` (T7) is the post-commit half of grading a PASS — badge
+ * evaluation, certificate issuance, `scoring.rebuild` — called by both
+ * `AttemptsSubmitService` and `AttemptsSweepService` strictly after `gradeAttempt`'s
+ * transaction has committed (that class's own header). It needs `BadgesModule`,
+ * `CertificatesModule` and `ScoringModule` imported here — not merely already present
+ * elsewhere in the app graph — because Nest resolves a provider only against modules a
+ * given module explicitly imports, regardless of what a SIBLING module (`AppModule`)
+ * already has. Not exported: nothing outside this module has a legitimate reason to
+ * inject it.
  */
 @Module({
   imports: [
     DbModule,
     AssessmentModule,
+    BadgesModule,
+    CertificatesModule,
+    ScoringModule,
     BullModule.registerQueue({
       name: ATTEMPTS_SWEEP_QUEUE,
     }),
@@ -115,6 +132,7 @@ import { AttemptsRepository } from './attempts.repository';
     AttemptsGradingWriteRepository,
     AttemptsGradingService,
     AttemptsReviewReadRepository,
+    AttemptsPostGradingService,
     AttemptsSubmitService,
     AttemptsReviewService,
     AttemptsSnapshotWriteRepository,

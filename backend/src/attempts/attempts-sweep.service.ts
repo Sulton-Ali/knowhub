@@ -2,6 +2,8 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 
 import type { DbClient } from '../db/client';
 import { DRIZZLE } from '../db/db.constants';
+import { AttemptsPostGradingService } from './attempts-post-grading.service';
+import { AttemptsReviewReadRepository } from './attempts-review-read.repository';
 import { AttemptsSweepRepository } from './attempts-sweep.repository';
 import { ATTEMPTS_SWEEP_BATCH_SIZE } from './attempts-sweep.constants';
 import { AttemptsGradingService } from './attempts-grading.service';
@@ -35,6 +37,14 @@ import { AttemptsGradingService } from './attempts-grading.service';
  * `AttemptsSweepRepository`'s own locked, re-checked, conditionally-updated write (see
  * that file's header for why this is a SEPARATE statement from `gradeAttempt`'s, not a
  * change to it), and logs the failure loudly. It never fabricates a score.
+ *
+ * **T7 — path parity.** "An expired pass awards identically" (owner ruling): a swept
+ * attempt that grades into `expired` AND `passed` runs the exact same post-commit chain a
+ * passing `submit` does — `AttemptsPostGradingService.runAfterFreshPass` (badges,
+ * certificate issuance, `scoring.rebuild`), strictly after `gradeAttempt`'s transaction has
+ * committed, via `runPostGrading` below. Nobody reads a sweep's "response" — there is
+ * none — but `user_badges`/`point_events`/`certificates` must land exactly as they would
+ * for the same attempt submitted a moment earlier.
  */
 
 export type SweepResult = {
@@ -66,6 +76,8 @@ export class AttemptsSweepService {
     @Inject(DRIZZLE) private readonly dbClient: DbClient,
     private readonly sweepRepository: AttemptsSweepRepository,
     private readonly gradingService: AttemptsGradingService,
+    private readonly reviewRepository: AttemptsReviewReadRepository,
+    private readonly postGrading: AttemptsPostGradingService,
   ) {}
 
   /**
@@ -101,6 +113,15 @@ export class AttemptsSweepService {
 
       if (graded.outcome === 'graded') {
         result.expired += 1;
+        // T7: this is a genuinely FRESH expiry — `gradeAttempt` itself just performed the
+        // write, so it is never a replay the way a `submit` row 2 can be (the sweep has no
+        // caller that "replays" it; each due attempt is graded at most once by design).
+        // "An expired pass awards identically" (owner ruling — this task's own
+        // instructions): the same badges/certificate/enqueue chain a passing SUBMIT
+        // triggers must land here too, strictly after this transaction has committed.
+        if (graded.passed) {
+          await this.runPostGrading(attemptId);
+        }
       } else {
         // `already_finalised` — a concurrent submit (or an earlier sweep pass) won the
         // race. Nothing was written by `gradeAttempt`; skip it and count it, never treat
@@ -149,6 +170,37 @@ export class AttemptsSweepService {
         `attempts_sweep_abandon_failed attemptId=${attemptId} error=${errorMessage(error)}`,
       );
       result.failed += 1;
+    }
+  }
+
+  /**
+   * T7: badges + certificate + the enqueue chain for a passing attempt this call just
+   * expired. `AttemptsPostGradingService.runAfterFreshPass` already guards every step it
+   * runs internally (its own header) — this wrapper exists for the ONE thing that class
+   * cannot guard itself: reading back the attempt's `userId`/`testId`
+   * (`findGradedAttempt`) to call it with. A failure here must not stop the rest of the
+   * batch any more than a `markAbandoned` failure does — the attempt is already correctly
+   * `expired` with a real score by this point; only the AWARD side effects would be
+   * missing, and they are re-derivable (a future `scoring.rebuild` full pass, `/me/badges`
+   * once evaluated some other way) rather than lost data. Logged loudly either way.
+   */
+  private async runPostGrading(attemptId: string): Promise<void> {
+    try {
+      const attempt = await this.reviewRepository.findGradedAttempt(attemptId);
+      if (!attempt) {
+        // `gradeAttempt` just resolved this attempt under its own row lock, so it exists.
+        // Structurally unreachable — loud rather than silently skipped.
+        throw new Error(`runPostGrading: attempt ${attemptId} vanished after grading`);
+      }
+      await this.postGrading.runAfterFreshPass({
+        userId: attempt.userId,
+        attemptId,
+        testId: attempt.testId,
+      });
+    } catch (error) {
+      this.logger.error(
+        `attempts_sweep_post_grading_failed attemptId=${attemptId} error=${errorMessage(error)}`,
+      );
     }
   }
 

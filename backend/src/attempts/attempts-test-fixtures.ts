@@ -18,6 +18,15 @@ import {
 } from '../db/schema/assessment.schema';
 import { attempt_answers, attempt_questions, test_attempts } from '../db/schema/attempts.schema';
 import { categories } from '../db/schema/taxonomy.schema';
+import { AuthzService } from '../auth/guards/authz.service';
+import { BadgesEvaluationService } from '../badges/badges-evaluation.service';
+import { BadgesRepository } from '../badges/badges.repository';
+import { CertificatesRepository } from '../certificates/certificates.repository';
+import { CertificatesService } from '../certificates/certificates.service';
+import type { LeaderboardQueueService } from '../scoring/leaderboard-queue.service';
+import type { ScoringRebuildQueueService } from '../scoring/scoring-rebuild-queue.service';
+import { AttemptsPostGradingService } from './attempts-post-grading.service';
+import { AttemptsReviewReadRepository } from './attempts-review-read.repository';
 import { AttemptsSnapshotWriteRepository } from './attempts-snapshot-write.repository';
 
 /**
@@ -873,4 +882,54 @@ export async function seedQuestionExplanation(
       target: [question_translations.questionId, question_translations.locale],
       set: { explanation: params.explanation },
     });
+}
+
+/**
+ * T7 — a REAL `AttemptsPostGradingService` over real Postgres, for the submit/sweep
+ * Testcontainers suites that hand-construct their services (`attempts-submit.service.
+ * integration.test.ts`, `attempts-sweep.integration.test.ts`) rather than boot the whole
+ * `AppModule`. Shared here instead of duplicated in both files.
+ *
+ * `CertificatesService`'s other two dependencies — `CertificatesIdempotencyService` (needs
+ * a real `ioredis` client) and `CertificateStorageService` (needs a real MinIO client) —
+ * are stubbed rather than constructed for real: `issueForAttempt`, the only method this
+ * task calls, never reaches either one (it is the auto-issue path; idempotency is the
+ * `(user_id, test_id, attempt_id)` DB unique, and storage is only touched by
+ * `download()`). Constructing them for real would mean standing up Redis/MinIO clients
+ * this suite has no other reason to need. `AuthzService` IS constructed for real — it is a
+ * one-line query wrapper with no external dependency of its own, so there is no reason to
+ * stub it, even though `issueForAttempt` does not call it either.
+ *
+ * `scoringRebuildQueue`/`leaderboardQueue` default to no-op stubs — these suites assert
+ * DB rows (`user_badges`, `certificates`, `point_events`), not BullMQ enqueue calls, and
+ * standing up a real `Queue` here would need a real Redis connection this fixture has no
+ * other reason to open. A caller that DOES want to assert an enqueue call passes its own
+ * spy.
+ */
+export function buildRealPostGradingService(
+  client: DbClient,
+  scoringRebuildQueue?: ScoringRebuildQueueService,
+  leaderboardQueue?: LeaderboardQueueService,
+): AttemptsPostGradingService {
+  const reviewRepository = new AttemptsReviewReadRepository(client);
+  const badgesEvaluationService = new BadgesEvaluationService(client, new BadgesRepository(client));
+  const certificatesService = new CertificatesService(
+    new CertificatesRepository(client),
+    {} as never, // CertificatesIdempotencyService — unreachable through issueForAttempt
+    {} as never, // CertificateStorageService — unreachable through issueForAttempt
+    new AuthzService(client),
+  );
+  const rebuildQueue =
+    scoringRebuildQueue ??
+    ({ enqueueUserRebuild: async () => undefined } as unknown as ScoringRebuildQueueService);
+  const materialiseQueue =
+    leaderboardQueue ??
+    ({ enqueueDebouncedMaterialise: async () => undefined } as unknown as LeaderboardQueueService);
+  return new AttemptsPostGradingService(
+    reviewRepository,
+    badgesEvaluationService,
+    certificatesService,
+    rebuildQueue,
+    materialiseQueue,
+  );
 }

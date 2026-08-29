@@ -19,8 +19,8 @@ import {
  * feature-module, `registerQueue`-again-in-the-worker-module split `MediaModule` /
  * `MediaWorkerModule` use for `media.process`, not the worker-only pattern
  * `AttemptsSweepQueueService` uses for its OWN self-ticking scheduler. Grading (this
- * module never touches it) is the eventual caller of `enqueueUserRebuild` — see this
- * file's own module header for why that call site is a later task, not this one.
+ * module never touches it) is the caller of `enqueueUserRebuild` — `AttemptsPostGradingService`,
+ * post-commit, after badge evaluation.
  *
  * Retries: both `enqueue*` methods below add `attempts: 3` with exponential backoff,
  * matching `SearchDrainQueueService`'s shape rather than `media.process`'s/email's

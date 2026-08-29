@@ -40,6 +40,7 @@ function buildService(revealAnswers: 'never' | 'after_submit' | 'after_test_clos
   const reviewRepository = {
     findGradedAttempt: vi.fn().mockResolvedValue({
       userId: 'user-1',
+      testId: '00000000-0000-4000-8000-000000000004',
       status: 'submitted',
       locale: 'uz',
       scorePercent: '100.00',
@@ -75,10 +76,20 @@ function buildService(revealAnswers: 'never' | 'after_submit' | 'after_test_clos
       ]),
   };
 
+  // Stubbed the same way as the rest of this file: the reveal gate is what this suite
+  // pins, not badge/certificate wiring (that has its own dedicated coverage), so
+  // `runAfterFreshPass` and `resolveCertificateCode` are stubbed to their "nothing to
+  // report" shape rather than exercised for real.
+  const postGrading = {
+    runAfterFreshPass: vi.fn().mockResolvedValue({ newBadges: [], certificateCode: undefined }),
+    resolveCertificateCode: vi.fn().mockResolvedValue(undefined),
+  };
+
   const service = new AttemptsSubmitService(
     gradingService as never,
     reviewRepository as never,
     gradingRepository as never,
+    postGrading as never,
   );
   return { service, gradingRepository };
 }
