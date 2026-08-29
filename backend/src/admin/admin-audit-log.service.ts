@@ -35,11 +35,17 @@ function mapAuditLogEntry(row: AuditLogRow): AuditLogEntry {
  * Read-only over `audit_log` — newest `id` first, `id` serialised as a string
  * (`packages/contracts/src/admin.ts`'s `auditLogEntrySchema` header comment: a
  * `bigserial` can exceed `Number.MAX_SAFE_INTEGER`, and JSON has no distinct integer
- * type).
+ * type). `audit_log.id` is `bigserial('id', { mode: 'bigint' })` in the schema, so the
+ * cursor decodes to a real `bigint`, not a `number` — `BigInt(idRaw)` is what actually
+ * honours the "can exceed `Number.MAX_SAFE_INTEGER`" claim end to end: a `Number.parseInt`
+ * / `Number.isSafeInteger` gate would silently reject a legitimate cursor for a row past
+ * that boundary, which is exactly the bug this schema's `bigint` mode exists to avoid.
+ * `BigInt(...)` also rejects a fractional string like `"1.5"` (throws `SyntaxError`)
+ * before it ever reaches Postgres.
  */
 @Injectable()
 export class AdminAuditLogService {
-  private decodeListCursor(cursor: string): number {
+  private decodeListCursor(cursor: string): bigint {
     const payload = decodeCursor(cursor);
     const idRaw = payload['id'];
     if (typeof idRaw !== 'string' || idRaw.trim().length === 0) {
@@ -47,8 +53,15 @@ export class AdminAuditLogService {
         fields: [{ path: 'cursor', code: 'INVALID_CURSOR' }],
       });
     }
-    const id = Number(idRaw);
-    if (!Number.isFinite(id)) {
+    let id: bigint;
+    try {
+      id = BigInt(idRaw);
+    } catch {
+      throwAdminDomainError(ErrorCode.VALIDATION_FAILED, {
+        fields: [{ path: 'cursor', code: 'INVALID_CURSOR' }],
+      });
+    }
+    if (id <= 0n) {
       throwAdminDomainError(ErrorCode.VALIDATION_FAILED, {
         fields: [{ path: 'cursor', code: 'INVALID_CURSOR' }],
       });
@@ -61,7 +74,7 @@ export class AdminAuditLogService {
   async list(query: AuditLogQuery): Promise<CursorPageResult<AuditLogEntry>> {
     const limit = clampCursorLimit(query.limit);
 
-    let beforeId: number | undefined;
+    let beforeId: bigint | undefined;
     if (query.cursor !== undefined && query.cursor.trim().length > 0) {
       beforeId = this.decodeListCursor(query.cursor);
     }

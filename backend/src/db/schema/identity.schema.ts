@@ -109,7 +109,7 @@ export const teacher_applications = pgTable(
 export const audit_log = pgTable(
   'audit_log',
   {
-    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    id: bigserial('id', { mode: 'bigint' }).primaryKey(),
     actorId: text('actor_id').references(() => auth_user.id, { onDelete: 'set null' }),
     action: text('action').notNull(),
     targetType: text('target_type').notNull(),

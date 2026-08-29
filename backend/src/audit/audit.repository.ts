@@ -27,9 +27,10 @@ export type ListAuditLogParams = {
   /** Row count to fetch — callers pass `limit + 1` to detect `hasMore`, same convention
    * as every other cursor list in this repo. */
   limit: number;
-  /** `id` (bigserial) is already a total, gap-free order on its own — no secondary
-   * tie-break column is needed the way `createdAt`-keyed lists need one. */
-  beforeId?: number;
+  /** `id` (bigserial, `bigint` mode — see `identity.schema.ts`'s `audit_log.id` column)
+   * is already a total, gap-free order on its own — no secondary tie-break column is
+   * needed the way `createdAt`-keyed lists need one. */
+  beforeId?: bigint;
 };
 
 @Injectable()

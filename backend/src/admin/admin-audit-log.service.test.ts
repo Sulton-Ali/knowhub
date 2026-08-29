@@ -7,7 +7,7 @@ import type { AuditService } from '../audit/audit.service';
 
 function row(overrides: Partial<AuditLogRow> = {}): AuditLogRow {
   return {
-    id: 1,
+    id: 1n,
     actorId: 'actor-1',
     action: 'admin.role.grant',
     targetType: 'user',
@@ -30,7 +30,7 @@ describe('AdminAuditLogService', () => {
   });
 
   it('serialises the bigserial id as a string, not a JSON number', async () => {
-    vi.mocked(audit.list).mockResolvedValue([row({ id: 123456789012345 })]);
+    vi.mocked(audit.list).mockResolvedValue([row({ id: 123456789012345n })]);
 
     const page = await service.list({ limit: 20 });
 
@@ -38,8 +38,25 @@ describe('AdminAuditLogService', () => {
     expect(typeof page.data[0]?.id).toBe('string');
   });
 
+  it('round-trips an id past Number.MAX_SAFE_INTEGER through the cursor without precision loss', async () => {
+    const hugeId = 9_223_372_036_854_775_800n; // near bigint's int64 ceiling, well past 2^53
+    // Two rows so the service's own `limit + 1` convention reports `hasMore` and hands
+    // back a `nextCursor` built from the FIRST (kept) row — `hugeId` itself.
+    vi.mocked(audit.list).mockResolvedValue([row({ id: hugeId }), row({ id: hugeId - 1n })]);
+
+    const page = await service.list({ limit: 1 });
+    expect(page.data[0]?.id).toBe(hugeId.toString());
+    const cursor = page.meta.nextCursor!;
+
+    vi.mocked(audit.list).mockClear();
+    vi.mocked(audit.list).mockResolvedValue([]);
+    await service.list({ limit: 1, cursor });
+
+    expect(audit.list).toHaveBeenCalledWith(expect.objectContaining({ beforeId: hugeId }));
+  });
+
   it('passes targetType/actorId filters through, newest first, and requests limit+1', async () => {
-    vi.mocked(audit.list).mockResolvedValue([row({ id: 2 }), row({ id: 1 })]);
+    vi.mocked(audit.list).mockResolvedValue([row({ id: 2n }), row({ id: 1n })]);
 
     await service.list({ targetType: 'user', actorId: 'actor-1', limit: 20 });
 
@@ -52,7 +69,7 @@ describe('AdminAuditLogService', () => {
   });
 
   it('decodes a cursor and reports hasMore when more rows exist than the limit', async () => {
-    vi.mocked(audit.list).mockResolvedValue([row({ id: 3 }), row({ id: 2 }), row({ id: 1 })]);
+    vi.mocked(audit.list).mockResolvedValue([row({ id: 3n }), row({ id: 2n }), row({ id: 1n })]);
 
     const page = await service.list({ limit: 2 });
 
@@ -67,5 +84,14 @@ describe('AdminAuditLogService', () => {
     await expect(service.list({ limit: 20, cursor })).rejects.toMatchObject({
       code: 'VALIDATION_FAILED',
     });
+  });
+
+  it('rejects a fractional cursor id (e.g. "1.5") with VALIDATION_FAILED rather than passing it to Postgres', async () => {
+    const cursor = encodeCursor({ id: '1.5' });
+
+    await expect(service.list({ limit: 20, cursor })).rejects.toMatchObject({
+      code: 'VALIDATION_FAILED',
+    });
+    expect(audit.list).not.toHaveBeenCalled();
   });
 });

@@ -1,4 +1,15 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, Post, Query, Req } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Query,
+  Req,
+} from '@nestjs/common';
 import type { Request } from 'express';
 
 import {
@@ -19,8 +30,13 @@ import { AdminUsersService } from './admin-users.service';
 /**
  * `GET /admin/users` · `POST /admin/users/{id}/roles` · `DELETE
  * /admin/users/{id}/roles` (docs/05-API.md § Moderation (admin panel), super_admin).
- * `{id}` is a better-auth `auth_user.id` — a plain non-empty string param, not
- * `ParseUUIDPipe` (better-auth ids are not guaranteed UUID-shaped).
+ * `{id}` is a better-auth `auth_user.id`, and every one of those IS UUID-shaped:
+ * `create-better-auth.ts` overrides `generateId` to `randomUUID()` for every
+ * better-auth model, not just some, and `audit_log.target_id` (the same id, written on
+ * every grant/revoke) is a `uuid` column. `ParseUUIDPipe` on the two write routes below
+ * is therefore the correct validation, not a loosening of it — a malformed `{id}` is a
+ * `400 VALIDATION_FAILED`, not a `404` that would only coincidentally look like a
+ * not-found lookup.
  */
 @Auth('super_admin')
 @Controller('admin/users')
@@ -42,7 +58,11 @@ export class AdminUsersController {
   @Audited({ action: 'admin.role.grant', targetType: 'user', targetIdParam: 'id' })
   @Post(':id/roles')
   @HttpCode(200)
-  async grantRole(@Req() req: Request, @Param('id') id: string, @Body() body: unknown) {
+  async grantRole(
+    @Req() req: Request,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: unknown,
+  ) {
     const parsed = grantUserRoleRequestSchema.safeParse(body);
     if (!parsed.success) {
       throwAdminDomainError(ErrorCode.VALIDATION_FAILED, {
@@ -58,7 +78,7 @@ export class AdminUsersController {
   @HttpCode(200)
   async revokeRole(
     @Req() req: Request,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Query() queryRaw: Record<string, unknown>,
   ) {
     const parsed = revokeUserRoleQuerySchema.safeParse(queryRaw);

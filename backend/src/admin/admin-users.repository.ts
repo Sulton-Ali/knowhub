@@ -10,9 +10,17 @@ import { DRIZZLE } from '../db/db.constants';
 
 /** `GET /admin/users` row before its `roles` array is merged in by the service —
  * `auth_user` (better-auth, read-only per ADR-003) INNER JOIN `user_profiles`. Every
- * `auth_user` gets a `user_profiles` row in the same transaction as signup
- * (`UsersSignupProvisioningService`), so INNER, not LEFT — a user with no profile is not
- * a KnowHub user this list can show. */
+ * `auth_user` gets a `user_profiles` row via `UsersSignupProvisioningService`, so INNER,
+ * not LEFT — a user with no profile is not a KnowHub user this list can show.
+ *
+ * That provisioning does NOT run in the same transaction as the `auth_user` insert —
+ * better-auth commits its own row first and calls `signupProvisioning.provisionOnSignup`
+ * from an AFTER hook, in a separate transaction. If that second transaction fails or is
+ * still in flight, the `auth_user` row exists with no matching `user_profiles` row yet;
+ * the INNER JOIN makes such a user invisible here rather than surfaced with nulls —
+ * fails closed, not open. Left as a backlog item, not fixed by this task: whether that
+ * should instead be a LEFT JOIN (or a reconciliation job) is a product/ops question this
+ * comment intentionally does not settle. */
 export type AdminUserBaseRow = {
   userId: string;
   email: string;
@@ -64,7 +72,11 @@ export class AdminUsersRepository {
       );
     }
     if (params.q !== undefined && params.q.trim().length > 0) {
-      const needle = params.q.trim().replaceAll('%', '\\%').replaceAll('_', '\\_');
+      const needle = params.q
+        .trim()
+        .replaceAll('\\', '\\\\')
+        .replaceAll('%', '\\%')
+        .replaceAll('_', '\\_');
       const qFilter = or(
         ilike(auth_user.name, `%${needle}%`),
         ilike(auth_user.email, `%${needle}%`),

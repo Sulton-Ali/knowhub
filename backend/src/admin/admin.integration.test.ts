@@ -209,6 +209,25 @@ describe('Admin roles, audit log, stats (Testcontainers)', () => {
   });
 
   describe('POST /admin/users/{id}/roles, DELETE .../roles — grant/revoke round-trip', () => {
+    it('a malformed (non-UUID) {id} is 400 VALIDATION_FAILED, not a 404 lookup miss', async (context) => {
+      if (!dockerAvailable) {
+        context.skip();
+        return;
+      }
+
+      const grant = await asSuperAdmin(
+        request(app.getHttpServer()).post('/v1/admin/users/not-a-uuid/roles'),
+      ).send({ role: 'moderator' });
+      expect(grant.status).toBe(400);
+      expect(grant.body.error.code).toBe('VALIDATION_FAILED');
+
+      const revoke = await asSuperAdmin(
+        request(app.getHttpServer()).delete('/v1/admin/users/not-a-uuid/roles?role=moderator'),
+      );
+      expect(revoke.status).toBe(400);
+      expect(revoke.body.error.code).toBe('VALIDATION_FAILED');
+    });
+
     it('grants a role, is idempotent on repeat, and writes both audit rows with role SETS', async (context) => {
       if (!dockerAvailable) {
         context.skip();
