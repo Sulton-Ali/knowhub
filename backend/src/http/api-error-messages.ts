@@ -22,6 +22,10 @@ export const API_ERROR_MESSAGES: Record<ErrorCodeType, string> = {
     'Idempotency-Key was already used with a different request body.',
   [ErrorCode.DUPLICATE_LIBRARY_URL]: 'Library URL already exists.',
   [ErrorCode.SLUG_TAKEN]: 'Slug is already used in this locale.',
+  [ErrorCode.ALREADY_DECIDED]: 'This item already received a moderation decision.',
+  [ErrorCode.TEACHER_APPLICATION_ALREADY_PENDING]:
+    'A pending teacher application already exists for this user.',
+  [ErrorCode.BADGE_IN_USE]: 'Badge has been awarded to at least one user and cannot be deleted.',
   [ErrorCode.ATTEMPT_DEADLINE_PASSED]: 'Attempt deadline has passed.',
   [ErrorCode.MAX_ATTEMPTS_REACHED]: 'Maximum attempts reached for this test.',
   [ErrorCode.TEST_NOT_AVAILABLE]: 'Test is not available.',
