@@ -60,7 +60,25 @@ export class CertificateRenderSweepService {
   ) {}
 
   async sweepOnce(): Promise<CertificateRenderSweepResult> {
-    const reconciliation = await this.reconcileMissingCertificates();
+    // Guarded individually (T8 third fix-pass MINOR D) — a throw in the reconciliation
+    // pass or either poison-count log must not stop the render pass from running this
+    // tick; only the failing piece degrades (to a zeroed reconciliation result, or a
+    // missed observability log), never the whole sweep.
+    let reconciliation: {
+      reconciledFound: number;
+      reconciledIssued: number;
+      reconciledFailed: number;
+    };
+    try {
+      reconciliation = await this.reconcileMissingCertificates();
+    } catch (error) {
+      this.logger.error(
+        `certificate_render_sweep_reconcile_pass_failed error=${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+      reconciliation = { reconciledFound: 0, reconciledIssued: 0, reconciledFailed: 0 };
+    }
 
     const ids = await this.repository.findStaleUnrenderedIds(
       CERTIFICATE_RENDER_SWEEP_MIN_AGE_MINUTES,
@@ -68,7 +86,25 @@ export class CertificateRenderSweepService {
       CERTIFICATE_RENDER_MAX_FAILURES,
     );
 
-    await this.logPoisonedCountIfAny();
+    try {
+      await this.logPoisonedCountIfAny();
+    } catch (error) {
+      this.logger.error(
+        `certificate_render_sweep_poison_log_failed error=${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    }
+
+    try {
+      await this.logReconciliationPoisonedCountIfAny();
+    } catch (error) {
+      this.logger.error(
+        `certificate_render_sweep_reconcile_poison_log_failed error=${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    }
 
     const result: CertificateRenderSweepResult = {
       found: ids.length,
@@ -117,14 +153,33 @@ export class CertificateRenderSweepService {
     }
   }
 
+  /** Observability for the reconciliation poison-attempt exclusion (T8 third fix-pass
+   * MAJOR B), the same reasoning `logPoisonedCountIfAny` gives for the render half. */
+  private async logReconciliationPoisonedCountIfAny(): Promise<void> {
+    const poisoned = await this.repository.countReconciliationPoisoned(
+      CERTIFICATE_RECONCILE_MIN_AGE_MINUTES,
+      CERTIFICATE_RENDER_MAX_FAILURES,
+    );
+    if (poisoned > 0) {
+      this.logger.error(
+        `certificate_render_sweep_reconcile_poisoned_skipped count=${poisoned} maxFailures=${CERTIFICATE_RENDER_MAX_FAILURES}`,
+      );
+    }
+  }
+
   private async reconcileMissingCertificates(): Promise<{
     reconciledFound: number;
     reconciledIssued: number;
     reconciledFailed: number;
   }> {
+    // `maxFailures` shares `CERTIFICATE_RENDER_MAX_FAILURES` with the render half (T8
+    // third fix-pass MAJOR B) — both mean "give up re-selecting after five", not because
+    // one derives from the other, same coincidence `findStaleUnrenderedIds`'s own doc
+    // comment already notes for the render side.
     const attemptIds = await this.repository.findAttemptsMissingCertificates(
       CERTIFICATE_RECONCILE_MIN_AGE_MINUTES,
       CERTIFICATE_RECONCILE_BATCH_SIZE,
+      CERTIFICATE_RENDER_MAX_FAILURES,
     );
 
     let reconciledIssued = 0;
@@ -133,13 +188,30 @@ export class CertificateRenderSweepService {
       try {
         await this.certificatesService.issueForAttempt(attemptId);
         reconciledIssued += 1;
+        try {
+          await this.repository.clearIssuanceFailure(attemptId);
+        } catch (clearError) {
+          this.logger.error(
+            `certificate_reconcile_clear_failure_failed attemptId=${attemptId} error=${
+              clearError instanceof Error ? clearError.message : String(clearError)
+            }`,
+          );
+        }
       } catch (error) {
         reconciledFailed += 1;
-        this.logger.error(
-          `certificate_reconcile_issue_failed attemptId=${attemptId} error=${
-            error instanceof Error ? error.message : String(error)
-          }`,
-        );
+        const message = error instanceof Error ? error.message : String(error);
+        this.logger.error(`certificate_reconcile_issue_failed attemptId=${attemptId} error=${message}`);
+        // Guarded (T8 third fix-pass MAJOR A's lesson): a failure to record the failure
+        // must not itself throw and stop the rest of this batch.
+        try {
+          await this.repository.recordIssuanceFailure(attemptId, message);
+        } catch (recordError) {
+          this.logger.error(
+            `certificate_reconcile_failure_record_failed attemptId=${attemptId} error=${
+              recordError instanceof Error ? recordError.message : String(recordError)
+            }`,
+          );
+        }
       }
     }
 

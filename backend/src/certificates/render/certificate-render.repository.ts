@@ -5,12 +5,23 @@ import type { DbClient } from '../../db/client';
 import { DRIZZLE } from '../../db/db.constants';
 import { tests } from '../../db/schema/assessment.schema';
 import { test_attempts } from '../../db/schema/attempts.schema';
-import { certificate_templates, certificates } from '../../db/schema/certificates.schema';
+import {
+  certificate_issuance_failures,
+  certificate_templates,
+  certificates,
+} from '../../db/schema/certificates.schema';
 import { media_assets } from '../../db/schema/media.schema';
 
 /** Bounded so a pathological error message (a stack trace concatenated in, or a thrown
- * non-Error's `String(...)` form) never grows `last_render_error` unboundedly. */
+ * non-Error's `String(...)` form) never grows `last_render_error`/`last_error`
+ * unboundedly. Shared by `recordRenderFailure` and `recordIssuanceFailure`. */
 const RENDER_ERROR_MAX_LENGTH = 500;
+
+function truncateErrorMessage(errorMessage: string): string {
+  return errorMessage.length > RENDER_ERROR_MAX_LENGTH
+    ? `${errorMessage.slice(0, RENDER_ERROR_MAX_LENGTH)}…`
+    : errorMessage;
+}
 
 export type RenderableCertificateRow = {
   id: string;
@@ -175,10 +186,7 @@ export class CertificateRenderRepository {
    * its own). `errorMessage` is truncated — see `RENDER_ERROR_MAX_LENGTH` above.
    */
   async recordRenderFailure(certificateId: string, errorMessage: string): Promise<void> {
-    const truncated =
-      errorMessage.length > RENDER_ERROR_MAX_LENGTH
-        ? `${errorMessage.slice(0, RENDER_ERROR_MAX_LENGTH)}…`
-        : errorMessage;
+    const truncated = truncateErrorMessage(errorMessage);
     await this.dbClient.db
       .update(certificates)
       .set({
@@ -246,16 +254,21 @@ export class CertificateRenderRepository {
    * terminal attempt (`status IN ('submitted', 'expired')`, `passed = true`) on a
    * `grants_certificate` test, graded at least `minAgeMinutes` ago (giving T7's own
    * post-commit `issueForAttempt` call time to finish first), with no matching
-   * `certificates` row for `(user_id, test_id, attempt_id)` yet. Mirrors
-   * `CertificatesRepository#findSafeAttempt`'s projection discipline — only
-   * non-secret `test_attempts` columns are touched (`id`, `status`, `passed`,
-   * `graded_at`, plus the join key columns), and this file names no table
-   * `scripts/guards.sh` protects. Returns attempt ids only; the caller re-reads through
-   * `CertificatesService#issueForAttempt`, which re-validates everything from scratch.
+   * `certificates` row for `(user_id, test_id, attempt_id)` yet, NOT poisoned
+   * (`certificate_issuance_failures.failure_count < maxFailures` — T8 third fix-pass
+   * MAJOR B, the same "a row that can never issue must stop being re-selected forever"
+   * reasoning `certificates.render_failure_count` already applies to the render half; see
+   * that column's own doc comment). Mirrors `CertificatesRepository#findSafeAttempt`'s
+   * projection discipline — only non-secret `test_attempts` columns are touched (`id`,
+   * `status`, `passed`, `graded_at`, plus the join key columns), and this file names no
+   * table `scripts/guards.sh` protects. Returns attempt ids only; the caller re-reads
+   * through `CertificatesService#issueForAttempt`, which re-validates everything from
+   * scratch.
    */
   async findAttemptsMissingCertificates(
     minAgeMinutes: number,
     batchSize: number,
+    maxFailures: number,
   ): Promise<string[]> {
     const rows = await this.dbClient.db
       .select({ id: test_attempts.id })
@@ -279,10 +292,93 @@ export class CertificateRenderRepository {
                 ),
               ),
           ),
+          notExists(
+            this.dbClient.db
+              .select({ one: sql`1` })
+              .from(certificate_issuance_failures)
+              .where(
+                and(
+                  eq(certificate_issuance_failures.attemptId, test_attempts.id),
+                  sql`${certificate_issuance_failures.failureCount} >= ${maxFailures}`,
+                ),
+              ),
+          ),
         ),
       )
       .orderBy(test_attempts.gradedAt)
       .limit(batchSize);
     return rows.map((row) => row.id);
+  }
+
+  /**
+   * Observability companion to `findAttemptsMissingCertificates`, mirroring
+   * `countStalePoisoned` for the reconciliation half (T8 third fix-pass MAJOR B) — a
+   * poisoned attempt is, by design, never surfaced by `findAttemptsMissingCertificates`
+   * again on its own, so without this it would silently vanish from view.
+   */
+  async countReconciliationPoisoned(minAgeMinutes: number, maxFailures: number): Promise<number> {
+    const [row] = await this.dbClient.db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(test_attempts)
+      .innerJoin(tests, eq(tests.id, test_attempts.testId))
+      .innerJoin(
+        certificate_issuance_failures,
+        eq(certificate_issuance_failures.attemptId, test_attempts.id),
+      )
+      .where(
+        and(
+          or(eq(test_attempts.status, 'submitted'), eq(test_attempts.status, 'expired')),
+          eq(test_attempts.passed, true),
+          eq(tests.grantsCertificate, true),
+          lt(test_attempts.gradedAt, sql`now() - make_interval(mins => ${minAgeMinutes})`),
+          sql`${certificate_issuance_failures.failureCount} >= ${maxFailures}`,
+          notExists(
+            this.dbClient.db
+              .select({ one: sql`1` })
+              .from(certificates)
+              .where(
+                and(
+                  eq(certificates.userId, test_attempts.userId),
+                  eq(certificates.testId, test_attempts.testId),
+                  eq(certificates.attemptId, test_attempts.id),
+                ),
+              ),
+          ),
+        ),
+      );
+    return row?.count ?? 0;
+  }
+
+  /**
+   * Records one reconciliation issuance failure for an attempt (T8 third fix-pass MAJOR
+   * B) — the reconciliation counterpart to `recordRenderFailure`. Every failed
+   * `issueForAttempt` call from the sweep counts (there is no BullMQ retry on this path;
+   * each 15-minute tick already is one attempt), `ON CONFLICT` upserting the counter.
+   * `errorMessage` is truncated — see `RENDER_ERROR_MAX_LENGTH` above.
+   */
+  async recordIssuanceFailure(attemptId: string, errorMessage: string): Promise<void> {
+    const truncated = truncateErrorMessage(errorMessage);
+    await this.dbClient.db
+      .insert(certificate_issuance_failures)
+      .values({ attemptId, failureCount: 1, lastError: truncated })
+      .onConflictDoUpdate({
+        target: certificate_issuance_failures.attemptId,
+        set: {
+          failureCount: sql`${certificate_issuance_failures.failureCount} + 1`,
+          lastError: truncated,
+          updatedAt: sql`now()`,
+        },
+      });
+  }
+
+  /**
+   * Clears a durable issuance-failure row once its attempt's certificate has finally been
+   * issued (T8 third fix-pass MAJOR B) — a no-op (`DELETE` matching zero rows) for an
+   * attempt that never failed reconciliation in the first place.
+   */
+  async clearIssuanceFailure(attemptId: string): Promise<void> {
+    await this.dbClient.db
+      .delete(certificate_issuance_failures)
+      .where(eq(certificate_issuance_failures.attemptId, attemptId));
   }
 }
