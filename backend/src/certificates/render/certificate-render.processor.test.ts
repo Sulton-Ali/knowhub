@@ -137,7 +137,7 @@ describe('CertificateRenderProcessor.onFailed', () => {
       attempts: 5,
     });
     const errors: string[] = [];
-    // @ts-expect-error — reaching into the private logger to assert the loud log, the
+    // Reaching into the private logger via bracket access to assert the loud log — the
     // same pattern this suite's sibling files don't need because they inject a fake
     // logger; `CertificateRenderProcessor` builds its own, so this spies on it instead.
     vi.spyOn(processor['logger'], 'error').mockImplementation((message: string) => {
