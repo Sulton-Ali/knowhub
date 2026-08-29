@@ -129,8 +129,12 @@ export type AttemptNewBadge = z.infer<typeof attemptNewBadgeSchema>;
  * `POST /attempts/{attemptId}/submit` — requires `Idempotency-Key`; replay or an
  * already-submitted attempt returns the original `200` body, never `409`.
  *
- * `certificateCode` and `newBadges` are declared but stay unpopulated until certificates
- * and badges land in Phase 6 — do not populate them from this task.
+ * `certificateCode` and `newBadges` are populated by `backend/src/attempts` (T7 —
+ * grading-outcomes wiring), strictly after the grading transaction has committed.
+ * `certificateCode` re-derives on a replay (idempotent issuance); `newBadges` does not —
+ * a replay always reports `[]` (docs/05-API.md § Assessment — taking a test, owner ruling
+ * 2026-08-29). Both stay `.optional()` here rather than `.nullable()`: a controller omits
+ * the key entirely when there is nothing to report, never sends `null`.
  */
 export const attemptSubmitResponseSchema = z.object({
   attemptId: z.uuid(),
