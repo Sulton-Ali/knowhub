@@ -1094,6 +1094,19 @@ issue time (`04-DATA-MODEL.md` § 8).
 | `GET`  | `/paths/{id}/progress`                                   | auth — computed, never stored |
 | `POST` | `/paths` · `PATCH /paths/{id}` · `PUT /paths/{id}/items` | teacher + owner               |
 
+**Published paths are immutable for MVP** (owner ruling, 2026-08-30). Once a path reaches
+`published`, `PATCH /paths/{id}` and `PUT /paths/{id}/items` reject further edits — there
+is no revision flow for paths this phase, unlike `content`/`library`/`tests`. This is
+deliberate MVP scope, not an oversight.
+
+**`GET /paths` / `GET /paths/{slug}` item titles fail closed.** Each `PathItem.title` is
+hydrated from the referenced content/test's own translations, filtered to
+`status = 'published' AND deleted_at IS NULL` on the target — the same visibility gate
+every other public read in this doc applies. A `learning_path_items` row can reference a
+target that is no longer published (edits are only blocked once the PATH itself is
+published, not the items it points at) — such an item is still returned, but with
+`title: ''`; its real title never reaches an unauthorized reader.
+
 ### Moderation (admin panel)
 
 | Method                  | Path                                                            | Auth                                                      |
