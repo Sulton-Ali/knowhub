@@ -3,6 +3,7 @@ import { and, asc, desc, eq, exists, ilike, inArray, isNull, lt, or, sql } from 
 
 import type { ContentStatus, LibraryItemType, LocaleCode } from '@knowhub/contracts';
 
+import type { DbExecutor } from '../audit/audit.repository';
 import type { DbClient } from '../db/client';
 import { DRIZZLE } from '../db/db.constants';
 import { library_item_translations, library_items } from '../db/schema/library.schema';
@@ -279,13 +280,16 @@ export class LibraryRepository {
    * `patchItemWithSearchOutbox` below, which serves the author's own PATCH (no status
    * race to guard — the caller there already owns the row) and must not gain an
    * unconditional `status = 'in_review'` predicate that would break edits to items in
-   * any other status.
+   * any other status. `executor` defaults to the top-level `db` — `ModerationService
+   * #decide()` passes its own open transaction so this joins the same atomic unit as the
+   * `moderation_reviews` insert (owner ruling, 2026-08-29).
    */
   async transitionFromInReview(
     libraryItemId: string,
     nextStatus: Extract<ContentStatus, 'published' | 'rejected'>,
+    executor: DbExecutor = this.dbClient.db,
   ): Promise<LibraryItemRow | undefined> {
-    return this.dbClient.db.transaction(async (tx) => {
+    return executor.transaction(async (tx) => {
       const [row] = await tx
         .update(library_items)
         .set({ status: nextStatus })

@@ -2,10 +2,23 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ErrorCode } from '@knowhub/contracts';
 
+import type { AuditService } from '../audit/audit.service';
 import { AuthzService } from '../auth/guards/authz.service';
+import type { ModerationService } from '../moderation/moderation.service';
 import { throwLibraryDomainError } from './library-domain.error';
 import { LibraryRepository } from './library.repository';
 import { LibraryService } from './library.service';
+
+function fakeModeration(): ModerationService {
+  return {
+    approve: vi.fn(async () => ({}) as never),
+    reject: vi.fn(async () => ({}) as never),
+  } as unknown as ModerationService;
+}
+
+function fakeAudit(): AuditService {
+  return { write: vi.fn(async () => undefined) } as unknown as AuditService;
+}
 
 describe('LibraryService', () => {
   const repository = {
@@ -18,7 +31,7 @@ describe('LibraryService', () => {
     satisfiesRoleRequirement: vi.fn(),
   } as unknown as AuthzService;
 
-  const service = new LibraryService(repository, authz);
+  const service = new LibraryService(repository, authz, fakeModeration(), fakeAudit());
 
   it('maps url_hash unique violations to DUPLICATE_LIBRARY_URL on create', async () => {
     vi.mocked(repository.insertItemWithTranslations).mockRejectedValue(new Error('dup'));
@@ -78,9 +91,18 @@ describe('LibraryService', () => {
       satisfiesRoleRequirement: vi.fn(),
     } as unknown as AuthzService;
 
-    const patchService = new LibraryService(patchRepository, patchAuthz);
+    const patchModeration = fakeModeration();
+    const patchAudit = fakeAudit();
+
+    const patchService = new LibraryService(
+      patchRepository,
+      patchAuthz,
+      patchModeration,
+      patchAudit,
+    );
 
     beforeEach(() => {
+      vi.clearAllMocks();
       vi.mocked(patchRepository.findItemById).mockResolvedValue(baseRow);
       vi.mocked(patchRepository.listTranslations).mockResolvedValue([
         {
@@ -111,15 +133,78 @@ describe('LibraryService', () => {
       expect(patchRepository.patchItemWithSearchOutbox).not.toHaveBeenCalled();
     });
 
-    it('allows moderators to set status from the patch body', async () => {
+    it('routes a moderator publishing an in_review item through the moderation decide flow', async () => {
       vi.mocked(patchAuthz.satisfiesRoleRequirement).mockImplementation(async (_userId, role) => {
         return role === 'moderator';
       });
 
       await patchService.patchItem('mod-id', itemId, { status: 'published' }, 'uz');
+
+      expect(patchModeration.approve).toHaveBeenCalledWith('mod-id', 'library_item', itemId);
+      expect(patchAudit.write).toHaveBeenCalledWith(
+        expect.objectContaining({
+          actorId: 'mod-id',
+          action: 'moderation.approve',
+          targetType: 'moderation_decision',
+          targetId: itemId,
+        }),
+      );
+      // No other patch fields were sent — `status` is handled entirely by the moderation
+      // decide flow above, so the plain field-update path has nothing left to write.
+      expect(patchRepository.patchItemWithSearchOutbox).not.toHaveBeenCalled();
+    });
+
+    it('routes a moderator rejecting an in_review item through the moderation decide flow, with the reason', async () => {
+      vi.mocked(patchAuthz.satisfiesRoleRequirement).mockImplementation(async (_userId, role) => {
+        return role === 'moderator';
+      });
+
+      await patchService.patchItem(
+        'mod-id',
+        itemId,
+        { status: 'rejected', reason: 'Broken source link' },
+        'uz',
+      );
+
+      expect(patchModeration.reject).toHaveBeenCalledWith(
+        'mod-id',
+        'library_item',
+        itemId,
+        'rejected',
+        'Broken source link',
+      );
+      expect(patchAudit.write).toHaveBeenCalledWith(
+        expect.objectContaining({ action: 'moderation.reject', targetId: itemId }),
+      );
+    });
+
+    it('requires a reason when a moderator rejects an in_review item', async () => {
+      vi.mocked(patchAuthz.satisfiesRoleRequirement).mockImplementation(async (_userId, role) => {
+        return role === 'moderator';
+      });
+
+      await expect(
+        patchService.patchItem('mod-id', itemId, { status: 'rejected' }, 'uz'),
+      ).rejects.toMatchObject({ code: ErrorCode.VALIDATION_FAILED });
+      expect(patchModeration.reject).not.toHaveBeenCalled();
+    });
+
+    it('does not route through the moderation decide flow for a status other than in_review', async () => {
+      vi.mocked(patchAuthz.satisfiesRoleRequirement).mockImplementation(async (_userId, role) => {
+        return role === 'moderator';
+      });
+      vi.mocked(patchRepository.findItemById).mockResolvedValue({
+        ...baseRow,
+        status: 'published',
+      });
+
+      await patchService.patchItem('mod-id', itemId, { status: 'archived' }, 'uz');
+
+      expect(patchModeration.approve).not.toHaveBeenCalled();
+      expect(patchModeration.reject).not.toHaveBeenCalled();
       expect(patchRepository.patchItemWithSearchOutbox).toHaveBeenCalledWith(
-        baseRow,
-        { status: 'published' },
+        { ...baseRow, status: 'published' },
+        { status: 'archived' },
         [],
       );
     });
