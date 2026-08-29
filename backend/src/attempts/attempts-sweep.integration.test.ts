@@ -14,7 +14,10 @@ import type { DbExecutor } from '../audit/audit.repository';
 import { closeDbClient, createDbClient, type DbClient } from '../db/client';
 import { seedDatabase } from '../db/seed';
 import * as schema from '../db/schema';
+import { tests, test_translations } from '../db/schema/assessment.schema';
 import { test_attempts } from '../db/schema/attempts.schema';
+import { user_badges } from '../db/schema/badges.schema';
+import { certificate_templates, certificates } from '../db/schema/certificates.schema';
 import { point_events } from '../db/schema/scoring.schema';
 import {
   isContainerRuntimeAvailable,
@@ -29,8 +32,9 @@ import { AttemptsGradingReadRepository } from './attempts-grading-read.repositor
 import { AttemptsGradingRepository } from './attempts-grading.repository';
 import { AttemptsGradingService } from './attempts-grading.service';
 import { AttemptsMarkingService } from './attempts-marking.service';
+import { AttemptsReviewReadRepository } from './attempts-review-read.repository';
 import { AttemptsShortAnswerMarkingRepository } from './attempts-short-answer-marking.repository';
-import { seedGradingFixture } from './attempts-test-fixtures';
+import { buildRealPostGradingService, seedGradingFixture } from './attempts-test-fixtures';
 import { AttemptsSweepRepository } from './attempts-sweep.repository';
 import { AttemptsSweepService } from './attempts-sweep.service';
 
@@ -161,6 +165,8 @@ describe('AttemptsSweepService.sweepOnce (Testcontainers)', () => {
       client,
       new AttemptsSweepRepository(client),
       gradingService,
+      new AttemptsReviewReadRepository(client),
+      buildRealPostGradingService(client),
     );
   }, 180_000);
 
@@ -210,6 +216,34 @@ describe('AttemptsSweepService.sweepOnce (Testcontainers)', () => {
           : {}),
       })
       .where(eq(test_attempts.id, attemptId));
+  }
+
+  /** T7: same helper as `attempts-submit.service.integration.test.ts`'s own
+   * `grantCertificate` — duplicated rather than imported across sibling test files, same
+   * precedent this file already follows for `waitForBlockedOnLock`/`LockHoldingWriteRepository`
+   * (see their own doc comments). */
+  async function grantCertificate(
+    db: DbClient['db'],
+    testId: string,
+    suffix: string,
+  ): Promise<void> {
+    const [template] = await db
+      .insert(certificate_templates)
+      .values({ name: `T7 sweep fixture template ${suffix}`, layout: {}, isSystem: false })
+      .returning({ id: certificate_templates.id });
+    if (!template) {
+      throw new Error('certificate_templates insert returned no row');
+    }
+    await db
+      .update(tests)
+      .set({ grantsCertificate: true, certificateTemplateId: template.id })
+      .where(eq(tests.id, testId));
+    await db.insert(test_translations).values({
+      testId,
+      locale: 'uz',
+      title: `T7 sweep certificate fixture title ${suffix}`,
+      slug: `t7-sweep-certificate-fixture-${suffix}`,
+    });
   }
 
   it('an untimed attempt (deadline_at IS NULL) is never swept', async (context) => {
@@ -489,6 +523,79 @@ describe('AttemptsSweepService.sweepOnce (Testcontainers)', () => {
     expect(ledgerAfterReplay).toHaveLength(1);
   });
 
+  /**
+   * T7 acceptance 5 — PATH PARITY: "an expired pass awards identically" (this task's own
+   * instructions). A student who never pressed submit and got swept into `expired` still
+   * passing must land the exact same badge + certificate + ledger rows a passing SUBMIT
+   * produces (`attempts-submit.service.integration.test.ts`'s own "T7 acceptance 1+4"
+   * test) — nobody reads a sweep's return value, but `user_badges`/`point_events`/
+   * `certificates` must not care which caller triggered the grading write.
+   */
+  it('T7 acceptance 5: an expired PASSING attempt on a certificate-granting test lands the same badge + certificate + ledger rows a passing submit would', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+    const { db, dbClient, sweep } = ready();
+
+    const fixture = await seedGradingFixture(dbClient, {
+      suffix: 'sweep-cert-badge',
+      passScorePercent: '50.00',
+      pointsReward: 8,
+      questions: [
+        {
+          type: 'single_choice',
+          pointsPossible: 5,
+          options: [true, false],
+          answer: { selectedOptionIndexes: [0] }, // answered before the deadline, correct
+        },
+        {
+          type: 'single_choice',
+          pointsPossible: 5,
+          options: [true, false],
+          // never reached before the deadline — scores 0, keeps this off 100% so only
+          // `first-pass` fires, not `perfect-score` too (same reasoning as the submit
+          // suite's own cert+badge test).
+        },
+      ],
+    });
+    await grantCertificate(db, fixture.testId, 'sweep-cert-badge');
+    await setDeadline(db, fixture.attemptId, new Date(Date.now() - 10_000));
+
+    const result = await sweep.sweepOnce();
+    expect(result).toEqual({ due: 1, expired: 1, alreadyFinalised: 0, abandoned: 0, failed: 0 });
+
+    const [attemptRow] = await db
+      .select({ status: test_attempts.status, scorePercent: test_attempts.scorePercent })
+      .from(test_attempts)
+      .where(eq(test_attempts.id, fixture.attemptId));
+    expect(attemptRow).toMatchObject({ status: 'expired', scorePercent: '50.00' });
+
+    const ledgerRows = await db
+      .select({ sourceType: point_events.sourceType, points: point_events.points })
+      .from(point_events)
+      .where(eq(point_events.userId, fixture.studentId));
+    expect(ledgerRows).toHaveLength(2);
+    expect(ledgerRows).toEqual(
+      expect.arrayContaining([
+        { sourceType: 'test_attempt', points: 8 },
+        { sourceType: 'badge', points: 10 }, // first-pass's seeded pointsReward
+      ]),
+    );
+
+    const badgeRows = await db
+      .select({ id: user_badges.id })
+      .from(user_badges)
+      .where(eq(user_badges.userId, fixture.studentId));
+    expect(badgeRows).toHaveLength(1);
+
+    const certificateRows = await db
+      .select({ id: certificates.id, attemptId: certificates.attemptId })
+      .from(certificates)
+      .where(eq(certificates.attemptId, fixture.attemptId));
+    expect(certificateRows).toHaveLength(1);
+  });
+
   it('a concurrent submit that wins the row lock finalises the attempt into submitted; the sweep then observes already_finalised and does not double-grade', async (context) => {
     if (!dockerAvailable) {
       context.skip();
@@ -526,6 +633,9 @@ describe('AttemptsSweepService.sweepOnce (Testcontainers)', () => {
     );
     // The sweep side uses the NORMAL (unblocked) write repository — it must genuinely
     // queue behind the submit's row lock, not behind an artificial pause of its own.
+    // The submit wins this race (asserted below), so `gradeAttempt` returns
+    // `already_finalised` for the sweep and `runPostGrading` is never reached — a real
+    // `AttemptsPostGradingService` is unneeded here, but the constructor still needs one.
     const raceSweepService = new AttemptsSweepService(
       dbClient,
       new AttemptsSweepRepository(dbClient),
@@ -537,6 +647,8 @@ describe('AttemptsSweepService.sweepOnce (Testcontainers)', () => {
         new AttemptsMarkingService(new AttemptsShortAnswerMarkingRepository()),
         graceConfig(DEFAULT_GRACE_SECONDS),
       ),
+      new AttemptsReviewReadRepository(dbClient),
+      buildRealPostGradingService(dbClient),
     );
 
     const submitPromise = submitService.gradeAttempt({

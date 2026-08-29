@@ -17,6 +17,21 @@ function stubDbClient() {
   return { db: { transaction: (cb: (tx: unknown) => unknown) => cb({}) } };
 }
 
+/**
+ * T7: every `gradeAttempt` stub in this file resolves `passed: false` (or
+ * `already_finalised`/a throw) — this suite exercises the ORCHESTRATION logic, not the
+ * post-grading chain, which has its own dedicated coverage
+ * (`attempts-post-grading.service.test.ts`, `attempts-submit.service.integration.test.ts`,
+ * `attempts-sweep.integration.test.ts`). Neither stub below is ever called by any test
+ * here; they exist only to satisfy the constructor.
+ */
+function stubReviewRepository() {
+  return { findGradedAttempt: vi.fn() };
+}
+function stubPostGrading() {
+  return { runAfterFreshPass: vi.fn(), resolveCertificateCode: vi.fn() };
+}
+
 describe('AttemptsSweepService (unit — stubbed dependencies)', () => {
   it('does nothing and reports every count as zero when there are no due attempts', async () => {
     const sweepRepository = {
@@ -30,6 +45,8 @@ describe('AttemptsSweepService (unit — stubbed dependencies)', () => {
       stubDbClient() as never,
       sweepRepository as never,
       gradingService as never,
+      stubReviewRepository() as never,
+      stubPostGrading() as never,
     );
 
     const result = await service.sweepOnce();
@@ -65,6 +82,8 @@ describe('AttemptsSweepService (unit — stubbed dependencies)', () => {
       stubDbClient() as never,
       sweepRepository as never,
       gradingService as never,
+      stubReviewRepository() as never,
+      stubPostGrading() as never,
     );
 
     const result = await service.sweepOnce();
@@ -99,6 +118,8 @@ describe('AttemptsSweepService (unit — stubbed dependencies)', () => {
       stubDbClient() as never,
       sweepRepository as never,
       gradingService as never,
+      stubReviewRepository() as never,
+      stubPostGrading() as never,
     );
 
     const result = await service.sweepOnce();
@@ -122,6 +143,8 @@ describe('AttemptsSweepService (unit — stubbed dependencies)', () => {
       stubDbClient() as never,
       sweepRepository as never,
       gradingService as never,
+      stubReviewRepository() as never,
+      stubPostGrading() as never,
     );
 
     const result = await service.sweepOnce();
@@ -146,6 +169,8 @@ describe('AttemptsSweepService (unit — stubbed dependencies)', () => {
       stubDbClient() as never,
       sweepRepository as never,
       gradingService as never,
+      stubReviewRepository() as never,
+      stubPostGrading() as never,
     );
 
     const result = await service.sweepOnce();
@@ -168,6 +193,8 @@ describe('AttemptsSweepService (unit — stubbed dependencies)', () => {
       stubDbClient() as never,
       sweepRepository as never,
       gradingService as never,
+      stubReviewRepository() as never,
+      stubPostGrading() as never,
     );
 
     const result = await service.sweepOnce();
@@ -199,6 +226,8 @@ describe('AttemptsSweepService (unit — stubbed dependencies)', () => {
       stubDbClient() as never,
       sweepRepository as never,
       gradingService as never,
+      stubReviewRepository() as never,
+      stubPostGrading() as never,
     );
 
     const result = await service.sweepOnce();
@@ -233,6 +262,8 @@ describe('AttemptsSweepService (unit — stubbed dependencies)', () => {
       stubDbClient() as never,
       sweepRepository as never,
       gradingService as never,
+      stubReviewRepository() as never,
+      stubPostGrading() as never,
     );
 
     const result = await service.sweepOnce();
@@ -272,6 +303,8 @@ describe('AttemptsSweepService (unit — stubbed dependencies)', () => {
       stubDbClient() as never,
       sweepRepository as never,
       gradingService as never,
+      stubReviewRepository() as never,
+      stubPostGrading() as never,
     );
 
     const result = await service.sweepOnce();

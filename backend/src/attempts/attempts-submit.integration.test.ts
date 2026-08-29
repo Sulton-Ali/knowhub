@@ -198,9 +198,11 @@ describe('POST /attempts/{attemptId}/submit (Testcontainers)', () => {
     const parsed = attemptSubmitResponseSchema.parse(res.body);
     expect(parsed.attemptId).toBe(a.attemptId);
     expect(parsed.status).toBe('submitted');
-    // Phase 6 fields stay absent, not null (`attemptSubmitResponseSchema` makes them optional).
+    // No answers were ever submitted, so this attempt fails (0%) — no certificate ever
+    // (the contract makes it optional; `attemptSubmitResponseSchema` omits it on the
+    // wire), and `newBadges` is present but empty, never omitted (T7).
     expect(res.body.certificateCode).toBeUndefined();
-    expect(res.body.newBadges).toBeUndefined();
+    expect(res.body.newBadges).toEqual([]);
   });
 
   it('410 ATTEMPT_DEADLINE_PASSED once the deadline has passed, with no score anywhere in the body', async (context) => {

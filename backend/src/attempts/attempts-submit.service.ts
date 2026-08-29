@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 
 import {
   ErrorCode,
+  type AttemptNewBadge,
   type AttemptReviewItem,
   type AttemptSubmitResponse,
   type LocaleCode,
@@ -13,6 +14,7 @@ import {
   type AttemptReviewCorrectAnswer,
 } from './attempts-grading.repository';
 import { AttemptsGradingService } from './attempts-grading.service';
+import { AttemptsPostGradingService } from './attempts-post-grading.service';
 import {
   AttemptsReviewReadRepository,
   type GradedAttemptRow,
@@ -43,6 +45,16 @@ import {
  *   the underlying rows have not changed — not because a copy was cached.
  * Row 4's `410` therefore persists no idempotency record either: it has nothing to persist
  * that the attempt row does not already say.
+ *
+ * **T7 — badges, certificates and the enqueue chain.** `AttemptsPostGradingService`
+ * (`attempts-post-grading.service.ts`) owns everything that happens AFTER the grading
+ * transaction commits — badge evaluation, certificate issuance, `scoring.rebuild` — and
+ * this file only decides WHEN to call it, never what it does. `runAfterFreshPass` runs
+ * exactly once per genuinely fresh pass — `gradeAttempt`'s `outcome === 'graded'`, never a
+ * replay's `already_finalised` — because badge evaluation is not safe to re-run (see that
+ * class's own header). `resolveCertificateCode` alone is safe on EVERY graded-and-passed
+ * response, including a replay, because `issueForAttempt` is idempotent
+ * (`docs/05-API.md`'s replay ruling, dated 2026-08-29).
  */
 
 /** What the controller turns into HTTP. `410` carries no score by documented design. */
@@ -55,6 +67,7 @@ export class AttemptsSubmitService {
     private readonly gradingService: AttemptsGradingService,
     private readonly reviewRepository: AttemptsReviewReadRepository,
     private readonly gradingRepository: AttemptsGradingRepository,
+    private readonly postGrading: AttemptsPostGradingService,
   ) {}
 
   /**
@@ -92,13 +105,24 @@ export class AttemptsSubmitService {
       return { outcome: 'deadline_passed' };
     }
 
+    // `outcome === 'graded'` means THIS call is the one that just performed the grading
+    // write — row 5. `already_finalised` (row 2) means an EARLIER call already did, and
+    // this one is a replay. That distinction is exactly what gates
+    // `AttemptsPostGradingService.runAfterFreshPass` below: badge evaluation must run once
+    // per fresh pass, never again on a replay (that class's own header).
+    const isFreshGrade = graded.outcome === 'graded';
+
     // Rows 2 and 5 both land here, and deliberately build the SAME body the same way: row 5
     // reads back what it just wrote, row 2 reads back what an earlier call wrote. A replay
     // reproduces the original result because the rows it is built from have not changed.
-    return { outcome: 'graded', body: await this.buildBody(userId, attemptId) };
+    return { outcome: 'graded', body: await this.buildBody(userId, attemptId, isFreshGrade) };
   }
 
-  private async buildBody(userId: string, attemptId: string): Promise<AttemptSubmitResponse> {
+  private async buildBody(
+    userId: string,
+    attemptId: string,
+    isFreshGrade: boolean,
+  ): Promise<AttemptSubmitResponse> {
     const attempt = await this.reviewRepository.findGradedAttempt(attemptId);
     if (!attempt) {
       // gradeAttempt just resolved this attempt under a row lock, so it exists.
@@ -108,6 +132,32 @@ export class AttemptsSubmitService {
     const reveal = await this.reviewRepository.findRevealSettings(attemptId);
     if (!reveal) {
       throwAttemptsDomainError(ErrorCode.NOT_FOUND);
+    }
+
+    // Badges/certificate/enqueues only ever apply to a PASS (docs/04-DATA-MODEL.md § 7:
+    // only a pass writes a `point_events` row, and nothing else here changes on a fail
+    // either) — a failing attempt gets no certificate, no badges and no enqueue, on a
+    // fresh grade or a replay alike.
+    let newBadges: AttemptNewBadge[] = [];
+    let certificateCode: string | undefined;
+    if (attempt.passed === true) {
+      if (isFreshGrade) {
+        const outcome = await this.postGrading.runAfterFreshPass({
+          userId,
+          attemptId,
+          testId: attempt.testId,
+        });
+        newBadges = outcome.newBadges;
+        certificateCode = outcome.certificateCode;
+      } else {
+        // Replay (row 2): `newBadges` stays `[]` by design — see
+        // `AttemptsPostGradingService`'s header and `docs/05-API.md`'s replay ruling.
+        // `certificateCode` still re-derives, because `issueForAttempt` is idempotent.
+        certificateCode = await this.postGrading.resolveCertificateCode(
+          attemptId,
+          attempt.testId,
+        );
+      }
     }
 
     return {
@@ -124,8 +174,8 @@ export class AttemptsSubmitService {
       // `gradeAttempt` awards nothing and would report `0`, but row 2 owes the caller the
       // ORIGINAL result.
       pointsEarned: await this.reviewRepository.findAwardedPoints(userId, attemptId),
-      // `certificateCode` and `newBadges` stay absent until Phase 6 — the contract makes
-      // them optional and says not to populate them from this task.
+      certificateCode,
+      newBadges,
       review: await this.buildReview(attemptId, attempt, reveal),
     };
   }

@@ -31,8 +31,11 @@ type Overrides = {
   answers?: unknown[];
 };
 
+const TEST_ID = '00000000-0000-4000-8000-000000000004';
+
 const gradedAttempt = (over: Partial<GradedAttemptRow> = {}): GradedAttemptRow => ({
   userId: OWNER,
+  testId: TEST_ID,
   status: 'submitted',
   locale: 'uz',
   scorePercent: '75.00',

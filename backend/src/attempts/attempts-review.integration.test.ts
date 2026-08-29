@@ -242,7 +242,13 @@ describe('GET /attempts/{attemptId}/review (Testcontainers)', () => {
       locale: 'uz',
       explanation: 'Chunki shunday.',
     });
-    expect((await submit(a.attemptId, a.token)).status).toBe(200);
+    const submitRes = await submit(a.attemptId, a.token);
+    expect(submitRes.status).toBe(200);
+    // T7: submit's OWN body carries `pointsEarned` and `newBadges` (both required/always
+    // present on a graded body) — proves the two bodies genuinely differ in shape, rather
+    // than the review endpoint coincidentally never being asked to include fields nobody
+    // ever sent it.
+    expect(Object.keys(submitRes.body)).toEqual(expect.arrayContaining(['pointsEarned', 'newBadges']));
 
     const res = await review(a.attemptId, a.token);
 
@@ -268,7 +274,10 @@ describe('GET /attempts/{attemptId}/review (Testcontainers)', () => {
     expect(answered?.explanation).toBe('Chunki shunday.');
 
     // Nothing that describes what submit AWARDED — a re-readable endpoint must not invite a
-    // client to read a second GET as a second award (docs/05-API.md).
+    // client to read a second GET as a second award (docs/05-API.md). Explicitly: no
+    // `pointsEarned`, no `certificateCode`, no `newBadges` — the three fields T7 wired into
+    // submit's response and NOT this one (docs/05-API.md § Assessment — taking a test,
+    // "It deliberately does NOT carry pointsEarned, certificateCode or newBadges").
     expect(Object.keys(res.body).sort()).toEqual([
       'attemptId',
       'passed',
@@ -278,6 +287,9 @@ describe('GET /attempts/{attemptId}/review (Testcontainers)', () => {
       'scorePercent',
       'status',
     ]);
+    expect(res.body).not.toHaveProperty('pointsEarned');
+    expect(res.body).not.toHaveProperty('certificateCode');
+    expect(res.body).not.toHaveProperty('newBadges');
   });
 
   it('200 on an EXPIRED attempt — the timed-out student who can never reach submit again', async (context) => {
