@@ -162,6 +162,13 @@
       "when": 1788006030014,
       "tag": "0022_great_blue_marvel",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1788032600881,
+      "tag": "0023_wise_azazel",
+      "breakpoints": true
     }
   ]
 }

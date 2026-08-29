@@ -2,9 +2,13 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 
 import {
   ErrorCode,
+  LOCALE_CODES,
   type AwardBadgeResponse,
+  type BadgeDefinition,
+  type CreateBadgeRequest,
   type LocaleCode,
   type MeBadgesQuery,
+  type PatchBadgeRequest,
   type UserBadge,
 } from '@knowhub/contracts';
 
@@ -20,6 +24,7 @@ import { throwBadgesDomainError } from './badges-domain.error';
 import { resolveBadgeTranslation } from './badges-locale';
 import {
   BadgesRepository,
+  type BadgeRow,
   type BadgeTranslationRow,
   type ListUserBadgesCursor,
   type UserBadgeJoinRow,
@@ -233,5 +238,184 @@ export class BadgesService {
       // as every other idempotent-award reasoning in this module.
       awardedBy: award.result.row.awardedBy ?? awardedBy,
     };
+  }
+
+  // ——— POST/PATCH/DELETE /admin/badges (Phase 7 badge-admin) ———
+
+  private async toBadgeDefinition(
+    row: BadgeRow,
+    requestedLocale: LocaleCode,
+  ): Promise<BadgeDefinition> {
+    const translations = await this.repository.listTranslationsForBadgeIds([row.id]);
+    const resolved = resolveBadgeTranslation(translations, requestedLocale);
+    if (resolved === undefined) {
+      // Unreachable through `createBadge`/`patchBadge` below — both guarantee at least
+      // one translation exists before returning — but kept as a hard failure rather than
+      // a fabricated name, matching `awardBadgeManually`'s identical guard.
+      throw new Error(`toBadgeDefinition: badge ${row.id} has no translations for any locale`);
+    }
+    return {
+      id: row.id,
+      slug: row.slug,
+      kind: row.kind,
+      iconMediaId: row.iconMediaId,
+      rule: (row.rule ?? null) as BadgeDefinition['rule'],
+      pointsReward: row.pointsReward,
+      isActive: row.isActive,
+      locale: resolved.locale,
+      translationFallback: resolved.translationFallback,
+      name: resolved.translation.name,
+      description: resolved.translation.description,
+    };
+  }
+
+  /** `POST /admin/badges` (docs/05-API.md § Moderation (admin panel), `packages/contracts`
+   * `createBadgeRequestSchema`). `pointsReward` nonnegative is ALSO checked here — Phase 7
+   * carry-forward from Phase 6 review: the Zod contract already rejects a negative value
+   * at the HTTP boundary, but this is the service-boundary backstop for any caller that
+   * does not go through it (the DB CHECK added in `badges.schema.ts` is the third layer).
+   * `translations` must carry at least one locale — an empty object passes
+   * `createBadgeRequestSchema` (`z.partialRecord`, every key optional) but would leave the
+   * badge with no name/description anywhere, crashing the FIRST read that resolves it
+   * (`toBadgeDefinition` above, `mapUserBadge`, `awardBadgeManually`'s own identical
+   * guard) — rejected here instead, before any row is written. */
+  async createBadge(
+    input: CreateBadgeRequest,
+    requestedLocale: LocaleCode,
+  ): Promise<BadgeDefinition> {
+    if (input.pointsReward < 0) {
+      throwBadgesDomainError(ErrorCode.VALIDATION_FAILED, {
+        fields: [{ path: 'pointsReward', code: 'TOO_SMALL' }],
+      });
+    }
+    const translationLocales = LOCALE_CODES.filter(
+      (locale) => input.translations[locale] !== undefined,
+    );
+    if (translationLocales.length === 0) {
+      throwBadgesDomainError(ErrorCode.VALIDATION_FAILED, {
+        fields: [{ path: 'translations', code: 'TRANSLATIONS_REQUIRED' }],
+      });
+    }
+
+    let row: BadgeRow;
+    try {
+      row = await this.repository.insertBadge({
+        slug: input.slug,
+        kind: input.kind,
+        iconMediaId: input.iconMediaId ?? null,
+        rule: input.rule ?? null,
+        pointsReward: input.pointsReward,
+        isActive: input.isActive ?? true,
+      });
+    } catch (error) {
+      if (this.repository.isUniqueViolation(error)) {
+        throwBadgesDomainError(ErrorCode.SLUG_TAKEN);
+      }
+      if (this.repository.isForeignKeyViolation(error)) {
+        throwBadgesDomainError(ErrorCode.NOT_FOUND);
+      }
+      throw error;
+    }
+
+    for (const locale of translationLocales) {
+      const tr = input.translations[locale]!;
+      await this.repository.upsertBadgeTranslation({
+        badgeId: row.id,
+        locale,
+        name: tr.name,
+        description: tr.description,
+      });
+    }
+
+    return this.toBadgeDefinition(row, requestedLocale);
+  }
+
+  /** `PATCH /admin/badges/{id}` — same nonnegative backstop as `createBadge` above.
+   * `translations` only UPSERTS the locales the caller sent (same as
+   * `TaxonomyService.patch`) — it can never remove the last remaining translation, so a
+   * badge that passed `createBadge`'s translations-required gate can never regress to
+   * zero translations through this path. */
+  async patchBadge(
+    badgeId: string,
+    input: PatchBadgeRequest,
+    requestedLocale: LocaleCode,
+  ): Promise<BadgeDefinition> {
+    const existing = await this.repository.findBadgeById(badgeId);
+    if (existing === undefined) {
+      throwBadgesDomainError(ErrorCode.NOT_FOUND);
+    }
+    if (input.pointsReward !== undefined && input.pointsReward < 0) {
+      throwBadgesDomainError(ErrorCode.VALIDATION_FAILED, {
+        fields: [{ path: 'pointsReward', code: 'TOO_SMALL' }],
+      });
+    }
+
+    const patch: Parameters<BadgesRepository['updateBadge']>[1] = {};
+    if (input.slug !== undefined) {
+      patch.slug = input.slug;
+    }
+    if (input.kind !== undefined) {
+      patch.kind = input.kind;
+    }
+    if (input.iconMediaId !== undefined) {
+      patch.iconMediaId = input.iconMediaId;
+    }
+    if (input.rule !== undefined) {
+      patch.rule = input.rule;
+    }
+    if (input.pointsReward !== undefined) {
+      patch.pointsReward = input.pointsReward;
+    }
+    if (input.isActive !== undefined) {
+      patch.isActive = input.isActive;
+    }
+
+    let row = existing;
+    try {
+      if (Object.keys(patch).length > 0) {
+        row = await this.repository.updateBadge(badgeId, patch);
+      }
+    } catch (error) {
+      if (this.repository.isUniqueViolation(error)) {
+        throwBadgesDomainError(ErrorCode.SLUG_TAKEN);
+      }
+      if (this.repository.isForeignKeyViolation(error)) {
+        throwBadgesDomainError(ErrorCode.NOT_FOUND);
+      }
+      throw error;
+    }
+
+    if (input.translations !== undefined) {
+      for (const locale of LOCALE_CODES) {
+        const tr = input.translations[locale];
+        if (tr !== undefined) {
+          await this.repository.upsertBadgeTranslation({
+            badgeId,
+            locale,
+            name: tr.name,
+            description: tr.description,
+          });
+        }
+      }
+    }
+
+    return this.toBadgeDefinition(row, requestedLocale);
+  }
+
+  /** `DELETE /admin/badges/{id}` — `409 BADGE_IN_USE` when at least one `user_badges` row
+   * references this badge (`user_badges.badge_id` is `ON DELETE RESTRICT`); deactivate
+   * (`PATCH … { isActive: false }`) instead of deleting an awarded badge. */
+  async deleteBadge(badgeId: string): Promise<void> {
+    const existing = await this.repository.findBadgeById(badgeId);
+    if (existing === undefined) {
+      throwBadgesDomainError(ErrorCode.NOT_FOUND);
+    }
+
+    const holderCount = await this.repository.countUserBadgesForBadge(badgeId);
+    if (holderCount > 0) {
+      throwBadgesDomainError(ErrorCode.BADGE_IN_USE);
+    }
+
+    await this.repository.deleteBadge(badgeId);
   }
 }

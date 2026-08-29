@@ -41,6 +41,33 @@ export type AwardBadgeResult = {
   inserted: boolean;
 };
 
+/** `POST /admin/badges` insert input — see `badges-admin.controller.ts`. */
+export type InsertBadgeInput = {
+  slug: string;
+  kind: BadgeRow['kind'];
+  iconMediaId: string | null;
+  rule: unknown;
+  pointsReward: number;
+  isActive: boolean;
+};
+
+/** `PATCH /admin/badges/{id}` — only the fields the caller sent are present. */
+export type UpdateBadgePatch = {
+  slug?: string;
+  kind?: BadgeRow['kind'];
+  iconMediaId?: string | null;
+  rule?: unknown;
+  pointsReward?: number;
+  isActive?: boolean;
+};
+
+export type UpsertBadgeTranslationInput = {
+  badgeId: string;
+  locale: BadgeTranslationRow['locale'];
+  name: string;
+  description: string;
+};
+
 /**
  * The `badges` sub-domain's only DB access (docs/04-DATA-MODEL.md § 8). Holds no answer
  * secrecy column and names none of `scripts/guards.sh`'s `protected_table_pattern` tables
@@ -307,5 +334,94 @@ export class BadgesRepository {
       .limit(params.limit);
 
     return rows;
+  }
+
+  // ——— POST/PATCH/DELETE /admin/badges (Phase 7 badge-admin) ———
+
+  async insertBadge(input: InsertBadgeInput): Promise<BadgeRow> {
+    const [row] = await this.dbClient.db
+      .insert(badges)
+      .values({
+        slug: input.slug,
+        kind: input.kind,
+        iconMediaId: input.iconMediaId,
+        rule: input.rule,
+        pointsReward: input.pointsReward,
+        isActive: input.isActive,
+      })
+      .returning();
+    if (!row) {
+      throw new Error('badges insert returned no row');
+    }
+    return row;
+  }
+
+  async updateBadge(id: string, patch: UpdateBadgePatch): Promise<BadgeRow> {
+    const [row] = await this.dbClient.db
+      .update(badges)
+      .set(patch)
+      .where(eq(badges.id, id))
+      .returning();
+    if (!row) {
+      throw new Error('badges update returned no row');
+    }
+    return row;
+  }
+
+  async upsertBadgeTranslation(input: UpsertBadgeTranslationInput): Promise<void> {
+    await this.dbClient.db
+      .insert(badge_translations)
+      .values({
+        badgeId: input.badgeId,
+        locale: input.locale,
+        name: input.name,
+        description: input.description,
+      })
+      .onConflictDoUpdate({
+        target: [badge_translations.badgeId, badge_translations.locale],
+        set: { name: input.name, description: input.description },
+      });
+  }
+
+  /** `DELETE /admin/badges/{id}`'s `409 BADGE_IN_USE` guard — checked BEFORE the delete
+   * (proactive, same precedent as `TaxonomyRepository.countContentTagLinks`), not by
+   * catching the `user_badges.badge_id` `ON DELETE RESTRICT` violation. */
+  async countUserBadgesForBadge(badgeId: string): Promise<number> {
+    const [row] = await this.dbClient.db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(user_badges)
+      .where(eq(user_badges.badgeId, badgeId));
+    return row?.count ?? 0;
+  }
+
+  async deleteBadge(id: string): Promise<void> {
+    await this.dbClient.db.delete(badges).where(eq(badges.id, id));
+  }
+
+  /** Same traversal as `TaxonomyRepository.pgErrorCode` — every module's repository owns
+   * this check itself rather than sharing a util, matching the existing house pattern. */
+  private pgErrorCode(error: unknown): string | undefined {
+    let current: unknown = error;
+    for (let depth = 0; depth < 6 && current !== undefined && current !== null; depth += 1) {
+      if (typeof current === 'object' && current !== null) {
+        const code = (current as { code?: unknown }).code;
+        if (typeof code === 'string' && /^\d{5}$/.test(code)) {
+          return code;
+        }
+        current = (current as { cause?: unknown }).cause;
+      } else {
+        break;
+      }
+    }
+    return undefined;
+  }
+
+  isUniqueViolation(error: unknown): boolean {
+    return this.pgErrorCode(error) === '23505';
+  }
+
+  isForeignKeyViolation(error: unknown): boolean {
+    const code = this.pgErrorCode(error);
+    return code === '23503' || code === '23001';
   }
 }

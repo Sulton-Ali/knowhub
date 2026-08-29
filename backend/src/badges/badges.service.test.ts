@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { CreateBadgeRequest, PatchBadgeRequest } from '@knowhub/contracts';
+
 import type { DbClient } from '../db/client';
 import { BadgesService } from './badges.service';
 import type { BadgeRow, BadgesRepository, BadgeTranslationRow } from './badges.repository';
@@ -233,6 +235,190 @@ describe('BadgesService.awardBadgeManually', () => {
         badgeId: 'badge-1',
         points: 30,
       });
+    });
+  });
+});
+
+/**
+ * `POST`/`PATCH`/`DELETE /admin/badges` (Phase 7 badge-admin). Unit-level: the HTTP/auth
+ * wiring and the full create-then-award-reflects-the-edit flow are covered by
+ * `badges-admin.controller.integration.test.ts` against real Postgres; these tests isolate
+ * the service-boundary guards themselves against a mocked repository — the same split
+ * `awardBadgeManually`'s own unit tests above use.
+ */
+describe('BadgesService.createBadge / patchBadge / deleteBadge', () => {
+  let repository: BadgesRepository;
+  let service: BadgesService;
+
+  function createInput(overrides: Partial<CreateBadgeRequest> = {}): CreateBadgeRequest {
+    return {
+      slug: 'new-badge',
+      kind: 'manual',
+      pointsReward: 10,
+      translations: { en: { name: 'New Badge', description: 'desc' } },
+      ...overrides,
+    };
+  }
+
+  beforeEach(() => {
+    repository = {
+      findBadgeById: vi.fn(),
+      insertBadge: vi.fn(),
+      updateBadge: vi.fn(),
+      upsertBadgeTranslation: vi.fn(),
+      countUserBadgesForBadge: vi.fn(),
+      deleteBadge: vi.fn(),
+      listTranslationsForBadgeIds: vi
+        .fn()
+        .mockResolvedValue([
+          { badgeId: 'badge-1', locale: 'en', name: 'New Badge', description: 'desc' },
+        ]),
+      isUniqueViolation: vi.fn().mockReturnValue(false),
+      isForeignKeyViolation: vi.fn().mockReturnValue(false),
+    } as unknown as BadgesRepository;
+    service = new BadgesService(fakeDbClient(), repository);
+  });
+
+  describe('createBadge', () => {
+    it('rejects a negative pointsReward with VALIDATION_FAILED before any insert (Phase 6 review carry-forward)', async () => {
+      await expect(
+        service.createBadge(createInput({ pointsReward: -1 }), 'en'),
+      ).rejects.toMatchObject({
+        code: 'VALIDATION_FAILED',
+        details: { fields: [{ path: 'pointsReward', code: 'TOO_SMALL' }] },
+      });
+      expect(repository.insertBadge).not.toHaveBeenCalled();
+    });
+
+    it('rejects an empty translations object before any insert', async () => {
+      await expect(
+        service.createBadge(createInput({ translations: {} }), 'en'),
+      ).rejects.toMatchObject({
+        code: 'VALIDATION_FAILED',
+        details: { fields: [{ path: 'translations', code: 'TRANSLATIONS_REQUIRED' }] },
+      });
+      expect(repository.insertBadge).not.toHaveBeenCalled();
+    });
+
+    it('maps a slug collision on insert to SLUG_TAKEN', async () => {
+      vi.mocked(repository.insertBadge).mockRejectedValue(new Error('duplicate'));
+      vi.mocked(repository.isUniqueViolation).mockReturnValue(true);
+
+      await expect(service.createBadge(createInput(), 'en')).rejects.toMatchObject({
+        code: 'SLUG_TAKEN',
+      });
+    });
+
+    it('maps a bad iconMediaId (FK violation) on insert to NOT_FOUND', async () => {
+      vi.mocked(repository.insertBadge).mockRejectedValue(new Error('fk violation'));
+      vi.mocked(repository.isForeignKeyViolation).mockReturnValue(true);
+
+      await expect(
+        service.createBadge(createInput({ iconMediaId: 'ghost-media' }), 'en'),
+      ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    });
+
+    it('inserts a translation row for every locale present in the request, and only those', async () => {
+      vi.mocked(repository.insertBadge).mockResolvedValue(badgeRow({ id: 'badge-1' }));
+
+      await service.createBadge(
+        createInput({
+          translations: {
+            en: { name: 'EN name', description: 'en desc' },
+            ru: { name: 'RU name', description: 'ru desc' },
+          },
+        }),
+        'en',
+      );
+
+      expect(repository.upsertBadgeTranslation).toHaveBeenCalledTimes(2);
+      expect(repository.upsertBadgeTranslation).toHaveBeenCalledWith(
+        expect.objectContaining({ badgeId: 'badge-1', locale: 'en', name: 'EN name' }),
+      );
+      expect(repository.upsertBadgeTranslation).toHaveBeenCalledWith(
+        expect.objectContaining({ badgeId: 'badge-1', locale: 'ru', name: 'RU name' }),
+      );
+    });
+  });
+
+  describe('patchBadge', () => {
+    function patchInput(overrides: Partial<PatchBadgeRequest> = {}): PatchBadgeRequest {
+      return { ...overrides };
+    }
+
+    it('rejects a negative pointsReward with VALIDATION_FAILED before any update', async () => {
+      vi.mocked(repository.findBadgeById).mockResolvedValue(badgeRow({}));
+
+      await expect(
+        service.patchBadge('badge-1', patchInput({ pointsReward: -5 }), 'en'),
+      ).rejects.toMatchObject({
+        code: 'VALIDATION_FAILED',
+        details: { fields: [{ path: 'pointsReward', code: 'TOO_SMALL' }] },
+      });
+      expect(repository.updateBadge).not.toHaveBeenCalled();
+    });
+
+    it('rejects a missing badge with NOT_FOUND', async () => {
+      vi.mocked(repository.findBadgeById).mockResolvedValue(undefined);
+
+      await expect(service.patchBadge('missing', patchInput({}), 'en')).rejects.toMatchObject({
+        code: 'NOT_FOUND',
+      });
+    });
+
+    it('only upserts the locales the caller sent — never touches an omitted locale', async () => {
+      vi.mocked(repository.findBadgeById).mockResolvedValue(badgeRow({ id: 'badge-1' }));
+      vi.mocked(repository.updateBadge).mockResolvedValue(badgeRow({ id: 'badge-1' }));
+
+      await service.patchBadge(
+        'badge-1',
+        patchInput({ translations: { ru: { name: 'RU only', description: 'ru desc' } } }),
+        'en',
+      );
+
+      expect(repository.upsertBadgeTranslation).toHaveBeenCalledTimes(1);
+      expect(repository.upsertBadgeTranslation).toHaveBeenCalledWith(
+        expect.objectContaining({ badgeId: 'badge-1', locale: 'ru' }),
+      );
+    });
+
+    it('an isActive-only patch does not call updateBadge with unrelated fields', async () => {
+      vi.mocked(repository.findBadgeById).mockResolvedValue(badgeRow({ id: 'badge-1' }));
+      vi.mocked(repository.updateBadge).mockResolvedValue(
+        badgeRow({ id: 'badge-1', isActive: false }),
+      );
+
+      await service.patchBadge('badge-1', patchInput({ isActive: false }), 'en');
+
+      expect(repository.updateBadge).toHaveBeenCalledWith('badge-1', { isActive: false });
+    });
+  });
+
+  describe('deleteBadge', () => {
+    it('rejects a missing badge with NOT_FOUND', async () => {
+      vi.mocked(repository.findBadgeById).mockResolvedValue(undefined);
+
+      await expect(service.deleteBadge('missing')).rejects.toMatchObject({ code: 'NOT_FOUND' });
+      expect(repository.deleteBadge).not.toHaveBeenCalled();
+    });
+
+    it('rejects a badge with at least one holder with BADGE_IN_USE, and never deletes it — archive, never delete', async () => {
+      vi.mocked(repository.findBadgeById).mockResolvedValue(badgeRow({ id: 'badge-1' }));
+      vi.mocked(repository.countUserBadgesForBadge).mockResolvedValue(1);
+
+      await expect(service.deleteBadge('badge-1')).rejects.toMatchObject({
+        code: 'BADGE_IN_USE',
+      });
+      expect(repository.deleteBadge).not.toHaveBeenCalled();
+    });
+
+    it('deletes a badge with zero holders', async () => {
+      vi.mocked(repository.findBadgeById).mockResolvedValue(badgeRow({ id: 'badge-1' }));
+      vi.mocked(repository.countUserBadgesForBadge).mockResolvedValue(0);
+
+      await service.deleteBadge('badge-1');
+
+      expect(repository.deleteBadge).toHaveBeenCalledWith('badge-1');
     });
   });
 });

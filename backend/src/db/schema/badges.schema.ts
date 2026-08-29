@@ -1,5 +1,6 @@
 import {
   boolean,
+  check,
   integer,
   jsonb,
   pgTable,
@@ -9,6 +10,7 @@ import {
   unique,
   uuid,
 } from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
 
 import { auth_user } from './auth.schema';
 import { badgeKindEnum, localeCodeEnum } from './enums';
@@ -21,15 +23,27 @@ import { media_assets } from './media.schema';
  * `leaderboard_entries`) the same way `certificate_templates`/`certificates` have their
  * own file — badges are a distinct sub-domain of § 8, not the points ledger itself.
  */
-export const badges = pgTable('badges', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  slug: text('slug').notNull().unique(),
-  kind: badgeKindEnum('kind').notNull().default('automatic'),
-  iconMediaId: uuid('icon_media_id').references(() => media_assets.id),
-  rule: jsonb('rule'), // e.g. {"type":"tests_passed_in_category","categoryId":"…","count":5}
-  pointsReward: integer('points_reward').notNull().default(0),
-  isActive: boolean('is_active').notNull().default(true),
-});
+export const badges = pgTable(
+  'badges',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    slug: text('slug').notNull().unique(),
+    kind: badgeKindEnum('kind').notNull().default('automatic'),
+    iconMediaId: uuid('icon_media_id').references(() => media_assets.id),
+    rule: jsonb('rule'), // e.g. {"type":"tests_passed_in_category","categoryId":"…","count":5}
+    pointsReward: integer('points_reward').notNull().default(0),
+    isActive: boolean('is_active').notNull().default(true),
+  },
+  (table) => [
+    // Phase 7 badge-admin carry-forward (Phase 6 review): `packages/contracts`'s
+    // `createBadgeRequestSchema`/`patchBadgeRequestSchema` already validate
+    // `pointsReward` nonnegative, but that guard only covers writes that go through the
+    // Zod-validated HTTP layer — this CHECK is the DB-level backstop, same precedent as
+    // `max_depth` on `categories` (`taxonomy.schema.ts`). A negative `points_reward`
+    // would otherwise 500 `GET /me/badges` for every holder once summed/displayed.
+    check('badges_points_reward_nonnegative', sql`${table.pointsReward} >= 0`),
+  ],
+);
 
 export const badge_translations = pgTable(
   'badge_translations',
