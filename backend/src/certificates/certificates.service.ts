@@ -27,6 +27,7 @@ import {
   type MineCursorAfter,
   type TestTranslationTitleRow,
 } from './certificates.repository';
+import { CertificateRenderQueueService } from './render/certificate-render-queue.service';
 
 const idempotencyKeySchema = z.uuid();
 
@@ -80,7 +81,30 @@ export class CertificatesService {
     private readonly idempotency: CertificatesIdempotencyService,
     private readonly storage: CertificateStorageService,
     private readonly authz: AuthzService,
+    private readonly renderQueue: CertificateRenderQueueService,
   ) {}
+
+  /**
+   * Enqueues `certificate.render` right after a certificate row is committed — the same
+   * "never let this fail the request that triggered it" shape
+   * `incrementVerificationCount`'s caller uses in `verify` below: awaited (so a caller
+   * synchronously observing the queue, e.g. an integration test, sees the job land before
+   * the HTTP response returns), but any failure is logged and swallowed rather than
+   * thrown. A lost enqueue (Redis blip, or a throw this catch missed) is recovered by
+   * `CertificateRenderSweepService`'s 15-minute catch-up
+   * (`render/certificate-render.constants.ts`), not by retrying here.
+   */
+  private async enqueueRenderBestEffort(certificateId: string): Promise<void> {
+    try {
+      await this.renderQueue.enqueueRender(certificateId);
+    } catch (err) {
+      this.logger.error(
+        `certificate.render enqueue failed for certificateId=${certificateId}: ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+      );
+    }
+  }
 
   private validateIdempotencyKey(raw: string | undefined): string {
     const parsed = idempotencyKeySchema.safeParse(raw);
@@ -169,6 +193,7 @@ export class CertificatesService {
       scorePercent: attempt.scorePercent,
       expiresAt: null,
     });
+    await this.enqueueRenderBestEffort(inserted.id);
     return mapCertificateRow(inserted);
   }
 
@@ -246,6 +271,7 @@ export class CertificatesService {
         scorePercent: null,
         expiresAt: body.expiresAt === undefined ? null : new Date(body.expiresAt),
       });
+      await this.enqueueRenderBestEffort(inserted.id);
       return mapCertificateRow(inserted);
     });
   }

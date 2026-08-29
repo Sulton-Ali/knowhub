@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   certificateSchema,
+  manualIssueCertificateRequestSchema,
   meCertificatesResponseSchema,
   revokeCertificateRequestSchema,
   verifyCertificateResponseSchema,
@@ -105,6 +106,31 @@ describe('certificateSchema and meCertificatesResponseSchema', () => {
 
   it('rejects a bare array — every collection uses the same envelope', () => {
     const parsed = meCertificatesResponseSchema.safeParse([validCertificate]);
+    expect(parsed.success).toBe(false);
+  });
+});
+
+describe('manualIssueCertificateRequestSchema', () => {
+  const userId = '01927e1a-0000-7000-8000-000000000033';
+
+  it('accepts a title at exactly the 200-character cap', () => {
+    const parsed = manualIssueCertificateRequestSchema.safeParse({
+      userId,
+      title: 'A'.repeat(200),
+    });
+    expect(parsed.success).toBe(true);
+  });
+
+  it('rejects a title over the 200-character cap', () => {
+    const parsed = manualIssueCertificateRequestSchema.safeParse({
+      userId,
+      title: 'A'.repeat(201),
+    });
+    expect(parsed.success).toBe(false);
+  });
+
+  it('rejects an empty title', () => {
+    const parsed = manualIssueCertificateRequestSchema.safeParse({ userId, title: '' });
     expect(parsed.success).toBe(false);
   });
 });

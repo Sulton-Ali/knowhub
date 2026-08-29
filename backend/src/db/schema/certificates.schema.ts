@@ -74,6 +74,35 @@ export const certificates = pgTable(
     revokedAt: timestamp('revoked_at', { withTimezone: true }),
     revocationReason: text('revocation_reason'),
     verificationCount: integer('verification_count').notNull().default(0),
+
+    // Poison-row tracking for the `certificate.render` catch-up sweep (T8 fix-pass MAJOR
+    // 2, `docs/04-DATA-MODEL.md` § 8): incremented once per FINAL job failure (BullMQ's
+    // own `attempts: 5` exhausted, or one failed direct sweep attempt), never per retry —
+    // see `certificate-render.processor.ts`/`certificate-render-sweep.service.ts`. Once
+    // `render_failure_count` reaches `CERTIFICATE_RENDER_MAX_FAILURES`, the sweep excludes
+    // the row from its candidates forever rather than re-selecting (and re-starving the
+    // batch for) a certificate that can never render.
+    renderFailureCount: integer('render_failure_count').notNull().default(0),
+    lastRenderError: text('last_render_error'),
   },
   (table) => [unique().on(table.userId, table.testId, table.attemptId)],
 );
+
+/**
+ * Durable poison-attempt tracking for the RECONCILIATION half of the catch-up sweep (T8
+ * third fix-pass MAJOR B) — the same problem `certificates.render_failure_count` solves
+ * for the render half, but reconciliation has no `certificates` row yet to hang a counter
+ * off: it exists to FIND the attempt that still needs one, so a durable counter for it
+ * needs a table of its own. Purely operational and rebuildable, never a source of truth:
+ * a row disappears once its certificate is finally issued (deleted on success by
+ * `CertificateRenderSweepService`) or the attempt itself is gone (`ON DELETE CASCADE`).
+ * See `docs/04-DATA-MODEL.md` § 8's sweep paragraph.
+ */
+export const certificate_issuance_failures = pgTable('certificate_issuance_failures', {
+  attemptId: uuid('attempt_id')
+    .primaryKey()
+    .references(() => test_attempts.id, { onDelete: 'cascade' }),
+  failureCount: integer('failure_count').notNull().default(0),
+  lastError: text('last_error'),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+});

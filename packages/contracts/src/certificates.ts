@@ -89,10 +89,15 @@ export type RevokeCertificateRequest = z.infer<typeof revokeCertificateRequestSc
  * translation resolution. `templateId` defaults to the system default template when
  * omitted. Deliberately no `reason` field — `certificates` has no column to hold one
  * (see the doc section this schema backs for why). Response is `certificateSchema`.
+ *
+ * `title` is capped at 200 characters (reviewer finding, Phase 6 T8 fix pass) — the PDF
+ * builder shrink-to-fits an overlong field rather than overflowing the page, but there is
+ * still no reason to accept a title a certificate can never usefully display. `05-API.md`
+ * § Certificates documents the same cap.
  */
 export const manualIssueCertificateRequestSchema = z.strictObject({
   userId: z.uuid(),
-  title: z.string().min(1),
+  title: z.string().min(1).max(200),
   templateId: z.uuid().optional(),
   expiresAt: z.iso.datetime().optional(),
 });

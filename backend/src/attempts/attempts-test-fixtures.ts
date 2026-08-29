@@ -23,6 +23,7 @@ import { BadgesEvaluationService } from '../badges/badges-evaluation.service';
 import { BadgesRepository } from '../badges/badges.repository';
 import { CertificatesRepository } from '../certificates/certificates.repository';
 import { CertificatesService } from '../certificates/certificates.service';
+import { CertificateRenderQueueService } from '../certificates/render/certificate-render-queue.service';
 import type { LeaderboardQueueService } from '../scoring/leaderboard-queue.service';
 import type { ScoringRebuildQueueService } from '../scoring/scoring-rebuild-queue.service';
 import { AttemptsPostGradingService } from './attempts-post-grading.service';
@@ -890,15 +891,18 @@ export async function seedQuestionExplanation(
  * integration.test.ts`, `attempts-sweep.integration.test.ts`) rather than boot the whole
  * `AppModule`. Shared here instead of duplicated in both files.
  *
- * `CertificatesService`'s other two dependencies — `CertificatesIdempotencyService` (needs
- * a real `ioredis` client) and `CertificateStorageService` (needs a real MinIO client) —
- * are stubbed rather than constructed for real: `issueForAttempt`, the only method this
- * task calls, never reaches either one (it is the auto-issue path; idempotency is the
- * `(user_id, test_id, attempt_id)` DB unique, and storage is only touched by
- * `download()`). Constructing them for real would mean standing up Redis/MinIO clients
- * this suite has no other reason to need. `AuthzService` IS constructed for real — it is a
- * one-line query wrapper with no external dependency of its own, so there is no reason to
- * stub it, even though `issueForAttempt` does not call it either.
+ * `CertificatesService`'s `CertificatesIdempotencyService` (needs a real `ioredis` client)
+ * and `CertificateStorageService` (needs a real MinIO client) dependencies are stubbed
+ * rather than constructed for real: `issueForAttempt`, the only method this task calls,
+ * never reaches either one (it is the auto-issue path; idempotency is the `(user_id,
+ * test_id, attempt_id)` DB unique, and storage is only touched by `download()`).
+ * Constructing them for real would mean standing up Redis/MinIO clients this suite has no
+ * other reason to need. `AuthzService` IS constructed for real — it is a one-line query
+ * wrapper with no external dependency of its own, so there is no reason to stub it, even
+ * though `issueForAttempt` does not call it either. `CertificateRenderQueueService` IS
+ * reached (via `enqueueRenderBestEffort` on success) and is stubbed to a no-op
+ * `enqueueRender` rather than constructed for real, for the same reason as the other two:
+ * no other reason for this suite to open a real Redis connection.
  *
  * `scoringRebuildQueue`/`leaderboardQueue` default to no-op stubs — these suites assert
  * DB rows (`user_badges`, `certificates`, `point_events`), not BullMQ enqueue calls, and
@@ -918,6 +922,10 @@ export function buildRealPostGradingService(
     {} as never, // CertificatesIdempotencyService — unreachable through issueForAttempt
     {} as never, // CertificateStorageService — unreachable through issueForAttempt
     new AuthzService(client),
+    // CertificateRenderQueueService — issueForAttempt DOES reach this, via
+    // enqueueRenderBestEffort. A real Queue would need a real Redis connection this
+    // fixture has no other reason to open, so stub only the one method it calls.
+    { enqueueRender: async () => undefined } as unknown as CertificateRenderQueueService,
   );
   const rebuildQueue =
     scoringRebuildQueue ??
