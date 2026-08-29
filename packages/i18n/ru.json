@@ -446,6 +446,7 @@
     "SLUG_TAKEN": "Этот slug уже используется.",
     "ALREADY_DECIDED": "Решение по этому объекту уже принято.",
     "TEACHER_APPLICATION_ALREADY_PENDING": "У вас уже есть заявка на рассмотрении.",
+    "TEACHER_ALREADY_VERIFIED": "Вы уже являетесь подтверждённым преподавателем.",
     "BADGE_IN_USE": "Этот значок уже выдан и не может быть удалён.",
     "ATTEMPT_DEADLINE_PASSED": "Время попытки истекло.",
     "MAX_ATTEMPTS_REACHED": "Лимит попыток исчерпан.",

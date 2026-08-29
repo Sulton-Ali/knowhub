@@ -446,6 +446,7 @@
     "SLUG_TAKEN": "This slug is already in use.",
     "ALREADY_DECIDED": "This item has already been decided.",
     "TEACHER_APPLICATION_ALREADY_PENDING": "You already have a pending teacher application.",
+    "TEACHER_ALREADY_VERIFIED": "You are already a verified teacher.",
     "BADGE_IN_USE": "This badge has already been awarded and cannot be deleted.",
     "ATTEMPT_DEADLINE_PASSED": "The attempt deadline has passed.",
     "MAX_ATTEMPTS_REACHED": "Maximum attempts reached.",

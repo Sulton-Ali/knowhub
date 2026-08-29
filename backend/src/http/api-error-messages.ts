@@ -25,6 +25,7 @@ export const API_ERROR_MESSAGES: Record<ErrorCodeType, string> = {
   [ErrorCode.ALREADY_DECIDED]: 'This item already received a moderation decision.',
   [ErrorCode.TEACHER_APPLICATION_ALREADY_PENDING]:
     'A pending teacher application already exists for this user.',
+  [ErrorCode.TEACHER_ALREADY_VERIFIED]: 'This user is already a verified teacher.',
   [ErrorCode.BADGE_IN_USE]: 'Badge has been awarded to at least one user and cannot be deleted.',
   [ErrorCode.ATTEMPT_DEADLINE_PASSED]: 'Attempt deadline has passed.',
   [ErrorCode.MAX_ATTEMPTS_REACHED]: 'Maximum attempts reached for this test.',

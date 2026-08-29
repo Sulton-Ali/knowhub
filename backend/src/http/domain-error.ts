@@ -37,6 +37,7 @@ export const ERROR_CODE_HTTP_STATUS: Record<ErrorCodeType, number> = {
   [ErrorCode.SLUG_TAKEN]: HttpStatus.CONFLICT,
   [ErrorCode.ALREADY_DECIDED]: HttpStatus.CONFLICT,
   [ErrorCode.TEACHER_APPLICATION_ALREADY_PENDING]: HttpStatus.CONFLICT,
+  [ErrorCode.TEACHER_ALREADY_VERIFIED]: HttpStatus.CONFLICT,
   [ErrorCode.BADGE_IN_USE]: HttpStatus.CONFLICT,
   [ErrorCode.ATTEMPT_DEADLINE_PASSED]: HttpStatus.GONE,
   [ErrorCode.MAX_ATTEMPTS_REACHED]: HttpStatus.UNPROCESSABLE_ENTITY,

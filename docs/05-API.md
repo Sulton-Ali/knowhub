@@ -185,6 +185,7 @@ Validation failures list every offending field at once, not just the first:
 | 409  | `SLUG_TAKEN`                          | Slug already used in this locale                                                                                                                                                                                                                                                                                                                    |
 | 409  | `ALREADY_DECIDED`                     | A moderation-style decision (`POST /moderation/{targetType}/{id}/approve`\|`reject`, `POST /moderation/applications/{id}/decide`, `POST /moderation/reports/{id}/resolve`) targeted a resource that is no longer pending — a `moderation_reviews` target not `in_review`, a `teacher_applications` row not `pending`, or a `reports` row not `open` |
 | 409  | `TEACHER_APPLICATION_ALREADY_PENDING` | `POST /me/teacher-application` while the caller already has a `pending` application — `teacher_applications.one_pending_application` is a partial unique index on `(user_id) WHERE status = 'pending'`                                                                                                                                              |
+| 409  | `TEACHER_ALREADY_VERIFIED`            | `POST /me/teacher-application` while the caller's `teacher_profiles.status` is already `verified` — the applicant already holds the thing they are applying for                                                                                                                                                                                     |
 | 409  | `BADGE_IN_USE`                        | `DELETE /admin/badges/{id}` targeted a badge with at least one `user_badges` row — `user_badges.badge_id` is `ON DELETE RESTRICT`, so the row must be deactivated (`PATCH … { isActive: false }`), not deleted                                                                                                                                      |
 | 410  | `ATTEMPT_DEADLINE_PASSED`             | Submitted after `deadline_at` + grace; also an answer write on an `expired`/`abandoned` attempt, or an answer write past `deadline_at` (answer writes have no grace)                                                                                                                                                                                |
 | 422  | `MAX_ATTEMPTS_REACHED`                | `attempt_no` would exceed `max_attempts`                                                                                                                                                                                                                                                                                                            |
@@ -1079,7 +1080,9 @@ subjectIds }`, matching the table's `NOT NULL` columns one for one — `packages
 enforces only non-emptiness, never an invented minimum length the schema does not pin.
 `409 TEACHER_APPLICATION_ALREADY_PENDING` when the caller already has a `pending` row
 (`one_pending_application`, a partial unique index on `(user_id) WHERE status =
-'pending'`). Response is the created `teacher_applications` row (`status: 'pending'`).
+'pending'`). `409 TEACHER_ALREADY_VERIFIED` when the caller's `teacher_profiles.status`
+is already `verified` — an already-verified teacher cannot apply again. Response is the
+created `teacher_applications` row (`status: 'pending'`).
 
 **`changes_requested` semantics** (owner ruling, 2026-08-29). `moderation_decision` has
 three values — `approved`, `rejected`, `changes_requested` — but the endpoint shape stays
