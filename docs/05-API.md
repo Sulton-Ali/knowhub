@@ -189,8 +189,8 @@ Validation failures list every offending field at once, not just the first:
 | 410  | `ATTEMPT_DEADLINE_PASSED`             | Submitted after `deadline_at` + grace; also an answer write on an `expired`/`abandoned` attempt, or an answer write past `deadline_at` (answer writes have no grace)                                                                                                                                                                                |
 | 422  | `MAX_ATTEMPTS_REACHED`                | `attempt_no` would exceed `max_attempts`                                                                                                                                                                                                                                                                                                            |
 | 422  | `TEST_NOT_AVAILABLE`                  | Outside `available_from`/`available_to`, or unpublished                                                                                                                                                                                                                                                                                             |
-| 422  | `POOL_TOO_SMALL`                      | `question_count` exceeds the test's question pool                                                                                                                                                                                                                                                                                                   |
-| 422  | `MISSING_TRANSLATION`                 | Publishing requires at least the `original_locale`                                                                                                                                                                                                                                                                                                  |
+| 422  | `POOL_TOO_SMALL`                      | `question_count` exceeds the test's question pool — re-checked on approval, so also reachable from `POST /moderation/test/{id}/approve` (its `POST /tests/{id}/publish` alias, see § Assessment — authoring), not just `submit`                                                                                                                     |
+| 422  | `MISSING_TRANSLATION`                 | Publishing requires at least the `original_locale` — re-checked on approval, so also reachable from `POST /moderation/content/{id}/approve` (its `POST /content/{id}/publish` alias, see § Content — authoring), not just `submit`                                                                                                                  |
 | 429  | `RATE_LIMITED`                        | See `Retry-After`                                                                                                                                                                                                                                                                                                                                   |
 | 500  | `INTERNAL_ERROR`                      | Never leaks a stack trace or SQL text                                                                                                                                                                                                                                                                                                               |
 
@@ -254,7 +254,7 @@ bucket, never presigned upload URLs, never `GET /media/{id}` object keys.
 | `PUT`    | `/content/{id}/translations/{locale}` | teacher + owner                                     |
 | `DELETE` | `/content/{id}/translations/{locale}` | teacher + owner — blocked for `original_locale`     |
 | `POST`   | `/content/{id}/submit`                | teacher + owner — `draft` → `in_review`             |
-| `POST`   | `/content/{id}/publish`               | moderator — `in_review` → `published`               |
+| `POST`   | `/content/{id}/publish`               | moderator — alias of the decide flow, see below     |
 | `POST`   | `/content/{id}/archive`               | teacher + owner                                     |
 | `DELETE` | `/content/{id}`                       | teacher + owner — soft delete                       |
 
@@ -265,9 +265,25 @@ On `link` marks, `href` may be `http:`, `https:`, a site-relative path, or `mail
 Any other scheme (`javascript:`, `data:`, …) is rejected with `400` — same
 allow-and-reject posture as disallowed node types (ADR-005).
 
-The `/content/{id}/publish` endpoint transitions `in_review` → `published` and sets
-`published_at` server-side. The full moderation queue, revision diff view and
-`moderation_reviews` remain Phase 7.
+`rejected --> draft: teacher edits` (`03-ARCHITECTURE.md` § 2's state diagram) — a
+rejected item is not a dead end. `PATCH /content/{id}`,
+`PUT /content/{id}/translations/{locale}` and `DELETE …/translations/{locale}` all accept
+a `rejected` item, and the first successful write on it reopens it to `draft`;
+`POST /content/{id}/submit` then works as normal from there.
+
+`/content/{id}/publish` is an **alias of `POST /moderation/content/{id}/approve`**
+(owner ruling, 2026-08-29 — not a separate "interim door" any more, now that
+`moderation_reviews` exists): same `in_review` → `published` transition and
+`published_at`, but it also writes the `moderation_reviews` row, the `content.approved`
+notification and an audit-log entry, exactly as calling the moderation endpoint directly
+would. Its response is the `ModerationReview` shape (§ Moderation below), not a content
+item — re-fetch via `GET /content/mine/{id}` for the updated item, which also carries
+`latestReview` (see the paragraph below).
+
+`GET /content/mine/{id}` additionally returns `latestReview: { decision, reason,
+createdAt } | null` — the most recent `moderation_reviews` decision for this item, so its
+author can read why it was rejected (or that it was approved) without access to the
+moderation queue. `null` for an item never yet decided.
 
 ### Search
 
@@ -329,6 +345,18 @@ API process.
 | `PATCH`  | `/library/{id}` | teacher + owner, or moderator — moderators may set `status` in the body |
 | `DELETE` | `/library/{id}` | teacher + owner, or moderator                                           |
 
+A moderator's `PATCH /library/{id}` moving an `in_review` item's `status` to
+`published` or `rejected` routes through the moderation decide flow internally (owner
+ruling, 2026-08-29 — same reasoning as `/content/{id}/publish`'s alias, above): it also
+writes the `moderation_reviews` row, the `content.approved`/`content.rejected`
+notification and an audit-log entry, same as `POST
+/moderation/library_item/{id}/approve`\|`reject` would. `rejected` requires `reason`
+(≥10 chars) in the same PATCH body, mirroring `POST /moderation/{targetType}/{id}/reject`
+— `409 ALREADY_DECIDED` if the item is no longer `in_review` by the time it commits. Any
+other `status` value, or a status transition that is not `in_review` → `published`\|
+`rejected`, is the plain field update it always was — this is not a full replacement for
+the moderation queue, only that one pair.
+
 ### Assessment — authoring
 
 | Method             | Path                                   | Auth                                              |
@@ -342,12 +370,19 @@ API process.
 | `PATCH`            | `/tests/{id}`                          | teacher + owner                                   |
 | `PUT`              | `/tests/{id}/questions`                | teacher + owner — sets the pool                   |
 | `POST`             | `/tests/{id}/submit`                   | teacher + owner — `draft` → `in_review`           |
-| `POST`             | `/tests/{id}/publish`                  | moderator — `in_review` → `published`             |
+| `POST`             | `/tests/{id}/publish`                  | moderator — alias of the decide flow, see below   |
 
-Test lifecycle mirrors content: the teacher **submit**s a `draft` into `in_review`; a
-moderator **publish**es `in_review` → `published`. Pool size (`422 POOL_TOO_SMALL`) and
-translation completeness (`422 MISSING_TRANSLATION`) are enforced on **submit** and
-re-checked on **publish** when the same rules still apply.
+Test lifecycle mirrors content, `rejected --> draft: teacher edits` included: `PATCH
+/tests/{id}` and `PUT /tests/{id}/questions` both accept a `rejected` test, and the first
+successful write on it reopens it to `draft`; `POST /tests/{id}/submit` then works as
+normal from there. The teacher **submit**s a `draft` into `in_review`; a moderator
+**publish**es `in_review` → `published`. Pool size (`422 POOL_TOO_SMALL`) and translation
+completeness (`422 MISSING_TRANSLATION`) are enforced on **submit** and re-checked on
+**publish** when the same rules still apply.
+
+`/tests/{id}/publish` is an **alias of `POST /moderation/test/{id}/approve`** — same
+reasoning and same response shape (`ModerationReview`, not `TestAuthoringItem`) as
+`/content/{id}/publish`'s alias above (owner ruling, 2026-08-29).
 
 **Question create and update** — `POST /question-banks/{id}/questions` and
 `PATCH /questions/{id}` carry all locales in one request (Option A): no per-locale
