@@ -653,6 +653,7 @@ that path. A row-3 replay of an already-`expired` attempt also returns `410` and
 nothing further: the award chain already ran when the attempt was freshly graded, either
 by row 4 or by the sweep (`04-DATA-MODEL.md` § 7, "the sweep must never be able to change
 the outcome").
+
 Automatic badge evaluation runs only for the call that actually performed the grading
 write (never for a replay, which reuses an already-graded attempt), because
 `BadgesEvaluationService#evaluateBadgesForUser` is not idempotent to re-ask in the same
@@ -860,7 +861,7 @@ clamping it (owner ruling, 2026-08-29).
 disagree** (owner ruling, 2026-08-29): `totalPoints` moves on the per-submit
 `scoring.rebuild` enqueue, which reflects a fresh `point_events` row almost immediately,
 while `rank` only moves once `leaderboard_entries` is next materialised — debounced (up to
-60s, subject to the active-run caveat above) or, on the floor, the next hourly tick. A
+60s, subject to the active-run caveat below) or, on the floor, the next hourly tick. A
 user can therefore see their own updated `totalPoints` before the leaderboard reflects the
 attempt that earned it; this is by design, not a bug to reconcile.
 
