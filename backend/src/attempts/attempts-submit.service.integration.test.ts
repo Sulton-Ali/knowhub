@@ -586,12 +586,12 @@ describe('AttemptsSubmitService.submit (Testcontainers)', () => {
     expect(badgeRows).toHaveLength(0);
   });
 
-  it('row 4: a submit past the deadline and grace reports deadline_passed, and the attempt is graded into expired', async (context) => {
+  it('row 4: a submit past the deadline and grace reports deadline_passed, grades the attempt into expired, and — CRITICAL C-1 — still runs the full award chain as a side effect even though the 410 body carries none of it', async (context) => {
     if (!dockerAvailable) {
       context.skip();
       return;
     }
-    const { db, dbClient, svc } = ready();
+    const { db, dbClient } = ready();
 
     const fixture = await seedGradingFixture(dbClient, {
       suffix: 'submit-late',
@@ -599,9 +599,17 @@ describe('AttemptsSubmitService.submit (Testcontainers)', () => {
       pointsReward: 4,
       questions: MIXED_PAPER,
     });
+    await grantCertificate(db, fixture.testId, 'submit-late');
     await setDeadline(db, fixture.attemptId, new Date(Date.now() - 60_000));
 
-    expect(await svc.submit(fixture.studentId, fixture.attemptId)).toEqual({
+    const scoringRebuildQueue: ScoringRebuildQueueService = {
+      enqueueUserRebuild: vi.fn(),
+      enqueueFullRebuild: vi.fn(),
+      ensureScheduledFullRebuild: vi.fn(),
+    } as unknown as ScoringRebuildQueueService;
+    const svcWithSpy = buildService(dbClient, DEFAULT_GRACE_SECONDS, scoringRebuildQueue);
+
+    expect(await svcWithSpy.submit(fixture.studentId, fixture.attemptId)).toEqual({
       outcome: 'deadline_passed',
     });
 
@@ -619,6 +627,91 @@ describe('AttemptsSubmitService.submit (Testcontainers)', () => {
     expect(row?.scorePercent).toBe('75.00');
     // A late submit is still a submit (docs/04-DATA-MODEL.md § 7, owner ruling 2026-08-21).
     expect(row?.submittedAt).toBeInstanceOf(Date);
+
+    // C-1: this is the ENTIRE point of the fix — a passing row 4 must award identically to
+    // a passing row 5 or a passing sweep (`04-DATA-MODEL.md` § 7, "the sweep must never be
+    // able to change the outcome"). No result body carries these, but the durable rows must
+    // exist, mirroring `attempts-sweep.integration.test.ts`'s "T7 acceptance 5" assertions.
+    expect(scoringRebuildQueue.enqueueUserRebuild).toHaveBeenCalledWith(fixture.studentId);
+
+    const ledgerRows = await db
+      .select({ sourceType: point_events.sourceType, points: point_events.points })
+      .from(point_events)
+      .where(eq(point_events.userId, fixture.studentId));
+    expect(ledgerRows).toHaveLength(2);
+    expect(ledgerRows).toEqual(
+      expect.arrayContaining([
+        { sourceType: 'test_attempt', points: 4 },
+        { sourceType: 'badge', points: 10 }, // first-pass's seeded pointsReward
+      ]),
+    );
+
+    const badgeRows = await db
+      .select({ id: user_badges.id })
+      .from(user_badges)
+      .where(eq(user_badges.userId, fixture.studentId));
+    expect(badgeRows).toHaveLength(1);
+
+    const certificateRows = await db
+      .select({ id: certificates.id })
+      .from(certificates)
+      .where(eq(certificates.attemptId, fixture.attemptId));
+    expect(certificateRows).toHaveLength(1);
+  });
+
+  it('row 4 negative twin: a FAILING submit past the deadline and grace still reports deadline_passed, but awards nothing', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+    const { db, dbClient } = ready();
+
+    const fixture = await seedGradingFixture(dbClient, {
+      suffix: 'submit-late-fail',
+      passScorePercent: '90.00',
+      pointsReward: 4,
+      questions: MIXED_PAPER, // scores 75.00 — fails a 90% bar
+    });
+    await grantCertificate(db, fixture.testId, 'submit-late-fail');
+    await setDeadline(db, fixture.attemptId, new Date(Date.now() - 60_000));
+
+    const scoringRebuildQueue: ScoringRebuildQueueService = {
+      enqueueUserRebuild: vi.fn(),
+      enqueueFullRebuild: vi.fn(),
+      ensureScheduledFullRebuild: vi.fn(),
+    } as unknown as ScoringRebuildQueueService;
+    const svcWithSpy = buildService(dbClient, DEFAULT_GRACE_SECONDS, scoringRebuildQueue);
+
+    expect(await svcWithSpy.submit(fixture.studentId, fixture.attemptId)).toEqual({
+      outcome: 'deadline_passed',
+    });
+
+    const [row] = await db
+      .select({ status: test_attempts.status, scorePercent: test_attempts.scorePercent })
+      .from(test_attempts)
+      .where(eq(test_attempts.id, fixture.attemptId));
+    expect(row?.status).toBe('expired');
+    expect(row?.scorePercent).toBe('75.00');
+
+    expect(scoringRebuildQueue.enqueueUserRebuild).not.toHaveBeenCalled();
+
+    const ledgerRows = await db
+      .select({ id: point_events.id })
+      .from(point_events)
+      .where(eq(point_events.userId, fixture.studentId));
+    expect(ledgerRows).toHaveLength(0);
+
+    const badgeRows = await db
+      .select({ id: user_badges.id })
+      .from(user_badges)
+      .where(eq(user_badges.userId, fixture.studentId));
+    expect(badgeRows).toHaveLength(0);
+
+    const certificateRows = await db
+      .select({ id: certificates.id })
+      .from(certificates)
+      .where(eq(certificates.attemptId, fixture.attemptId));
+    expect(certificateRows).toHaveLength(0);
   });
 
   it('row 3: an already-expired attempt reports deadline_passed and is never re-graded', async (context) => {

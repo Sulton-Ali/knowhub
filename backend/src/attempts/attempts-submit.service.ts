@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 
 import {
   ErrorCode,
@@ -55,6 +55,18 @@ import {
  * class's own header). `resolveCertificateCode` alone is safe on EVERY graded-and-passed
  * response, including a replay, because `issueForAttempt` is idempotent
  * (`docs/05-API.md`'s replay ruling, dated 2026-08-29).
+ *
+ * **Row 4 (a fresh grade into `expired` that still passes) owes the chain too** (owner
+ * ruling, 2026-08-29, fixing a CRITICAL a reviewer caught: the early `410` return used to
+ * skip it entirely, and the sweep can never revisit an attempt it does not select —
+ * `docs/04-DATA-MODEL.md` § 7, "the sweep must never be able to change the outcome").
+ * `graded.outcome === 'graded' && graded.passed` is true on row 4 exactly as it is on row
+ * 5 — `gradeAttempt` does not vary that shape by which status it stamped — so
+ * `runPostGradingForExpiredPass` below runs the SAME `runAfterFreshPass` chain as a SIDE
+ * EFFECT ONLY, mirroring `AttemptsSweepService#runPostGrading`. The `410` response itself
+ * is unchanged: no result body ships on this path, first call or replay alike (a replay of
+ * an expired attempt is row 3, `already_finalised`, which never reaches `outcome ===
+ * 'graded'` and therefore never re-runs the chain — it already ran, on row 4 or the sweep).
  */
 
 /** What the controller turns into HTTP. `410` carries no score by documented design. */
@@ -63,6 +75,8 @@ export type SubmitOutcome =
 
 @Injectable()
 export class AttemptsSubmitService {
+  private readonly logger = new Logger(AttemptsSubmitService.name);
+
   constructor(
     private readonly gradingService: AttemptsGradingService,
     private readonly reviewRepository: AttemptsReviewReadRepository,
@@ -81,7 +95,7 @@ export class AttemptsSubmitService {
    * | 1   | not the caller's attempt           | `gradeAttempt`'s ownership check -> `NOT_FOUND` |
    * | 2   | `submitted`                        | `already_finalised` -> the ORIGINAL body, `200` |
    * | 3   | `expired` / `abandoned`            | `already_finalised` -> `410`                    |
-   * | 4   | `in_progress`, past deadline+grace | graded into `expired` -> `410`                  |
+   * | 4   | `in_progress`, past deadline+grace | graded into `expired` -> `410` (award chain runs as a side effect if it passed) |
    * | 5   | `in_progress`, on time             | graded into `submitted` -> `200`                |
    *
    * Rows 4 and 5 are decided INSIDE the grading transaction, from a clock read after the
@@ -90,7 +104,11 @@ export class AttemptsSubmitService {
    *
    * Rows 2 and 3 both mean "already graded, do not re-grade": the difference is only that a
    * `submitted` attempt has a result to return and an `expired`/`abandoned` one, by
-   * documented design, does not.
+   * documented design, does not. Row 4 is NOT the same as row 3 despite both returning
+   * `410`: row 4 is a fresh grading write (`gradeAttempt`'s `outcome === 'graded'`) and, on
+   * a pass, still owes badges/certificate/enqueues as side effects — only the RESPONSE body
+   * is withheld, same as always. Row 3 is a replay of an attempt already graded by an
+   * earlier row 4 or by the sweep, so it never re-runs the chain.
    */
   async submit(userId: string, attemptId: string): Promise<SubmitOutcome> {
     const graded = await this.gradingService.gradeAttempt({
@@ -102,6 +120,17 @@ export class AttemptsSubmitService {
     // Rows 3 and 4 — `expired` or `abandoned`, whether this call expired it or found it so.
     // No score in the body either way (docs/05-API.md).
     if (graded.status !== 'submitted') {
+      // Row 4 only: a FRESH grading write (never row 3's replay, which is always
+      // `already_finalised` and therefore never `outcome === 'graded'`) that passed still
+      // owes the full award chain — badges, the scoring-rebuild enqueue, the debounced
+      // leaderboard enqueue, certificate issuance — as a SIDE EFFECT, even though the `410`
+      // response carries no result body (docs/04-DATA-MODEL.md § 7, "an expired attempt
+      // that still passes awards the same reward ... the sweep must never be able to
+      // change the outcome"; the sweep only selects `in_progress` attempts, so this is the
+      // only chance this pass ever gets).
+      if (graded.outcome === 'graded' && graded.passed) {
+        await this.runPostGradingForExpiredPass(userId, attemptId);
+      }
       return { outcome: 'deadline_passed' };
     }
 
@@ -116,6 +145,33 @@ export class AttemptsSubmitService {
     // reads back what it just wrote, row 2 reads back what an earlier call wrote. A replay
     // reproduces the original result because the rows it is built from have not changed.
     return { outcome: 'graded', body: await this.buildBody(userId, attemptId, isFreshGrade) };
+  }
+
+  /**
+   * Row 4's side-effect-only award chain — mirrors `AttemptsSweepService#runPostGrading`
+   * exactly, including the guard shape: `AttemptsPostGradingService.runAfterFreshPass`
+   * already collects-never-throws internally (its own header), so this wrapper exists only
+   * for the one thing that class cannot guard itself — reading back `testId` to call it
+   * with. A failure here must not turn the `410` this call is about to return into a `500`;
+   * the attempt is already correctly `expired` with a real score, only the award side
+   * effects would be missing, and they are re-derivable (a future `scoring.rebuild` full
+   * pass, `/me/badges` once evaluated some other way) rather than lost data.
+   */
+  private async runPostGradingForExpiredPass(userId: string, attemptId: string): Promise<void> {
+    try {
+      const attempt = await this.reviewRepository.findGradedAttempt(attemptId);
+      if (!attempt) {
+        // gradeAttempt just resolved this attempt under its own row lock, so it exists.
+        throw new Error(
+          `runPostGradingForExpiredPass: attempt ${attemptId} vanished after grading`,
+        );
+      }
+      await this.postGrading.runAfterFreshPass({ userId, attemptId, testId: attempt.testId });
+    } catch (error) {
+      this.logger.error(
+        `attempts_submit_post_grading_failed attemptId=${attemptId} error=${errorMessage(error)}`,
+      );
+    }
   }
 
   private async buildBody(
@@ -328,4 +384,8 @@ export function explanationsForLocale(
   return new Map(
     rows.filter((row) => row.locale === locale).map((row) => [row.questionId, row.explanation]),
   );
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
