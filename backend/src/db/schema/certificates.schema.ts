@@ -74,6 +74,16 @@ export const certificates = pgTable(
     revokedAt: timestamp('revoked_at', { withTimezone: true }),
     revocationReason: text('revocation_reason'),
     verificationCount: integer('verification_count').notNull().default(0),
+
+    // Poison-row tracking for the `certificate.render` catch-up sweep (T8 fix-pass MAJOR
+    // 2, `docs/04-DATA-MODEL.md` § 8): incremented once per FINAL job failure (BullMQ's
+    // own `attempts: 5` exhausted, or one failed direct sweep attempt), never per retry —
+    // see `certificate-render.processor.ts`/`certificate-render-sweep.service.ts`. Once
+    // `render_failure_count` reaches `CERTIFICATE_RENDER_MAX_FAILURES`, the sweep excludes
+    // the row from its candidates forever rather than re-selecting (and re-starving the
+    // batch for) a certificate that can never render.
+    renderFailureCount: integer('render_failure_count').notNull().default(0),
+    lastRenderError: text('last_render_error'),
   },
   (table) => [unique().on(table.userId, table.testId, table.attemptId)],
 );

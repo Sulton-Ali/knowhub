@@ -28,6 +28,8 @@ function baseRow(overrides: Partial<CertificateRow> = {}): CertificateRow {
     revokedAt: null,
     revocationReason: null,
     verificationCount: 0,
+    renderFailureCount: 0,
+    lastRenderError: null,
     ...overrides,
   };
 }
