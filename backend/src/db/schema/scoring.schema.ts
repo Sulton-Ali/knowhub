@@ -82,5 +82,18 @@ export const leaderboard_entries = pgTable(
     unique('leaderboard_entry_unique')
       .on(table.scope, table.scopeId, table.period, table.userId)
       .nullsNotDistinct(),
+    // `leaderboard_entry_unique`'s equality prefix (scope, scope_id, period) serves the
+    // partition filter, but `rank` is in no index — every GET /leaderboard read
+    // (LeaderboardReadRepository#listEntries) sorts the whole partition by (rank,
+    // user_id) to build its cursor page. This covering index carries the full read shape
+    // so global/all_time — the largest partition, on an unauthenticated endpoint — never
+    // needs a sort or a heap lookup.
+    index('leaderboard_entries_read').on(
+      table.scope,
+      table.scopeId,
+      table.period,
+      table.rank,
+      table.userId,
+    ),
   ],
 );

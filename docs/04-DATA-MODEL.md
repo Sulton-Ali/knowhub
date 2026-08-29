@@ -1784,19 +1784,20 @@ an alerting signal in `07-DEVOPS.md`.
 
 Beyond primary and foreign keys:
 
-| Index                                              | Purpose                                                                                                       |
-| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `content_tr_trgm`, `library_tr_trgm` (GIN trgm)    | **Degraded-mode search only** — used when Meilisearch is unreachable. Primary search is Meilisearch (ADR-002) |
-| `search_outbox_drain`, `search_outbox_stuck`       | Index sync drain order; poison-message isolation                                                              |
-| `UNIQUE (locale, slug)` on every translation table | Per-locale URL uniqueness                                                                                     |
-| `one_active_attempt_per_test` (partial unique)     | Blocks concurrent attempts                                                                                    |
-| `attempts_sweep` (partial on `deadline_at`)        | Expiry job scans only live attempts                                                                           |
-| `test_attempts_user_id`                            | `rebuildForUser` and other per-user attempt scans                                                             |
-| `idempotent_award` (`UNIQUE NULLS NOT DISTINCT`)   | Blocks double point awards                                                                                    |
-| `library_url_unique` (partial on `url_hash`)       | Deduplicates links, ignores soft-deleted                                                                      |
-| `notifications_unread` (partial)                   | Unread badge count without a full scan                                                                        |
-| `content_items (status, published_at DESC)`        | The public feed query                                                                                         |
-| `point_events (user_id, created_at DESC)`          | Points history and stats rebuild                                                                              |
+| Index                                                               | Purpose                                                                                                                     |
+| ------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `content_tr_trgm`, `library_tr_trgm` (GIN trgm)                     | **Degraded-mode search only** — used when Meilisearch is unreachable. Primary search is Meilisearch (ADR-002)               |
+| `search_outbox_drain`, `search_outbox_stuck`                        | Index sync drain order; poison-message isolation                                                                            |
+| `UNIQUE (locale, slug)` on every translation table                  | Per-locale URL uniqueness                                                                                                   |
+| `one_active_attempt_per_test` (partial unique)                      | Blocks concurrent attempts                                                                                                  |
+| `attempts_sweep` (partial on `deadline_at`)                         | Expiry job scans only live attempts                                                                                         |
+| `test_attempts_user_id`                                             | `rebuildForUser` and other per-user attempt scans                                                                           |
+| `idempotent_award` (`UNIQUE NULLS NOT DISTINCT`)                    | Blocks double point awards                                                                                                  |
+| `library_url_unique` (partial on `url_hash`)                        | Deduplicates links, ignores soft-deleted                                                                                    |
+| `notifications_unread` (partial)                                    | Unread badge count without a full scan                                                                                      |
+| `content_items (status, published_at DESC)`                         | The public feed query                                                                                                       |
+| `point_events (user_id, created_at DESC)`                           | Points history and stats rebuild                                                                                            |
+| `leaderboard_entries_read (scope, scope_id, period, rank, user_id)` | Covers the `GET /leaderboard` partition scan + `(rank, user_id)` cursor order — the unique index's prefix stops at `period` |
 
 ## Rules for agents touching this schema
 
