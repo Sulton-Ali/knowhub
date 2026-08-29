@@ -367,7 +367,7 @@ describe('Admin roles, audit log, stats (Testcontainers)', () => {
   });
 
   describe('DELETE .../roles?role=teacher — also un-verifies the teacher profile', () => {
-    it("revoking teacher rejects the verified profile and kills @Auth('teacher') access end to end", async (context) => {
+    it("revoking teacher un-verifies the verified profile and kills @Auth('teacher') access end to end", async (context) => {
       if (!dockerAvailable) {
         context.skip();
         return;
@@ -408,7 +408,7 @@ describe('Admin roles, audit log, stats (Testcontainers)', () => {
         .select()
         .from(teacher_profiles)
         .where(eq(teacher_profiles.userId, targetId));
-      expect(profile?.status).toBe('rejected');
+      expect(profile?.status).toBe('none');
       expect(profile?.verifiedAt).toBeNull();
       expect(profile?.verifiedBy).toBeNull();
 
@@ -426,7 +426,7 @@ describe('Admin roles, audit log, stats (Testcontainers)', () => {
         .where(and(eq(audit_log.action, 'admin.role.revoke'), eq(audit_log.targetId, targetId)));
       const lastRow = adminRows.at(-1);
       expect((lastRow?.after as Record<string, unknown> | null)?.['teacherProfileStatus']).toBe(
-        'rejected',
+        'none',
       );
     });
 

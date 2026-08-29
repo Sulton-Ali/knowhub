@@ -196,7 +196,7 @@ describe('UsersRolesService', () => {
     });
     unverifyTeacherProfile.mockResolvedValue({
       userId: 'target_1',
-      status: 'rejected',
+      status: 'none',
       verifiedAt: null,
       verifiedBy: null,
     });
@@ -211,7 +211,7 @@ describe('UsersRolesService', () => {
 
     expect(removed?.role).toBe('teacher');
     expect(unverifyTeacherProfile).toHaveBeenCalledWith('target_1', {});
-    expect(req?.auditAfterExtra).toEqual({ teacherProfileStatus: 'rejected' });
+    expect(req?.auditAfterExtra).toEqual({ teacherProfileStatus: 'none' });
   });
 
   it('does not touch req.auditAfterExtra when the teacher profile was never verified', async () => {

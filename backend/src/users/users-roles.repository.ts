@@ -86,15 +86,18 @@ export class UsersRolesRepository {
    * also runs, in the SAME transaction as the `user_roles` delete. Only touches a row
    * that is currently `verified` — a user with no profile, or a profile that was never
    * verified, is untouched (idempotent no-op, same posture as the role delete itself).
-   * Returns the row when it demoted one, `undefined` otherwise, so the caller knows
-   * whether to reflect the demotion in the endpoint-level audit trail. */
+   * Sets `status: 'none'`, not `'rejected'` (owner ruling, 2026-08-29): `'rejected'` means
+   * a `teacher_applications` row was refused, and a demotion is not a refusal — `'none'`
+   * is the same value a profile starts at before ever applying, which is what a demoted
+   * profile now is again. Returns the row when it demoted one, `undefined` otherwise, so
+   * the caller knows whether to reflect the demotion in the endpoint-level audit trail. */
   async unverifyTeacherProfile(
     userId: string,
     executor: DbExecutor,
   ): Promise<TeacherProfileRow | undefined> {
     const rows = await executor
       .update(teacher_profiles)
-      .set({ status: 'rejected', verifiedAt: null, verifiedBy: null })
+      .set({ status: 'none', verifiedAt: null, verifiedBy: null })
       .where(and(eq(teacher_profiles.userId, userId), eq(teacher_profiles.status, 'verified')))
       .returning();
     return rows[0];

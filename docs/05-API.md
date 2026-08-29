@@ -1085,8 +1085,11 @@ below constrain the role. `DELETE /admin/users/{id}/roles?role=` revokes a role 
 the target does not hold is also an idempotent no-op, not a `404`. **Revoking `teacher`
 also un-verifies the teacher profile** — owner ruling, 2026-08-29: `@Auth('teacher')`
 gates on `teacher_profiles.status`, not `user_roles`, so a currently-`verified` profile
-is set to `rejected` (`verified_at`/`verified_by` cleared) in the SAME transaction as the
-role delete, otherwise the role revoke would change nothing the teacher can still do.
+is set to `none`, not `rejected` (`verified_at`/`verified_by` cleared) in the SAME
+transaction as the role delete, otherwise the role revoke would change nothing the
+teacher can still do. `none` is deliberate: `rejected` means an application was refused,
+and a demotion is not a refusal — the profile returns to the same value it held before it
+was ever verified.
 
 Two rules constrain revoking `super_admin`, checked in this order, both before any write:
 

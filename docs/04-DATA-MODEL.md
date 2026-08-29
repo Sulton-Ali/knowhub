@@ -136,6 +136,12 @@ CREATE UNIQUE INDEX one_pending_application
   ON teacher_applications (user_id) WHERE status = 'pending';
 ```
 
+`verification_status` semantics differ by table: on `teacher_profiles`, `'none'` means
+never verified OR demoted (a `teacher` role revoke resets a `verified` profile back to
+`'none'`, not `'rejected'` — owner ruling, 2026-08-29, `05-API.md` § Moderation (admin
+panel), Role management); `'rejected'` there is reserved for an application refusal, which
+demotion is not.
+
 ## 2 — Taxonomy
 
 ```sql
