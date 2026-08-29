@@ -637,9 +637,22 @@ gap this paragraph used to leave open once T7 wired badges/certificates into gra
 `certificateCode` is STABLE across a replay: `CertificatesService#issueForAttempt` is
 idempotent (`(user_id, test_id, attempt_id)` unique, `ON CONFLICT DO NOTHING`), so calling
 it again on a replay re-reads the SAME row rather than minting a second one — the field is
-therefore re-derived on every call that reaches a passing, certificate-granting attempt,
-first submit or replay alike, and reports the same code either way. `newBadges` is NOT
-re-derived: it is always `[]` on a replay, whatever the ORIGINAL call newly awarded.
+therefore re-derived on every call that returns a `200` result body over a passing,
+certificate-granting attempt (submit precedence table rows 2 and 5), first submit or
+replay alike, and reports the same code either way. `newBadges` is NOT re-derived: it is
+always `[]` on a replay, whatever the ORIGINAL call newly awarded.
+
+**Row 4 does not carry `certificateCode`/`newBadges` at all — it carries no body**
+(owner ruling, 2026-08-29, correcting this paragraph after a reviewer caught the award
+chain being skipped there entirely). A fresh grading write into `expired` that passes
+(row 4) still runs the full badges/certificate/enqueue chain — `AttemptsPostGradingService
+.runAfterFreshPass`, the same one row 5 runs — as a SIDE EFFECT, so the durable rows exist
+and `GET /me/badges` / `GET /me/certificates` see them; the `410` response itself carries
+no result body either way, by design, so there is no `certificateCode` field to derive on
+that path. A row-3 replay of an already-`expired` attempt also returns `410` and heals
+nothing further: the award chain already ran when the attempt was freshly graded, either
+by row 4 or by the sweep (`04-DATA-MODEL.md` § 7, "the sweep must never be able to change
+the outcome").
 Automatic badge evaluation runs only for the call that actually performed the grading
 write (never for a replay, which reuses an already-graded attempt), because
 `BadgesEvaluationService#evaluateBadgesForUser` is not idempotent to re-ask in the same
@@ -843,6 +856,14 @@ teacher, target is the badge.
 drive a user's sum below zero, and the response reports that honest total rather than
 clamping it (owner ruling, 2026-08-29).
 
+**`totalPoints` and `/leaderboard`'s `rank` run on different clocks and may briefly
+disagree** (owner ruling, 2026-08-29): `totalPoints` moves on the per-submit
+`scoring.rebuild` enqueue, which reflects a fresh `point_events` row almost immediately,
+while `rank` only moves once `leaderboard_entries` is next materialised — debounced (up to
+60s, subject to the active-run caveat above) or, on the floor, the next hourly tick. A
+user can therefore see their own updated `totalPoints` before the leaderboard reflects the
+attempt that earned it; this is by design, not a bug to reconcile.
+
 **`GET /leaderboard`** — public, no auth required, cursor-paginated. Reads the
 `leaderboard_entries` cache (`04-DATA-MODEL.md` § 8); it never computes a ranking live.
 
@@ -902,7 +923,12 @@ clamping it (owner ruling, 2026-08-29).
   same rows. Post-grading enqueues a debounced `leaderboard.materialise` run so a fresh
   attempt shows up before the next hourly tick: a fixed `jobId`
   (`LEADERBOARD_MATERIALISE_DEBOUNCE_JOB_ID`) plus a 60s delay collapse any number of
-  submits inside the window into ONE pending run. The hourly job remains the floor —
+  submits inside the window into ONE pending run. **"Before the next hourly tick" is the
+  common case, not a universal guarantee** (owner ruling, 2026-08-29): BullMQ's dedup on a
+  fixed `jobId` also matches an ALREADY-ACTIVE run of that id, not only a pending/delayed
+  one, so a pass that lands while a materialise job is mid-execution is absorbed into that
+  in-flight run's dedup and enqueues nothing new — it surfaces on the NEXT hourly tick
+  instead, same as if the debounce had not fired at all. The hourly job remains the floor —
   cheap and safe to run ad hoc regardless of the debounced enqueue's health.
 
 ### Certificates
