@@ -57,7 +57,6 @@ import { ScoringService } from './scoring.service';
     ScoringRebuildRepository,
     ScoringRebuildService,
     LeaderboardQueueService,
-    LeaderboardMaterialiseRepository,
     LeaderboardMaterialiseService,
   ],
 })
