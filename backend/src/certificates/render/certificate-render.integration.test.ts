@@ -877,13 +877,11 @@ describe('CertificateRenderService (Testcontainers)', () => {
         const id = await createDeterministicFailureAttempt();
         // Set the count directly at the threshold — this test asserts the QUERY's
         // exclusion, not the failure-accumulation path already covered above.
-        await dbClient.db
-          .insert(certificate_issuance_failures)
-          .values({
-            attemptId: id,
-            failureCount: CERTIFICATE_RENDER_MAX_FAILURES,
-            lastError: 'poisoned',
-          });
+        await dbClient.db.insert(certificate_issuance_failures).values({
+          attemptId: id,
+          failureCount: CERTIFICATE_RENDER_MAX_FAILURES,
+          lastError: 'poisoned',
+        });
         poisonedIds.push(id);
       }
 

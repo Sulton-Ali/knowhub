@@ -293,9 +293,7 @@ describe('CertificateRenderSweepService.sweepOnce — poison-log resilience (MIN
   it('a throw in countReconciliationPoisoned does not stop the render pass', async () => {
     const { sweep, repository, renderService } = makeSweep();
     vi.mocked(repository.findStaleUnrenderedIds).mockResolvedValue(['cert-1']);
-    vi.mocked(repository.countReconciliationPoisoned).mockRejectedValue(
-      new Error('count db down'),
-    );
+    vi.mocked(repository.countReconciliationPoisoned).mockRejectedValue(new Error('count db down'));
     vi.mocked(renderService.render).mockResolvedValue(undefined);
 
     const result = await sweep.sweepOnce();

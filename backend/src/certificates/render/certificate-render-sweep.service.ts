@@ -200,7 +200,9 @@ export class CertificateRenderSweepService {
       } catch (error) {
         reconciledFailed += 1;
         const message = error instanceof Error ? error.message : String(error);
-        this.logger.error(`certificate_reconcile_issue_failed attemptId=${attemptId} error=${message}`);
+        this.logger.error(
+          `certificate_reconcile_issue_failed attemptId=${attemptId} error=${message}`,
+        );
         // Guarded (T8 third fix-pass MAJOR A's lesson): a failure to record the failure
         // must not itself throw and stop the rest of this batch.
         try {
