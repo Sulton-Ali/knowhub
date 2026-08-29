@@ -292,9 +292,9 @@ describe('Phase 7 T1 moderation/notifications/paths tables (Testcontainers)', ()
   });
 
   it(
-    'STOP-and-report: learning_path_items_path_id_sort_order_unique is NOT deferred — a ' +
-      'same-transaction reorder swap that the doc design requires to succeed fails today ' +
-      '(drizzle-orm 0.45.2 cannot express DEFERRABLE INITIALLY DEFERRED; see PR description)',
+    'learning_path_items_path_id_sort_order_unique is IMMEDIATE (not deferred) by owner ruling: ' +
+      'a same-transaction swap fails with 23505; full-list replacement is the supported reorder path ' +
+      '(drizzle-orm 0.45.2 cannot express DEFERRABLE INITIALLY DEFERRED)',
     async (context) => {
       if (!dockerAvailable || !client) return context.skip();
 
@@ -334,10 +334,10 @@ describe('Phase 7 T1 moderation/notifications/paths tables (Testcontainers)', ()
         caught = error;
       }
 
-      // With the DDL the doc specifies (DEFERRABLE INITIALLY DEFERRED), this swap would
-      // succeed — the collision is only transient within the transaction. Today it does
-      // not: pin the exact failure so a future fix (drizzle-kit support, or an
-      // owner-approved hand-authored DDL migration) is provably closing the right gap.
+      // The immediate constraint is the owner's ruling: item reordering uses full-list
+      // replacement (delete + insert), not in-place swaps. This test pins that swap-style
+      // writes fail as expected under the immediate constraint, confirming the ruling works
+      // as designed.
       const pgError = pgErrorOf(caught);
       expect(pgError?.code).toBe('23505');
       expect(pgError?.constraint).toBe('learning_path_items_path_id_sort_order_unique');
