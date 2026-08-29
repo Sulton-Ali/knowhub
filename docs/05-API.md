@@ -285,11 +285,11 @@ diagram) — the SAME three endpoints (`PATCH /content/{id}`,
 (one snapshot per pending edit — several calls before a decision merge into the same
 snapshot rather than stacking several). The response is the item exactly as it was before
 the call (`status` still `published`, every field still its live value) — a client that
-wants to see its own pending edit echoed back has no endpoint for that yet (no diff view;
-`06-ROADMAP.md` Phase 7 still lists it unchecked). The pending revision surfaces in `GET
-/moderation/queue` like any other `content` candidate, and a moderator's decide flow
-(below) either swaps its snapshot into the live rows (approve) or discards it, leaving the
-live item untouched either way (reject).
+wants to see its own pending edit echoed back uses `GET /moderation/content/{id}/diff`
+(§ Moderation (admin panel) below; moderator-only, not exposed to the authoring teacher).
+The pending revision surfaces in `GET /moderation/queue` like any other `content`
+candidate, and a moderator's decide flow (below) either swaps its snapshot into the live
+rows (approve) or discards it, leaving the live item untouched either way (reject).
 
 `published --> archived: teacher or moderator` (`03-ARCHITECTURE.md` § 2, same diagram) —
 `POST /content/{id}/archive` is refused with `409 REVISION_PENDING` while the item still
@@ -1132,6 +1132,7 @@ issue time (`04-DATA-MODEL.md` § 8).
 | `POST`                  | `/me/teacher-application`                                       | auth — apply to become a teacher                          |
 | `GET`                   | `/me/teacher-application`                                       | auth — the caller's latest application                    |
 | `GET`                   | `/moderation/queue`                                             | moderator — unified across content, library, tests, paths |
+| `GET`                   | `/moderation/content/{id}/diff`                                 | moderator — `{ live, pending }`, see below                |
 | `POST`                  | `/moderation/{targetType}/{id}/approve`                         | moderator                                                 |
 | `POST`                  | `/moderation/{targetType}/{id}/reject`                          | moderator — `reason` ≥ 10 chars, DB-enforced              |
 | `GET`                   | `/moderation/applications`                                      | moderator — teacher applications                          |
@@ -1143,6 +1144,29 @@ issue time (`04-DATA-MODEL.md` § 8).
 | `GET`                   | `/admin/audit-log`                                              | super_admin                                               |
 | `GET`                   | `/admin/stats`                                                  | moderator — platform dashboard                            |
 | `POST`/`PATCH`/`DELETE` | `/admin/categories`, `/admin/tags`, `/admin/badges`             | moderator                                                 |
+
+**`GET /moderation/content/{id}/diff`** (Phase 7 T4b — owner ruling, 2026-08-30, fills
+the gap § Content — authoring's "no diff view" note used to flag). Moderator-only.
+Returns `{ live, pending }` — two full content payloads, each `{ ...fields,
+translations: [...] }` in the SAME shape, so the admin UI can diff them field-for-field
+itself. **No server-side diff computation** — the response carries both full versions,
+not a computed delta. `live` reads the current `content_items`/`content_translations`
+rows, exactly like `GET /content/mine/{id}`. `pending` is the item's pending
+`content_revisions` snapshot (`03-ARCHITECTURE.md` § 2's `published --> in_review:
+teacher edits published item`) rendered through the same mapping, so the two payloads
+line up field-for-field — including `bodyHtml` per translation, which comes straight from
+the stored snapshot exactly as it was rendered and validated at staging time (ADR-005:
+never re-rendered or re-derived on this read). **`pending` reflects the snapshot AS
+STAGED at the time of this read** — if the teacher edits again before a moderator
+decides, a later call to this endpoint reflects that later edit, not what was shown on an
+earlier call.
+
+`404 NOT_FOUND` in two cases, both using the catalogue's existing entry rather than a new
+code: the content item does not exist (or is soft-deleted), or it exists but currently has
+no pending `in_review` revision to diff against (nothing staged, or the pending revision
+was already decided). `REVISION_PENDING` is not reused for the second case — that code
+means the opposite, a pending revision blocking a DIFFERENT action (`POST
+/content/{id}/archive`), not "there is nothing pending to diff."
 
 **Role management** (Phase 7 T7 — delegated placement, owner ruling 2026-08-29). `GET
 /admin/users` lists `auth_user` joined to `user_profiles` and each user's `user_roles`
