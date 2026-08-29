@@ -11,7 +11,14 @@ function makeJob(data: CertificateRenderSweepJobPayload): Job<CertificateRenderS
 
 describe('CertificateRenderSweepProcessor', () => {
   it('calls sweepOnce for a tick', async () => {
-    const sweepOnce = vi.fn(async () => ({ found: 0, succeeded: 0, failed: 0 }));
+    const sweepOnce = vi.fn(async () => ({
+      found: 0,
+      succeeded: 0,
+      failed: 0,
+      reconciledFound: 0,
+      reconciledIssued: 0,
+      reconciledFailed: 0,
+    }));
     const service = { sweepOnce } as unknown as CertificateRenderSweepService;
     const processor = new CertificateRenderSweepProcessor(service);
 

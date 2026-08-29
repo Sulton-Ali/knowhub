@@ -21,7 +21,8 @@ export class CertificateRenderSweepProcessor extends WorkerHost {
     certificateRenderSweepJobPayloadSchema.parse(job.data);
     const result = await this.sweepService.sweepOnce();
     this.logger.log(
-      `certificate_render_sweep_tick found=${result.found} succeeded=${result.succeeded} failed=${result.failed}`,
+      `certificate_render_sweep_tick found=${result.found} succeeded=${result.succeeded} failed=${result.failed} ` +
+        `reconciledFound=${result.reconciledFound} reconciledIssued=${result.reconciledIssued} reconciledFailed=${result.reconciledFailed}`,
     );
   }
 }

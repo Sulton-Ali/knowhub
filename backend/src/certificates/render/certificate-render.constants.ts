@@ -72,3 +72,30 @@ export const CERTIFICATE_RENDER_SWEEP_MIN_AGE_MINUTES = 5;
  * `attempts.sweep`'s pure-SQL grading batch, so this stays well under
  * `ATTEMPTS_SWEEP_BATCH_SIZE` (200) on the same 8 GB VPS. */
 export const CERTIFICATE_RENDER_SWEEP_BATCH_SIZE = 50;
+
+/**
+ * Poison-row threshold (T8 fix-pass MAJOR 2, `docs/04-DATA-MODEL.md` § 8). A certificate
+ * whose `render_failure_count` reaches this many FINAL job failures is excluded from both
+ * `findStaleUnrenderedIds` (the sweep's render candidates) and the direct-enqueue retry
+ * path stops mattering once BullMQ itself has exhausted `CERTIFICATE_RENDER_JOB_ATTEMPTS`
+ * — the two constants share the same value (5) by coincidence of both meaning "give up
+ * after five", not because one derives from the other; a permanently-broken certificate
+ * (a template/background asset that can never load, a font/layout bug) must stop being
+ * re-selected forever, not retried every 15 minutes until the process is dead.
+ */
+export const CERTIFICATE_RENDER_MAX_FAILURES = 5;
+
+/**
+ * Reconciliation half of the sweep (T8 fix-pass MAJOR 3, review finding on T7): a passing
+ * terminal attempt on a `grants_certificate` test that has no matching `certificates` row
+ * — the backstop for a transient failure on T7's post-commit grading-issue call, which has
+ * no client left to retry it once grading has already committed. Same reasoning as
+ * `CERTIFICATE_RENDER_SWEEP_MIN_AGE_MINUTES`: long enough that a normal, still-in-flight
+ * grading commit is not raced by the sweep.
+ */
+export const CERTIFICATE_RECONCILE_MIN_AGE_MINUTES = 5;
+
+/** Bounded like the render half — one `issueForAttempt` call (a handful of reads plus one
+ * insert) is far cheaper than a render, but there is no reason to let either half of the
+ * sweep grow unbounded on the same 8 GB VPS. */
+export const CERTIFICATE_RECONCILE_BATCH_SIZE = 50;

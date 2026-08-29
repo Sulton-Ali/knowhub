@@ -1444,6 +1444,9 @@ CREATE TABLE certificates (
   revocation_reason text,
   verification_count int NOT NULL DEFAULT 0,
 
+  render_failure_count int NOT NULL DEFAULT 0,  -- FINAL job failures only, never per-attempt
+  last_render_error    text,                    -- truncated; the most recent failure's message
+
   UNIQUE (user_id, test_id, attempt_id)
 );
 ```
@@ -1466,6 +1469,11 @@ default row's layout is drawn programmatically — a border plus the six fields 
 render worker degrades to no-background (logged) rather than failing the certificate if
 that image is missing or fails to load.
 
+Field and QR `x`/`y` are bounded to the page box (`0` ≤ value ≤ 842/595), `fontSize` to a
+sane range, and `qr.size` to a minimum of 60pt (T8 fix-pass MINOR 7) — a template a human
+never authors through a UI yet (no admin authoring exists), but the schema still rejects a
+malformed row rather than drawing off-page or an unscannable QR.
+
 **`certificate.render` worker** (Phase 6 T8, `03-ARCHITECTURE.md` § 5). Enqueued right
 after the certificate row commits, on both issuance paths (`issueForAttempt`,
 `manualIssue`); a failed enqueue is logged and swallowed, never fails issuance. Two-part
@@ -1475,14 +1483,51 @@ MinIO object key is deterministic per certificate id
 sweep below) uploads to the SAME object and upserts the SAME `media_assets` row
 (`ON CONFLICT (object_key)`) — never an orphan asset, never a double link.
 
-A **15-minute catch-up sweep** is the backstop for a lost enqueue: it finds certificates
-with `pdf_media_id IS NULL`, `revoked_at IS NULL`, issued at least 5 minutes ago (giving a
-normal direct enqueue — attempts 5, exponential backoff — time to finish or exhaust
-itself first), and renders each directly. **A certificate revoked before it was ever
-rendered is skipped, permanently** — nothing to download for a revoked certificate, so
-neither the sweep nor a direct render enqueued just before the revoke lands ever produces
-a PDF for it. A certificate revoked AFTER it was already rendered keeps its PDF — idempotency
-check (1) above means it is never reached again once `pdf_media_id` is set.
+**The revoke/render race is closed at the link, not at the read** (T8 fix-pass MINOR 4).
+`render()` checks `revoked_at IS NULL` early, before doing any work — but a revoke landing
+AFTER that check and BEFORE the render finishes is possible. The precise guarantee is at
+`linkPdfMedia`: its `UPDATE` only ever matches a row with `pdf_media_id IS NULL AND
+revoked_at IS NULL`, so a revoke that lands mid-render still wins — `pdf_media_id` stays
+`NULL` forever for that certificate, and `GET /certificates/{id}/download` keeps returning
+`409 CERTIFICATE_NOT_RENDERED`. What this does NOT guarantee: the render itself may still
+finish and upload a PDF to MinIO under the certificate's deterministic object key before
+losing that race — an orphaned, unlinked, unreachable object, not a served one. The
+`certificate_templates`/`certificates` doc above stated the stronger, unearned claim that
+no PDF is ever "produced" for a certificate revoked before render; this paragraph is the
+correction — nothing is ever LINKED, which is what `GET /download` actually depends on.
+
+A **15-minute catch-up sweep** runs two passes, reconciliation before rendering:
+
+1. **Reconciliation** (T8 fix-pass MAJOR 3, review finding on T7): T7's grading path
+   issues a certificate post-commit, with no client left to retry a transient failure on
+   that call. The sweep finds passing terminal attempts (`status IN ('submitted',
+'expired')`, `passed = true`) on `grants_certificate` tests, graded at least 5 minutes
+   ago, with no matching `certificates` row for `(user_id, test_id, attempt_id)`, and calls
+   the existing `issueForAttempt` for each (idempotent via the same DB unique; also
+   enqueues the render). Batch-limited (`CERTIFICATE_RECONCILE_BATCH_SIZE`), one failure
+   never stops the rest.
+2. **Render** — the original backstop for a lost enqueue: it finds certificates with
+   `pdf_media_id IS NULL`, `revoked_at IS NULL`, issued at least 5 minutes ago (giving a
+   normal direct enqueue — attempts 5, exponential backoff — time to finish or exhaust
+   itself first), and renders each directly.
+
+**A certificate revoked before it was ever rendered is skipped, permanently** — see the
+revoke/render race note above for the precise guarantee. A certificate revoked AFTER it
+was already rendered keeps its PDF — idempotency check (1) above means it is never reached
+again once `pdf_media_id` is set.
+
+**Poison rows** (T8 fix-pass MAJOR 2). `render_failure_count`/`last_render_error` track
+FINAL job failures only — BullMQ's own `attempts: 5` retries a transient failure inside
+ONE job without incrementing the count each time; the count goes up once, when that job's
+retries are exhausted (`certificate-render.processor.ts`'s `@OnWorkerEvent('failed')`
+checks `job.attemptsMade >= job.opts.attempts` to detect this), and once per failed direct
+sweep attempt (which has no BullMQ retry of its own — each 15-minute tick already is one
+attempt). Once `render_failure_count` reaches `CERTIFICATE_RENDER_MAX_FAILURES` (5), the
+render pass's candidate query excludes the row — it can never render (a permanently broken
+template/background/layout), so re-selecting it every 15 minutes forever would only starve
+the oldest-first `LIMIT 50` batch for every OTHER certificate behind it. The sweep logs a
+loud one-liner naming how many stale candidates were skipped this way, since a poisoned row
+is never surfaced by `findStaleUnrenderedIds` again on its own.
 
 ## 9 — Learning paths, engagement, moderation
 

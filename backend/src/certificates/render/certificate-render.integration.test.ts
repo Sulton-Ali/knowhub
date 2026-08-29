@@ -13,6 +13,8 @@ import { closeDbClient, createDbClient, type DbClient } from '../../db/client';
 import { DRIZZLE } from '../../db/db.constants';
 import { DbModule } from '../../db/db.module';
 import { auth_user } from '../../db/schema/auth.schema';
+import { test_attempts } from '../../db/schema/attempts.schema';
+import { tests } from '../../db/schema/assessment.schema';
 import { certificate_templates, certificates } from '../../db/schema/certificates.schema';
 import { media_assets } from '../../db/schema/media.schema';
 import {
@@ -22,7 +24,11 @@ import {
 } from '../../testing/infra-containers';
 import { CertificateStorageService } from '../certificate-storage.service';
 import { generateCertificateCode } from '../certificate-code';
+import { CertificatesModule } from '../certificates.module';
+import { seedPassingCertificateAttempt } from '../certificates-test-fixtures';
+import { RateLimitModule } from '../../rate-limit/rate-limit.module';
 import { DEFAULT_SYSTEM_CERTIFICATE_LAYOUT } from './certificate-layout.schema';
+import { CERTIFICATE_RENDER_MAX_FAILURES } from './certificate-render.constants';
 import { CertificateRenderRepository } from './certificate-render.repository';
 import { CertificateRenderService } from './certificate-render.service';
 import { CertificateRenderSweepService } from './certificate-render-sweep.service';
@@ -64,7 +70,18 @@ describe('CertificateRenderService (Testcontainers)', () => {
     await closeDbClient(migrationClient);
 
     moduleRef = await Test.createTestingModule({
-      imports: [AppConfigModule, DbModule],
+      // `CertificatesModule` added (T8 fix-pass MAJOR 3): `CertificateRenderSweepService`
+      // now also depends on `CertificatesService` (reconciliation's `issueForAttempt`
+      // call) — `CertificatesModule` is the module that provides and exports it, the same
+      // way `certificates.integration.test.ts` pulls the render-worker pieces in on top of
+      // `AppModule`, just in the other direction here (this file stays worker-only, so it
+      // adds `CertificatesModule` rather than the full `AppModule`). `RateLimitModule` is
+      // `@Global()` and normally reaches every module through `AppModule`'s own root
+      // import; this testing module never imports `AppModule`, so it needs its own import
+      // of `RateLimitModule` to satisfy `CertificatesIdempotencyService`'s `RATE_LIMIT_REDIS`
+      // dependency (same reasoning `certificates.module.ts`'s own header gives for NOT
+      // importing it there — it is global, so importing it a second time here is harmless).
+      imports: [AppConfigModule, DbModule, RateLimitModule, CertificatesModule],
       providers: [
         CertificateRenderRepository,
         CertificateStorageService,
@@ -313,7 +330,11 @@ describe('CertificateRenderService (Testcontainers)', () => {
       // issuedAt defaults to now() — well inside the 5-minute grace window.
     });
 
-    const staleIds = await renderRepository.findStaleUnrenderedIds(5, 50);
+    const staleIds = await renderRepository.findStaleUnrenderedIds(
+      5,
+      50,
+      CERTIFICATE_RENDER_MAX_FAILURES,
+    );
     expect(staleIds).toContain(dueCertificateId);
     expect(staleIds).not.toContain(revokedCertificateId);
     expect(staleIds).not.toContain(tooFreshCertificateId);
@@ -365,5 +386,339 @@ describe('CertificateRenderService (Testcontainers)', () => {
     expect(response.status).toBe(200);
     const bytes = Buffer.from(await response.arrayBuffer());
     expect(bytes.subarray(0, 5).toString('latin1')).toBe('%PDF-');
+  });
+
+  // T8 fix-pass MAJOR 1a — owner ruling 2026-08-29: proves the `regenerator-runtime`
+  // polyfill fix end to end, through the real render worker against a real Postgres +
+  // MinIO, not just the fast unit-level proof in `certificate-pdf-builder.test.ts`.
+  it('renders a real PDF with a Devanagari holder name, without the render permanently poisoning', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+
+    const holderId = await createUser('Devanagari Holder');
+    const issuerId = await createUser('Devanagari Issuer');
+    const templateId = await createTemplate();
+    const certificateId = await createCertificate({
+      holderId,
+      issuerId,
+      templateId,
+      holderName: 'देवनागरी Student',
+    });
+
+    await renderService.render(certificateId);
+
+    const [certRow] = await dbClient.db
+      .select({ pdfMediaId: certificates.pdfMediaId })
+      .from(certificates)
+      .where(eq(certificates.id, certificateId));
+    expect(certRow?.pdfMediaId).not.toBeNull();
+
+    const [mediaRow] = await dbClient.db
+      .select({ objectKey: media_assets.objectKey })
+      .from(media_assets)
+      .where(eq(media_assets.id, certRow!.pdfMediaId!));
+    const pdfBytes = await storageService.getObject(certificatesBucket, mediaRow!.objectKey);
+    expect(pdfBytes.subarray(0, 5).toString('latin1')).toBe('%PDF-');
+
+    const reopened = await PDFDocument.load(pdfBytes);
+    expect(reopened.getPageCount()).toBe(1);
+  });
+
+  // T8 fix-pass MINOR 4 — the revoke/render TOCTOU. Calls `CertificateRenderRepository`
+  // methods directly, simulating a revoke landing exactly between the PDF being built and
+  // `linkPdfMedia` running — the race `render()`'s own early `revoked_at IS NULL` check
+  // cannot close by itself.
+  it('linkPdfMedia never links a certificate revoked after the early check but before the link (repository-level race)', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+
+    const holderId = await createUser('Race Holder');
+    const issuerId = await createUser('Race Issuer');
+    const templateId = await createTemplate();
+    const certificateId = await createCertificate({
+      holderId,
+      issuerId,
+      templateId,
+      holderName: 'Race Holder',
+    });
+
+    // Simulates `render()` having already built the PDF and uploaded it — the revoke lands
+    // AFTER that early check, before the link.
+    await dbClient.db
+      .update(certificates)
+      .set({ revokedAt: new Date() })
+      .where(eq(certificates.id, certificateId));
+
+    const [mediaRow] = await dbClient.db
+      .insert(media_assets)
+      .values({
+        ownerId: holderId,
+        objectKey: `certificates/${certificateId}-race.pdf`,
+        mimeType: 'application/pdf',
+        byteSize: 0,
+        status: 'ready',
+      })
+      .returning({ id: media_assets.id });
+
+    const linked = await renderRepository.linkPdfMedia(certificateId, mediaRow!.id);
+    expect(linked).toBe(false);
+
+    const [row] = await dbClient.db
+      .select({ pdfMediaId: certificates.pdfMediaId })
+      .from(certificates)
+      .where(eq(certificates.id, certificateId));
+    expect(row?.pdfMediaId).toBeNull();
+  });
+
+  // T8 fix-pass MAJOR 2 — poison rows. A certificate whose template layout can never parse
+  // fails `render()` deterministically and repeatably; recording `CERTIFICATE_RENDER_MAX_FAILURES`
+  // failures against it must remove it from `findStaleUnrenderedIds`'s candidates.
+  describe('poison-row exclusion (MAJOR 2)', () => {
+    async function createUnparseableTemplate(): Promise<string> {
+      const [row] = await dbClient.db
+        .insert(certificate_templates)
+        .values({ name: 'Poison template', layout: { bogus: true }, isSystem: false })
+        .returning({ id: certificate_templates.id });
+      return row!.id;
+    }
+
+    it('a certificate that always fails to render is excluded from the sweep candidates once it hits the max-failures threshold', async (context) => {
+      if (!dockerAvailable) {
+        context.skip();
+        return;
+      }
+
+      const holderId = await createUser('Poison Holder');
+      const issuerId = await createUser('Poison Issuer');
+      const templateId = await createUnparseableTemplate();
+      const oldEnough = new Date(Date.now() - 10 * 60 * 1000);
+      const certificateId = await createCertificate({
+        holderId,
+        issuerId,
+        templateId,
+        holderName: 'Poison Holder',
+        issuedAt: oldEnough,
+      });
+
+      // Below the threshold: still a candidate.
+      for (let i = 0; i < CERTIFICATE_RENDER_MAX_FAILURES - 1; i++) {
+        await expect(renderService.render(certificateId)).rejects.toThrow();
+        await renderRepository.recordRenderFailure(certificateId, `attempt ${i}`);
+      }
+      const stillCandidate = await renderRepository.findStaleUnrenderedIds(
+        5,
+        50,
+        CERTIFICATE_RENDER_MAX_FAILURES,
+      );
+      expect(stillCandidate).toContain(certificateId);
+
+      // One more failure reaches the threshold: excluded from here on.
+      await expect(renderService.render(certificateId)).rejects.toThrow();
+      await renderRepository.recordRenderFailure(certificateId, 'final attempt');
+      const excluded = await renderRepository.findStaleUnrenderedIds(
+        5,
+        50,
+        CERTIFICATE_RENDER_MAX_FAILURES,
+      );
+      expect(excluded).not.toContain(certificateId);
+
+      const poisonedCount = await renderRepository.countStalePoisoned(
+        5,
+        CERTIFICATE_RENDER_MAX_FAILURES,
+      );
+      expect(poisonedCount).toBeGreaterThanOrEqual(1);
+
+      const [row] = await dbClient.db
+        .select({
+          renderFailureCount: certificates.renderFailureCount,
+          lastRenderError: certificates.lastRenderError,
+        })
+        .from(certificates)
+        .where(eq(certificates.id, certificateId));
+      expect(row?.renderFailureCount).toBe(CERTIFICATE_RENDER_MAX_FAILURES);
+      expect(row?.lastRenderError).toBe('final attempt');
+    }, 30_000);
+
+    // The starvation pin: with the exclusion in place, a healthy certificate issued AFTER
+    // 50 poisoned, older certificates is still swept — an oldest-first `LIMIT 50` with no
+    // exclusion would return the 50 poisoned rows first and starve this one out entirely.
+    // Verified by mutation: temporarily removing the `render_failure_count` clause from
+    // `findStaleUnrenderedIds`'s WHERE reproduces exactly that failure (see the task report).
+    it('a healthy certificate issued after 50 poisoned older ones is still swept (starvation pin)', async (context) => {
+      if (!dockerAvailable) {
+        context.skip();
+        return;
+      }
+
+      const holderId = await createUser('Starvation Holder');
+      const issuerId = await createUser('Starvation Issuer');
+      const poisonTemplateId = await createUnparseableTemplate();
+      const healthyTemplateId = await createTemplate();
+
+      const veryOld = new Date(Date.now() - 60 * 60 * 1000);
+      const poisonedIds: string[] = [];
+      for (let i = 0; i < 50; i++) {
+        const id = await createCertificate({
+          holderId,
+          issuerId,
+          templateId: poisonTemplateId,
+          holderName: `Poisoned ${i}`,
+          issuedAt: veryOld,
+        });
+        // Set the count directly at the threshold — this test asserts the QUERY's
+        // exclusion, not the failure-accumulation path already covered above.
+        await dbClient.db
+          .update(certificates)
+          .set({ renderFailureCount: CERTIFICATE_RENDER_MAX_FAILURES })
+          .where(eq(certificates.id, id));
+        poisonedIds.push(id);
+      }
+
+      const staleEnough = new Date(Date.now() - 10 * 60 * 1000); // newer than the poisoned batch, still stale enough
+      const healthyId = await createCertificate({
+        holderId,
+        issuerId,
+        templateId: healthyTemplateId,
+        holderName: 'Healthy Latecomer',
+        issuedAt: staleEnough,
+      });
+
+      const candidates = await renderRepository.findStaleUnrenderedIds(
+        5,
+        50,
+        CERTIFICATE_RENDER_MAX_FAILURES,
+      );
+      expect(candidates).toContain(healthyId);
+      for (const poisonedId of poisonedIds) {
+        expect(candidates).not.toContain(poisonedId);
+      }
+
+      // sweepOnce actually renders it, not just returns it as a candidate.
+      const result = await sweepService.sweepOnce();
+      expect(result.succeeded).toBeGreaterThanOrEqual(1);
+      const [healthyRow] = await dbClient.db
+        .select({ pdfMediaId: certificates.pdfMediaId })
+        .from(certificates)
+        .where(eq(certificates.id, healthyId));
+      expect(healthyRow?.pdfMediaId).not.toBeNull();
+    }, 30_000);
+  });
+
+  // T8 fix-pass MAJOR 3 — reconciliation, review finding on T7. Only reads
+  // `test_attempts`/`tests` and calls the existing `issueForAttempt` — this branch does
+  // not contain T7's grading-write code.
+  describe('reconciliation (MAJOR 3)', () => {
+    async function backdateGradedAt(attemptId: string, minutesAgo: number): Promise<void> {
+      await dbClient.db
+        .update(test_attempts)
+        .set({ gradedAt: new Date(Date.now() - minutesAgo * 60 * 1000) })
+        .where(eq(test_attempts.id, attemptId));
+    }
+
+    it('issues a certificate for a passing graded attempt with no certificates row yet', async (context) => {
+      if (!dockerAvailable) {
+        context.skip();
+        return;
+      }
+
+      const fixture = await seedPassingCertificateAttempt(dbClient, {
+        suffix: `t8-recon-${randomUUID()}`,
+      });
+      await backdateGradedAt(fixture.attemptId, 10);
+
+      const result = await sweepService.sweepOnce();
+      expect(result.reconciledFound).toBeGreaterThanOrEqual(1);
+      expect(result.reconciledIssued).toBeGreaterThanOrEqual(1);
+
+      const rows = await dbClient.db
+        .select()
+        .from(certificates)
+        .where(eq(certificates.attemptId, fixture.attemptId));
+      expect(rows).toHaveLength(1);
+      expect(rows[0]?.userId).toBe(fixture.studentId);
+      expect(rows[0]?.testId).toBe(fixture.testId);
+    });
+
+    it('does not issue a certificate for a failing attempt', async (context) => {
+      if (!dockerAvailable) {
+        context.skip();
+        return;
+      }
+
+      const fixture = await seedPassingCertificateAttempt(dbClient, {
+        suffix: `t8-recon-fail-${randomUUID()}`,
+      });
+      await dbClient.db
+        .update(test_attempts)
+        .set({ passed: false })
+        .where(eq(test_attempts.id, fixture.attemptId));
+      await backdateGradedAt(fixture.attemptId, 10);
+
+      await sweepService.sweepOnce();
+
+      const rows = await dbClient.db
+        .select()
+        .from(certificates)
+        .where(eq(certificates.attemptId, fixture.attemptId));
+      expect(rows).toHaveLength(0);
+    });
+
+    it('does not issue a certificate for a passing attempt on a non-granting test', async (context) => {
+      if (!dockerAvailable) {
+        context.skip();
+        return;
+      }
+
+      const fixture = await seedPassingCertificateAttempt(dbClient, {
+        suffix: `t8-recon-nongrant-${randomUUID()}`,
+      });
+      await dbClient.db
+        .update(tests)
+        .set({ grantsCertificate: false })
+        .where(eq(tests.id, fixture.testId));
+      await backdateGradedAt(fixture.attemptId, 10);
+
+      await sweepService.sweepOnce();
+
+      const rows = await dbClient.db
+        .select()
+        .from(certificates)
+        .where(eq(certificates.attemptId, fixture.attemptId));
+      expect(rows).toHaveLength(0);
+    });
+
+    it('leaves an attempt that already has a certificate row untouched — no duplicate', async (context) => {
+      if (!dockerAvailable) {
+        context.skip();
+        return;
+      }
+
+      const fixture = await seedPassingCertificateAttempt(dbClient, {
+        suffix: `t8-recon-dup-${randomUUID()}`,
+      });
+      await backdateGradedAt(fixture.attemptId, 10);
+
+      // First sweep issues it.
+      await sweepService.sweepOnce();
+      const afterFirst = await dbClient.db
+        .select()
+        .from(certificates)
+        .where(eq(certificates.attemptId, fixture.attemptId));
+      expect(afterFirst).toHaveLength(1);
+      const firstId = afterFirst[0]!.id;
+
+      // Second sweep must not touch it again.
+      await sweepService.sweepOnce();
+      const afterSecond = await dbClient.db
+        .select()
+        .from(certificates)
+        .where(eq(certificates.attemptId, fixture.attemptId));
+      expect(afterSecond).toHaveLength(1);
+      expect(afterSecond[0]?.id).toBe(firstId);
+    });
   });
 });
