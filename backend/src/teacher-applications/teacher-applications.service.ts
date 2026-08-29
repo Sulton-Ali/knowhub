@@ -50,16 +50,12 @@ function errorMessage(error: unknown): string {
  * `POST /moderation/applications/{id}/decide` (docs/05-API.md § Moderation (admin panel),
  * `docs/04-DATA-MODEL.md` § 3 — `teacher_applications`/`teacher_profiles`).
  *
- * **"Already verified" reapply — design choice, this task.** `teacher_applications`'
- * `one_pending_application` partial unique index only blocks a SECOND *pending* row; it
- * does nothing to stop an already-`verified` teacher from filing a brand-new application
- * (their old one is `verified`, not `pending`). `apply` below adds its own pre-check —
- * `teacher_profiles.status === 'verified'` — and reports `403 ACCESS_DENIED`. No catalogue
- * code names this exact case (docs/05-API.md's table has no "you already hold the thing
- * you are requesting" entry); `ACCESS_DENIED` is the closest existing fit — an
- * authenticated caller whose current state makes this action unavailable to them, the same
- * "authenticated, right role, wrong condition" family `NOT_OWNER`/`TEACHER_NOT_VERIFIED`
- * already occupy — reused rather than inventing a new code, flagged here for review.
+ * **"Already verified" reapply.** `teacher_applications`' `one_pending_application`
+ * partial unique index only blocks a SECOND *pending* row; it does nothing to stop an
+ * already-`verified` teacher from filing a brand-new application (their old one is
+ * `verified`, not `pending`). `apply` below adds its own pre-check —
+ * `teacher_profiles.status === 'verified'` — and reports `409 TEACHER_ALREADY_VERIFIED`
+ * (docs/05-API.md § Error code catalogue).
  *
  * **Role grant reuse.** `decide`'s `approved` branch calls
  * `UsersRolesService#grantRoleInTransaction` — the SAME method `POST
@@ -95,7 +91,7 @@ export class TeacherApplicationsService {
   async apply(userId: string, input: ApplyTeacherRequest): Promise<TeacherApplication> {
     const profileStatus = await this.repository.findTeacherProfileStatus(userId);
     if (profileStatus === 'verified') {
-      throwTeacherApplicationsDomainError(ErrorCode.ACCESS_DENIED);
+      throwTeacherApplicationsDomainError(ErrorCode.TEACHER_ALREADY_VERIFIED);
     }
 
     try {

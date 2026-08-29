@@ -78,11 +78,12 @@ export class TeacherApplicationsRepository {
 
   /** `teacher_profiles.status` for the "already verified" pre-check — `undefined` when the
    * caller has never had a `teacher_profiles` row created (the ordinary case before their
-   * first application). */
+   * first application). `TeacherApplicationRow['status']` is the shared `verification_status`
+   * enum, which already includes `'none'` — no separate union member needed for it. */
   async findTeacherProfileStatus(
     userId: string,
     executor: DbExecutor = this.dbClient.db,
-  ): Promise<TeacherApplicationRow['status'] | 'none' | undefined> {
+  ): Promise<TeacherApplicationRow['status'] | undefined> {
     const rows = await executor
       .select({ status: teacher_profiles.status })
       .from(teacher_profiles)
