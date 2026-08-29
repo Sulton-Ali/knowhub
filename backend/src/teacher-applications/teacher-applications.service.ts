@@ -87,8 +87,16 @@ export class TeacherApplicationsService {
   ) {}
 
   /** `POST /me/teacher-application` — any authenticated user, no `teacher`/`moderator`
-   * gate (the bar's "a student applies to teach" first step). */
+   * gate (the bar's "a student applies to teach" first step). The active-account gate
+   * (owner ruling, 2026-08-29) runs FIRST, before the "already verified" check: a
+   * suspended or soft-deleted account cannot meaningfully apply at all, regardless of
+   * its `teacher_profiles.status`. */
   async apply(userId: string, input: ApplyTeacherRequest): Promise<TeacherApplication> {
+    const accountStatus = await this.repository.findAccountStatus(userId);
+    if (accountStatus !== 'active') {
+      throwTeacherApplicationsDomainError(ErrorCode.ACCOUNT_NOT_ACTIVE);
+    }
+
     const profileStatus = await this.repository.findTeacherProfileStatus(userId);
     if (profileStatus === 'verified') {
       throwTeacherApplicationsDomainError(ErrorCode.TEACHER_ALREADY_VERIFIED);
@@ -110,6 +118,18 @@ export class TeacherApplicationsService {
       }
       throw error;
     }
+  }
+
+  /** `GET /me/teacher-application` — the caller's LATEST application (owner ruling,
+   * 2026-08-29). Self-scoped by construction: `findLatestByUserId` filters on `userId`,
+   * so one caller's application is never reachable through another caller's session.
+   * `404 NOT_FOUND` when the caller has never applied. */
+  async getMyLatestApplication(userId: string): Promise<TeacherApplication> {
+    const row = await this.repository.findLatestByUserId(userId);
+    if (!row) {
+      throwTeacherApplicationsDomainError(ErrorCode.NOT_FOUND);
+    }
+    return mapRow(row);
   }
 
   private decodeListCursor(cursor: string): ListTeacherApplicationsCursor {
@@ -157,7 +177,14 @@ export class TeacherApplicationsService {
   /** `POST /moderation/applications/{id}/decide` — moderator. One transaction: the
    * guarded `UPDATE ... WHERE status = 'pending'` (the authoritative `ALREADY_DECIDED`
    * check, see `TeacherApplicationsRepository#decide`'s own comment) plus, on approval, the
-   * `user_roles` grant and the `teacher_profiles` upsert. */
+   * `user_roles` grant and the `teacher_profiles` upsert.
+   *
+   * **Active-account gate on the applicant** (owner ruling, 2026-08-29). Checked AFTER
+   * `ALREADY_DECIDED` — a decision already made is the more specific problem — but still
+   * BEFORE the transaction: a suspended or soft-deleted applicant cannot be decided on
+   * either way (`approved` or `rejected`), so this fails fast the same way the
+   * `ALREADY_DECIDED` pre-check above does, rather than opening a transaction that would
+   * only roll back. */
   async decide(
     id: string,
     moderatorId: string,
@@ -172,6 +199,11 @@ export class TeacherApplicationsService {
       // transaction's own guarded `UPDATE` below is the authoritative, race-safe check;
       // this only avoids opening a transaction for the obviously-already-decided case.
       throwTeacherApplicationsDomainError(ErrorCode.ALREADY_DECIDED);
+    }
+
+    const applicantStatus = await this.repository.findAccountStatus(existing.userId);
+    if (applicantStatus !== 'active') {
+      throwTeacherApplicationsDomainError(ErrorCode.TEACHER_APPLICANT_NOT_ACTIVE);
     }
 
     const now = new Date();

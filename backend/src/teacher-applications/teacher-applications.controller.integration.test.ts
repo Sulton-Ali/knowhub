@@ -8,7 +8,11 @@ import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { teacherApplicationSchema, teacherApplicationsResponseSchema } from '@knowhub/contracts';
+import {
+  meTeacherApplicationSchema,
+  teacherApplicationSchema,
+  teacherApplicationsResponseSchema,
+} from '@knowhub/contracts';
 
 import { AppModule } from '../app.module';
 import { BETTER_AUTH } from '../auth/auth.constants';
@@ -20,6 +24,7 @@ import {
   audit_log,
   teacher_applications,
   teacher_profiles,
+  user_profiles,
   user_roles,
 } from '../db/schema/identity.schema';
 import { notifications } from '../db/schema/notifications.schema';
@@ -58,8 +63,17 @@ async function waitUntil(
  * `UPDATE` by now. Same `pg_stat_activity` query `attempts-answers-lock.integration.test.ts`
  * uses, generalised to a count because the race this file pins needs BOTH concurrent
  * `decide` calls queued on the same row lock at once, not just one.
+ *
+ * `timeoutMs` has no hardcoded default here (owner-prescribed hardening, 2026-08-29): the
+ * caller derives it from its own `it(...)` timeout, so this never silently races the test
+ * runner's own timeout and reports a misleading "condition never became true" instead of
+ * the real "Vitest killed the test" once the two budgets drift apart.
  */
-async function waitForBlockedCount(db: DbClient['db'], count: number): Promise<void> {
+async function waitForBlockedCount(
+  db: DbClient['db'],
+  count: number,
+  timeoutMs: number,
+): Promise<void> {
   await waitUntil(async () => {
     const blocked = await db.execute<{ pid: number }>(sql`
       SELECT pid
@@ -69,8 +83,13 @@ async function waitForBlockedCount(db: DbClient['db'], count: number): Promise<v
         AND cardinality(pg_blocking_pids(pid)) > 0
     `);
     return blocked.rows.length >= count;
-  });
+  }, timeoutMs);
 }
+
+/** The concurrent-decide race test's own `it(...)` timeout — module-scoped so both the
+ * test body (deriving `LOCK_WAIT_BUDGET_MS` from it) and the `it(...)` call itself (its
+ * third arg) share one number, per the owner's hardening ruling, 2026-08-29. */
+const RACE_TEST_TIMEOUT_MS = 20_000;
 
 /**
  * `POST /me/teacher-application`, `GET /moderation/applications`, `POST
@@ -163,6 +182,23 @@ describe('Teacher applications — apply, list, decide (Testcontainers)', () => 
       .post('/v1/me/teacher-application')
       .set('Authorization', `Bearer ${token}`)
       .send(body);
+  }
+
+  function getMine(token: string) {
+    return request(app.getHttpServer())
+      .get('/v1/me/teacher-application')
+      .set('Authorization', `Bearer ${token}`);
+  }
+
+  /** Sets `user_profiles.status` directly — the active-account gate's `suspended`/
+   * `deleted` cases (owner ruling, 2026-08-29) have no HTTP endpoint that produces them
+   * in this task's scope, so the test reaches into the row the same way
+   * `teacher-apps-already-verified` above reaches into `teacher_profiles`. */
+  async function setAccountStatus(
+    userId: string,
+    status: (typeof user_profiles.$inferInsert)['status'],
+  ): Promise<void> {
+    await db.db.update(user_profiles).set({ status }).where(eq(user_profiles.userId, userId));
   }
 
   function listApplications(token: string, query: Record<string, string> = {}) {
@@ -386,89 +422,108 @@ describe('Teacher applications — apply, list, decide (Testcontainers)', () => 
     expect(roleRows).toHaveLength(1);
   });
 
-  it("two concurrent decides on the same pending application produce exactly one 200, one 409 ALREADY_DECIDED, one user_roles row and one teacher_profiles row — proves the guarded `UPDATE ... WHERE status = 'pending'` in TeacherApplicationsRepository#decide is the race guard, not the service's sequential pre-check", async (context) => {
-    if (!dockerAvailable) {
-      context.skip();
-      return;
-    }
+  it(
+    "two concurrent decides on the same pending application produce exactly one 200, one 409 ALREADY_DECIDED, one user_roles row and one teacher_profiles row — proves the guarded `UPDATE ... WHERE status = 'pending'` in TeacherApplicationsRepository#decide is the race guard, not the service's sequential pre-check",
+    async (context) => {
+      if (!dockerAvailable) {
+        context.skip();
+        return;
+      }
 
-    const [studentToken, studentId] = await signUpStudent('teacher-apps-decide-race@example.com');
-    const applyRes = await apply(studentToken, applyBody());
-    const created = teacherApplicationSchema.parse(applyRes.body);
+      // `LOCK_WAIT_BUDGET_MS` is derived from `RACE_TEST_TIMEOUT_MS` — this `it(...)`'s own
+      // timeout, passed as its third arg below (owner-prescribed hardening, 2026-08-29), not
+      // a separately hand-picked number: it leaves 5s of headroom for setup, the two HTTP
+      // round trips and assertions after the lock releases, so the wait helper's own
+      // timeout can never outlive Vitest's and produce a misleading "condition never became
+      // true" in place of the real "test runner killed this".
+      const LOCK_WAIT_BUDGET_MS = RACE_TEST_TIMEOUT_MS - 5_000;
 
-    // Deterministic race, not a timing gamble: an external transaction takes `FOR UPDATE`
-    // on the application row BEFORE either `decide` call starts, so both requests' plain
-    // (non-locking) pre-check read still sees `pending` and both proceed into their own
-    // transaction. Both then queue behind this held lock at their own guarded `UPDATE` —
-    // confirmed by `waitForBlockedCount(db.db, 2)`, not assumed. Only once BOTH are
-    // genuinely queued does releasing the lock let Postgres serialise them one at a time,
-    // each re-checking `status = 'pending'` against the row as it stands at that moment.
-    // A natural Promise.all race (no held lock) was tried first and was flaky — see the
-    // commit history for this file — because the service's sequential pre-check
-    // (`existing.status !== 'pending'`, a plain read outside any lock) can win the race on
-    // its own most of the time, hiding whether the guarded `UPDATE` was ever exercised.
-    let lockAcquired = false;
-    let releaseLock: () => void = () => {};
-    const lockGate = new Promise<void>((resolve) => {
-      releaseLock = resolve;
-    });
-    const holder = db.db.transaction(async (tx) => {
-      await tx.execute(
-        sql`SELECT id FROM teacher_applications WHERE id = ${created.id} FOR UPDATE`,
-      );
-      lockAcquired = true;
-      await lockGate;
-    });
+      const [studentToken, studentId] = await signUpStudent('teacher-apps-decide-race@example.com');
+      const applyRes = await apply(studentToken, applyBody());
+      const created = teacherApplicationSchema.parse(applyRes.body);
 
-    await waitUntil(() => lockAcquired);
+      // Deterministic race, not a timing gamble: an external transaction takes `FOR UPDATE`
+      // on the application row BEFORE either `decide` call starts, so both requests' plain
+      // (non-locking) pre-check read still sees `pending` and both proceed into their own
+      // transaction. Both then queue behind this held lock at their own guarded `UPDATE` —
+      // confirmed by `waitForBlockedCount(db.db, 2)`, not assumed. Only once BOTH are
+      // genuinely queued does releasing the lock let Postgres serialise them one at a time,
+      // each re-checking `status = 'pending'` against the row as it stands at that moment.
+      // A natural Promise.all race (no held lock) was tried first and was flaky — see the
+      // commit history for this file — because the service's sequential pre-check
+      // (`existing.status !== 'pending'`, a plain read outside any lock) can win the race on
+      // its own most of the time, hiding whether the guarded `UPDATE` was ever exercised.
+      let lockAcquired = false;
+      let releaseLock: () => void = () => {};
+      const lockGate = new Promise<void>((resolve) => {
+        releaseLock = resolve;
+      });
+      const holder = db.db.transaction(async (tx) => {
+        await tx.execute(
+          sql`SELECT id FROM teacher_applications WHERE id = ${created.id} FOR UPDATE`,
+        );
+        lockAcquired = true;
+        await lockGate;
+      });
 
-    // `decide(...)` is a supertest `Test` — it resolves with the `Response` even for a
-    // non-2xx status (no `.expect()` chained here), so there is no early-rejection window
-    // to guard against, unlike the service-layer promise `attempts-answers-lock`'s own
-    // helper swallows. The `.then((r) => r)` matters: a superagent `Test` does not send its
-    // HTTP request until something calls `.then()`/awaits it — without this, both requests
-    // would sit UNSENT until the `Promise.all` below, which only runs AFTER the lock is
-    // already released, and `waitForBlockedCount` would then wait forever for backends that
-    // were never dispatched.
-    const decide1 = decide(moderatorToken, created.id, { decision: 'approved' }).then((r) => r);
-    const decide2 = decide(moderatorToken, created.id, { decision: 'approved' }).then((r) => r);
+      await waitUntil(() => lockAcquired, LOCK_WAIT_BUDGET_MS);
 
-    await waitForBlockedCount(db.db, 2);
+      // `decide(...)` is a supertest `Test` — it resolves with the `Response` even for a
+      // non-2xx status (no `.expect()` chained here), so there is no early-rejection window
+      // to guard against, unlike the service-layer promise `attempts-answers-lock`'s own
+      // helper swallows. The `.then((r) => r)` matters: a superagent `Test` does not send its
+      // HTTP request until something calls `.then()`/awaits it — without this, both requests
+      // would sit UNSENT until the `Promise.all` below, which only runs AFTER the lock is
+      // already released, and `waitForBlockedCount` would then wait forever for backends that
+      // were never dispatched.
+      const decide1 = decide(moderatorToken, created.id, { decision: 'approved' }).then((r) => r);
+      const decide2 = decide(moderatorToken, created.id, { decision: 'approved' }).then((r) => r);
 
-    releaseLock();
-    await holder;
-    const responses = await Promise.all([decide1, decide2]);
+      // `releaseLock` is wrapped in `finally` (owner-prescribed hardening, 2026-08-29): if
+      // `waitForBlockedCount` throws (its budget expires before both backends are seen
+      // queued on the lock), the held `holder` transaction must still release — otherwise
+      // it sits open on a real Postgres connection for the rest of the suite, turning one
+      // flaky assertion into a pool exhaustion that fails unrelated tests too.
+      try {
+        await waitForBlockedCount(db.db, 2, LOCK_WAIT_BUDGET_MS);
+      } finally {
+        releaseLock();
+      }
+      await holder;
+      const responses = await Promise.all([decide1, decide2]);
 
-    const succeeded = responses.filter((r) => r.status === 200);
-    const conflicted = responses.filter((r) => r.status === 409);
+      const succeeded = responses.filter((r) => r.status === 200);
+      const conflicted = responses.filter((r) => r.status === 409);
 
-    // THE POINT: the guarded `UPDATE ... WHERE status = 'pending'`, not a Node-side mutex
-    // or the service's `existing.status !== 'pending'` pre-check (a plain read, not a
-    // lock), is what makes this hold — both requests passed that pre-check (proven above:
-    // both reached and blocked on the row lock) before either committed, so only the
-    // conditional `UPDATE`'s row-count decides the winner.
-    expect(succeeded).toHaveLength(1);
-    expect(conflicted).toHaveLength(1);
-    expect(conflicted[0]!.body.error.code).toBe('ALREADY_DECIDED');
+      // THE POINT: the guarded `UPDATE ... WHERE status = 'pending'`, not a Node-side mutex
+      // or the service's `existing.status !== 'pending'` pre-check (a plain read, not a
+      // lock), is what makes this hold — both requests passed that pre-check (proven above:
+      // both reached and blocked on the row lock) before either committed, so only the
+      // conditional `UPDATE`'s row-count decides the winner.
+      expect(succeeded).toHaveLength(1);
+      expect(conflicted).toHaveLength(1);
+      expect(conflicted[0]!.body.error.code).toBe('ALREADY_DECIDED');
 
-    const applicationRows = await db.db
-      .select()
-      .from(teacher_applications)
-      .where(eq(teacher_applications.id, created.id));
-    expect(applicationRows[0]?.status).toBe('verified');
+      const applicationRows = await db.db
+        .select()
+        .from(teacher_applications)
+        .where(eq(teacher_applications.id, created.id));
+      expect(applicationRows[0]?.status).toBe('verified');
 
-    const roleRows = await db.db
-      .select()
-      .from(user_roles)
-      .where(and(eq(user_roles.userId, studentId), eq(user_roles.role, 'teacher')));
-    expect(roleRows).toHaveLength(1);
+      const roleRows = await db.db
+        .select()
+        .from(user_roles)
+        .where(and(eq(user_roles.userId, studentId), eq(user_roles.role, 'teacher')));
+      expect(roleRows).toHaveLength(1);
 
-    const profileRows = await db.db
-      .select()
-      .from(teacher_profiles)
-      .where(eq(teacher_profiles.userId, studentId));
-    expect(profileRows).toHaveLength(1);
-  }, 20_000);
+      const profileRows = await db.db
+        .select()
+        .from(teacher_profiles)
+        .where(eq(teacher_profiles.userId, studentId));
+      expect(profileRows).toHaveLength(1);
+    },
+    RACE_TEST_TIMEOUT_MS,
+  );
 
   it('authorization: a student cannot list or decide (403); the apply endpoint works for a plain student', async (context) => {
     if (!dockerAvailable) {
@@ -494,5 +549,252 @@ describe('Teacher applications — apply, list, decide (Testcontainers)', () => 
       .from(teacher_applications)
       .where(eq(teacher_applications.id, created.id));
     expect(rows[0]?.status).toBe('pending');
+  });
+
+  it('a suspended account cannot apply — 403 ACCOUNT_NOT_ACTIVE, no row written', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+
+    const [studentToken, studentId] = await signUpStudent(
+      'teacher-apps-suspended-apply@example.com',
+    );
+    await setAccountStatus(studentId, 'suspended');
+
+    const res = await apply(studentToken, applyBody());
+    expect(res.status).toBe(403);
+    expect(res.body.error.code).toBe('ACCOUNT_NOT_ACTIVE');
+
+    const rows = await db.db
+      .select()
+      .from(teacher_applications)
+      .where(eq(teacher_applications.userId, studentId));
+    expect(rows).toHaveLength(0);
+  });
+
+  it('a soft-deleted account cannot apply — 403 ACCOUNT_NOT_ACTIVE, no row written', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+
+    const [studentToken, studentId] = await signUpStudent('teacher-apps-deleted-apply@example.com');
+    await setAccountStatus(studentId, 'deleted');
+
+    const res = await apply(studentToken, applyBody());
+    expect(res.status).toBe(403);
+    expect(res.body.error.code).toBe('ACCOUNT_NOT_ACTIVE');
+
+    const rows = await db.db
+      .select()
+      .from(teacher_applications)
+      .where(eq(teacher_applications.userId, studentId));
+    expect(rows).toHaveLength(0);
+  });
+
+  it('approving an application whose applicant was suspended after filing is 409 TEACHER_APPLICANT_NOT_ACTIVE — the application stays pending, no role or profile written', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+
+    const [studentToken, studentId] = await signUpStudent(
+      'teacher-apps-suspended-decide@example.com',
+    );
+    const applyRes = await apply(studentToken, applyBody());
+    const created = teacherApplicationSchema.parse(applyRes.body);
+
+    // Suspended AFTER filing — the application itself is untouched, only the applicant's
+    // account state changed, which is exactly what this gate exists to catch.
+    await setAccountStatus(studentId, 'suspended');
+
+    const res = await decide(moderatorToken, created.id, { decision: 'approved' });
+    expect(res.status).toBe(409);
+    expect(res.body.error.code).toBe('TEACHER_APPLICANT_NOT_ACTIVE');
+
+    const rows = await db.db
+      .select()
+      .from(teacher_applications)
+      .where(eq(teacher_applications.id, created.id));
+    expect(rows[0]?.status).toBe('pending');
+
+    const roleRows = await db.db
+      .select()
+      .from(user_roles)
+      .where(and(eq(user_roles.userId, studentId), eq(user_roles.role, 'teacher')));
+    expect(roleRows).toHaveLength(0);
+
+    const profileRows = await db.db
+      .select()
+      .from(teacher_profiles)
+      .where(eq(teacher_profiles.userId, studentId));
+    expect(profileRows).toHaveLength(0);
+  });
+
+  it('rejecting an application whose applicant was soft-deleted after filing is also 409 TEACHER_APPLICANT_NOT_ACTIVE — the gate runs for either decision direction', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+
+    const [studentToken, studentId] = await signUpStudent(
+      'teacher-apps-deleted-decide@example.com',
+    );
+    const applyRes = await apply(studentToken, applyBody());
+    const created = teacherApplicationSchema.parse(applyRes.body);
+
+    await setAccountStatus(studentId, 'deleted');
+
+    const res = await decide(moderatorToken, created.id, {
+      decision: 'rejected',
+      reason: 'Credentials could not be verified against the provided institution.',
+    });
+    expect(res.status).toBe(409);
+    expect(res.body.error.code).toBe('TEACHER_APPLICANT_NOT_ACTIVE');
+
+    const rows = await db.db
+      .select()
+      .from(teacher_applications)
+      .where(eq(teacher_applications.id, created.id));
+    expect(rows[0]?.status).toBe('pending');
+  });
+
+  it("GET /me/teacher-application returns the caller's own rejected application, reason included", async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+
+    const [studentToken] = await signUpStudent('teacher-apps-get-mine-rejected@example.com');
+    const applyRes = await apply(studentToken, applyBody());
+    const created = teacherApplicationSchema.parse(applyRes.body);
+
+    const rejectReason = 'Credentials could not be verified against the provided institution.';
+    const decideRes = await decide(moderatorToken, created.id, {
+      decision: 'rejected',
+      reason: rejectReason,
+    });
+    expect(decideRes.status).toBe(200);
+
+    const res = await getMine(studentToken);
+    expect(res.status).toBe(200);
+    const mine = meTeacherApplicationSchema.parse(res.body);
+    expect(mine.status).toBe('rejected');
+    expect(mine.reason).toBe(rejectReason);
+    expect(mine.reviewedAt).not.toBeNull();
+    // Narrower than `teacherApplicationSchema` — no `id`/`motivation`/`credentials`/
+    // `subjectIds`/`userId`/`reviewedBy` on the wire, per the owner ruling this endpoint
+    // implements.
+    expect(res.body).not.toHaveProperty('id');
+    expect(res.body).not.toHaveProperty('motivation');
+  });
+
+  it("GET /me/teacher-application is scoped to the caller — never returns another user's application, even when it is the globally most recent row", async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+
+    const [firstToken] = await signUpStudent('teacher-apps-get-mine-scope-a@example.com');
+    const firstApplyRes = await apply(firstToken, applyBody());
+    expect(firstApplyRes.status).toBe(201);
+
+    // Applied AFTER the first user, then decided — so this row is the globally most
+    // recent `teacher_applications` row by `createdAt`, which is exactly what would leak
+    // through a `getMine` that forgot its `WHERE user_id = ...` filter.
+    const [secondToken, secondStudentId] = await signUpStudent(
+      'teacher-apps-get-mine-scope-b@example.com',
+    );
+    const secondApplyRes = await apply(secondToken, applyBody());
+    const secondCreated = teacherApplicationSchema.parse(secondApplyRes.body);
+    const decideRes = await decide(moderatorToken, secondCreated.id, {
+      decision: 'rejected',
+      reason: 'Credentials could not be verified against the provided institution.',
+    });
+    expect(decideRes.status).toBe(200);
+
+    const res = await getMine(firstToken);
+    expect(res.status).toBe(200);
+    const mine = meTeacherApplicationSchema.parse(res.body);
+    expect(mine.status).toBe('pending');
+    expect(mine.reason).toBeNull();
+
+    // Sanity: the decoy row really is the second user's, not accidentally the first's.
+    const decoyRows = await db.db
+      .select()
+      .from(teacher_applications)
+      .where(eq(teacher_applications.userId, secondStudentId));
+    expect(decoyRows[0]?.status).toBe('rejected');
+  });
+
+  it('GET /me/teacher-application is 404 NOT_FOUND when the caller has never applied', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+
+    const [studentToken] = await signUpStudent('teacher-apps-get-mine-none@example.com');
+
+    const res = await getMine(studentToken);
+    expect(res.status).toBe(404);
+    expect(res.body.error.code).toBe('NOT_FOUND');
+  });
+
+  it('reject → reapply → approve lifecycle: reject leaves zero profile rows, reapply is 201, approve leaves exactly one profile row, one role row and two application rows, and a further apply is 409 TEACHER_ALREADY_VERIFIED', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+
+    const [studentToken, studentId] = await signUpStudent('teacher-apps-lifecycle@example.com');
+
+    const firstApplyRes = await apply(studentToken, applyBody());
+    expect(firstApplyRes.status).toBe(201);
+    const first = teacherApplicationSchema.parse(firstApplyRes.body);
+
+    const rejectRes = await decide(moderatorToken, first.id, {
+      decision: 'rejected',
+      reason: 'Credentials could not be verified against the provided institution.',
+    });
+    expect(rejectRes.status).toBe(200);
+
+    const profileRowsAfterReject = await db.db
+      .select()
+      .from(teacher_profiles)
+      .where(eq(teacher_profiles.userId, studentId));
+    expect(profileRowsAfterReject).toHaveLength(0);
+
+    // Reapply — `one_pending_application` only blocks a SECOND *pending* row; the first
+    // is `rejected`, not `pending`, so this succeeds.
+    const secondApplyRes = await apply(studentToken, applyBody());
+    expect(secondApplyRes.status).toBe(201);
+    const second = teacherApplicationSchema.parse(secondApplyRes.body);
+
+    const approveRes = await decide(moderatorToken, second.id, { decision: 'approved' });
+    expect(approveRes.status).toBe(200);
+
+    const profileRowsAfterApprove = await db.db
+      .select()
+      .from(teacher_profiles)
+      .where(eq(teacher_profiles.userId, studentId));
+    expect(profileRowsAfterApprove).toHaveLength(1);
+    expect(profileRowsAfterApprove[0]?.status).toBe('verified');
+
+    const roleRows = await db.db
+      .select()
+      .from(user_roles)
+      .where(and(eq(user_roles.userId, studentId), eq(user_roles.role, 'teacher')));
+    expect(roleRows).toHaveLength(1);
+
+    const applicationRows = await db.db
+      .select()
+      .from(teacher_applications)
+      .where(eq(teacher_applications.userId, studentId));
+    expect(applicationRows).toHaveLength(2);
+
+    const thirdApplyRes = await apply(studentToken, applyBody());
+    expect(thirdApplyRes.status).toBe(409);
+    expect(thirdApplyRes.body.error.code).toBe('TEACHER_ALREADY_VERIFIED');
   });
 });

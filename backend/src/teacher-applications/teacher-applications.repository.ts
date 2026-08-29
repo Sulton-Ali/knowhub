@@ -4,7 +4,11 @@ import { and, desc, eq, lt, or } from 'drizzle-orm';
 import type { DbExecutor } from '../audit/audit.repository';
 import type { DbClient } from '../db/client';
 import { DRIZZLE } from '../db/db.constants';
-import { teacher_applications, teacher_profiles } from '../db/schema/identity.schema';
+import {
+  teacher_applications,
+  teacher_profiles,
+  user_profiles,
+} from '../db/schema/identity.schema';
 
 export type TeacherApplicationRow = typeof teacher_applications.$inferSelect;
 
@@ -90,6 +94,42 @@ export class TeacherApplicationsRepository {
       .where(eq(teacher_profiles.userId, userId))
       .limit(1);
     return rows[0]?.status;
+  }
+
+  /** `user_profiles.status` (the `account_status` enum — `active | suspended | deleted`)
+   * for the active-account gate on `apply` (the caller's own status) and `decide` (the
+   * targeted application's `userId`, i.e. the applicant's status) — owner ruling,
+   * 2026-08-29. `undefined` when the user has no `user_profiles` row at all; the caller
+   * treats that the same as "not active" (`!== 'active'`), since a signup without a
+   * profile row is not the ordinary case (`create-better-auth.ts`'s signup hook
+   * provisions one for every real user — the same reasoning
+   * `LeaderboardReadRepository`'s header gives for its own `user_profiles` join). */
+  async findAccountStatus(
+    userId: string,
+    executor: DbExecutor = this.dbClient.db,
+  ): Promise<(typeof user_profiles.$inferSelect)['status'] | undefined> {
+    const rows = await executor
+      .select({ status: user_profiles.status })
+      .from(user_profiles)
+      .where(eq(user_profiles.userId, userId))
+      .limit(1);
+    return rows[0]?.status;
+  }
+
+  /** `GET /me/teacher-application` — the caller's LATEST application (owner ruling,
+   * 2026-08-29), same `createdAt DESC, id DESC` order `listApplications` uses.
+   * `undefined` when the caller has never applied — the service reports `404 NOT_FOUND`. */
+  async findLatestByUserId(
+    userId: string,
+    executor: DbExecutor = this.dbClient.db,
+  ): Promise<TeacherApplicationRow | undefined> {
+    const rows = await executor
+      .select()
+      .from(teacher_applications)
+      .where(eq(teacher_applications.userId, userId))
+      .orderBy(desc(teacher_applications.createdAt), desc(teacher_applications.id))
+      .limit(1);
+    return rows[0];
   }
 
   /** Throws the raw Postgres error on a conflict — the caller (`TeacherApplicationsService
