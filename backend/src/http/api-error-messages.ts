@@ -25,6 +25,8 @@ export const API_ERROR_MESSAGES: Record<ErrorCodeType, string> = {
   [ErrorCode.DUPLICATE_LIBRARY_URL]: 'Library URL already exists.',
   [ErrorCode.SLUG_TAKEN]: 'Slug is already used in this locale.',
   [ErrorCode.ALREADY_DECIDED]: 'This item already received a moderation decision.',
+  [ErrorCode.REVISION_PENDING]:
+    'This item has a revision awaiting a moderation decision and cannot be archived yet.',
   [ErrorCode.TEACHER_APPLICATION_ALREADY_PENDING]:
     'A pending teacher application already exists for this user.',
   [ErrorCode.TEACHER_ALREADY_VERIFIED]: 'This user is already a verified teacher.',

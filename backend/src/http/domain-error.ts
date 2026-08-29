@@ -38,6 +38,7 @@ export const ERROR_CODE_HTTP_STATUS: Record<ErrorCodeType, number> = {
   [ErrorCode.DUPLICATE_LIBRARY_URL]: HttpStatus.CONFLICT,
   [ErrorCode.SLUG_TAKEN]: HttpStatus.CONFLICT,
   [ErrorCode.ALREADY_DECIDED]: HttpStatus.CONFLICT,
+  [ErrorCode.REVISION_PENDING]: HttpStatus.CONFLICT,
   [ErrorCode.TEACHER_APPLICATION_ALREADY_PENDING]: HttpStatus.CONFLICT,
   [ErrorCode.TEACHER_ALREADY_VERIFIED]: HttpStatus.CONFLICT,
   [ErrorCode.TEACHER_APPLICANT_NOT_ACTIVE]: HttpStatus.CONFLICT,
