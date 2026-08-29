@@ -46,6 +46,7 @@
     "react-dom": "19.2.8",
     "react-email": "6.9.1",
     "reflect-metadata": "0.2.2",
+    "regenerator-runtime": "0.14.1",
     "resend": "6.18.1",
     "rxjs": "7.8.2",
     "sharp": "0.35.3",

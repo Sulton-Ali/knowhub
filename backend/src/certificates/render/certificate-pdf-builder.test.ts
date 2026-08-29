@@ -1,8 +1,17 @@
 import { PDFDocument } from 'pdf-lib';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
-import { DEFAULT_SYSTEM_CERTIFICATE_LAYOUT } from './certificate-layout.schema';
-import { buildCertificatePdf } from './certificate-pdf-builder';
+import {
+  CERTIFICATE_PAGE_SIZE_A4_LANDSCAPE,
+  DEFAULT_SYSTEM_CERTIFICATE_LAYOUT,
+} from './certificate-layout.schema';
+import {
+  buildCertificatePdf,
+  drawCertificateField,
+  filterToCharacterSet,
+  fitTextToWidth,
+  stripToLatinCyrillic,
+} from './certificate-pdf-builder';
 import { generateCertificateQrPng } from './certificate-qr';
 
 const PNG_1X1 = Buffer.from(
@@ -16,6 +25,7 @@ describe('buildCertificatePdf', () => {
 
     const bytes = await buildCertificatePdf({
       certificate: {
+        id: '660e8400-e29b-41d4-a716-446655440000',
         holderName: 'Азиза Каримова',
         titleSnapshot: 'Конституционное право — Основы',
         issuerName: 'Проф. Б. Рахимов',
@@ -67,6 +77,7 @@ describe('buildCertificatePdf', () => {
     await expect(
       buildCertificatePdf({
         certificate: {
+          id: '660e8400-e29b-41d4-a716-446655440001',
           holderName: 'Manual Holder',
           titleSnapshot: 'Manual Title',
           issuerName: 'Manual Issuer',
@@ -85,6 +96,7 @@ describe('buildCertificatePdf', () => {
 
     const bytes = await buildCertificatePdf({
       certificate: {
+        id: '660e8400-e29b-41d4-a716-446655440000',
         holderName: 'Background Holder',
         titleSnapshot: 'Background Title',
         issuerName: 'Background Issuer',
@@ -107,6 +119,7 @@ describe('buildCertificatePdf', () => {
     await expect(
       buildCertificatePdf({
         certificate: {
+          id: '660e8400-e29b-41d4-a716-446655440002',
           holderName: 'No Background Holder',
           titleSnapshot: 'No Background Title',
           issuerName: 'No Background Issuer',
@@ -119,5 +132,328 @@ describe('buildCertificatePdf', () => {
         background: { bytes: Buffer.from('not-an-image'), mimeType: 'image/gif' },
       }),
     ).resolves.toBeInstanceOf(Buffer);
+  });
+
+  // T8 fix-pass MAJOR 1a — owner ruling 2026-08-29: the `regenerator-runtime` polyfill
+  // (imported at the top of `certificate-pdf-builder.ts`, before `fontkit`) fixes the
+  // `regeneratorRuntime is not defined` crash at its source. This is the fast, DB-free
+  // proof; `certificate-render.integration.test.ts` proves the same thing end to end
+  // through the real render worker against a real Postgres + MinIO.
+  it('renders a holder name containing Devanagari characters without throwing (regenerator-runtime polyfill)', async () => {
+    const qrPngBytes = await generateCertificateQrPng('FFFFFFFFFFFF');
+
+    const bytes = await buildCertificatePdf({
+      certificate: {
+        id: '660e8400-e29b-41d4-a716-446655440003',
+        holderName: 'देवनागरी Holder',
+        titleSnapshot: 'Devanagari Title',
+        issuerName: 'Devanagari Issuer',
+        scorePercent: 90,
+        code: 'FFFFFFFFFFFF',
+        issuedAt: new Date('2026-08-04T10:30:00.000Z'),
+      },
+      layout: DEFAULT_SYSTEM_CERTIFICATE_LAYOUT,
+      qrPngBytes,
+    });
+
+    const reopened = await PDFDocument.load(bytes);
+    expect(reopened.getPageCount()).toBe(1);
+  });
+
+  // T8 fix-pass MINOR 5 — reviewer's stated overflow case: a 66-character holder name at
+  // the default layout's 34pt would otherwise overflow the page/border unnoticed (pdf-lib
+  // never clips automatically). This proves the REAL font/layout path shrinks and/or
+  // truncates it to fit, not just that the render doesn't throw.
+  it('shrinks or truncates a 66-character holder name to fit its available width', async () => {
+    const qrPngBytes = await generateCertificateQrPng('GGGGGGGGGGGG');
+    // The reviewer's own stated overflow case: exactly 66 characters.
+    const longName = 'Aziza Karimova '.repeat(5).slice(0, 66);
+    expect(longName).toHaveLength(66);
+
+    await buildCertificatePdf({
+      certificate: {
+        id: '660e8400-e29b-41d4-a716-446655440004',
+        holderName: longName,
+        titleSnapshot: 'Overflow Title',
+        issuerName: 'Overflow Issuer',
+        scorePercent: 75,
+        code: 'GGGGGGGGGGGG',
+        issuedAt: new Date('2026-08-04T10:30:00.000Z'),
+      },
+      layout: DEFAULT_SYSTEM_CERTIFICATE_LAYOUT,
+      qrPngBytes,
+    });
+
+    // Reproduce the exact fit calculation `buildCertificatePdf` runs for `holderName`,
+    // against the real embedded font, and assert the result actually fits — the positive
+    // half of the proof a rendered PDF's content stream cannot cheaply give us.
+    const doc = await PDFDocument.create();
+    const fontkitModule = (await import('@pdf-lib/fontkit')).default;
+    doc.registerFontkit(fontkitModule);
+    const { loadCertificateFontBold } = await import('./certificate-fonts');
+    const font = await doc.embedFont(loadCertificateFontBold(), { subset: true });
+    const field = DEFAULT_SYSTEM_CERTIFICATE_LAYOUT.fields.holderName;
+    const [pageWidth] = CERTIFICATE_PAGE_SIZE_A4_LANDSCAPE;
+    const maxWidth = pageWidth - 20 - field.x;
+
+    const fitted = fitTextToWidth({
+      measureWidth: (t, size) => font.widthOfTextAtSize(t, size),
+      text: longName,
+      initialSize: field.fontSize,
+      maxWidth,
+      minSize: 6,
+    });
+
+    expect(font.widthOfTextAtSize(fitted.text, fitted.size)).toBeLessThanOrEqual(maxWidth);
+    expect(fitted.size < field.fontSize || fitted.text.length < longName.length).toBe(true);
+  });
+});
+
+describe('fitTextToWidth', () => {
+  const linearMeasure = (text: string, size: number): number => text.length * size * 0.5;
+
+  it('returns the text unchanged at its initial size when it already fits', () => {
+    const result = fitTextToWidth({
+      measureWidth: linearMeasure,
+      text: 'Short',
+      initialSize: 20,
+      maxWidth: 1000,
+      minSize: 6,
+    });
+    expect(result).toEqual({ text: 'Short', size: 20 });
+  });
+
+  it('steps the font size down until the text fits', () => {
+    const result = fitTextToWidth({
+      measureWidth: linearMeasure,
+      text: 'A'.repeat(20), // width at size 20 = 20*20*0.5 = 200 > 80
+      initialSize: 20,
+      maxWidth: 80,
+      minSize: 6,
+    });
+    expect(result.size).toBeLessThan(20);
+    expect(result.size).toBeGreaterThanOrEqual(6);
+    expect(linearMeasure(result.text, result.size)).toBeLessThanOrEqual(80);
+  });
+
+  it('truncates with an ellipsis when even the floor size does not fit', () => {
+    const result = fitTextToWidth({
+      measureWidth: linearMeasure,
+      text: 'A'.repeat(50),
+      initialSize: 20,
+      maxWidth: 20, // width at size 6 for even 1 char + ellipsis (2 chars) = 2*6*0.5 = 6 <= 20
+      minSize: 6,
+    });
+    expect(result.size).toBe(6);
+    expect(result.text.endsWith('…')).toBe(true);
+    expect(result.text.length).toBeLessThan(50);
+  });
+
+  it('gives up to an empty string rather than looping forever when nothing fits', () => {
+    const result = fitTextToWidth({
+      measureWidth: () => 1000, // never fits, at any size or length
+      text: 'Anything',
+      initialSize: 20,
+      maxWidth: 10,
+      minSize: 6,
+    });
+    expect(result.text).toBe('');
+  });
+});
+
+describe('filterToCharacterSet', () => {
+  it('keeps only characters present in the given code-point set, preserving order', () => {
+    const charset = new Set(['C', 'A', 'F'].map((c) => c.codePointAt(0)!));
+    expect(filterToCharacterSet('CAFÉ望', charset)).toBe('CAF');
+  });
+
+  it('handles astral (surrogate-pair) characters as single units', () => {
+    const astral = '𝄞'; // U+1D11E, a surrogate pair in UTF-16
+    const charset = new Set([astral.codePointAt(0)!]);
+    expect(filterToCharacterSet(`X${astral}Y`, charset)).toBe(astral);
+  });
+});
+
+describe('stripToLatinCyrillic', () => {
+  it('keeps Latin and Cyrillic characters, drops CJK', () => {
+    expect(stripToLatinCyrillic('CAFÉ望')).toBe('CAFÉ');
+    expect(stripToLatinCyrillic('Азиза望')).toBe('Азиза');
+  });
+
+  it('drops Devanagari entirely', () => {
+    expect(stripToLatinCyrillic('देवनागरी')).toBe('');
+  });
+});
+
+describe('drawCertificateField', () => {
+  function fakeFont(supported: string): {
+    widthOfTextAtSize(text: string, size: number): number;
+    getCharacterSet(): number[];
+  } {
+    const charset = new Set([...supported].map((c) => c.codePointAt(0)!));
+    return {
+      widthOfTextAtSize: (text: string, size: number) => text.length * size * 0.5,
+      getCharacterSet: () => [...charset],
+    };
+  }
+
+  it('draws the original text in one call when nothing throws', () => {
+    const draw = vi.fn();
+    const errors: string[] = [];
+    const warns: string[] = [];
+
+    drawCertificateField({
+      draw,
+      font: fakeFont('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'),
+      text: 'Hello',
+      fontSize: 20,
+      maxWidth: 1000,
+      fieldName: 'holderName',
+      certificateId: 'cert-plain',
+      logger: { error: (m) => errors.push(m), warn: (m) => warns.push(m) },
+    });
+
+    expect(draw).toHaveBeenCalledTimes(1);
+    expect(draw).toHaveBeenCalledWith('Hello', 20);
+    expect(errors).toHaveLength(0);
+  });
+
+  it('retries with font-charset-filtered text when the first draw throws, and logs loudly with the certificate id and field name', () => {
+    let callCount = 0;
+    const seen: string[] = [];
+    const draw = vi.fn((text: string) => {
+      callCount += 1;
+      if (callCount === 1) {
+        throw new Error('regeneratorRuntime is not defined');
+      }
+      seen.push(text);
+    });
+    const errors: string[] = [];
+
+    drawCertificateField({
+      draw,
+      font: fakeFont('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'),
+      text: 'देवAनBागर', // only 'A' and 'B' are in the fake font's charset
+      fontSize: 20,
+      maxWidth: 1000,
+      fieldName: 'holderName',
+      certificateId: 'cert-123',
+      logger: { error: (m) => errors.push(m), warn: () => {} },
+    });
+
+    expect(draw).toHaveBeenCalledTimes(2);
+    expect(seen).toEqual(['AB']);
+    expect(
+      errors.some(
+        (m) =>
+          m.includes('cert-123') && m.includes('holderName') && m.includes('font-charset-filtered'),
+      ),
+    ).toBe(true);
+  });
+
+  it('falls through to the Latin/Cyrillic-stripped fallback when the font-charset-filtered text also throws', () => {
+    let callCount = 0;
+    const seen: string[] = [];
+    const draw = vi.fn((text: string) => {
+      callCount += 1;
+      seen.push(text);
+      if (callCount < 3) {
+        throw new Error(`draw failed on attempt ${callCount}`);
+      }
+    });
+    const errors: string[] = [];
+
+    drawCertificateField({
+      draw,
+      font: fakeFont('CAF'), // ASCII-only coverage — narrower than the Latin/Cyrillic fallback
+      text: 'CAFÉ望',
+      fontSize: 20,
+      maxWidth: 1000,
+      fieldName: 'issuerName',
+      certificateId: 'cert-777',
+      logger: { error: (m) => errors.push(m), warn: () => {} },
+    });
+
+    expect(seen).toEqual(['CAFÉ望', 'CAF', 'CAFÉ']);
+    expect(errors.filter((m) => m.includes('draw_failed'))).toHaveLength(2);
+    expect(errors.some((m) => m.includes('latin-cyrillic-fallback'))).toBe(true);
+  });
+
+  it('never throws even when every fallback also throws — logs a loud give-up and skips the field', () => {
+    const draw = vi.fn(() => {
+      throw new Error('always throws');
+    });
+    const errors: string[] = [];
+
+    expect(() =>
+      drawCertificateField({
+        draw,
+        font: fakeFont('AB'),
+        text: 'AB',
+        fontSize: 20,
+        maxWidth: 1000,
+        fieldName: 'title',
+        certificateId: 'cert-999',
+        logger: { error: (m) => errors.push(m), warn: () => {} },
+      }),
+    ).not.toThrow();
+
+    expect(errors.some((m) => m.includes('cert-999') && m.includes('unrenderable'))).toBe(true);
+  });
+
+  it('draws nothing and does not error for an empty field', () => {
+    const draw = vi.fn();
+    const errors: string[] = [];
+
+    drawCertificateField({
+      draw,
+      font: fakeFont('AB'),
+      text: '',
+      fontSize: 20,
+      maxWidth: 1000,
+      fieldName: 'scoreLine',
+      certificateId: 'cert-empty',
+      logger: { error: (m) => errors.push(m), warn: () => {} },
+    });
+
+    expect(draw).not.toHaveBeenCalled();
+    expect(errors).toHaveLength(0);
+  });
+
+  it('warns (does not error) when a high fraction of the text falls outside the font’s character set, even though the draw itself succeeds', () => {
+    const draw = vi.fn();
+    const warns: string[] = [];
+
+    drawCertificateField({
+      draw,
+      font: fakeFont('A'), // only 'A' is covered
+      text: 'AXXXX', // 80% uncovered
+      fontSize: 12,
+      maxWidth: 1000,
+      fieldName: 'holderName',
+      certificateId: 'cert-notdef',
+      logger: { error: () => {}, warn: (m) => warns.push(m) },
+    });
+
+    expect(draw).toHaveBeenCalledWith('AXXXX', 12);
+    expect(warns.some((m) => m.includes('cert-notdef') && m.includes('holderName'))).toBe(true);
+  });
+
+  it('does not warn when coverage is high', () => {
+    const draw = vi.fn();
+    const warns: string[] = [];
+
+    drawCertificateField({
+      draw,
+      font: fakeFont('ABC'),
+      text: 'ABC',
+      fontSize: 12,
+      maxWidth: 1000,
+      fieldName: 'title',
+      certificateId: 'cert-ok',
+      logger: { error: () => {}, warn: (m) => warns.push(m) },
+    });
+
+    expect(warns).toHaveLength(0);
   });
 });

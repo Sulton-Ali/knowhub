@@ -80,6 +80,7 @@ export class CertificateRenderService {
 
     const pdfBytes = await buildCertificatePdf({
       certificate: {
+        id: certificate.id,
         holderName: certificate.holderName,
         titleSnapshot: certificate.titleSnapshot,
         issuerName: certificate.issuerName,
