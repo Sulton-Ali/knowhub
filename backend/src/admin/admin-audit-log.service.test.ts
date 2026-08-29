@@ -94,4 +94,14 @@ describe('AdminAuditLogService', () => {
     });
     expect(audit.list).not.toHaveBeenCalled();
   });
+
+  it('rejects a cursor id past int8/bigint ceiling with VALIDATION_FAILED rather than passing it to Postgres', async () => {
+    const pastInt8Max = '9223372036854775808'; // int8 max (9223372036854775807) + 1
+    const cursor = encodeCursor({ id: pastInt8Max });
+
+    await expect(service.list({ limit: 20, cursor })).rejects.toMatchObject({
+      code: 'VALIDATION_FAILED',
+    });
+    expect(audit.list).not.toHaveBeenCalled();
+  });
 });

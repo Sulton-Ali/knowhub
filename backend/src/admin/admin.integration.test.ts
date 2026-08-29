@@ -479,8 +479,16 @@ describe('Admin roles, audit log, stats (Testcontainers)', () => {
       }
 
       // Cheap "large id" fixture: jump the sequence forward rather than inserting
-      // thousands of rows.
-      await db.db.execute(sql`ALTER SEQUENCE audit_log_id_seq RESTART WITH 5000000`);
+      // thousands of rows. Past 2^53 (Number.MAX_SAFE_INTEGER = 9007199254740991) so this
+      // proves the "bigserial can exceed safe-integer" claim end to end, not just at the
+      // unit level — a `Number`-typed id here would lose precision.
+      const largeId = 9007199254740993n;
+      // `RESTART WITH` takes a literal integer in Postgres's grammar (`SignedIconst`), not
+      // a bind parameter, so this is `sql.raw`, not a normal `${}` interpolation — safe
+      // here because `largeId` is a hardcoded constant, never request input.
+      await db.db.execute(
+        sql`ALTER SEQUENCE audit_log_id_seq RESTART WITH ${sql.raw(largeId.toString())}`,
+      );
       await db.db.insert(audit_log).values({
         actorId: superAdminId,
         action: 'admin.audit-log.fixture',
@@ -496,7 +504,7 @@ describe('Admin roles, audit log, stats (Testcontainers)', () => {
       expect(page1.status).toBe(200);
       const parsed1 = auditLogResponseSchema.parse(page1.body);
       expect(parsed1.data).toHaveLength(1);
-      expect(parsed1.data[0]!.id).toBe('5000000');
+      expect(parsed1.data[0]!.id).toBe(largeId.toString());
       expect(typeof parsed1.data[0]!.id).toBe('string');
       expect(parsed1.meta.hasMore).toBe(true);
       expect(parsed1.meta.nextCursor).toBeDefined();
@@ -508,9 +516,10 @@ describe('Admin roles, audit log, stats (Testcontainers)', () => {
       );
       expect(page2.status).toBe(200);
       const parsed2 = auditLogResponseSchema.parse(page2.body);
-      // Every id on page 2 is older (smaller) than the id.5000000 fixture on page 1 —
-      // newest-first ordering.
-      expect(parsed2.data.every((row) => Number(row.id) < 5000000)).toBe(true);
+      // Every id on page 2 is older (smaller) than the largeId fixture on page 1 —
+      // newest-first ordering. Compared as `bigint`, not `Number`, since largeId is past
+      // Number.MAX_SAFE_INTEGER.
+      expect(parsed2.data.every((row) => BigInt(row.id) < largeId)).toBe(true);
     });
 
     it('filters by targetType', async (context) => {

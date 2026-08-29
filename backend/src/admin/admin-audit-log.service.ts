@@ -17,6 +17,12 @@ import type { AuditLogRow } from '../audit/audit.repository';
 import { AuditService } from '../audit/audit.service';
 import { throwAdminDomainError } from './admin-domain.error';
 
+/** Postgres `bigint`'s ceiling — `audit_log.id` is `bigserial`, i.e. `int8`. A cursor
+ * `id` above this decodes fine as a JS `bigint` (which has no upper bound) but is not a
+ * value `int8` can hold, so passing it through to the query would reach Postgres and come
+ * back as a `22003` (numeric_value_out_of_range) `500`, not a client-facing `400`. */
+const INT8_MAX = 9_223_372_036_854_775_807n;
+
 function mapAuditLogEntry(row: AuditLogRow): AuditLogEntry {
   return auditLogEntrySchema.parse({
     id: String(row.id),
@@ -61,7 +67,7 @@ export class AdminAuditLogService {
         fields: [{ path: 'cursor', code: 'INVALID_CURSOR' }],
       });
     }
-    if (id <= 0n) {
+    if (id <= 0n || id > INT8_MAX) {
       throwAdminDomainError(ErrorCode.VALIDATION_FAILED, {
         fields: [{ path: 'cursor', code: 'INVALID_CURSOR' }],
       });

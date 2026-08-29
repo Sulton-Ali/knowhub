@@ -1106,7 +1106,12 @@ Two rules constrain revoking `super_admin`, checked in this order, both before a
    lock. Whichever transaction commits first removes its target; the second then re-reads
    the (now smaller) locked set and, if its own target is the only one left, is rejected
    instead of bringing the count to zero. Exactly one side of a mutual concurrent revoke
-   ever wins.
+   ever wins. In practice the `409` is reachable ONLY as the losing side of exactly this
+   race: in the sequential case, the sole remaining super_admin is the only account that
+   can hold this endpoint's authorization at all, so a single caller trying to revoke the
+   last super_admin is necessarily revoking their own role, and rule 1's `403` intercepts
+   it first. Do not go looking for a plain HTTP integration test that reaches the `409`
+   without concurrency — there isn't one to find.
 
 Every other combination — a super_admin revoking their own non-`super_admin` role, or
 revoking `super_admin` from a different user while at least one OTHER super_admin
