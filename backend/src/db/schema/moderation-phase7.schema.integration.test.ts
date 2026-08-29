@@ -29,11 +29,10 @@ function pgErrorOf(caught: unknown): { code?: string; constraint?: string } | un
  * traps the Phase 7 T1 tables introduce: `moderation_reviews.rejection_needs_reason`
  * (which, read literally, exempts only 'approved' — so 'changes_requested' needs a real
  * reason too, per the owner ruling 2026-08-29), `learning_path_items.exactly_one_target`,
- * `notifications_unread`'s partial-index predicate, and the DEFERRABLE gap flagged in the
- * PR description: drizzle-orm 0.45.2 cannot express `DEFERRABLE INITIALLY DEFERRED` on a
- * unique constraint, so `learning_path_items_path_id_sort_order_unique` is IMMEDIATE
- * today — the last test below pins the exact consequence (a same-transaction reorder
- * swap that the doc's design says must succeed, currently fails).
+ * `notifications_unread`'s partial-index predicate, and the IMMEDIATE unique constraint
+ * on `learning_path_items_path_id_sort_order_unique` (owner ruling 2026-08-29: drizzle-orm
+ * 0.45.2 cannot express DEFERRABLE, so the constraint is IMMEDIATE per the spec ruling;
+ * the last test pins this behavior).
  */
 describe('Phase 7 T1 moderation/notifications/paths tables (Testcontainers)', () => {
   let infra: StartedInfraTestContainers | undefined;

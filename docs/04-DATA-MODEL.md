@@ -1625,7 +1625,7 @@ CREATE TABLE learning_path_completions (
 
 **Learning path items — immediate unique, not deferred** (owner ruling, 2026-08-29):
 drizzle-kit 0.45.2 cannot generate `DEFERRABLE INITIALLY DEFERRED` on unique constraints,
-and hand-written DDL is forbidden (ADR-001). Item reordering is implemented via full-list
+and hand-written DDL is forbidden (AGENTS.md hard rule #2). Item reordering is implemented via full-list
 replacement (`PUT /paths/{id}/items` deletes old items and inserts new ones in a single
 transaction), so an immediate constraint never blocks the operation. If in-place swap
 reordering is ever needed, that task requires an owner-approved hand-DDL exception.

@@ -68,18 +68,12 @@ export const learning_path_items = pgTable(
     isRequired: boolean('is_required').notNull().default(true),
   },
   (table) => [
-    // Doc DDL (docs/04-DATA-MODEL.md § 9) is `UNIQUE (path_id, sort_order) DEFERRABLE
-    // INITIALLY DEFERRED` — deferred so a drag-and-drop reorder can send a batch of
-    // updates that transiently collide, without the API inventing temporary sort
-    // values. drizzle-orm 0.45.2's UniqueConstraintBuilder (pg-core/unique-constraint.ts)
-    // only exposes `.nullsNotDistinct()`; there is no `.deferrable()`, and
-    // `PgTableExtraConfigValue` (pg-core/table.ts) is a closed union of builder types
-    // with no raw-SQL escape hatch, so `drizzle-kit generate` cannot emit
-    // `DEFERRABLE INITIALLY DEFERRED` from this schema file no matter how it's written.
-    // Hand-authoring that clause would need `--custom`, which AGENTS.md reserves for
-    // data-only backfills, not DDL. Per task instruction this is a STOP-and-report item:
-    // the constraint below is IMMEDIATE, not deferred, until an owner/orchestrator
-    // decides how to close the gap (see PR description).
+    // Doc DDL (docs/04-DATA-MODEL.md § 9) specifies `UNIQUE (path_id, sort_order) DEFERRABLE
+    // INITIALLY DEFERRED` for drag-and-drop reorder batch updates. drizzle-orm 0.45.2 cannot
+    // generate DEFERRABLE constraints, and hand-written DDL is forbidden (AGENTS.md hard rule #2).
+    // Per owner ruling 2026-08-29, the constraint is IMMEDIATE; item reordering uses full-list
+    // replacement (see docs/04-DATA-MODEL.md § 9's "Learning path items — immediate unique, not
+    // deferred" note). In-place swap reordering would require an owner-approved hand-DDL exception.
     unique('learning_path_items_path_id_sort_order_unique').on(table.pathId, table.sortOrder),
     check(
       'exactly_one_target',

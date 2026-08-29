@@ -23,9 +23,8 @@ export const moderation_reviews = pgTable(
   },
   (table) => [
     // Only 'approved' is exempt — both 'rejected' and 'changes_requested' need a real
-    // reason (owner ruling 2026-08-29), which this single CHECK already enforces because
-    // it names the one decision that does NOT need a reason rather than enumerating the
-    // two that do.
+    // reason. This single CHECK enforces it by naming the one decision that does NOT need
+    // a reason rather than enumerating the two that do.
     check(
       'rejection_needs_reason',
       sql`${table.decision} = 'approved'::moderation_decision OR (${table.reason} IS NOT NULL AND length(trim(${table.reason})) >= 10)`,
