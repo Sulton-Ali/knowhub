@@ -827,6 +827,15 @@ teacher, target is the badge.
 drive a user's sum below zero, and the response reports that honest total rather than
 clamping it (owner ruling, 2026-08-29).
 
+`GET /me/stats`'s `rank` is the caller's own rank in the GLOBAL / `all_time`
+`leaderboard_entries` partition (owner ruling, 2026-08-29) — the same materialised value
+`GET /leaderboard?scope=global&period=all_time` would show for this user, read directly by
+`(scope, scopeId, period, userId)` rather than by paging the board to find oneself.
+Nullable: `null` when the caller has no row in that partition yet (no points, or the
+hourly materialisation job hasn't run since their first points). Unlike `GET /leaderboard`,
+this read applies no `user_profiles.status = 'active'` filter — a caller reading their own
+rank always sees their own materialised value as-is.
+
 **`GET /leaderboard`** — public, no auth required, cursor-paginated. Reads the
 `leaderboard_entries` cache (`04-DATA-MODEL.md` § 8); it never computes a ranking live.
 
