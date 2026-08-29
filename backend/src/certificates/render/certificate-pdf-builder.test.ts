@@ -158,17 +158,19 @@ describe('buildCertificatePdf', () => {
       // beyond buffer length") partway through the font — reproduced against this exact
       // pinned `pdf-lib@1.17.1` + `@pdf-lib/fontkit@1.1.1` pair. With `subset: false` (the
       // original, untouched font bytes) every glyph in the whole font decodes cleanly.
+      // Loop-invariant across every `gid` below (the ternary and `indexOf` scan only
+      // depend on which of the two fonts we're on) — hoisted out of the 7.6k-glyph loop
+      // so it isn't recomputed 7.6k times; `gid` itself still goes into the message per
+      // iteration, so per-glyph failure diagnostics are unchanged.
+      const fontLabel = fontPrograms.indexOf(font) === 0 ? 'first' : 'second';
       for (let gid = 0; gid < font.numGlyphs; gid++) {
-        expect(
-          () => {
-            const glyph = font.getGlyph(gid);
-            // Force the lazy glyf/loca read fontkit defers until first access — the
-            // corruption throws HERE, not at `getGlyph()` itself.
-            void glyph.path.toSVG();
-            void glyph.bbox;
-          },
-          `glyph id ${gid} in a ${fontPrograms.indexOf(font) === 0 ? 'first' : 'second'} embedded font program failed to decode`,
-        ).not.toThrow();
+        expect(() => {
+          const glyph = font.getGlyph(gid);
+          // Force the lazy glyf/loca read fontkit defers until first access — the
+          // corruption throws HERE, not at `getGlyph()` itself.
+          void glyph.path.toSVG();
+          void glyph.bbox;
+        }, `glyph id ${gid} in a ${fontLabel} embedded font program failed to decode`).not.toThrow();
       }
 
       // The positive half, in the task's own named characters: 'B','o','b','u','r' from
@@ -176,8 +178,12 @@ describe('buildCertificatePdf', () => {
       // `glyphForCodePoint` needs the font's own cmap table — present and correct with
       // `subset: false`, but ALWAYS absent from a `subset: true` embed (the subsetter's
       // table list never includes `cmap` — see `certificate-pdf-builder.ts`'s `subset:
-      // false` comment), so this throws under the corrupted setting too.
-      for (const char of ['B', 'o', 'b', 'u', 'r']) {
+      // false` comment), so this throws under the corrupted setting too. 'А', 'б', 'я'
+      // (Cyrillic, from a holder-name-plausible set) are checked alongside the Latin
+      // letters — Cyrillic holder names are the entire reason this font is vendored (see
+      // the other test in this file), so a Latin-only positive check would miss a cmap
+      // regression that only breaks Cyrillic.
+      for (const char of ['B', 'o', 'b', 'u', 'r', 'А', 'б', 'я']) {
         const glyph = font.glyphForCodePoint(char.codePointAt(0)!);
         expect(glyph.path.toSVG().length, `'${char}' glyph outline`).toBeGreaterThan(0);
         expect(glyph.bbox.minX, `'${char}' glyph bbox`).not.toBeNull();

@@ -311,7 +311,11 @@ export async function buildCertificatePdf(input: {
   // measured directly off a real `buildCertificatePdf` output, not estimated (T12,
   // 2026-08-29), against ~13 KB for the same certificate subsetted. A certificate is a
   // one-off keepsake download, not a hot path asset served at volume — that size is an
-  // accepted tradeoff for correct glyphs, not a regression to chase back down.
+  // accepted tradeoff for correct glyphs, not a regression to chase back down. At scale
+  // that is roughly 0.57 MB/certificate — call it ~5.6 GB across 10k issued certificates,
+  // sitting on both the VPS's own disk AND the nightly MinIO mirror; the existing 80%
+  // disk-usage alert is the tripwire that would flag this footprint growing into a real
+  // problem, not a size limit enforced here.
   const regularFont = await doc.embedFont(loadCertificateFontRegular(), { subset: false });
   const boldFont = await doc.embedFont(loadCertificateFontBold(), { subset: false });
   // Computed once per embedded font (T8 third fix-pass NIT G) — six fields share just
