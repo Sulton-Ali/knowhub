@@ -134,6 +134,10 @@ export class AdminUsersService {
     }
 
     const rolesBefore = await this.repository.listRolesForUserId(targetUserId);
+    // Known limit: this "before" role-set is read outside the mutation transaction.
+    // Under concurrent admin calls on the same target, a second mutation's before-set
+    // may be stale; the low-level role.granted/role.revoked rows (same-transaction)
+    // remain the precise per-mutation record.
     req.auditBefore = { roles: rolesBefore };
 
     await this.rolesService.grantRole({ targetUserId, role, actorId, req });
@@ -163,6 +167,10 @@ export class AdminUsersService {
     }
 
     const rolesBefore = await this.repository.listRolesForUserId(targetUserId);
+    // Known limit: this "before" role-set is read outside the mutation transaction.
+    // Under concurrent admin calls on the same target, a second mutation's before-set
+    // may be stale; the low-level role.granted/role.revoked rows (same-transaction)
+    // remain the precise per-mutation record.
     req.auditBefore = { roles: rolesBefore };
 
     await this.rolesService.revokeRole({ targetUserId, role, actorId, req });

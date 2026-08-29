@@ -70,9 +70,10 @@ export type GrantUserRoleRequest = z.infer<typeof grantUserRoleRequestSchema>;
  * role the user does not hold is an idempotent no-op, not a `404`. Response is the user's
  * updated `adminUserSchema` row.
  *
- * Flagged, out of scope: nothing here guards against revoking a user's last role or a
- * super_admin revoking their own super_admin role — the doc does not name a self-lockout
- * rule, so none is invented.
+ * Flagged, out of scope: nothing here guards against revoking a user's last role.
+ * A super_admin may not revoke their own super_admin role (owner ruling, 2026-08-29):
+ * that attempt is rejected with `CANNOT_REVOKE_OWN_SUPER_ADMIN` (see docs/05-API.md
+ * § Error catalogue).
  */
 export const revokeUserRoleQuerySchema = z.strictObject({
   role: userRoleSchema,
