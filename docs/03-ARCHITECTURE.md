@@ -186,7 +186,7 @@ Editing a published item creates a **new revision in `in_review`** while the liv
 version stays published — so a teacher fixing a typo never takes their post offline, and
 a moderator always reviews the diff rather than the whole document.
 
-Every transition writes a `moderation_reviews` row and an `audit_log` row, except a
+Every **moderation** transition writes a `moderation_reviews` row and an `audit_log` row, except a
 library item's moderator `status` `PATCH` outside the `in_review` → `published`\|`rejected`
 pair (e.g. `published` → `archived`), which is a plain field update with neither row —
 see `05-API.md` § Library's scope note. A rejection without a reason is rejected by the
