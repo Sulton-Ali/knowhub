@@ -15,7 +15,7 @@ import { BETTER_AUTH } from '../auth/auth.constants';
 import type { KnowHubAuth } from '../auth/create-better-auth';
 import { AppConfigModule } from '../config/app-config.module';
 import { validEnvFixture } from '../config/env.schema';
-import { content_items } from '../db/schema/content.schema';
+import { content_items, content_translations } from '../db/schema/content.schema';
 import { learning_path_completions, learning_path_items } from '../db/schema/paths.schema';
 import { teacher_profiles, user_roles } from '../db/schema/identity.schema';
 import { tests as testsTable } from '../db/schema/assessment.schema';
@@ -181,6 +181,104 @@ describe('Learning paths HTTP (Testcontainers)', () => {
     }
     return row.id;
   }
+
+  /** Inserts a `content_items` row plus one `uz` `content_translations` row carrying
+   * `title`, at whatever `status` the caller wants — bypasses `ContentService` entirely
+   * (there is no publish flow to drive in this test file) since the title-leak proof
+   * needs a `content_items` row sitting at `draft`/`published` on demand, with a known
+   * title string to search the path response for. */
+  async function insertContentRowWithTitle(
+    status: 'draft' | 'published',
+    title: string,
+  ): Promise<string> {
+    const db = createDbClient(process.env['DATABASE_URL']!);
+    const [row] = await db.db
+      .insert(content_items)
+      .values({
+        type: 'post',
+        authorId: teacherId,
+        categoryId,
+        originalLocale: 'uz',
+        status,
+        publishedAt: status === 'published' ? new Date() : null,
+      })
+      .returning({ id: content_items.id });
+    if (!row) {
+      await closeDbClient(db);
+      throw new Error('content_items insert returned no row');
+    }
+    await db.db.insert(content_translations).values({
+      contentId: row.id,
+      locale: 'uz',
+      title,
+      slug: `title-leak-${row.id}`,
+    });
+    await closeDbClient(db);
+    return row.id;
+  }
+
+  async function setContentPublished(contentId: string): Promise<void> {
+    const db = createDbClient(process.env['DATABASE_URL']!);
+    await db.db
+      .update(content_items)
+      .set({ status: 'published', publishedAt: new Date() })
+      .where(eq(content_items.id, contentId));
+    await closeDbClient(db);
+  }
+
+  it('anonymous GET /paths/{slug} never leaks a non-published item target title', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+    }
+
+    const pathId = await createDraftPath('title-leak');
+    const draftContentId = await insertContentRowWithTitle('draft', 'Secret Draft Title XYZ');
+    const publishedContentId = await insertContentRowWithTitle(
+      'published',
+      'Published Title ABC',
+    );
+
+    const putItems = await request(app.getHttpServer())
+      .put(`/v1/paths/${pathId}/items`)
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .send({
+        items: [
+          { itemType: 'content', contentId: draftContentId, isRequired: true },
+          { itemType: 'content', contentId: publishedContentId, isRequired: true },
+        ],
+      });
+    expect(putItems.status).toBe(200);
+
+    await request(app.getHttpServer())
+      .patch(`/v1/paths/${pathId}`)
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .send({ status: 'in_review' });
+    const approve = await request(app.getHttpServer())
+      .post(`/v1/moderation/path/${pathId}/approve`)
+      .set('Authorization', `Bearer ${moderatorToken}`)
+      .send({});
+    expect(approve.status).toBe(200);
+
+    const beforePublish = await request(app.getHttpServer()).get('/v1/paths/title-leak');
+    expect(beforePublish.status).toBe(200);
+    const beforeBody = JSON.stringify(beforePublish.body);
+    // CRITICAL: the draft item's title must never reach an anonymous visitor, even though
+    // its `learning_path_items` row is present in the response (`replaceItems` only checks
+    // the id exists, not its status).
+    expect(beforeBody).not.toContain('Secret Draft Title XYZ');
+    expect(beforeBody).toContain('Published Title ABC');
+    const draftItem = beforePublish.body.items.find(
+      (i: { contentId: string | null }) => i.contentId === draftContentId,
+    );
+    expect(draftItem).toBeDefined();
+    expect(draftItem.title).toBe('');
+
+    // Flip the target to published — the title must now resolve.
+    await setContentPublished(draftContentId);
+    const afterPublish = await request(app.getHttpServer()).get('/v1/paths/title-leak');
+    expect(afterPublish.status).toBe(200);
+    expect(JSON.stringify(afterPublish.body)).toContain('Secret Draft Title XYZ');
+  });
 
   it('PUT /paths/{id}/items replaces the list, and a reorder survives the (path_id, sort_order) unique constraint', async (context) => {
     if (!dockerAvailable) {

@@ -400,7 +400,17 @@ export class PathsRepository {
    * (`pathItemSchema`'s doc comment in `packages/contracts/src/learning-paths.ts`): the
    * doc names only the item's own columns, not how its display title is resolved. Picks
    * the requested locale, falling back through `uz` → `ru` → `en`, then any translation —
-   * the same order `resolvePathTranslation` uses for the path's own title. */
+   * the same order `resolvePathTranslation` uses for the path's own title.
+   *
+   * Joins `content_items` and filters `status = 'published' AND deleted_at IS NULL` —
+   * same visibility gate as `ContentRepository#findPublishedItemById`. A
+   * draft/archived/soft-deleted target's title must never reach an unauthorized reader
+   * through a `learning_path_items` row that outlived the target's own visibility (that
+   * row can exist — `PathsService#replaceItems` only checks the id exists, not its
+   * status). Titles that don't resolve here come back as `[]`; the caller
+   * (`PathsService#hydrateItemRows`) already renders an unresolved item as `title: ''`,
+   * so filtering here is enough to fail closed without a separate null/omit case.
+   */
   async listContentTitles(contentIds: string[]): Promise<PathItemTitleRow[]> {
     if (contentIds.length === 0) {
       return [];
@@ -412,10 +422,18 @@ export class PathsRepository {
         title: content_translations.title,
       })
       .from(content_translations)
-      .where(inArray(content_translations.contentId, contentIds));
+      .innerJoin(content_items, eq(content_translations.contentId, content_items.id))
+      .where(
+        and(
+          inArray(content_translations.contentId, contentIds),
+          eq(content_items.status, 'published'),
+          isNull(content_items.deletedAt),
+        ),
+      );
     return rows;
   }
 
+  /** Same visibility gate as `listContentTitles`, joined against `tests` instead. */
   async listTestTitles(testIds: string[]): Promise<PathItemTitleRow[]> {
     if (testIds.length === 0) {
       return [];
@@ -427,7 +445,14 @@ export class PathsRepository {
         title: test_translations.title,
       })
       .from(test_translations)
-      .where(inArray(test_translations.testId, testIds));
+      .innerJoin(tests, eq(test_translations.testId, tests.id))
+      .where(
+        and(
+          inArray(test_translations.testId, testIds),
+          eq(tests.status, 'published'),
+          isNull(tests.deletedAt),
+        ),
+      );
     return rows;
   }
 
