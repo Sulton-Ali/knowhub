@@ -50,7 +50,11 @@ export type TeacherApplication = z.infer<typeof teacherApplicationSchema>;
  *
  * `409 TEACHER_APPLICATION_ALREADY_PENDING` when the caller already has a `pending` row
  * (`one_pending_application`, a partial unique index on `(user_id) WHERE status =
- * 'pending'`).
+ * 'pending'`). `409 TEACHER_ALREADY_VERIFIED` when the caller's `teacher_profiles.status`
+ * is already `verified` — the applicant already holds the thing they are applying for.
+ * `403 ACCOUNT_NOT_ACTIVE` when the caller's own `user_profiles.status` is not `active`
+ * (owner ruling, 2026-08-29) — a suspended or soft-deleted account cannot apply, checked
+ * before either `409` above.
  */
 export const applyTeacherRequestSchema = z.strictObject({
   motivation: z.string().min(1),
@@ -83,9 +87,34 @@ export type TeacherApplicationsResponse = z.infer<typeof teacherApplicationsResp
  * contract-only here.
  *
  * `409 ALREADY_DECIDED` when the targeted application is not currently `pending`.
+ * `409 TEACHER_APPLICANT_NOT_ACTIVE` when the targeted application's `userId` no longer
+ * has `user_profiles.status = 'active'` (owner ruling, 2026-08-29) — checked for either
+ * `decision` value, not just `approved`.
  */
 export const decideTeacherApplicationRequestSchema = z.discriminatedUnion('decision', [
   z.strictObject({ decision: z.literal('approved') }),
   z.strictObject({ decision: z.literal('rejected'), reason: z.string().trim().min(10) }),
 ]);
 export type DecideTeacherApplicationRequest = z.infer<typeof decideTeacherApplicationRequestSchema>;
+
+/**
+ * `GET /me/teacher-application` response (docs/05-API.md § Moderation — owner ruling
+ * 2026-08-29). The caller's LATEST `teacher_applications` row, narrowed to
+ * `id`/`status`/`reason`/`createdAt`/`reviewedAt` — deliberately NOT the full
+ * `teacherApplicationSchema` shape: the applicant already has their own
+ * `motivation`/`credentials`/`subjectIds` (they wrote them), so this endpoint answers
+ * "where does my application stand", not "what did I submit". `id` IS kept (unlike those
+ * fields): `application.approved`/`application.rejected` notifications carry
+ * `{applicationId}`, so a client needs it here to confirm a notification's `applicationId`
+ * still matches the caller's LATEST row rather than a superseded one (e.g. rejected, then
+ * reapplied). `404 NOT_FOUND` when the caller has never applied — there is no empty-object
+ * response for that case.
+ */
+export const meTeacherApplicationSchema = z.object({
+  id: z.uuid(),
+  status: teacherApplicationStatusSchema,
+  reason: z.string().nullable(),
+  createdAt: z.iso.datetime(),
+  reviewedAt: z.iso.datetime().nullable(),
+});
+export type MeTeacherApplication = z.infer<typeof meTeacherApplicationSchema>;

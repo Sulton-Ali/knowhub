@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   applyTeacherRequestSchema,
   decideTeacherApplicationRequestSchema,
+  meTeacherApplicationSchema,
   teacherApplicationSchema,
   teacherApplicationsQuerySchema,
 } from '../src/index.js';
@@ -120,5 +121,71 @@ describe('decideTeacherApplicationRequestSchema', () => {
       reason: 'Credentials could not be verified',
     });
     expect(parsed.success).toBe(true);
+  });
+});
+
+describe('meTeacherApplicationSchema', () => {
+  it('parses a pending application with no review yet', () => {
+    const parsed = meTeacherApplicationSchema.safeParse({
+      id: applicationId,
+      status: 'pending',
+      reason: null,
+      createdAt: '2026-08-29T09:00:00Z',
+      reviewedAt: null,
+    });
+    expect(parsed.success).toBe(true);
+  });
+
+  it('parses a rejected application carrying its reason', () => {
+    const parsed = meTeacherApplicationSchema.safeParse({
+      id: applicationId,
+      status: 'rejected',
+      reason: 'Credentials could not be verified against the provided institution.',
+      createdAt: '2026-08-29T09:00:00Z',
+      reviewedAt: '2026-08-29T10:00:00Z',
+    });
+    expect(parsed.success).toBe(true);
+  });
+
+  it("carries id — needed to correlate an application.rejected/approved notification's applicationId against the caller's current LATEST application", () => {
+    const parsed = meTeacherApplicationSchema.safeParse({
+      id: applicationId,
+      status: 'pending',
+      reason: null,
+      createdAt: '2026-08-29T09:00:00Z',
+      reviewedAt: null,
+    });
+    expect(parsed.success).toBe(true);
+    expect(parsed.data).toHaveProperty('id', applicationId);
+  });
+
+  it('drops fields the applicant already knows — motivation/credentials/subjectIds/userId are not part of this shape', () => {
+    const parsed = meTeacherApplicationSchema.safeParse({
+      id: applicationId,
+      status: 'pending',
+      reason: null,
+      createdAt: '2026-08-29T09:00:00Z',
+      reviewedAt: null,
+      motivation: 'I want to teach.',
+      credentials: 'MSc',
+      subjectIds: [subjectId],
+      userId,
+    });
+    expect(parsed.success).toBe(true);
+    expect(parsed.data).not.toHaveProperty('motivation');
+    expect(parsed.data).not.toHaveProperty('credentials');
+    expect(parsed.data).not.toHaveProperty('subjectIds');
+    expect(parsed.data).not.toHaveProperty('userId');
+  });
+
+  it('rejects status: none — not a reachable application status', () => {
+    const parsed = meTeacherApplicationSchema.safeParse({
+      id: applicationId,
+      status: 'none',
+      reason: null,
+      createdAt: '2026-08-29T09:00:00Z',
+      reviewedAt: null,
+    });
+    expect(parsed.success).toBe(false);
   });
 });

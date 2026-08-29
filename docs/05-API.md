@@ -173,6 +173,7 @@ Validation failures list every offending field at once, not just the first:
 | 403  | `EMAIL_NOT_VERIFIED`                  | Verified email required for this action                                                                                                                                                                                                                                                                                                             |
 | 403  | `NOT_OWNER`                           | Authenticated, right role, wrong owner — not attempts, which are `404 NOT_FOUND` instead, see the carve-out under § Authorization                                                                                                                                                                                                                   |
 | 403  | `TEACHER_NOT_VERIFIED`                | Teacher application not approved yet                                                                                                                                                                                                                                                                                                                |
+| 403  | `ACCOUNT_NOT_ACTIVE`                  | `POST /me/teacher-application` while the caller's own `user_profiles.status` is not `active` — a suspended or soft-deleted account cannot apply to teach (owner ruling, 2026-08-29)                                                                                                                                                                 |
 | 403  | `ACCESS_DENIED`                       | `access_level` not satisfied (no entitlement)                                                                                                                                                                                                                                                                                                       |
 | 403  | `CANNOT_REVOKE_OWN_SUPER_ADMIN`       | `DELETE /admin/users/{id}/roles?role=super_admin` targeting the CALLER's own user id — a super_admin may not revoke their own `super_admin` role (owner ruling, 2026-08-29, self-lockout guard). Revoking any other role from themselves, or `super_admin` from a different user, is unaffected                                                     |
 | 404  | `NOT_FOUND`                           | Absent, or soft-deleted, or not visible to this caller                                                                                                                                                                                                                                                                                              |
@@ -186,6 +187,8 @@ Validation failures list every offending field at once, not just the first:
 | 409  | `SLUG_TAKEN`                          | Slug already used in this locale                                                                                                                                                                                                                                                                                                                    |
 | 409  | `ALREADY_DECIDED`                     | A moderation-style decision (`POST /moderation/{targetType}/{id}/approve`\|`reject`, `POST /moderation/applications/{id}/decide`, `POST /moderation/reports/{id}/resolve`) targeted a resource that is no longer pending — a `moderation_reviews` target not `in_review`, a `teacher_applications` row not `pending`, or a `reports` row not `open` |
 | 409  | `TEACHER_APPLICATION_ALREADY_PENDING` | `POST /me/teacher-application` while the caller already has a `pending` application — `teacher_applications.one_pending_application` is a partial unique index on `(user_id) WHERE status = 'pending'`                                                                                                                                              |
+| 409  | `TEACHER_ALREADY_VERIFIED`            | `POST /me/teacher-application` while the caller's `teacher_profiles.status` is already `verified` — the applicant already holds the thing they are applying for                                                                                                                                                                                     |
+| 409  | `TEACHER_APPLICANT_NOT_ACTIVE`        | `POST /moderation/applications/{id}/decide` while the targeted application's `user_id` no longer has `user_profiles.status = 'active'` — a suspended or soft-deleted applicant cannot be decided on, in either direction, until reactivated (owner ruling, 2026-08-29)                                                                              |
 | 409  | `BADGE_IN_USE`                        | `DELETE /admin/badges/{id}` targeted a badge with at least one `user_badges` row — `user_badges.badge_id` is `ON DELETE RESTRICT`, so the row must be deactivated (`PATCH … { isActive: false }`), not deleted                                                                                                                                      |
 | 409  | `CANNOT_REMOVE_LAST_SUPER_ADMIN`      | `DELETE /admin/users/{id}/roles?role=super_admin` would leave the platform with zero `super_admin` users — checked inside the revoke transaction, race-free against a concurrent revoke of a different super_admin (owner ruling, 2026-08-29). See § Moderation (admin panel) — Role management                                                     |
 | 410  | `ATTEMPT_DEADLINE_PASSED`             | Submitted after `deadline_at` + grace; also an answer write on an `expired`/`abandoned` attempt, or an answer write past `deadline_at` (answer writes have no grace)                                                                                                                                                                                |
@@ -1061,6 +1064,7 @@ issue time (`04-DATA-MODEL.md` § 8).
 | Method                  | Path                                                            | Auth                                                      |
 | ----------------------- | --------------------------------------------------------------- | --------------------------------------------------------- |
 | `POST`                  | `/me/teacher-application`                                       | auth — apply to become a teacher                          |
+| `GET`                   | `/me/teacher-application`                                       | auth — the caller's latest application                    |
 | `GET`                   | `/moderation/queue`                                             | moderator — unified across content, library, tests, paths |
 | `POST`                  | `/moderation/{targetType}/{id}/approve`                         | moderator                                                 |
 | `POST`                  | `/moderation/{targetType}/{id}/reject`                          | moderator — `reason` ≥ 10 chars, DB-enforced              |
@@ -1135,7 +1139,42 @@ subjectIds }`, matching the table's `NOT NULL` columns one for one — `packages
 enforces only non-emptiness, never an invented minimum length the schema does not pin.
 `409 TEACHER_APPLICATION_ALREADY_PENDING` when the caller already has a `pending` row
 (`one_pending_application`, a partial unique index on `(user_id) WHERE status =
-'pending'`). Response is the created `teacher_applications` row (`status: 'pending'`).
+'pending'`). `409 TEACHER_ALREADY_VERIFIED` when the caller's `teacher_profiles.status`
+is already `verified` — an already-verified teacher cannot apply again. `403
+ACCOUNT_NOT_ACTIVE` when the caller's own `user_profiles.status` is not `active` (owner
+ruling, 2026-08-29) — checked before the two `409`s above, since a suspended or
+soft-deleted account cannot meaningfully apply at all. Response is the created
+`teacher_applications` row (`status: 'pending'`).
+
+**`GET /me/teacher-application`** (owner ruling, 2026-08-29 — closes Opus review finding
+m1). Returns the caller's LATEST `teacher_applications` row (newest `created_at`, `id`
+DESC tie-break — the same order `GET /moderation/applications` sorts by), narrowed to
+`{ id, status, reason, createdAt, reviewedAt }` (`meTeacherApplicationSchema`,
+`packages/contracts/src/teacher-applications.ts`) — not the full shape `POST
+/me/teacher-application` and `GET /moderation/applications` return, since the applicant
+already has their own `motivation`/`credentials`/`subjectIds`; this endpoint answers
+"where does my application stand", not "what did I submit". `id` IS kept, though: the
+`application.approved`/`application.rejected` notifications carry `{applicationId}`, and
+without `id` here a client cannot tell whether a notification still describes the
+caller's LATEST application or a superseded one (e.g. rejected, then reapplied). `404
+NOT_FOUND` when the caller has never applied. Self-scoped: there is no `id` path
+parameter — the query is always `WHERE user_id = <caller>` — so one user's application is
+never visible through another user's session.
+
+**Active-account gate on `POST /me/teacher-application` and `POST
+/moderation/applications/{id}/decide`** (owner ruling, 2026-08-29 — closes Opus review
+finding M1). Both require the SUBJECT account — the applicant — to have
+`user_profiles.status = 'active'`. `POST /me/teacher-application` checks the caller's own
+status and returns `403 ACCOUNT_NOT_ACTIVE` when it is `suspended` or `deleted`. `POST
+/moderation/applications/{id}/decide` checks the targeted application's `user_id`, NOT
+the moderator's own account, and returns `409 TEACHER_APPLICANT_NOT_ACTIVE` when the
+applicant is no longer active — this is a state conflict on the application (its subject
+changed status after the application was filed), not an authorization failure on the
+moderator, so it sits in the `409` block next to `ALREADY_DECIDED` rather than the `403`
+block; a `403` here would wrongly suggest the moderator lacks permission. The check runs
+for either decision direction (`approved` or `rejected`) — a suspended or soft-deleted
+applicant cannot be decided on at all until reactivated, so the moderator learns why the
+decide failed rather than getting a generic authorization error.
 
 **`changes_requested` semantics** (owner ruling, 2026-08-29). `moderation_decision` has
 three values — `approved`, `rejected`, `changes_requested` — but the endpoint shape stays
