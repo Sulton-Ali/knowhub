@@ -4,6 +4,15 @@ import { ErrorCode } from '@knowhub/contracts';
 
 import { AssessmentService } from './assessment.service';
 import type { AssessmentRepository } from './assessment.repository';
+import type { DbExecutor } from '../audit/audit.repository';
+
+/**
+ * A sentinel standing in for `ModerationService#decide()`'s open transaction. Same
+ * pool self-deadlock guard as `content.service.test.ts` — `publishTest`/`rejectTest`
+ * (and `assertTestReadyForReview` beneath them) must carry this all the way down, never
+ * falling back to `this.dbClient.db` (the pool) mid-transaction.
+ */
+const TX = { __tag: 'tx' } as unknown as DbExecutor;
 
 describe('AssessmentService', () => {
   let repository: AssessmentRepository;
@@ -300,6 +309,57 @@ describe('AssessmentService', () => {
         code: ErrorCode.ALREADY_DECIDED,
       });
       expect(repository.rejectTest).toHaveBeenCalledWith(testRow.id, undefined);
+    });
+
+    // MAJOR fix (round 3, pool self-deadlock): `publishTest`/`rejectTest` take an
+    // `executor` for `ModerationService#decide()`'s open transaction — every read beneath
+    // them (`findTestById`, `assertTestReadyForReview`'s `findTestTranslation` and
+    // `countPoolQuestions`, `listTestTranslations`) must carry it down rather than falling
+    // back to `this.dbClient.db` (the pool) while that transaction is still open.
+    // Mutation-proof: reverting any one call below to drop its `TX` arg fails this test.
+    it('publishTest threads the caller-supplied executor into every read, not the pool', async () => {
+      vi.mocked(repository.findTestById).mockResolvedValue(inReviewTestRow);
+      vi.mocked(repository.findTestTranslation).mockResolvedValue({
+        testId: inReviewTestRow.id,
+        locale: 'uz',
+        title: 'T',
+        slug: 't',
+        description: null,
+        instructions: null,
+      });
+      vi.mocked(repository.countPoolQuestions).mockResolvedValue(inReviewTestRow.questionCount);
+      vi.mocked(repository.publishTest).mockResolvedValue({
+        ...inReviewTestRow,
+        status: 'published',
+      });
+      vi.mocked(repository.listTestTranslations).mockResolvedValue([]);
+
+      await service.publishTest('mod-1', inReviewTestRow.id, TX);
+
+      expect(repository.findTestById).toHaveBeenCalledWith(inReviewTestRow.id, TX);
+      expect(repository.findTestTranslation).toHaveBeenCalledWith(
+        inReviewTestRow.id,
+        inReviewTestRow.originalLocale,
+        TX,
+      );
+      expect(repository.countPoolQuestions).toHaveBeenCalledWith(inReviewTestRow.id, TX);
+      expect(repository.publishTest).toHaveBeenCalledWith(inReviewTestRow.id, expect.any(Date), TX);
+      expect(repository.listTestTranslations).toHaveBeenCalledWith(inReviewTestRow.id, TX);
+    });
+
+    it('rejectTest threads the caller-supplied executor into every read, not the pool', async () => {
+      vi.mocked(repository.findTestById).mockResolvedValue(inReviewTestRow);
+      vi.mocked(repository.rejectTest).mockResolvedValue({
+        ...inReviewTestRow,
+        status: 'rejected',
+      });
+      vi.mocked(repository.listTestTranslations).mockResolvedValue([]);
+
+      await service.rejectTest('mod-1', inReviewTestRow.id, TX);
+
+      expect(repository.findTestById).toHaveBeenCalledWith(inReviewTestRow.id, TX);
+      expect(repository.rejectTest).toHaveBeenCalledWith(inReviewTestRow.id, TX);
+      expect(repository.listTestTranslations).toHaveBeenCalledWith(inReviewTestRow.id, TX);
     });
   });
 });

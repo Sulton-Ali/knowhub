@@ -539,16 +539,17 @@ export class AssessmentService {
     return reopened ?? row;
   }
 
-  private async assertTestReadyForReview(row: TestRow): Promise<void> {
+  private async assertTestReadyForReview(row: TestRow, executor?: DbExecutor): Promise<void> {
     const originalTranslation = await this.repository.findTestTranslation(
       row.id,
       row.originalLocale,
+      executor,
     );
     if (originalTranslation === undefined) {
       throwAssessmentDomainError(ErrorCode.MISSING_TRANSLATION);
     }
 
-    const poolSize = await this.repository.countPoolQuestions(row.id);
+    const poolSize = await this.repository.countPoolQuestions(row.id, executor);
     assertPoolLargeEnough(poolSize, row.questionCount);
   }
 
@@ -804,27 +805,28 @@ export class AssessmentService {
    * transaction"). MAJOR-2 fix: no separate `status !== 'in_review'` pre-check any more —
    * it gave the race loser two different outcomes (`400 INVALID_TRANSITION` here vs
    * `409 ALREADY_DECIDED` from the atomic gate) depending on timing. `publishTest`'s
-   * `WHERE status = 'in_review'` is the only gate now: not found, wrong status, and a
-   * lost concurrent decision all land on the same `409 ALREADY_DECIDED` here.
+   * `WHERE status = 'in_review'` is the only gate now: wrong status and a lost concurrent
+   * decision both land on the same `409 ALREADY_DECIDED` here — a missing test is still
+   * its own, earlier `404 NOT_FOUND` from `findTestById` above, not folded into this gate.
    */
   async publishTest(
     _moderatorUserId: string,
     testId: string,
     executor?: DbExecutor,
   ): Promise<TestAuthoringItem> {
-    const row = await this.repository.findTestById(testId);
+    const row = await this.repository.findTestById(testId, executor);
     if (row === undefined) {
       throwAssessmentDomainError(ErrorCode.NOT_FOUND);
     }
 
-    await this.assertTestReadyForReview(row);
+    await this.assertTestReadyForReview(row, executor);
 
     const publishedAt = new Date();
     const updated = await this.repository.publishTest(testId, publishedAt, executor);
     if (updated === undefined) {
       throwAssessmentDomainError(ErrorCode.ALREADY_DECIDED);
     }
-    const translations = await this.repository.listTestTranslations(testId);
+    const translations = await this.repository.listTestTranslations(testId, executor);
     return mapTestItem(updated, translations);
   }
 
@@ -840,7 +842,7 @@ export class AssessmentService {
     testId: string,
     executor?: DbExecutor,
   ): Promise<TestAuthoringItem> {
-    const row = await this.repository.findTestById(testId);
+    const row = await this.repository.findTestById(testId, executor);
     if (row === undefined) {
       throwAssessmentDomainError(ErrorCode.NOT_FOUND);
     }
@@ -849,7 +851,7 @@ export class AssessmentService {
     if (updated === undefined) {
       throwAssessmentDomainError(ErrorCode.ALREADY_DECIDED);
     }
-    const translations = await this.repository.listTestTranslations(testId);
+    const translations = await this.repository.listTestTranslations(testId, executor);
     return mapTestItem(updated, translations);
   }
 

@@ -183,8 +183,11 @@ export class ContentRepository {
     return row;
   }
 
-  async findItemById(contentId: string): Promise<ContentItemRow | undefined> {
-    const [row] = await this.dbClient.db
+  async findItemById(
+    contentId: string,
+    executor: DbExecutor = this.dbClient.db,
+  ): Promise<ContentItemRow | undefined> {
+    const [row] = await executor
       .select()
       .from(content_items)
       .where(and(eq(content_items.id, contentId), isNull(content_items.deletedAt)))
@@ -409,8 +412,11 @@ export class ContentRepository {
     return row;
   }
 
-  async listTranslations(contentId: string): Promise<ContentTranslationRow[]> {
-    return this.dbClient.db
+  async listTranslations(
+    contentId: string,
+    executor: DbExecutor = this.dbClient.db,
+  ): Promise<ContentTranslationRow[]> {
+    return executor
       .select()
       .from(content_translations)
       .where(eq(content_translations.contentId, contentId));
@@ -419,8 +425,9 @@ export class ContentRepository {
   async findTranslation(
     contentId: string,
     locale: LocaleCode,
+    executor: DbExecutor = this.dbClient.db,
   ): Promise<ContentTranslationRow | undefined> {
-    const [row] = await this.dbClient.db
+    const [row] = await executor
       .select()
       .from(content_translations)
       .where(

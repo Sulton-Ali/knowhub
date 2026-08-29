@@ -520,8 +520,11 @@ export class AssessmentRepository {
     });
   }
 
-  async findTestById(testId: string): Promise<TestRow | undefined> {
-    const [row] = await this.dbClient.db
+  async findTestById(
+    testId: string,
+    executor: DbExecutor = this.dbClient.db,
+  ): Promise<TestRow | undefined> {
+    const [row] = await executor
       .select()
       .from(tests)
       .where(and(eq(tests.id, testId), sql`${tests.deletedAt} IS NULL`))
@@ -558,18 +561,19 @@ export class AssessmentRepository {
       .where(inArray(test_translations.testId, testIds));
   }
 
-  async listTestTranslations(testId: string): Promise<TestTranslationRow[]> {
-    return this.dbClient.db
-      .select()
-      .from(test_translations)
-      .where(eq(test_translations.testId, testId));
+  async listTestTranslations(
+    testId: string,
+    executor: DbExecutor = this.dbClient.db,
+  ): Promise<TestTranslationRow[]> {
+    return executor.select().from(test_translations).where(eq(test_translations.testId, testId));
   }
 
   async findTestTranslation(
     testId: string,
     locale: LocaleCode,
+    executor: DbExecutor = this.dbClient.db,
   ): Promise<TestTranslationRow | undefined> {
-    const [row] = await this.dbClient.db
+    const [row] = await executor
       .select()
       .from(test_translations)
       .where(and(eq(test_translations.testId, testId), eq(test_translations.locale, locale)))
@@ -710,8 +714,11 @@ export class AssessmentRepository {
     });
   }
 
-  async countPoolQuestions(testId: string): Promise<number> {
-    const [row] = await this.dbClient.db
+  async countPoolQuestions(
+    testId: string,
+    executor: DbExecutor = this.dbClient.db,
+  ): Promise<number> {
+    const [row] = await executor
       .select({ count: sql<number>`count(*)::int` })
       .from(test_questions)
       .where(eq(test_questions.testId, testId));

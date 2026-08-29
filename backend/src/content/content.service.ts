@@ -375,8 +375,12 @@ export class ContentService {
       });
     }
 
-    const reopened = await this.reopenIfRejected(row);
+    // Reopen only after the delete below — `deleteTranslation` has no failure mode past
+    // the validation above, but placing it here keeps the same write-then-reopen order as
+    // `patchContent`/`upsertTranslation` (see the latter's comment), rather than being the
+    // one action that reopens eagerly beforehand.
     await this.repository.deleteTranslation(contentId, locale);
+    const reopened = await this.reopenIfRejected(row);
     const translations = await this.repository.listTranslations(contentId);
     return mapItemRow(reopened, translations);
   }
@@ -420,15 +424,16 @@ export class ContentService {
    * transaction"). MAJOR-2 fix: no separate `status !== 'in_review'` pre-check any more
    * — it gave the race loser two different outcomes (`400 INVALID_TRANSITION` here vs
    * `409 ALREADY_DECIDED` from the atomic gate) depending on timing. `publishItem`'s
-   * `WHERE status = 'in_review'` is the only gate now: not found, wrong status, and a
-   * lost concurrent decision all land on the same `409 ALREADY_DECIDED` here.
+   * `WHERE status = 'in_review'` is the only gate now: wrong status and a lost concurrent
+   * decision both land on the same `409 ALREADY_DECIDED` here — a missing item is still
+   * its own, earlier `404 NOT_FOUND` from `findItemById` above, not folded into this gate.
    */
   async publish(
     _moderatorUserId: string,
     contentId: string,
     executor?: DbExecutor,
   ): Promise<ContentAuthoringItem> {
-    const row = await this.repository.findItemById(contentId);
+    const row = await this.repository.findItemById(contentId, executor);
     if (row === undefined) {
       throwContentDomainError(ErrorCode.NOT_FOUND);
     }
@@ -436,6 +441,7 @@ export class ContentService {
     const originalTranslation = await this.repository.findTranslation(
       contentId,
       row.originalLocale,
+      executor,
     );
     if (originalTranslation === undefined) {
       throwContentDomainError(ErrorCode.MISSING_TRANSLATION);
@@ -446,7 +452,7 @@ export class ContentService {
     if (updated === undefined) {
       throwContentDomainError(ErrorCode.ALREADY_DECIDED);
     }
-    const translations = await this.repository.listTranslations(contentId);
+    const translations = await this.repository.listTranslations(contentId, executor);
     return mapItemRow(updated, translations);
   }
 
@@ -462,7 +468,7 @@ export class ContentService {
     contentId: string,
     executor?: DbExecutor,
   ): Promise<ContentAuthoringItem> {
-    const row = await this.repository.findItemById(contentId);
+    const row = await this.repository.findItemById(contentId, executor);
     if (row === undefined) {
       throwContentDomainError(ErrorCode.NOT_FOUND);
     }
@@ -471,7 +477,7 @@ export class ContentService {
     if (updated === undefined) {
       throwContentDomainError(ErrorCode.ALREADY_DECIDED);
     }
-    const translations = await this.repository.listTranslations(contentId);
+    const translations = await this.repository.listTranslations(contentId, executor);
     return mapItemRow(updated, translations);
   }
 
