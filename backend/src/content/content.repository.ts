@@ -38,10 +38,12 @@ import {
 import { media_assets, media_variants } from '../db/schema/media.schema';
 import { moderation_reviews } from '../db/schema/moderation.schema';
 import { SearchOutboxWriter } from '../search/search-outbox.writer';
+import type { ContentRevisionSnapshot } from './content-revision-snapshot';
 import { PUBLIC_CONTENT_COVER_LABELS } from './content-public-cover';
 
 export type ContentItemRow = typeof content_items.$inferSelect;
 export type ContentTranslationRow = typeof content_translations.$inferSelect;
+export type ContentRevisionRow = typeof content_revisions.$inferSelect;
 
 export type LatestContentReviewRow = {
   decision: string;
@@ -87,6 +89,15 @@ export type UpsertTranslationInput = {
 export type SubmitForReviewInput = {
   contentId: string;
   snapshot: unknown;
+  createdBy: string;
+};
+
+export type UpsertPendingRevisionSnapshotInput = {
+  contentId: string;
+  /** The row `findPendingRevision` returned, if any — updated in place rather than
+   *  stacking a second `in_review` revision for the same content. */
+  existingRevisionId: string | undefined;
+  snapshot: ContentRevisionSnapshot;
   createdBy: string;
 };
 
@@ -521,6 +532,187 @@ export class ContentRepository {
       if (!row) {
         throw new Error('content_items submit update returned no row');
       }
+      return row;
+    });
+  }
+
+  /**
+   * The (at most one, by construction — see `upsertPendingRevisionSnapshot`) pending
+   * published-edit revision for a content item, latest `revision_no` first —
+   * `03-ARCHITECTURE.md` § 2's "published --> in_review: teacher edits published item".
+   * `undefined` when nothing is staged (first edit since the item was last decided).
+   */
+  async findPendingRevision(
+    contentId: string,
+    executor: DbExecutor = this.dbClient.db,
+  ): Promise<ContentRevisionRow | undefined> {
+    const [row] = await executor
+      .select()
+      .from(content_revisions)
+      .where(and(eq(content_revisions.contentId, contentId), eq(content_revisions.status, 'in_review')))
+      .orderBy(desc(content_revisions.revisionNo))
+      .limit(1);
+    return row;
+  }
+
+  /**
+   * Get-or-create for the pending published-edit revision: updates
+   * `input.existingRevisionId`'s snapshot in place when the caller already found one
+   * (accumulating several edits into ONE revision awaiting review, rather than stacking a
+   * fresh `content_revisions` row per PATCH/PUT/DELETE call), otherwise inserts a new
+   * `in_review` row at `revision_no = max + 1` — same max-then-insert shape as
+   * `submitForReview` above (same pre-existing, accepted race window: this is a single
+   * owner's own authoring flow, not a contended resource).
+   */
+  async upsertPendingRevisionSnapshot(
+    input: UpsertPendingRevisionSnapshotInput,
+    executor: DbExecutor = this.dbClient.db,
+  ): Promise<ContentRevisionRow> {
+    if (input.existingRevisionId !== undefined) {
+      const [row] = await executor
+        .update(content_revisions)
+        .set({ snapshot: input.snapshot })
+        .where(eq(content_revisions.id, input.existingRevisionId))
+        .returning();
+      if (!row) {
+        throw new Error('content_revisions snapshot update returned no row');
+      }
+      return row;
+    }
+
+    return executor.transaction(async (tx) => {
+      const [maxRow] = await tx
+        .select({ maxNo: max(content_revisions.revisionNo) })
+        .from(content_revisions)
+        .where(eq(content_revisions.contentId, input.contentId));
+      const revisionNo = (maxRow?.maxNo ?? 0) + 1;
+
+      const [row] = await tx
+        .insert(content_revisions)
+        .values({
+          contentId: input.contentId,
+          revisionNo,
+          snapshot: input.snapshot,
+          status: 'in_review',
+          createdBy: input.createdBy,
+        })
+        .returning();
+      if (!row) {
+        throw new Error('content_revisions insert returned no row');
+      }
+      return row;
+    });
+  }
+
+  /**
+   * Atomically claims the pending revision for a decision, `WHERE status = 'in_review'` —
+   * the same status-gated `UPDATE ... RETURNING` concurrency pattern as `publishItem`/
+   * `rejectItem` above. Two different callers rely on it (`ContentService#publish`/
+   * `reject`): the FIRST-submission decide path, where `content_items.status` is the real
+   * gate and this is best-effort bookkeeping for a column `04-DATA-MODEL.md` documents but
+   * that was never written before this; and the PUBLISHED-EDIT decide path, where THIS is
+   * the only gate — `content_items.status` never leaves `published` for that path, so
+   * there is no target-table `UPDATE` to race against instead.
+   */
+  async claimPendingRevision(
+    contentId: string,
+    status: 'published' | 'rejected',
+    executor: DbExecutor = this.dbClient.db,
+  ): Promise<ContentRevisionRow | undefined> {
+    const [row] = await executor
+      .update(content_revisions)
+      .set({ status })
+      .where(and(eq(content_revisions.contentId, contentId), eq(content_revisions.status, 'in_review')))
+      .returning();
+    return row;
+  }
+
+  /**
+   * Swap-on-approve for a published-edit revision (`03-ARCHITECTURE.md` § 2): writes the
+   * just-claimed revision's snapshot into the live `content_items`/`content_translations`
+   * rows — the ONLY place those tables change for this path, since `patchContent`/
+   * `upsertTranslation`/`deleteTranslation` never touch them while `published` (they stage
+   * into `content_revisions` instead — see those methods and `claimPendingRevision`
+   * above). Reconciles the full translation set: upserts every locale the snapshot
+   * carries and deletes any live locale the snapshot dropped (mirrors what
+   * `deleteTranslation` would have done live, had the item not been published).
+   *
+   * Same nested-`.transaction()` savepoint pattern as `publishItem` above (Drizzle 0.45.2
+   * on `node-postgres` nests via savepoints) so this stays atomic with the caller's
+   * `moderation_reviews` insert when `executor` is `ModerationService#decide()`'s open
+   * transaction. The `search_outbox` row is written in the same transaction (ADR-002 /
+   * hard rule 8) — approving an edit to already-indexed content must re-index it, exactly
+   * like `publishItem`'s own enqueue for a first-time publish.
+   */
+  async applyRevisionSnapshot(
+    contentId: string,
+    snapshot: ContentRevisionSnapshot,
+    executor: DbExecutor = this.dbClient.db,
+  ): Promise<ContentItemRow> {
+    return executor.transaction(async (tx) => {
+      const [row] = await tx
+        .update(content_items)
+        .set({
+          categoryId: snapshot.item.categoryId,
+          coverMediaId: snapshot.item.coverMediaId,
+          videoProvider: snapshot.item.videoProvider,
+          videoUrl: snapshot.item.videoUrl,
+          videoId: snapshot.item.videoId,
+          accessLevel: snapshot.item.accessLevel,
+          readingTimeMinutes: snapshot.item.readingTimeMinutes,
+        })
+        .where(and(eq(content_items.id, contentId), eq(content_items.status, 'published')))
+        .returning();
+      if (!row) {
+        throw new Error('content_items revision-swap update returned no row');
+      }
+
+      for (const tr of snapshot.translations) {
+        await tx
+          .insert(content_translations)
+          .values({
+            contentId,
+            locale: tr.locale,
+            title: tr.title,
+            slug: tr.slug,
+            summary: tr.summary,
+            bodyJson: tr.bodyJson,
+            bodyHtml: tr.bodyHtml,
+            bodyText: tr.bodyText,
+          })
+          .onConflictDoUpdate({
+            target: [content_translations.contentId, content_translations.locale],
+            set: {
+              title: tr.title,
+              slug: tr.slug,
+              summary: tr.summary,
+              bodyJson: tr.bodyJson,
+              bodyHtml: tr.bodyHtml,
+              bodyText: tr.bodyText,
+            },
+          });
+      }
+
+      const keptLocales = snapshot.translations.map((tr) => tr.locale);
+      if (keptLocales.length > 0) {
+        await tx
+          .delete(content_translations)
+          .where(
+            and(
+              eq(content_translations.contentId, contentId),
+              not(inArray(content_translations.locale, keptLocales)),
+            ),
+          );
+      }
+
+      await this.searchOutbox.enqueue(tx, {
+        entity: 'content',
+        entityId: contentId,
+        locale: null,
+        op: 'upsert',
+      });
+      this.invokeTransactionPostEnqueueHook();
+
       return row;
     });
   }

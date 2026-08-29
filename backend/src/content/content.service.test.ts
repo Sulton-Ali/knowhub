@@ -67,6 +67,10 @@ describe('ContentService', () => {
       submitForReview: vi.fn(),
       publishItem: vi.fn(),
       rejectItem: vi.fn(),
+      findPendingRevision: vi.fn(async () => undefined),
+      upsertPendingRevisionSnapshot: vi.fn(),
+      claimPendingRevision: vi.fn(async () => undefined),
+      applyRevisionSnapshot: vi.fn(),
       isUniqueViolation: vi.fn(),
     } as unknown as ContentRepository;
 
@@ -220,7 +224,7 @@ describe('ContentService', () => {
       ).resolves.toMatchObject({ status: 'draft' });
     });
 
-    it.each(['in_review', 'published', 'archived'] as const)(
+    it.each(['in_review', 'archived'] as const)(
       'rejects patching a %s item with VALIDATION_FAILED',
       async (status) => {
         const row = { ...draftRow, status };
@@ -232,6 +236,121 @@ describe('ContentService', () => {
         expect(repository.updateItem).not.toHaveBeenCalled();
       },
     );
+  });
+
+  // `03-ARCHITECTURE.md` § 2: "published --> in_review: teacher edits published item" —
+  // editing a `published` item is now allowed, but the write must land in a
+  // `content_revisions` snapshot, never in the live `content_items`/`content_translations`
+  // rows (`assertEditable`'s JSDoc). These are the surgical, mock-level assertions; the
+  // Testcontainers integration suite proves the end-to-end DB behaviour.
+  describe('editing published content stages a revision instead of mutating live rows', () => {
+    const publishedRow = {
+      ...draftRow,
+      status: 'published' as const,
+      publishedAt: new Date('2026-01-02T00:00:00.000Z'),
+    };
+
+    it('patchContent never calls updateItem for a published item', async () => {
+      vi.mocked(repository.findItemById).mockResolvedValue(publishedRow);
+      vi.mocked(repository.findPendingRevision).mockResolvedValue(undefined);
+      vi.mocked(repository.listTranslations).mockResolvedValue([]);
+      vi.mocked(repository.upsertPendingRevisionSnapshot).mockResolvedValue({
+        id: 'rev_1',
+        contentId: publishedRow.id,
+        revisionNo: 1,
+        snapshot: {},
+        status: 'in_review',
+        createdBy: 'teacher_1',
+        createdAt: new Date(),
+      });
+
+      const result = await service.patchContent('teacher_1', publishedRow.id, {
+        categoryId: 'cat-2',
+      });
+
+      expect(repository.updateItem).not.toHaveBeenCalled();
+      expect(repository.upsertPendingRevisionSnapshot).toHaveBeenCalledWith({
+        contentId: publishedRow.id,
+        existingRevisionId: undefined,
+        snapshot: {
+          item: {
+            categoryId: 'cat-2',
+            coverMediaId: publishedRow.coverMediaId,
+            videoProvider: publishedRow.videoProvider,
+            videoUrl: publishedRow.videoUrl,
+            videoId: publishedRow.videoId,
+            accessLevel: publishedRow.accessLevel,
+            readingTimeMinutes: publishedRow.readingTimeMinutes,
+          },
+          translations: [],
+        },
+        createdBy: 'teacher_1',
+      });
+      // The response reflects the UNCHANGED live row — `categoryId` stays the original,
+      // not the just-requested `'cat-2'` — because nothing on `content_items` changed.
+      expect(result.categoryId).toBe(publishedRow.categoryId);
+      expect(result.status).toBe('published');
+    });
+
+    it('patchContent reuses an existing pending revision instead of stacking a new one', async () => {
+      vi.mocked(repository.findItemById).mockResolvedValue(publishedRow);
+      vi.mocked(repository.findPendingRevision).mockResolvedValue({
+        id: 'rev_existing',
+        contentId: publishedRow.id,
+        revisionNo: 3,
+        snapshot: {
+          item: {
+            categoryId: 'cat-old',
+            coverMediaId: null,
+            videoProvider: null,
+            videoUrl: null,
+            videoId: null,
+            accessLevel: 'public',
+            readingTimeMinutes: null,
+          },
+          translations: [],
+        },
+        status: 'in_review',
+        createdBy: 'teacher_1',
+        createdAt: new Date(),
+      });
+      vi.mocked(repository.listTranslations).mockResolvedValue([]);
+
+      await service.patchContent('teacher_1', publishedRow.id, { categoryId: 'cat-3' });
+
+      expect(repository.upsertPendingRevisionSnapshot).toHaveBeenCalledWith(
+        expect.objectContaining({ existingRevisionId: 'rev_existing' }),
+      );
+    });
+
+    it('upsertTranslation never calls repository.upsertTranslation for a published item', async () => {
+      vi.mocked(repository.findItemById).mockResolvedValue(publishedRow);
+      vi.mocked(repository.slugTakenByOtherContent).mockResolvedValue(false);
+      vi.mocked(repository.findPendingRevision).mockResolvedValue(undefined);
+      vi.mocked(repository.listTranslations).mockResolvedValue([]);
+
+      const result = await service.upsertTranslation('teacher_1', publishedRow.id, 'uz', {
+        title: 'New title',
+        bodyJson: validBodyJson,
+      });
+
+      expect(repository.upsertTranslation).not.toHaveBeenCalled();
+      expect(repository.upsertPendingRevisionSnapshot).toHaveBeenCalledTimes(1);
+      // Live translations were empty and untouched — the response reflects that, not the
+      // just-submitted title.
+      expect(result.translations).toHaveLength(0);
+    });
+
+    it('deleteTranslation never calls repository.deleteTranslation for a published item', async () => {
+      vi.mocked(repository.findItemById).mockResolvedValue(publishedRow);
+      vi.mocked(repository.findPendingRevision).mockResolvedValue(undefined);
+      vi.mocked(repository.listTranslations).mockResolvedValue([]);
+
+      await service.deleteTranslation('teacher_1', publishedRow.id, 'ru');
+
+      expect(repository.deleteTranslation).not.toHaveBeenCalled();
+      expect(repository.upsertPendingRevisionSnapshot).toHaveBeenCalledTimes(1);
+    });
   });
 
   describe('reopenIfRejected', () => {
@@ -380,6 +499,7 @@ describe('ContentService', () => {
         TX,
       );
       expect(repository.publishItem).toHaveBeenCalledWith(inReviewRow.id, expect.any(Date), TX);
+      expect(repository.claimPendingRevision).toHaveBeenCalledWith(inReviewRow.id, 'published', TX);
       expect(repository.listTranslations).toHaveBeenCalledWith(inReviewRow.id, TX);
     });
 
@@ -409,6 +529,81 @@ describe('ContentService', () => {
 
       expect(repository.findItemById).toHaveBeenCalledWith(inReviewRow.id, undefined);
       expect(repository.listTranslations).toHaveBeenCalledWith(inReviewRow.id, undefined);
+    });
+  });
+
+  // Approve-side of `03-ARCHITECTURE.md` § 2's "published --> in_review: teacher edits
+  // published item" — a decision on an already-`published` item is a published-edit
+  // revision, not a first-time submission (`ContentRepository.publishItem` is never
+  // reached for this branch).
+  describe('publish() on an already-published item (published-edit revision approve)', () => {
+    const publishedRow = { ...draftRow, status: 'published' as const };
+    const snapshot = {
+      item: {
+        categoryId: 'cat-new',
+        coverMediaId: null,
+        videoProvider: null,
+        videoUrl: null,
+        videoId: null,
+        accessLevel: 'public',
+        readingTimeMinutes: null,
+      },
+      translations: [],
+    };
+
+    it('claims the pending revision and applies its snapshot, never touching publishItem', async () => {
+      vi.mocked(repository.findItemById).mockResolvedValue(publishedRow);
+      vi.mocked(repository.claimPendingRevision).mockResolvedValue({
+        id: 'rev_1',
+        contentId: publishedRow.id,
+        revisionNo: 2,
+        snapshot,
+        status: 'published',
+        createdBy: 'teacher_1',
+        createdAt: new Date(),
+      });
+      vi.mocked(repository.applyRevisionSnapshot).mockResolvedValue({
+        ...publishedRow,
+        categoryId: 'cat-new',
+      });
+      vi.mocked(repository.listTranslations).mockResolvedValue([]);
+
+      const result = await service.publish('mod-1', publishedRow.id, TX);
+
+      expect(repository.claimPendingRevision).toHaveBeenCalledWith(publishedRow.id, 'published', TX);
+      expect(repository.applyRevisionSnapshot).toHaveBeenCalledWith(publishedRow.id, snapshot, TX);
+      expect(repository.publishItem).not.toHaveBeenCalled();
+      expect(result.categoryId).toBe('cat-new');
+    });
+
+    it('throws ALREADY_DECIDED when claimPendingRevision finds nothing pending', async () => {
+      vi.mocked(repository.findItemById).mockResolvedValue(publishedRow);
+      vi.mocked(repository.claimPendingRevision).mockResolvedValue(undefined);
+
+      await expect(service.publish('mod-1', publishedRow.id)).rejects.toMatchObject({
+        code: ErrorCode.ALREADY_DECIDED,
+      });
+      expect(repository.applyRevisionSnapshot).not.toHaveBeenCalled();
+    });
+
+    it('converts a unique-violation from the swap into SLUG_TAKEN', async () => {
+      vi.mocked(repository.findItemById).mockResolvedValue(publishedRow);
+      vi.mocked(repository.claimPendingRevision).mockResolvedValue({
+        id: 'rev_1',
+        contentId: publishedRow.id,
+        revisionNo: 2,
+        snapshot,
+        status: 'published',
+        createdBy: 'teacher_1',
+        createdAt: new Date(),
+      });
+      const pgUniqueError = Object.assign(new Error('duplicate key'), { code: '23505' });
+      vi.mocked(repository.applyRevisionSnapshot).mockRejectedValue(pgUniqueError);
+      vi.mocked(repository.isUniqueViolation).mockReturnValue(true);
+
+      await expect(service.publish('mod-1', publishedRow.id)).rejects.toMatchObject({
+        code: ErrorCode.SLUG_TAKEN,
+      });
     });
   });
 
@@ -490,7 +685,45 @@ describe('ContentService', () => {
 
       expect(repository.findItemById).toHaveBeenCalledWith(inReviewRow.id, TX);
       expect(repository.rejectItem).toHaveBeenCalledWith(inReviewRow.id, TX);
+      expect(repository.claimPendingRevision).toHaveBeenCalledWith(inReviewRow.id, 'rejected', TX);
       expect(repository.listTranslations).toHaveBeenCalledWith(inReviewRow.id, TX);
+    });
+  });
+
+  // Reject-side of the same published-edit path as the `publish()` describe block above.
+  describe('reject() on an already-published item (published-edit revision reject)', () => {
+    const publishedRow = { ...draftRow, status: 'published' as const };
+
+    it('claims the pending revision as rejected and leaves content_items untouched', async () => {
+      vi.mocked(repository.findItemById).mockResolvedValue(publishedRow);
+      vi.mocked(repository.claimPendingRevision).mockResolvedValue({
+        id: 'rev_1',
+        contentId: publishedRow.id,
+        revisionNo: 2,
+        snapshot: { item: {}, translations: [] },
+        status: 'rejected',
+        createdBy: 'teacher_1',
+        createdAt: new Date(),
+      });
+      vi.mocked(repository.listTranslations).mockResolvedValue([]);
+
+      const result = await service.reject('mod-1', publishedRow.id, TX);
+
+      expect(repository.claimPendingRevision).toHaveBeenCalledWith(publishedRow.id, 'rejected', TX);
+      expect(repository.rejectItem).not.toHaveBeenCalled();
+      expect(repository.applyRevisionSnapshot).not.toHaveBeenCalled();
+      // The response is the row exactly as passed in — never mutated.
+      expect(result.status).toBe('published');
+      expect(result.categoryId).toBe(publishedRow.categoryId);
+    });
+
+    it('throws ALREADY_DECIDED when claimPendingRevision finds nothing pending', async () => {
+      vi.mocked(repository.findItemById).mockResolvedValue(publishedRow);
+      vi.mocked(repository.claimPendingRevision).mockResolvedValue(undefined);
+
+      await expect(service.reject('mod-1', publishedRow.id)).rejects.toMatchObject({
+        code: ErrorCode.ALREADY_DECIDED,
+      });
     });
   });
 });
