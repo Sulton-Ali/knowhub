@@ -812,7 +812,9 @@ award of the same badge to the same user is a no-op that returns the existing ro
 rather than `409`. `points_reward > 0` inserts one `point_events` row
 (`source_type='badge'`), guarded by the same `idempotent_award` constraint that protects
 automatic awards — see `04-DATA-MODEL.md` § 8 for the rule shapes and the automatic
-evaluator this endpoint deliberately bypasses.
+evaluator this endpoint deliberately bypasses. `@Audited` (`action: 'badge.award'`,
+`targetType: 'badge'`) writes an `audit_log` row on every call — actor is the awarding
+teacher, target is the badge.
 
 ### Certificates
 

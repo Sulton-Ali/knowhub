@@ -16,7 +16,7 @@ import { AppConfigModule } from '../config/app-config.module';
 import { validEnvFixture } from '../config/env.schema';
 import { closeDbClient, createDbClient, type DbClient } from '../db/client';
 import { badges, badge_translations, user_badges } from '../db/schema/badges.schema';
-import { teacher_profiles } from '../db/schema/identity.schema';
+import { audit_log, teacher_profiles } from '../db/schema/identity.schema';
 import { routesOutsideV1Prefix } from '../http-routes-outside-v1';
 import { ApiExceptionFilter } from '../http/api-exception.filter';
 import {
@@ -46,6 +46,8 @@ describe('POST /badges/{id}/award, GET /me/badges (Testcontainers)', () => {
   let teacherId: string;
   let studentToken: string;
   let studentId: string;
+  let otherStudentToken: string;
+  let otherStudentId: string;
   let manualBadgeId: string;
   let automaticBadgeId: string;
   let inactiveManualBadgeId: string;
@@ -133,6 +135,10 @@ describe('POST /badges/{id}/award, GET /me/badges (Testcontainers)', () => {
       .onConflictDoUpdate({ target: teacher_profiles.userId, set: { status: 'verified' } });
 
     [studentToken, studentId] = await signUp('badges-award-student@example.com', 'Award Student');
+    [otherStudentToken, otherStudentId] = await signUp(
+      'badges-award-other-student@example.com',
+      'Award Other Student',
+    );
   }, 180_000);
 
   afterAll(async () => {
@@ -180,6 +186,27 @@ describe('POST /badges/{id}/award, GET /me/badges (Testcontainers)', () => {
       .from(user_badges)
       .where(and(eq(user_badges.userId, studentId), eq(user_badges.badgeId, manualBadgeId)));
     expect(rows).toHaveLength(1);
+  });
+
+  it('a manual award writes an audit_log row with the teacher as actor and the badge as target', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+
+    const res = await award(manualBadgeId, teacherToken, {
+      userId: studentId,
+      reason: 'audited award',
+    });
+    expect(res.status).toBe(200);
+
+    const rows = await db.db
+      .select()
+      .from(audit_log)
+      .where(and(eq(audit_log.action, 'badge.award'), eq(audit_log.targetId, manualBadgeId)));
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.every((row) => row.actorId === teacherId)).toBe(true);
+    expect(rows.every((row) => row.targetType === 'badge')).toBe(true);
   });
 
   it('awarding a kind=automatic badge by hand is 400 BADGE_NOT_MANUAL, not a silent bypass', async (context) => {
@@ -249,5 +276,24 @@ describe('POST /badges/{id}/award, GET /me/badges (Testcontainers)', () => {
       translationFallback: false,
       reason: 'excellent work',
     });
+  });
+
+  it("GET /me/badges is isolated per user — one user's badges never show up in another user's list", async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+
+    // The manual badge was already awarded to `studentId` by an earlier test in this
+    // file; `otherStudentId` never received it.
+    const res = await request(app.getHttpServer())
+      .get('/v1/me/badges')
+      .set('Authorization', `Bearer ${otherStudentToken}`)
+      .set('Accept-Language', 'en');
+
+    expect(res.status).toBe(200);
+    const body = meBadgesResponseSchema.parse(res.body);
+    expect(body.data.some((b) => b.slug === 'award-endpoint-manual')).toBe(false);
+    expect(otherStudentId).not.toBe(studentId);
   });
 });

@@ -4,6 +4,7 @@ import type { Request } from 'express';
 import { ErrorCode, awardBadgeRequestSchema, awardBadgeResponseSchema } from '@knowhub/contracts';
 
 import { Auth } from '../auth/decorators/auth.decorator';
+import { Audited } from '../audit/decorators/audited.decorator';
 import { throwBadgesDomainError } from './badges-domain.error';
 import { zodErrorToValidationFields } from './badges-validation';
 import { BadgesService } from './badges.service';
@@ -19,6 +20,7 @@ export class BadgesController {
   constructor(private readonly badges: BadgesService) {}
 
   @Auth('teacher')
+  @Audited({ action: 'badge.award', targetType: 'badge', targetIdParam: 'id' })
   @Post(':id/award')
   @HttpCode(200)
   async award(
