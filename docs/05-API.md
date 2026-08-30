@@ -509,10 +509,23 @@ writes the `moderation_reviews` row, the `content.approved`/`content.rejected`
 notification and an audit-log entry, same as `POST
 /moderation/library_item/{id}/approve`\|`reject` would. `rejected` requires `reason`
 (≥10 chars) in the same PATCH body, mirroring `POST /moderation/{targetType}/{id}/reject`
-— `409 ALREADY_DECIDED` if the item is no longer `in_review` by the time it commits. Any
-other `status` value, or a status transition that is not `in_review` → `published`\|
-`rejected`, is the plain field update it always was — this is not a full replacement for
-the moderation queue, only that one pair.
+— `409 ALREADY_DECIDED` if the item is no longer `in_review` by the time it commits.
+
+**Every other `status` value a moderator sends is checked against a whitelist, not
+written directly** (owner ruling, 2026-08-30 — closes a laundering hole two reviewers
+found: before this whitelist, ANY `status` value from ANY current status wrote directly
+with no transition check at all, so a moderator who is also an item's own author could
+route around the `SELF_MODERATION_FORBIDDEN` ban above in two `PATCH` calls —
+`{ status: 'archived' }` from `in_review` first, skipping `decide()` entirely with no
+`moderation_reviews` row, then `{ status: 'published' }` from `archived`, skipping it
+again — ending with their own item published and no review ever recorded). The ONLY two
+transitions this route may write directly, mirroring `PathsService#patchPath`'s own
+`INVALID_TRANSITION` gate, are exactly the two edges `03-ARCHITECTURE.md` § 2's state
+diagram places OUTSIDE `decide()`'s ownership: `published → archived` and
+`archived → published` (restore). Every other `status`/current-status combination —
+`in_review → archived` (the laundering attempt's first step) included — is `400
+VALIDATION_FAILED` with `{ path: 'status', code: 'INVALID_TRANSITION' }`, checked before
+any field on the same PATCH body is written.
 
 ### Assessment — authoring
 
@@ -1591,8 +1604,12 @@ loaded, before the `status !== 'in_review'` gate (same ordering precedent as the
 `super_admin` revoke rules above, § Role management: an identity-based rule is checked
 before a state-based one) — so it fires ahead of `ALREADY_DECIDED` too, and precedes every
 decision-state write `decide()` itself makes: the target-table transition, the
-`moderation_reviews` insert, the notification, the audit row. No partial DECISION ever
-lands on a self-moderation attempt. It runs OUTSIDE `decide()`'s transaction:
+`moderation_reviews` insert, and the notification. No partial DECISION ever lands on a
+self-moderation attempt — and since `decide()` never returns on that path, the audit row
+its CALLER would otherwise write on success (the `@Audited` decorator on the dedicated/
+alias routes, or the explicit `audit.write()` call in `LibraryService#patchItem`/
+`PathsService#patchPath` below) is never reached either; `decide()` itself does not write
+the audit row on any path, decided or refused. It runs OUTSIDE `decide()`'s transaction:
 author/submitter is set once at row creation on all four target tables and no write path
 ever updates it afterwards, so there is no concurrent-author race for the check to miss.
 
@@ -1605,7 +1622,14 @@ also accept `status: 'published'`\|`'rejected'` from a moderator, which
 `LibraryService#patchItem`/`PathsService#patchPath` route through the same `decide()`
 internally ("direct publish routes DELEGATE", the same precedent the first two routes
 already establish). A teacher who is also a moderator cannot approve or reject their own
-submission through any of these five surfaces.
+submission through any of these five surfaces — the transitions `ModerationService#decide()`
+owns for the four `ModerationTargetType`s (`content`, `test`, `library_item`, `path`)
+only. **`POST /moderation/applications/{id}/decide`** (teacher applications, § below) is a
+structurally similar but ENTIRELY SEPARATE decide flow — a different service
+(`TeacherApplicationsService`), a different table (`teacher_applications`), never routed
+through `ModerationService`— and this ban does NOT cover it: a moderator deciding their
+own teacher application is unaffected by anything in this section. Closing that is a
+forthcoming, separate owner ruling, not part of this one.
 
 **Residual — the moderator-PATCH bypass can still commit a field edit.**
 `LibraryService#patchItem`/`PathsService#patchPath` apply any OTHER, non-status body field

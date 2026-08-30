@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 
 import {
   ErrorCode,
+  type ContentStatus,
   type CreateLibraryItemRequest,
   type LibraryDetailResponse,
   type LibraryListItem,
@@ -32,6 +33,39 @@ import {
 
 function toIso(value: Date | null): string | null {
   return value === null ? null : value.toISOString();
+}
+
+/**
+ * The ONLY `status` transitions a moderator's `PATCH /library/{id}` may write directly,
+ * bypassing `decide()` — exactly the two edges `03-ARCHITECTURE.md` § 2's state diagram
+ * places OUTSIDE decide()'s ownership (`published --> archived: teacher or moderator`,
+ * `archived --> published: restore`). `in_review --> published`/`rejected` is the OTHER
+ * edge the diagram gives a moderator, and that one is NOT in this list — it is
+ * `isModerationDecision`'s pair, always routed through `decide()` instead, never here.
+ *
+ * Owner ruling, 2026-08-30 — closes a laundering hole two reviewers found: before this
+ * whitelist, ANY `status` value from ANY current status wrote here directly with no
+ * transition check at all, so a moderator who is also an item's own author could route
+ * around the self-moderation ban (`ModerationService#decide()`) in two PATCH calls —
+ * `{ status: 'archived' }` from `in_review` (skips `decide()` entirely, no
+ * `moderation_reviews` row), then `{ status: 'published' }` from `archived` (skips it
+ * again) — ending with their own item published, no review row, no self-moderation check
+ * ever running. Mirrors `PathsService#patchPath`'s own `INVALID_TRANSITION` gate
+ * (`paths.service.ts`), enumerated rather than inferred, same "identity/state check
+ * before any write" posture the self-moderation ban itself uses.
+ */
+const NON_DECIDE_MODERATOR_STATUS_TRANSITIONS: readonly (readonly [
+  ContentStatus,
+  ContentStatus,
+])[] = [
+  ['published', 'archived'],
+  ['archived', 'published'],
+];
+
+function isLegalDirectStatusTransition(from: ContentStatus, to: ContentStatus): boolean {
+  return NON_DECIDE_MODERATOR_STATUS_TRANSITIONS.some(
+    ([legalFrom, legalTo]) => from === legalFrom && to === legalTo,
+  );
 }
 
 function translationInputsFromRecord(
@@ -272,7 +306,8 @@ export class LibraryService {
     // moderation decide flow internally, so it also writes the `moderation_reviews` row,
     // the `content.approved`/`content.rejected` notification and an audit-log entry —
     // not just the status column. Every other `status` value/transition a moderator can
-    // set (e.g. `archived`) is unaffected — this route is not a full moderation-decide
+    // set is validated against the whitelist below (e.g. `published --> archived` is
+    // legal, most others are not) — this route is not a full moderation-decide
     // replacement, only this one pair, per the ruling's scope.
     const isModerationDecision =
       isModerator &&
@@ -285,6 +320,18 @@ export class LibraryService {
     if (isModerationDecision && body.status === 'rejected' && body.reason === undefined) {
       throwLibraryDomainError(ErrorCode.VALIDATION_FAILED, {
         fields: [{ path: 'reason', code: 'REQUIRED' }],
+      });
+    }
+
+    // Also validated up front, before any write — see `isLegalDirectStatusTransition`'s
+    // own doc comment for why this exists and exactly what it allows.
+    if (
+      body.status !== undefined &&
+      !isModerationDecision &&
+      !isLegalDirectStatusTransition(row.status, body.status)
+    ) {
+      throwLibraryDomainError(ErrorCode.VALIDATION_FAILED, {
+        fields: [{ path: 'status', code: 'INVALID_TRANSITION' }],
       });
     }
 

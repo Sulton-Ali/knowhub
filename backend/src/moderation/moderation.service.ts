@@ -607,8 +607,11 @@ export class ModerationService {
     // that column) — so there is no concurrent-author race this pre-transaction read
     // could miss. Within `decide()` itself this precedes every decision-state write it
     // makes — the target-table transition, the `moderation_reviews` insert, the
-    // notification, the audit row — so no partial DECISION ever lands on a self-
-    // moderation attempt.
+    // notification — so no partial DECISION ever lands on a self-moderation attempt.
+    // `decide()` never writes the audit row itself either way (decided or refused) — its
+    // CALLER does, only on success (the `@Audited` decorator on the dedicated/alias
+    // routes, or the explicit `audit.write()` call in `LibraryService#patchItem`/
+    // `PathsService#patchPath`) — and that call site is never reached when this throws.
     //
     // Covers every caller that reaches `approve()`/`reject()` internally, not just the
     // four `/moderation/{targetType}/{id}/approve`\|`reject` routes: `POST

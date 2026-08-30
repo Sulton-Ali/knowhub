@@ -213,7 +213,14 @@ describe('LibraryService', () => {
       expect(patchAudit.write).not.toHaveBeenCalled();
     });
 
-    it('does not route through the moderation decide flow for a status other than in_review', async () => {
+    // Updated, not deleted (Opus review round 2, 2026-08-30) — this test used to pin
+    // "any status other than in_review writes directly, no transition check at all",
+    // which was the laundering hole itself. It now pins the SAME outcome for the ONE
+    // transition that whitelist actually allows (`published --> archived`,
+    // `isLegalDirectStatusTransition`'s own doc comment names both legal edges) — still a
+    // direct write bypassing `decide()`, but only because this specific transition is not
+    // one `decide()` ever owned in the first place (`03-ARCHITECTURE.md` § 2's diagram).
+    it('a whitelisted transition (published --> archived) still writes directly, bypassing the moderation decide flow', async () => {
       vi.mocked(patchAuthz.satisfiesRoleRequirement).mockImplementation(async (_userId, role) => {
         return role === 'moderator';
       });
@@ -231,6 +238,80 @@ describe('LibraryService', () => {
         { status: 'archived' },
         [],
       );
+    });
+
+    // The OTHER whitelisted edge — `archived --> published: restore`
+    // (`03-ARCHITECTURE.md` § 2's diagram) — same direct-write posture, no `decide()`
+    // call, no review row.
+    it('the other whitelisted transition (archived --> published, restore) also writes directly', async () => {
+      vi.mocked(patchAuthz.satisfiesRoleRequirement).mockImplementation(async (_userId, role) => {
+        return role === 'moderator';
+      });
+      vi.mocked(patchRepository.findItemById).mockResolvedValue({
+        ...baseRow,
+        status: 'archived',
+      });
+
+      await patchService.patchItem('mod-id', itemId, { status: 'published' }, 'uz');
+
+      expect(patchModeration.approve).not.toHaveBeenCalled();
+      expect(patchModeration.reject).not.toHaveBeenCalled();
+      expect(patchAudit.write).not.toHaveBeenCalled();
+      expect(patchRepository.patchItemWithSearchOutbox).toHaveBeenCalledWith(
+        { ...baseRow, status: 'archived' },
+        { status: 'published' },
+        [],
+      );
+    });
+
+    /**
+     * Owner ruling, 2026-08-30 — the laundering hole two reviewers found: before the
+     * whitelist, this exact first PATCH (`in_review --> archived`) wrote directly with no
+     * transition check at all, letting a self-authoring moderator skip `decide()`
+     * entirely, then reach `archived --> published` (a legal direct write, the test
+     * above) on the SECOND PATCH — ending with their own item published, no
+     * `moderation_reviews` row ever written. Blocking the FIRST step (this test) closes
+     * the hole at its actual source: `in_review --> archived` has no edge at all in
+     * `03-ARCHITECTURE.md` § 2's diagram, so it was never a legal direct write in the
+     * first place, laundering attempt or not — the fix does not need to know WHO is
+     * PATCHing to close this, only that the transition itself is illegal.
+     */
+    it('blocks the laundering attempt at its first step: in_review --> archived is not a legal direct transition', async () => {
+      vi.mocked(patchAuthz.satisfiesRoleRequirement).mockImplementation(async (_userId, role) => {
+        return role === 'moderator';
+      });
+      vi.mocked(patchRepository.findItemById).mockResolvedValue({
+        ...baseRow,
+        status: 'in_review',
+      });
+
+      await expect(
+        patchService.patchItem('mod-id', itemId, { status: 'archived' }, 'uz'),
+      ).rejects.toMatchObject({
+        code: ErrorCode.VALIDATION_FAILED,
+        details: { fields: [{ path: 'status', code: 'INVALID_TRANSITION' }] },
+      });
+      expect(patchRepository.patchItemWithSearchOutbox).not.toHaveBeenCalled();
+      expect(patchModeration.approve).not.toHaveBeenCalled();
+      expect(patchModeration.reject).not.toHaveBeenCalled();
+    });
+
+    it('blocks an unlisted transition (rejected --> published) with the same INVALID_TRANSITION gate', async () => {
+      vi.mocked(patchAuthz.satisfiesRoleRequirement).mockImplementation(async (_userId, role) => {
+        return role === 'moderator';
+      });
+      vi.mocked(patchRepository.findItemById).mockResolvedValue({
+        ...baseRow,
+        status: 'rejected',
+      });
+
+      await expect(
+        patchService.patchItem('mod-id', itemId, { status: 'published' }, 'uz'),
+      ).rejects.toMatchObject({
+        code: ErrorCode.VALIDATION_FAILED,
+        details: { fields: [{ path: 'status', code: 'INVALID_TRANSITION' }] },
+      });
+      expect(patchRepository.patchItemWithSearchOutbox).not.toHaveBeenCalled();
     });
   });
 });
