@@ -3,6 +3,8 @@ import { Injectable } from '@nestjs/common';
 import {
   ErrorCode,
   LOCALE_CODES,
+  type AdminCategoryRow,
+  type AdminCategoryTranslations,
   type CategoryTreeNode,
   type CreateCategoryRequest,
   type CreateTagRequest,
@@ -299,6 +301,44 @@ export class TaxonomyService {
       description,
       children,
     };
+  }
+
+  /**
+   * `GET /admin/categories` (Phase 7 T12 — owner ruling 2026-08-30). Flat, includes
+   * inactive categories, ordered `sortOrder` then `slug` — the same order
+   * `listAllCategories` already returns for the write paths' depth/descendant walks. Each
+   * row carries every locale it has a `category_translations` row for, not just one
+   * resolved locale (`packages/contracts/src/taxonomy.ts`'s `adminCategoryRowSchema`
+   * header comment).
+   */
+  async listAdminCategories(): Promise<AdminCategoryRow[]> {
+    const rows = await this.repository.listAllCategories();
+    const ids = rows.map((row) => row.id);
+    const translationRows = await this.repository.listTranslationsForCategories(ids);
+
+    const translationsByCategory = new Map<string, CategoryTranslationRow[]>();
+    for (const tr of translationRows) {
+      const list = translationsByCategory.get(tr.categoryId) ?? [];
+      list.push(tr);
+      translationsByCategory.set(tr.categoryId, list);
+    }
+
+    return rows.map((row) => {
+      const translations: AdminCategoryTranslations = {};
+      for (const tr of translationsByCategory.get(row.id) ?? []) {
+        translations[tr.locale] = { name: tr.name, description: tr.description };
+      }
+      return {
+        id: row.id,
+        parentId: row.parentId,
+        slug: row.slug,
+        depth: row.depth,
+        sortOrder: row.sortOrder,
+        icon: row.icon,
+        isActive: row.isActive,
+        translations,
+      };
+    });
   }
 
   async createTag(input: CreateTagRequest): Promise<TagRow> {

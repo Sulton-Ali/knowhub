@@ -1,4 +1,5 @@
 export {
+  adminCategoriesResponseSchema,
   categoriesResponseSchema,
   categoryTreeNodeSchema,
   createCategoryRequestSchema,
@@ -7,6 +8,7 @@ export {
   patchTagRequestSchema,
   tagSchema,
   tagsResponseSchema,
+  type AdminCategoriesResponse,
   type CategoriesResponse,
   type CategoryTreeNode,
   type CreateCategoryRequest,
