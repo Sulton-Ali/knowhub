@@ -782,17 +782,27 @@ export class AssessmentRepository {
    * (unlike that method, which is deliberately generic across target types) since this
    * repository only ever looks up test IDs — same predicate `findLatestReview` above
    * uses, just batched. A test ID absent from the returned map has never been decided —
-   * same "missing means never decided" contract `findLatestReview` uses.
+   * same "missing means never decided" contract `findLatestReview` uses. `executor`
+   * defaults to the pool, for parity with `findLatestReview`'s sibling parameter — no
+   * caller passes its own transaction today (`GET /tests` is a plain read), but a future
+   * in-transaction caller would otherwise silently take a second pool connection.
+   * Tie-broken by `id` (Opus review, 2026-08-30, P7-T18 post-merge fix) when two reviews
+   * for the same test share a `created_at` — deterministic, not "whichever the scan
+   * happened to visit last".
    */
-  async findLatestReviewsForTestIds(testIds: string[]): Promise<Map<string, LatestTestReviewRow>> {
+  async findLatestReviewsForTestIds(
+    testIds: string[],
+    executor: DbExecutor = this.dbClient.db,
+  ): Promise<Map<string, LatestTestReviewRow>> {
     const result = new Map<string, LatestTestReviewRow>();
     if (testIds.length === 0) {
       return result;
     }
 
-    const rows = await this.dbClient.db
+    const rows = await executor
       .select({
         testId: moderation_reviews.targetId,
+        id: moderation_reviews.id,
         decision: moderation_reviews.decision,
         reason: moderation_reviews.reason,
         createdAt: moderation_reviews.createdAt,
@@ -805,15 +815,19 @@ export class AssessmentRepository {
         ),
       );
 
+    const latestByTest = new Map<string, (typeof rows)[number]>();
     for (const row of rows) {
-      const existing = result.get(row.testId);
-      if (existing === undefined || row.createdAt > existing.createdAt) {
-        result.set(row.testId, {
-          decision: row.decision,
-          reason: row.reason,
-          createdAt: row.createdAt,
-        });
+      const existing = latestByTest.get(row.testId);
+      if (
+        existing === undefined ||
+        row.createdAt > existing.createdAt ||
+        (row.createdAt.getTime() === existing.createdAt.getTime() && row.id > existing.id)
+      ) {
+        latestByTest.set(row.testId, row);
       }
+    }
+    for (const [testId, row] of latestByTest) {
+      result.set(testId, { decision: row.decision, reason: row.reason, createdAt: row.createdAt });
     }
     return result;
   }

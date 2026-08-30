@@ -316,10 +316,14 @@ describe('AssessmentService', () => {
     // MAJOR fix (round 3, pool self-deadlock): `publishTest`/`rejectTest` take an
     // `executor` for `ModerationService#decide()`'s open transaction — every read beneath
     // them (`findTestById`, `assertTestReadyForReview`'s `findTestTranslation` and
-    // `countPoolQuestions`, `listTestTranslations`, and now `findLatestReview` — P7-T18
-    // scope amendment) must carry it down rather than falling back to `this.dbClient.db`
-    // (the pool) while that transaction is still open. Mutation-proof: reverting any one
-    // call below to drop its `TX` arg fails this test.
+    // `countPoolQuestions`, `listTestTranslations`) must carry it down rather than
+    // falling back to `this.dbClient.db` (the pool) while that transaction is still open.
+    // Mutation-proof: reverting any one call below to drop its `TX` arg fails this test.
+    // `findLatestReview` is deliberately NOT among these reads (Opus review, 2026-08-30,
+    // P7-T18 post-merge fix) — see `publishTest`'s own doc comment: its return value is
+    // never observed, so the method now passes `latestReview: null` straight through
+    // instead of running an unobserved, semantically-wrong-anyway `moderation_reviews`
+    // scan under the row lock.
     it('publishTest threads the caller-supplied executor into every read, not the pool', async () => {
       vi.mocked(repository.findTestById).mockResolvedValue(inReviewTestRow);
       vi.mocked(repository.findTestTranslation).mockResolvedValue({
@@ -348,7 +352,7 @@ describe('AssessmentService', () => {
       expect(repository.countPoolQuestions).toHaveBeenCalledWith(inReviewTestRow.id, TX);
       expect(repository.publishTest).toHaveBeenCalledWith(inReviewTestRow.id, expect.any(Date), TX);
       expect(repository.listTestTranslations).toHaveBeenCalledWith(inReviewTestRow.id, TX);
-      expect(repository.findLatestReview).toHaveBeenCalledWith(inReviewTestRow.id, TX);
+      expect(repository.findLatestReview).not.toHaveBeenCalled();
     });
 
     it('rejectTest threads the caller-supplied executor into every read, not the pool', async () => {
@@ -364,7 +368,9 @@ describe('AssessmentService', () => {
       expect(repository.findTestById).toHaveBeenCalledWith(inReviewTestRow.id, TX);
       expect(repository.rejectTest).toHaveBeenCalledWith(inReviewTestRow.id, TX);
       expect(repository.listTestTranslations).toHaveBeenCalledWith(inReviewTestRow.id, TX);
-      expect(repository.findLatestReview).toHaveBeenCalledWith(inReviewTestRow.id, TX);
+      // Same "never observed, would have been the wrong review anyway" reasoning as
+      // `publishTest` above.
+      expect(repository.findLatestReview).not.toHaveBeenCalled();
     });
   });
 

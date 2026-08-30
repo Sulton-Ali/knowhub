@@ -859,16 +859,19 @@ export class AssessmentService {
   }
 
   /**
-   * `in_review` → `published`. Called both directly (`POST /tests/{id}/publish`, no
-   * `executor` — opens its own transaction) and by `ModerationService#decide()` (which
-   * passes its own open transaction, joining this into the same atomic unit as the
-   * `moderation_reviews` insert — owner ruling, 2026-08-29, "decide() owns ONE
-   * transaction"). MAJOR-2 fix: no separate `status !== 'in_review'` pre-check any more —
-   * it gave the race loser two different outcomes (`400 INVALID_TRANSITION` here vs
-   * `409 ALREADY_DECIDED` from the atomic gate) depending on timing. `publishTest`'s
-   * `WHERE status = 'in_review'` is the only gate now: wrong status and a lost concurrent
-   * decision both land on the same `409 ALREADY_DECIDED` here — a missing test is still
-   * its own, earlier `404 NOT_FOUND` from `findTestById` above, not folded into this gate.
+   * `in_review` → `published`. Called both directly (`POST /tests/{id}/publish`, which
+   * now delegates to `ModerationService#decide()` too — no separate code path of its
+   * own) and by `decide()` itself, which passes its own open transaction, joining this
+   * into the same atomic unit as the `moderation_reviews` insert — owner ruling,
+   * 2026-08-29, "decide() owns ONE transaction". No transaction is opened HERE either
+   * way; a standalone call (`executor` omitted) just takes its own pool connection for
+   * each read, same as any other unwrapped repository call. MAJOR-2 fix: no separate
+   * `status !== 'in_review'` pre-check any more — it gave the race loser two different
+   * outcomes (`400 INVALID_TRANSITION` here vs `409 ALREADY_DECIDED` from the atomic
+   * gate) depending on timing. `publishTest`'s `WHERE status = 'in_review'` is the only
+   * gate now: wrong status and a lost concurrent decision both land on the same `409
+   * ALREADY_DECIDED` here — a missing test is still its own, earlier `404 NOT_FOUND` from
+   * `findTestById` above, not folded into this gate.
    */
   async publishTest(
     _moderatorUserId: string,
@@ -888,14 +891,18 @@ export class AssessmentService {
       throwAssessmentDomainError(ErrorCode.ALREADY_DECIDED);
     }
     const translations = await this.repository.listTestTranslations(testId, executor);
-    // Threaded through the same `executor` as every other read here (MAJOR fix, round 3
-    // — see this method's own doc comment): `decide()` calls this BEFORE its own
-    // `insertReview` within the one transaction, so this sees the PREVIOUS latest
-    // decision, not the one being recorded right now — the correct "latest as of this
-    // read" value either way, and `decide()`'s caller discards this return value anyway
-    // (it returns `mapReviewRow(reviewRow)`, not this `TestAuthoringItem`).
-    const latestReview = mapLatestReview(await this.repository.findLatestReview(testId, executor));
-    return mapTestItem(updated, translations, latestReview);
+    // `latestReview: null`, not a `findLatestReview` read (Opus review, 2026-08-30,
+    // P7-T18 post-merge fix) — this return value is never observed by any caller: a
+    // standalone route call now delegates to `decide()`, which returns its own
+    // `mapReviewRow(reviewRow)`, and `decide()`'s internal `applyApprove` call discards
+    // this method's return value outright. Reading `moderation_reviews` here would also
+    // have been semantically wrong for any FUTURE consumer of this return value — inside
+    // `decide()`'s transaction, called before its own `insertReview`, it could only ever
+    // see the review BEFORE this decision, not the one being recorded. Mirrors
+    // `createTest`'s `null` for the same "unobservable value" reason, and drops a
+    // sequential `moderation_reviews` scan that used to run on every moderation decision
+    // while the `tests` row lock was held.
+    return mapTestItem(updated, translations, null);
   }
 
   /**
@@ -920,10 +927,9 @@ export class AssessmentService {
       throwAssessmentDomainError(ErrorCode.ALREADY_DECIDED);
     }
     const translations = await this.repository.listTestTranslations(testId, executor);
-    // Same executor-threading and "sees the previous decision, not this one" notes as
-    // `publishTest` above.
-    const latestReview = mapLatestReview(await this.repository.findLatestReview(testId, executor));
-    return mapTestItem(updated, translations, latestReview);
+    // `latestReview: null` — same "never observed, and would have been the WRONG review
+    // anyway" reasoning as `publishTest` above, not repeated here.
+    return mapTestItem(updated, translations, null);
   }
 
   private mapListItem(
