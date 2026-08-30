@@ -290,9 +290,21 @@ endpoints can also return `409 ALREADY_DECIDED` on a `published` item (Opus revi
 against was claimed by a moderator's decision, TWICE in a row, while the write itself
 retried once against a freshly-decided baseline. Rare — it needs the edit and the decision
 to race twice — but a genuinely reachable outcome, not a bug if seen; a client can simply
-retry the write, which will stage cleanly against whatever the moderator just decided. The
-response is the item exactly as it was before the call (`status` still `published`, every
-field still its live value). **There is
+retry the write, which will stage cleanly against whatever the moderator just decided.
+
+The SAME three endpoints can also return `400 VALIDATION_FAILED` with `{ path: 'status',
+code: 'NOT_EDITABLE' }` on a `published` item (Opus review round 3, finding 4) — the
+sibling race, in the OTHER direction: a concurrent `POST /content/{id}/archive` or
+`DELETE /content/{id}` won the same `content_items` row lock first and moved the item off
+`published` before this write's own locked re-check ran (`ContentRepository
+#stagePublishedEdit`'s JSDoc — the lock makes this race SAFE, not impossible: exactly one
+side wins it, and the loser gets a clean, immediate error instead of a stray revision
+landing under archived/deleted content). Same posture as `ALREADY_DECIDED` above — rare,
+genuinely reachable, not a bug; there is nothing to retry, since the item really is no
+longer editable through this path.
+
+The response for a successfully staged edit is the item exactly as it was before the call
+(`status` still `published`, every field still its live value). **There is
 currently no read-back of the staged edit for the authoring teacher** — `GET
 /moderation/content/{id}/diff` exists (§ Moderation (admin panel) below) but is
 moderator-only; a teacher cannot see their own pending edit reflected anywhere until it is
