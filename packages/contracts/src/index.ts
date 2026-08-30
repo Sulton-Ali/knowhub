@@ -173,6 +173,9 @@ export {
   libraryDetailResponseSchema,
   createLibraryItemRequestSchema,
   patchLibraryItemRequestSchema,
+  libraryMineItemSchema,
+  libraryMineQuerySchema,
+  libraryMineResponseSchema,
   type LibraryItemType,
   type LibraryItemTranslationInput,
   type LibraryItemTranslationsInput,
@@ -182,6 +185,9 @@ export {
   type LibraryDetailResponse,
   type CreateLibraryItemRequest,
   type PatchLibraryItemRequest,
+  type LibraryMineItem,
+  type LibraryMineQuery,
+  type LibraryMineResponse,
 } from './library.js';
 export {
   SEARCH_KINDS,

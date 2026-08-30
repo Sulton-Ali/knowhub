@@ -7,6 +7,9 @@ import {
   libraryListItemSchema,
   libraryListQuerySchema,
   libraryListResponseSchema,
+  libraryMineItemSchema,
+  libraryMineQuerySchema,
+  libraryMineResponseSchema,
   patchLibraryItemRequestSchema,
 } from '../src/index.js';
 
@@ -148,6 +151,74 @@ describe('patchLibraryItemRequestSchema', () => {
 
   it('accepts an empty patch', () => {
     const parsed = patchLibraryItemRequestSchema.safeParse({});
+    expect(parsed.success).toBe(true);
+  });
+});
+
+const validMineItem = {
+  ...validListItem,
+  submittedBy: '01927e1a-0000-7000-8000-000000000032',
+  lastCheckedAt: null,
+  isReachable: null,
+  updatedAt: '2026-08-04T10:00:00Z',
+  status: 'in_review',
+  latestReview: null,
+};
+
+describe('libraryMineItemSchema', () => {
+  it('parses a row with a null latestReview (never yet decided)', () => {
+    const parsed = libraryMineItemSchema.safeParse(validMineItem);
+    expect(parsed.success).toBe(true);
+  });
+
+  it('parses a row with a non-null latestReview', () => {
+    const parsed = libraryMineItemSchema.safeParse({
+      ...validMineItem,
+      status: 'rejected',
+      latestReview: {
+        decision: 'rejected',
+        reason: 'Broken link',
+        createdAt: '2026-08-04T10:05:00Z',
+      },
+    });
+    expect(parsed.success).toBe(true);
+  });
+
+  it('rejects a row missing status — public reads never carry it', () => {
+    const { status: _status, ...withoutStatus } = validMineItem;
+    const parsed = libraryMineItemSchema.safeParse(withoutStatus);
+    expect(parsed.success).toBe(false);
+  });
+
+  it('rejects a row missing latestReview — never optional, only nullable', () => {
+    const { latestReview: _latestReview, ...withoutLatestReview } = validMineItem;
+    const parsed = libraryMineItemSchema.safeParse(withoutLatestReview);
+    expect(parsed.success).toBe(false);
+  });
+});
+
+describe('libraryMineQuerySchema', () => {
+  it('accepts cursor, limit and a locale override', () => {
+    const parsed = libraryMineQuerySchema.safeParse({
+      cursor: 'eyJvIjo0MH0',
+      limit: 20,
+      locale: 'ru',
+    });
+    expect(parsed.success).toBe(true);
+  });
+
+  it('accepts no query at all', () => {
+    const parsed = libraryMineQuerySchema.safeParse({});
+    expect(parsed.success).toBe(true);
+  });
+});
+
+describe('libraryMineResponseSchema', () => {
+  it('wraps mine rows with the shared cursor pagination meta', () => {
+    const parsed = libraryMineResponseSchema.safeParse({
+      data: [validMineItem],
+      meta: { hasMore: false },
+    });
     expect(parsed.success).toBe(true);
   });
 });

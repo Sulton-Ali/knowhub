@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { contentStatusSchema } from './content.js';
+import { contentLatestReviewSchema, contentStatusSchema } from './content.js';
 import { cursorPaginationMetaSchema } from './cursor-pagination.js';
 import { localeCodeSchema } from './locale.js';
 
@@ -139,3 +139,31 @@ export const patchLibraryItemRequestSchema = z.strictObject({
   reason: z.string().trim().min(10).optional(),
 });
 export type PatchLibraryItemRequest = z.infer<typeof patchLibraryItemRequestSchema>;
+
+/**
+ * `GET /library/mine` row — the authenticated teacher's own submission, any status
+ * (docs/05-API.md § Library, owner ruling 2026-08-30, P7-T16b). Composed from
+ * `libraryDetailResponseSchema` (no redeclaration) plus the two fields a public read may
+ * never carry: `status`, and `latestReview` reusing `contentLatestReviewSchema` unchanged
+ * — the same shape `GET /content/mine/{id}` and `PUT /tests/{id}/questions` already
+ * return. `latestReview` is `null` before the item's first moderation decision.
+ */
+export const libraryMineItemSchema = libraryDetailResponseSchema.extend({
+  status: contentStatusSchema,
+  latestReview: contentLatestReviewSchema.nullable(),
+});
+export type LibraryMineItem = z.infer<typeof libraryMineItemSchema>;
+
+/** `GET /library/mine` query — cursor pagination plus the same optional `?locale=` override `GET /library` and `GET /library/{id}` accept. */
+export const libraryMineQuerySchema = z.object({
+  cursor: z.string().optional(),
+  limit: z.coerce.number().int().optional(),
+  locale: localeCodeSchema.optional(),
+});
+export type LibraryMineQuery = z.infer<typeof libraryMineQuerySchema>;
+
+export const libraryMineResponseSchema = z.object({
+  data: z.array(libraryMineItemSchema),
+  meta: cursorPaginationMetaSchema,
+});
+export type LibraryMineResponse = z.infer<typeof libraryMineResponseSchema>;
