@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NotificationsApiService } from '../../api/notifications-api.service';
 import { provideKnowhubI18n } from '../../i18n/provide-knowhub-i18n';
 import { NotificationsListComponent } from './notifications-list.component';
+import { UnreadNotificationsService } from './unread-notifications.service';
 
 const t = translations.uz;
 
@@ -39,12 +40,17 @@ function apiError(status: number, code: string): Observable<never> {
 }
 
 async function setup(list: ReturnType<typeof vi.fn>, markRead?: ReturnType<typeof vi.fn>) {
+  const decrement = vi.fn();
   await TestBed.configureTestingModule({
     imports: [NotificationsListComponent],
     providers: [
       provideZonelessChangeDetection(),
       ...provideKnowhubI18n(),
       { provide: NotificationsApiService, useValue: { list, markRead: markRead ?? vi.fn() } },
+      {
+        provide: UnreadNotificationsService,
+        useValue: { count: () => null, refresh: vi.fn(), decrement },
+      },
     ],
   }).compileComponents();
   await TestBed.inject(ApplicationInitStatus).donePromise;
@@ -53,7 +59,7 @@ async function setup(list: ReturnType<typeof vi.fn>, markRead?: ReturnType<typeo
   const c = fixture.componentInstance;
   await vi.waitFor(() => expect(c.loading()).toBe(false));
   fixture.detectChanges();
-  return { fixture, component: c, host: fixture.nativeElement as HTMLElement };
+  return { fixture, component: c, host: fixture.nativeElement as HTMLElement, decrement };
 }
 
 afterEach(() => {
@@ -138,7 +144,7 @@ describe('NotificationsListComponent — read state and mark-read', () => {
     const markRead = vi.fn(() =>
       of({ ...unread, readAt: '2026-08-21T00:00:00.000Z' } as Notification),
     );
-    const { fixture, host } = await setup(list, markRead);
+    const { fixture, host, decrement } = await setup(list, markRead);
 
     const button = host.querySelector<HTMLButtonElement>('[data-testid="notification-mark-read"]');
     button?.click();
@@ -149,6 +155,28 @@ describe('NotificationsListComponent — read state and mark-read', () => {
     fixture.detectChanges();
 
     expect(host.querySelector('[data-testid="notification-mark-read"]')).toBeNull();
+    // The shared badge (`UnreadNotificationsService`) is corrected in place, not left
+    // stale until the next reload — see `notifications-badge-sync.spec.ts` for the
+    // cross-component proof through the real service.
+    expect(decrement).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not decrement the shared badge when marking read fails', async () => {
+    const unread = contentNotification({ readAt: null });
+    const list = vi.fn(() =>
+      of({ data: [unread], meta: { hasMore: false } } satisfies MeNotificationsResponse),
+    );
+    const markRead = vi.fn(() => apiError(409, 'CONFLICT'));
+    const { fixture, host, decrement } = await setup(list, markRead);
+
+    const button = host.querySelector<HTMLButtonElement>('[data-testid="notification-mark-read"]');
+    button?.click();
+    await vi.waitFor(() => expect(markRead).toHaveBeenCalledWith(unread.id));
+    await vi.waitFor(() =>
+      expect(fixture.componentInstance.markReadState(unread.id).errorCode).toBe('CONFLICT'),
+    );
+
+    expect(decrement).not.toHaveBeenCalled();
   });
 });
 

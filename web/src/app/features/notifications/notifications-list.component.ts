@@ -7,6 +7,7 @@ import { firstValueFrom } from 'rxjs';
 import { knowhubApiErrorCode } from '../../api/knowhub-api-error';
 import { NotificationsApiService } from '../../api/notifications-api.service';
 import { resolveNotificationMessage } from './notification-message';
+import { UnreadNotificationsService } from './unread-notifications.service';
 
 type MarkReadState = { pending: boolean; errorCode: string | null };
 const IDLE_MARK_READ: MarkReadState = { pending: false, errorCode: null };
@@ -104,6 +105,7 @@ const IDLE_MARK_READ: MarkReadState = { pending: false, errorCode: null };
 export class NotificationsListComponent {
   private readonly api = inject(NotificationsApiService);
   private readonly transloco = inject(TranslocoService);
+  private readonly unread = inject(UnreadNotificationsService);
 
   readonly notifications = signal<Notification[]>([]);
   readonly loading = signal(true);
@@ -161,6 +163,9 @@ export class NotificationsListComponent {
       const updated = await firstValueFrom(this.api.markRead(id));
       this.notifications.update((prev) => prev.map((n) => (n.id === id ? updated : n)));
       this.markReadStates.update((prev) => ({ ...prev, [id]: IDLE_MARK_READ }));
+      // The button only shows for `readAt === null` rows, so reaching here always means a
+      // genuine unread->read transition — the bell's shared count needs the same correction.
+      this.unread.decrement();
     } catch (error: unknown) {
       this.markReadStates.update((prev) => ({
         ...prev,

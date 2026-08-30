@@ -6,24 +6,20 @@ import {
   effect,
   inject,
   PLATFORM_ID,
-  signal,
   untracked,
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { TranslocoPipe } from '@jsverse/transloco';
 
 import { AuthSessionService } from '../../auth/auth-session.service';
-import { NotificationsApiService } from '../../api/notifications-api.service';
-
-/** The count fetch is capped here — past this, the badge just reads "9+" (see `unreadDisplay`). */
-const UNREAD_FETCH_LIMIT = 10;
+import { UnreadNotificationsService } from './unread-notifications.service';
 
 /**
  * Bell entry point into `/notifications` (docs/05-API.md § Moderation (admin panel)).
- * There is no unread-count endpoint (`packages/contracts/src/notifications.ts`), so the
- * badge is derived: `GET /me/notifications?unreadOnly=true&limit=10` and the returned row
- * count, capped at "9+" past the fetch limit — an honest lower bound, never a fabricated
- * exact count beyond what was actually fetched.
+ * The unread count itself lives in `UnreadNotificationsService` — a shared instance so a
+ * mark-read on `/notifications` updates this badge immediately, not just on reload — and
+ * is displayed capped at "9+" past its fetch limit: an honest lower bound, never a
+ * fabricated exact count beyond what was actually fetched.
  *
  * Session-gated like `AuthStatusComponent`: renders nothing signed out, and only fetches
  * in the browser (`isPlatformBrowser`) — `AuthSessionService#session` stays `null` during
@@ -56,13 +52,12 @@ const UNREAD_FETCH_LIMIT = 10;
 export class NotificationBellComponent {
   private readonly platformId = inject(PLATFORM_ID);
   private readonly auth = inject(AuthSessionService);
-  private readonly api = inject(NotificationsApiService);
+  private readonly unread = inject(UnreadNotificationsService);
 
   readonly session = this.auth.session;
-  readonly unreadCount = signal<number | null>(null);
 
   readonly unreadDisplay = computed(() => {
-    const count = this.unreadCount();
+    const count = this.unread.count();
     if (!count) {
       return null;
     }
@@ -75,14 +70,7 @@ export class NotificationBellComponent {
       if (!isPlatformBrowser(this.platformId) || !signedIn) {
         return;
       }
-      untracked(() => this.fetchUnreadCount());
-    });
-  }
-
-  private fetchUnreadCount(): void {
-    this.api.list({ unreadOnly: true, limit: UNREAD_FETCH_LIMIT }).subscribe({
-      next: (page) => this.unreadCount.set(page.data.length),
-      error: () => this.unreadCount.set(null),
+      untracked(() => this.unread.refresh());
     });
   }
 }
