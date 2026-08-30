@@ -337,6 +337,20 @@ describe('authoring response schemas', () => {
     expect(detail.success).toBe(true);
   });
 
+  it('parses test detail with a non-null latestReview', () => {
+    const detail = testAuthoringDetailResponseSchema.safeParse({
+      ...testItem,
+      status: 'rejected',
+      pool: [{ questionId, sortOrder: 0, pointsOverride: null }],
+      latestReview: {
+        decision: 'rejected',
+        reason: 'Pool needs a harder question',
+        createdAt: '2026-08-04T10:05:00Z',
+      },
+    });
+    expect(detail.success).toBe(true);
+  });
+
   it('accepts empty submit body and returns test item shape', () => {
     expect(submitTestRequestSchema.safeParse({}).success).toBe(true);
     const submitted = submitTestResponseSchema.safeParse({
