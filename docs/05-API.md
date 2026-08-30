@@ -1111,6 +1111,7 @@ issue time (`04-DATA-MODEL.md` § 8).
 | `GET`                   | `/admin/users` · `POST /admin/users/{id}/roles` · `DELETE …`    | super_admin                                               |
 | `GET`                   | `/admin/audit-log`                                              | super_admin                                               |
 | `GET`                   | `/admin/stats`                                                  | moderator — platform dashboard                            |
+| `GET`                   | `/admin/badges`                                                 | moderator — cursor-paginated, includes inactive badges    |
 | `POST`/`PATCH`/`DELETE` | `/admin/categories`, `/admin/tags`, `/admin/badges`             | moderator                                                 |
 
 **Role management** (Phase 7 T7 — delegated placement, owner ruling 2026-08-29). `GET
@@ -1158,6 +1159,18 @@ remains — is unaffected by either rule. `04-DATA-MODEL.md` § 1's "every inser
 [to `user_roles`] writes an `audit_log` row — no exceptions" holds for both endpoints.
 `GET /admin/audit-log` reads `audit_log` read-only, newest-`id`-first (a `bigserial` is
 already a total, gap-free order — no secondary tie-break column needed).
+
+**`GET /admin/badges`** (Phase 7 T8 — delegated placement, owner ruling 2026-08-30).
+Moderator-only, cursor-paginated, same conventions as `GET /admin/users`: `limit`/`cursor`
+query params, `{ data, meta }` response shape. **Includes inactive badges** — unlike `GET
+/me/badges` (a student's own earned badges) there is no active-only filter here, since a
+moderator managing the catalogue needs to see (and reactivate) a badge it has archived via
+`PATCH … { isActive: false }` just as much as an active one. Ordered by `badges.slug`
+ascending (`badges` carries no `created_at` column to sort newest-first by, and `slug` is
+already `UNIQUE`, so it is both the ordering and the cursor's sole field — no tie-break
+column needed, the same reasoning `GET /admin/audit-log` gives for `id` alone). Each row is
+`badgeDefinitionSchema`, resolved to `Accept-Language` the same way `POST`/`PATCH
+/admin/badges` resolve their own response.
 
 **`GET /admin/stats`** (moderator). Every field is computed at request time, never a
 stored/cached value (`AGENTS.md` hard rule 7) — see `packages/contracts/src/admin.ts`'s

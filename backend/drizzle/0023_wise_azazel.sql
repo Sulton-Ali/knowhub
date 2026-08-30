@@ -1,0 +1,1 @@
+ALTER TABLE "badges" ADD CONSTRAINT "badges_points_reward_nonnegative" CHECK ("badges"."points_reward" >= 0);
