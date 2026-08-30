@@ -7,7 +7,12 @@ import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
-import { ErrorCode, apiErrorEnvelopeSchema, categoriesResponseSchema } from '@knowhub/contracts';
+import {
+  ErrorCode,
+  adminCategoriesResponseSchema,
+  apiErrorEnvelopeSchema,
+  categoriesResponseSchema,
+} from '@knowhub/contracts';
 
 import { AppModule } from '../app.module';
 import { BETTER_AUTH } from '../auth/auth.constants';
@@ -44,6 +49,7 @@ describe('Categories HTTP (Testcontainers)', () => {
   let app: INestApplication;
   let auth: KnowHubAuth;
   let moderatorToken: string;
+  let studentToken: string;
 
   beforeAll(async () => {
     dockerAvailable = await isContainerRuntimeAvailable();
@@ -98,6 +104,20 @@ describe('Categories HTTP (Testcontainers)', () => {
     const db = createDbClient(process.env['DATABASE_URL']!);
     await db.db.insert(user_roles).values({ userId: modUserId, role: 'moderator' });
     await closeDbClient(db);
+
+    await auth.api.signUpEmail({
+      body: {
+        name: 'Taxonomy Student',
+        email: 'taxonomy-student@example.com',
+        password: 'ValidPass123!',
+      } as never,
+      headers: new Headers(),
+    });
+    const studentSignIn = await auth.api.signInEmail({
+      body: { email: 'taxonomy-student@example.com', password: 'ValidPass123!' },
+      headers: new Headers(),
+    });
+    studentToken = studentSignIn.token;
   }, 180_000);
 
   afterAll(async () => {
@@ -304,5 +324,53 @@ describe('Categories HTTP (Testcontainers)', () => {
     expect(envelope.error.details?.fields).toEqual(
       expect.arrayContaining([expect.objectContaining({ code: 'CATEGORY_IN_USE' })]),
     );
+  });
+
+  describe('GET /admin/categories', () => {
+    it('includes an inactive category, carrying all three locales worth of translations (Phase 7 T12 — owner ruling 2026-08-30)', async (context) => {
+      if (!dockerAvailable) {
+        context.skip();
+        return;
+      }
+
+      const slug = uniqueSlug('admin-list-inactive');
+      const createRes = await request(app.getHttpServer())
+        .post('/v1/admin/categories')
+        .set('Authorization', `Bearer ${moderatorToken}`)
+        .send({
+          slug,
+          isActive: false,
+          translations: THREE_LOCALES,
+        });
+      expect(createRes.status).toBe(201);
+
+      const res = await request(app.getHttpServer())
+        .get('/v1/admin/categories')
+        .set('Authorization', `Bearer ${moderatorToken}`);
+
+      expect(res.status).toBe(200);
+      const page = adminCategoriesResponseSchema.parse(res.body);
+      expect(page.meta.hasMore).toBe(false); // never paginates — a bounded set
+
+      const found = page.data.find((row) => row.slug === slug);
+      expect(found).toBeDefined(); // the deliberate point of this test — inactive categories are NOT filtered out
+      expect(found!.isActive).toBe(false);
+      expect(found!.translations.uz).toEqual(THREE_LOCALES.uz);
+      expect(found!.translations.ru).toEqual(THREE_LOCALES.ru);
+      expect(found!.translations.en).toEqual(THREE_LOCALES.en);
+    });
+
+    it('a non-moderator cannot list admin categories', async (context) => {
+      if (!dockerAvailable) {
+        context.skip();
+        return;
+      }
+
+      const res = await request(app.getHttpServer())
+        .get('/v1/admin/categories')
+        .set('Authorization', `Bearer ${studentToken}`);
+
+      expect(res.status).toBe(403);
+    });
   });
 });

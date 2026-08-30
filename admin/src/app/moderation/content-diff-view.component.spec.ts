@@ -20,6 +20,7 @@ const DIFF: ContentDiffResult = {
         title: 'Old title',
         slug: 'old',
         summary: null,
+        bodyJson: { type: 'doc', content: [] },
         bodyHtml: '<p>old</p>',
       },
       pending: {
@@ -27,6 +28,7 @@ const DIFF: ContentDiffResult = {
         title: 'New title',
         slug: 'old',
         summary: null,
+        bodyJson: { type: 'doc', content: [] },
         bodyHtml: '<p>new</p>',
       },
       titleChanged: true,

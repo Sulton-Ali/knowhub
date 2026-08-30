@@ -87,6 +87,51 @@ export const routes: Routes = [
         loadComponent: () =>
           import('./badges/badge-form.component').then((m) => m.BadgeFormComponent),
       },
+      {
+        path: 'people/applications',
+        // Moderator-level: server enforces `@Auth('moderator')` (docs/05-API.md § Moderation
+        // (admin panel)); the guard, like `moderatorSessionGuard`'s own doc comment, only
+        // checks for a hydrated session, same posture every route gate in this app uses.
+        canActivate: [moderatorSessionGuard],
+        loadComponent: () =>
+          import('./teacher-applications/teacher-applications-list.component').then(
+            (m) => m.TeacherApplicationsListComponent,
+          ),
+      },
+      {
+        path: 'people/applications/:id',
+        canActivate: [moderatorSessionGuard],
+        loadComponent: () =>
+          import('./teacher-applications/teacher-application-detail.component').then(
+            (m) => m.TeacherApplicationDetailComponent,
+          ),
+      },
+      {
+        path: 'people/reports',
+        canActivate: [moderatorSessionGuard],
+        loadComponent: () =>
+          import('./reports/reports-list.component').then((m) => m.ReportsListComponent),
+      },
+      {
+        path: 'people/reports/:id',
+        canActivate: [moderatorSessionGuard],
+        loadComponent: () =>
+          import('./reports/report-detail.component').then((m) => m.ReportDetailComponent),
+      },
+      {
+        path: 'people/users',
+        // super_admin-only: server enforces `@Auth('super_admin')`. Same session-only guard
+        // reuse as above — role gating is the API's job, not the client's.
+        canActivate: [moderatorSessionGuard],
+        loadComponent: () =>
+          import('./roles/admin-users-list.component').then((m) => m.AdminUsersListComponent),
+      },
+      {
+        path: 'people/users/:id',
+        canActivate: [moderatorSessionGuard],
+        loadComponent: () =>
+          import('./roles/admin-user-detail.component').then((m) => m.AdminUserDetailComponent),
+      },
     ],
   },
 ];

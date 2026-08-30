@@ -463,6 +463,51 @@
         "changes_requested": "Запрошена доработка."
       }
     },
+    "detailView": {
+      "statusLabel": "Статус",
+      "status": {
+        "draft": "Черновик",
+        "in_review": "На проверке",
+        "published": "Опубликован",
+        "rejected": "Отклонён",
+        "archived": "В архиве"
+      },
+      "content": {
+        "heading": "Детали контента",
+        "type": "Тип",
+        "accessLevel": "Уровень доступа",
+        "gallery": "Изображения галереи",
+        "translations": "Переводы",
+        "noSummary": "Нет краткого описания",
+        "latestReview": "Последняя проверка"
+      },
+      "test": {
+        "heading": "Детали теста",
+        "questionCount": "Количество вопросов",
+        "passScorePercent": "Проходной балл (%)",
+        "timeLimitSeconds": "Ограничение по времени (с)",
+        "revealAnswers": "Показ ответов",
+        "poolCount": "Размер пула вопросов",
+        "translations": "Переводы"
+      },
+      "libraryItem": {
+        "heading": "Детали материала библиотеки",
+        "itemType": "Тип",
+        "url": "Ссылка",
+        "sourceName": "Источник",
+        "authorName": "Автор",
+        "publishedYear": "Год публикации",
+        "isReachable": "Доступна",
+        "lastCheckedAt": "Последняя проверка"
+      },
+      "path": {
+        "heading": "Детали учебного маршрута",
+        "items": "Элементы",
+        "noItems": "Нет элементов",
+        "itemRequired": "обязательно",
+        "itemOptional": "по желанию"
+      }
+    },
     "diff": {
       "unavailable": "Нет черновой ревизии для сравнения — это первая подача.",
       "fieldsHeading": "Изменённые поля",
@@ -607,6 +652,122 @@
       "confirmDelete": "Удалить этот значок? Это действие нельзя отменить.",
       "confirmButton": "Подтвердить",
       "cancelButton": "Отмена"
+    }
+  },
+  "teacherApplications": {
+    "navLink": "Заявки учителей",
+    "title": "Заявки на статус учителя",
+    "subtitle": "Рассмотрение заявок на получение статуса учителя.",
+    "filterAll": "Все статусы",
+    "status": {
+      "pending": "На рассмотрении",
+      "verified": "Одобрена",
+      "rejected": "Отклонена"
+    },
+    "columnApplicant": "Заявитель",
+    "columnStatus": "Статус",
+    "columnSubmitted": "Отправлено",
+    "empty": "Нет заявок с этим статусом.",
+    "loadMore": "Загрузить ещё",
+    "viewLink": "Рассмотреть",
+    "backToList": "К списку заявок",
+    "detail": {
+      "heading": "Заявка учителя",
+      "applicant": "Заявитель",
+      "status": "Статус",
+      "submittedAt": "Отправлено",
+      "motivation": "Мотивация",
+      "credentials": "Квалификация",
+      "approve": "Одобрить",
+      "reject": "Отклонить",
+      "reason": "Причина (не менее 10 символов)",
+      "reasonTooShort": "Укажите причину не менее 10 символов.",
+      "notFoundInCache": "Эта заявка не найдена — возможно, решение уже принято, либо она была удалена.",
+      "success": {
+        "verified": "Одобрено.",
+        "rejected": "Отклонено."
+      }
+    }
+  },
+  "reports": {
+    "navLink": "Жалобы",
+    "title": "Жалобы",
+    "subtitle": "Жалобы пользователей на контент, материалы библиотеки, тесты и маршруты.",
+    "filterAll": "Все статусы",
+    "status": {
+      "open": "Открыта",
+      "resolved": "Решена",
+      "dismissed": "Отклонена"
+    },
+    "columnTargetType": "Тип",
+    "columnReason": "Причина",
+    "columnStatus": "Статус",
+    "columnFiled": "Подана",
+    "empty": "Нет жалоб с этим статусом.",
+    "loadMore": "Загрузить ещё",
+    "viewLink": "Рассмотреть",
+    "backToList": "К списку жалоб",
+    "detail": {
+      "heading": "Жалоба",
+      "targetType": "Тип",
+      "targetId": "ID объекта",
+      "reporterId": "Отправитель",
+      "reporterIdNone": "Аккаунт отправителя больше не существует",
+      "filedAt": "Подана",
+      "reason": "Причина",
+      "details": "Подробности",
+      "detailsNone": "Дополнительных подробностей нет.",
+      "markResolved": "Отметить решённой",
+      "dismiss": "Отклонить",
+      "notFoundInCache": "Эта жалоба не найдена — возможно, она уже решена, либо удалена.",
+      "success": {
+        "resolved": "Отмечено как решено.",
+        "dismissed": "Отклонено."
+      }
+    }
+  },
+  "roles": {
+    "navLink": "Пользователи и роли",
+    "title": "Пользователи и роли",
+    "subtitle": "Назначение и отзыв ролей. Только для супер-администраторов.",
+    "searchLabel": "Поиск по имени или email",
+    "searchButton": "Искать",
+    "filterAll": "Все роли",
+    "filterStatusAll": "Все статусы",
+    "role": {
+      "student": "Студент",
+      "teacher": "Учитель",
+      "moderator": "Модератор",
+      "super_admin": "Супер-администратор"
+    },
+    "columnEmail": "Email",
+    "columnName": "Имя",
+    "columnStatus": "Статус",
+    "columnRoles": "Роли",
+    "empty": "Нет пользователей с этим фильтром.",
+    "loadMore": "Загрузить ещё",
+    "viewLink": "Управление ролями",
+    "backToList": "К списку пользователей",
+    "accountStatus": {
+      "active": "Активен",
+      "suspended": "Заблокирован",
+      "deleted": "Удалён"
+    },
+    "detail": {
+      "name": "Имя",
+      "status": "Статус аккаунта",
+      "currentRolesHeading": "Текущие роли",
+      "noRoles": "У этого пользователя нет ролей.",
+      "confirmRevoke": "Отозвать эту роль?",
+      "confirmButton": "Подтвердить",
+      "cancelButton": "Отмена",
+      "revoke": "Отозвать",
+      "teacherRevokeWarning": "Отзыв роли учителя также снимает верификацию учительского профиля.",
+      "grantHeading": "Назначить роль",
+      "grantLabel": "Роль",
+      "grantButton": "Назначить",
+      "confirmGrant": "Назначить эту роль?",
+      "notFoundInCache": "Этот пользователь не найден."
     }
   },
   "errors": {

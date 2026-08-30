@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Delete,
+  Get,
   HttpCode,
   Param,
   ParseUUIDPipe,
@@ -18,6 +19,7 @@ import { Audited } from '../audit/decorators/audited.decorator';
 import { zodErrorToValidationFields } from '../content/content-validation';
 import { throwTaxonomyDomainError } from './taxonomy-domain.error';
 import {
+  adminCategoriesResponseSchema,
   categoryTreeNodeSchema,
   createCategoryRequestSchema,
   patchCategoryRequestSchema,
@@ -34,6 +36,17 @@ export class CategoriesAdminController {
     private readonly taxonomy: TaxonomyService,
     private readonly repository: TaxonomyRepository,
   ) {}
+
+  /**
+   * `GET /admin/categories` (Phase 7 T12 — owner ruling 2026-08-30, mirrors the
+   * `GET /admin/badges` precedent). No query params — the response is never-paginated
+   * (`adminCategoriesResponseSchema`'s header comment in `packages/contracts`).
+   */
+  @Get()
+  async list() {
+    const data = await this.taxonomy.listAdminCategories();
+    return adminCategoriesResponseSchema.parse({ data, meta: { hasMore: false } });
+  }
 
   private async toAdminNode(categoryId: string, req: Request) {
     const row = await this.repository.findCategoryById(categoryId);

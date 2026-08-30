@@ -14,13 +14,15 @@ import { PathsService } from './paths.service';
  * Backend module map's `paths` row; `docs/05-API.md` § Learning paths).
  *
  * `forwardRef` on `ModerationModule` — `PathsService#patchPath` calls `ModerationService`
- * directly for a moderator's `published` status-PATCH. Unlike `ContentModule`/
- * `LibraryModule`/`AssessmentModule`, this is NOT a genuine module-level cycle:
- * `ModerationModule` (see its own doc comment) still resolves the `path` moderation
- * transition through `ModerationRepository#transitionPath` directly, not through
- * `PathsModule`, so it does not import `PathsModule` back. The `forwardRef` here is
- * precautionary only, kept for consistency with the other three moderated-type modules
- * and to survive a future change that does add the import back. `AuditModule` for that
+ * directly for a moderator's `published` status-PATCH. UPDATE (Phase 7 T4c, 2026-08-30):
+ * this WAS not a genuine module-level cycle when written — `ModerationModule` resolved the
+ * `path` moderation transition through `ModerationRepository#transitionPath` directly, not
+ * through `PathsModule`. It is one now: `ModerationService#getPathDetail` (`GET
+ * /moderation/path/{id}`) needs `PathsRepository`'s status-agnostic reads
+ * (`findPathById`/`listTranslations`/`listItems`/`listContentTitles`/`listTestTitles`), so
+ * `ModerationModule` now `forwardRef`s `PathsModule` too — the same genuine two-way cycle
+ * `ContentModule`/`LibraryModule`/`AssessmentModule` already have with `ModerationModule`,
+ * for the same reason (see `ModerationModule`'s own doc comment). `AuditModule` for that
  * same decision's audit-log row, written explicitly because the PATCH route is shared
  * with ordinary teacher edits and cannot carry a blanket `@Audited()`. No `SearchOutboxModule`
  * import: `path` is a modelled `search_entity`/index (`04-DATA-MODEL.md` § 11,

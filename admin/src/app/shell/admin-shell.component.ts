@@ -38,6 +38,15 @@ import { AuthStatusComponent } from '../auth/auth-status.component';
           <a routerLink="/badges" class="text-sm font-medium">
             {{ 'badgesAdmin.navLink' | transloco }}
           </a>
+          <a routerLink="/people/applications" class="text-sm font-medium">
+            {{ 'teacherApplications.navLink' | transloco }}
+          </a>
+          <a routerLink="/people/reports" class="text-sm font-medium">
+            {{ 'reports.navLink' | transloco }}
+          </a>
+          <a routerLink="/people/users" class="text-sm font-medium">
+            {{ 'roles.navLink' | transloco }}
+          </a>
         }
         <app-auth-status />
         <app-language-switcher />

@@ -5,6 +5,7 @@ import { ContentModule } from '../content/content.module';
 import { DbModule } from '../db/db.module';
 import { LibraryModule } from '../library/library.module';
 import { NotificationsInboxModule } from '../notifications/notifications-inbox.module';
+import { PathsModule } from '../paths/paths.module';
 import { ModerationController } from './moderation.controller';
 import { ModerationRepository } from './moderation.repository';
 import { ModerationService } from './moderation.service';
@@ -31,6 +32,15 @@ import { ModerationService } from './moderation.service';
  * directly, and `ModerationService` injects `ContentService`/`AssessmentService`/
  * `LibraryRepository` directly — none of those four files imports another file that
  * imports it back, so there is no class-level import cycle, only this module-level one.
+ *
+ * `PathsModule` (Phase 7 T4c, `GET /moderation/path/{id}`): `ModerationService` now also
+ * injects `PathsRepository` to reuse its existing status-agnostic `findPathById`/
+ * `listTranslations`/`listItems`/`listContentTitles`/`listTestTitles` reads rather than
+ * re-deriving a path detail read from raw schema access the way
+ * `ModerationRepository#transitionPath`/`fetchPathCandidates` already do for the
+ * write/queue paths. `PathsModule` already `forwardRef`s this module (precautionary, its
+ * own doc comment says) for `PathsService#patchPath`'s moderator-approve branch — this
+ * import makes that cycle a genuine two-way one, same shape as the other three.
  */
 @Module({
   imports: [
@@ -38,6 +48,7 @@ import { ModerationService } from './moderation.service';
     forwardRef(() => ContentModule),
     forwardRef(() => LibraryModule),
     forwardRef(() => AssessmentModule),
+    forwardRef(() => PathsModule),
     NotificationsInboxModule,
   ],
   controllers: [ModerationController],

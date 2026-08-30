@@ -133,49 +133,47 @@ describe('ModerationApiService', () => {
   });
 
   it('reads the content revision diff', async () => {
+    const diffItem = {
+      id: CONTENT_ID,
+      type: 'post',
+      status: 'published',
+      categoryId: '0192b2e0-0000-7000-8000-0000000000e1',
+      authorId: '0192b2e0-0000-7000-8000-0000000000b1',
+      coverMediaId: null,
+      videoProvider: null,
+      videoUrl: null,
+      videoId: null,
+      videoDurationSeconds: null,
+      accessLevel: 'public',
+      originalLocale: 'uz',
+      readingTimeMinutes: 1,
+      viewCount: 0,
+      publishedAt: '2026-08-04T10:00:00.000Z',
+      createdAt: '2026-08-04T10:00:00.000Z',
+      updatedAt: '2026-08-04T10:00:00.000Z',
+      translations: [
+        {
+          locale: 'uz',
+          title: 'Live title',
+          slug: 'live-title',
+          summary: null,
+          bodyJson: { type: 'doc', content: [] },
+          bodyHtml: '<p>a</p>',
+        },
+      ],
+    };
     const diffBody = {
-      live: {
-        id: CONTENT_ID,
-        type: 'post',
-        status: 'published',
-        categoryId: '0192b2e0-0000-7000-8000-0000000000e1',
-        authorId: '0192b2e0-0000-7000-8000-0000000000b1',
-        coverMediaId: null,
-        videoProvider: null,
-        videoUrl: null,
-        videoId: null,
-        videoDurationSeconds: null,
-        accessLevel: 'public',
-        originalLocale: 'uz',
-        translations: [
-          {
-            locale: 'uz',
-            title: 'Live title',
-            slug: 'live-title',
-            summary: null,
-            bodyHtml: '<p>a</p>',
-          },
-        ],
-      },
+      live: diffItem,
       pending: {
-        id: CONTENT_ID,
-        type: 'post',
-        status: 'published',
-        categoryId: '0192b2e0-0000-7000-8000-0000000000e1',
-        authorId: '0192b2e0-0000-7000-8000-0000000000b1',
-        coverMediaId: null,
-        videoProvider: null,
-        videoUrl: null,
-        videoId: null,
-        videoDurationSeconds: null,
+        ...diffItem,
         accessLevel: 'registered',
-        originalLocale: 'uz',
         translations: [
           {
             locale: 'uz',
             title: 'Pending title',
             slug: 'live-title',
             summary: null,
+            bodyJson: { type: 'doc', content: [] },
             bodyHtml: '<p>b</p>',
           },
         ],
@@ -191,6 +189,47 @@ describe('ModerationApiService', () => {
     await expect(promise).resolves.toMatchObject({
       live: { accessLevel: 'public' },
       pending: { accessLevel: 'registered' },
+    });
+    httpMock.verify();
+  });
+
+  it('reads the per-target moderation detail', async () => {
+    const libraryItemId = '0192b2e0-0000-7000-8000-0000000000f1';
+    const detailBody = {
+      targetType: 'library_item',
+      item: {
+        id: libraryItemId,
+        itemType: 'article',
+        categoryId: '0192b2e0-0000-7000-8000-0000000000e1',
+        submittedBy: '0192b2e0-0000-7000-8000-0000000000b1',
+        status: 'in_review',
+        url: 'https://example.com/a',
+        sourceName: null,
+        authorName: null,
+        publishedYear: null,
+        contentLocale: 'uz',
+        locale: 'uz',
+        translationFallback: false,
+        title: 'A library submission',
+        description: 'desc',
+        lastCheckedAt: null,
+        isReachable: null,
+        createdAt: '2026-08-04T10:00:00.000Z',
+        updatedAt: '2026-08-04T10:00:00.000Z',
+      },
+    };
+
+    const promise = new Promise((resolve) =>
+      service.getDetail('library_item', libraryItemId).subscribe(resolve),
+    );
+
+    const req = httpMock.expectOne(`https://api.test/v1/moderation/library_item/${libraryItemId}`);
+    expect(req.request.method).toBe('GET');
+    req.flush(detailBody);
+
+    await expect(promise).resolves.toMatchObject({
+      targetType: 'library_item',
+      item: { id: libraryItemId, title: 'A library submission' },
     });
     httpMock.verify();
   });

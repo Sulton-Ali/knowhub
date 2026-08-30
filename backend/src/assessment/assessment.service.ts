@@ -782,6 +782,43 @@ export class AssessmentService {
     };
   }
 
+  /**
+   * `GET /moderation/test/{id}` (Phase 7 T4c) — status-agnostic, no owner check: a
+   * moderator, not the test's own teacher, is the caller. Returns the SAME
+   * `TestAuthoringDetailResponse` shape `replaceTestPool` above already returns to the
+   * owning teacher — `pool` is a bare `{ questionId, sortOrder, pointsOverride }[]`, never
+   * expanded question content, so no graded secret is reachable through it either way.
+   *
+   * Lives here, not duplicated inside `ModerationService`, because `AssessmentRepository`
+   * is deliberately NOT exported from `AssessmentModule` (see that module's own doc
+   * comment: "a structural guarantee... nothing else in the codebase has a reason to
+   * import AssessmentModule for this provider" — a moderator's plain read of an
+   * already-secret-free shape is not that reason). `AssessmentService` IS exported and
+   * already injected into `ModerationService`, so this is the one place that can call
+   * `this.repository.findTestById`/`listTestTranslations`/`listPoolEntries` without
+   * widening that boundary. `undefined` (not a thrown error) when the test does not exist
+   * or is soft-deleted — `ModerationService` maps that to `404 NOT_FOUND`, its own domain
+   * error catalogue, not this module's.
+   */
+  async getTestDetailForModeration(
+    testId: string,
+  ): Promise<TestAuthoringDetailResponse | undefined> {
+    const row = await this.repository.findTestById(testId);
+    if (row === undefined) {
+      return undefined;
+    }
+    const translations = await this.repository.listTestTranslations(testId);
+    const poolRows = await this.repository.listPoolEntries(testId);
+    return {
+      ...mapTestItem(row, translations),
+      pool: poolRows.map((entry) => ({
+        questionId: entry.questionId,
+        sortOrder: entry.sortOrder,
+        pointsOverride: entry.pointsOverride,
+      })),
+    };
+  }
+
   async submitTest(userId: string, testId: string): Promise<TestAuthoringItem> {
     const row = await this.loadOwnedTest(testId, userId);
     if (row.status !== 'draft') {

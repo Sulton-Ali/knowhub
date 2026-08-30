@@ -1312,6 +1312,7 @@ question before shipping.
 | `POST`                  | `/me/teacher-application`                                       | auth — apply to become a teacher                          |
 | `GET`                   | `/me/teacher-application`                                       | auth — the caller's latest application                    |
 | `GET`                   | `/moderation/queue`                                             | moderator — unified across content, library, tests, paths |
+| `GET`                   | `/moderation/{targetType}/{id}`                                 | moderator — full detail for one queue target, see below   |
 | `GET`                   | `/moderation/content/{id}/diff`                                 | moderator — `{ live, pending }`, see below                |
 | `POST`                  | `/moderation/{targetType}/{id}/approve`                         | moderator                                                 |
 | `POST`                  | `/moderation/{targetType}/{id}/reject`                          | moderator — `reason` ≥ 10 chars, DB-enforced              |
@@ -1324,6 +1325,8 @@ question before shipping.
 | `GET`                   | `/admin/audit-log`                                              | super_admin                                               |
 | `GET`                   | `/admin/stats`                                                  | moderator — platform dashboard                            |
 | `GET`                   | `/admin/badges`                                                 | moderator — cursor-paginated, includes inactive badges    |
+| `GET`                   | `/admin/categories`                                             | moderator — flat list, no pagination, includes inactive   |
+| `GET`                   | `/admin/tags`                                                   | moderator — flat list, no pagination                      |
 | `POST`/`PATCH`/`DELETE` | `/admin/categories`, `/admin/tags`, `/admin/badges`             | moderator                                                 |
 
 **`GET /moderation/queue` ordering** (Opus review round 2, finding 9). Newest-first across
@@ -1332,6 +1335,57 @@ sort key is the pending revision's `created_at` — when the edit was FIRST stag
 `updated_at` (when it was last touched by a later edit merging into the same revision): a
 teacher's third small edit to an already-staged revision does not bump it back to the top
 of the queue.
+
+**`GET /moderation/{targetType}/{id}`** (Phase 7 T4c — owner ruling, 2026-08-30, fills the
+gap flagged when T11a's admin queue shipped with no detail read behind it: every existing
+authoring/detail read is either owner-scoped — `GET /content/mine/{id}`, and there was no
+single-test read at all — or published-only — `GET /library/{id}`, `GET /paths/{slug}`, so
+a moderator could not see a queue entry's actual content before deciding). One polymorphic
+route, following the same `{targetType}` path-param pattern the two decision endpoints
+below already use, rather than four separately-named routes. `targetType` is one of
+`content | library_item | test | path` (`moderationTargetTypeSchema`). Every status is
+readable through this endpoint, not just `in_review` — a moderator reviewing a `content`
+published-edit candidate, for instance, still needs to see the LIVE item (this route),
+separately from the pending edit (`GET /moderation/content/{id}/diff`, below); and, for
+`library_item`/`path`, this is now also fully true in a second sense (owner ruling below):
+which status the fetched row is IN is visible in the response, not just fetchable
+regardless of it. `404 NOT_FOUND` when the target does not exist, including soft-deleted
+(every branch reads through the same deleted-row exclusion its own module's other reads
+already use).
+
+Response is `{ targetType, item }`, `item` composed from the SAME schema its own module
+already serves to an authoring/public caller — no redeclared shape, no new projection:
+
+- `content` → `contentMineDetailResponseSchema`, identical to `GET /content/mine/{id}`
+  (translations with `bodyJson`, `latestReview`, `gallery`).
+- `test` → `testAuthoringDetailResponseSchema`, identical to `PUT /tests/{id}/questions`'s
+  response — `translations` plus `pool`, a flat list of question IDs with sort order and
+  a points override. This shape never expanded a question's options or short-answer keys
+  in the first place, so `question_options.is_correct`, `short_answer_keys.*` and
+  `question_translations.explanation` (AGENTS.md hard rule 3) are structurally
+  unreachable through it, not filtered out on this read.
+- `library_item` → `libraryDetailResponseSchema`, identical to `GET /library/{id}` minus
+  its `published`-only gate, `.extend({ status })`.
+- `path` → `pathDetailResponseSchema`, identical to `GET /paths/{slug}` minus its
+  `published`-only gate, `.extend({ status })`. Item titles inside `items` still resolve
+  only for a `published`, non-soft-deleted target (`PathsRepository#listContentTitles`/
+  `#listTestTitles`'s own fail-closed rule, unchanged by this task) — a path item pointing
+  at a still-draft content item or test renders with `title: ''` on this read too, the
+  same as it would on the public `GET /paths/{slug}` read this mirrors.
+
+`content`/`test` already carry `status` as part of their own reused schema — no `.extend()`
+needed for those two. `library_item`/`path` are `.extend({ status: contentStatusSchema })`,
+**moderation-only** (owner ruling, 2026-08-30): `libraryDetailResponseSchema`/
+`pathDetailResponseSchema` themselves stay unchanged — `GET /library/{id}` and `GET
+/paths/{slug}` are both published-only reads with no reason to expose a status a reader can
+only ever see one value of.
+
+`library_item`/`path` resolve one translation locale, same as their existing detail reads
+— but "as authored", not by `Accept-Language`: `uz → ru → en` fallback order with no
+viewer-preference step, the same "a moderator reviews content as authored, not as it would
+render for an arbitrary reader" rule `moderationQueueItemSchema`'s own JSDoc already states
+for queue rows. `content`/`test` return every locale's translation, so no resolution choice
+applies to them.
 
 **`GET /moderation/content/{id}/diff`** (Phase 7 T4b — owner ruling, 2026-08-30, fills
 the gap § Content — authoring's "no diff view" note used to flag). Moderator-only.
@@ -1417,6 +1471,62 @@ already `UNIQUE`, so it is both the ordering and the cursor's sole field — no 
 column needed, the same reasoning `GET /admin/audit-log` gives for `id` alone). Each row is
 `badgeDefinitionSchema`, resolved to `Accept-Language` the same way `POST`/`PATCH
 /admin/badges` resolve their own response.
+
+**`GET /admin/categories`** (Phase 7 T12 — owner ruling 2026-08-30, mirrors the
+`GET /admin/badges` precedent above). Moderator-only. **Includes inactive categories** —
+same reasoning as `GET /admin/badges`: a moderator managing the catalogue needs to see
+(and reactivate) a category it has deactivated (`PATCH … { isActive: false }`) just as
+much as an active one. **No pagination** — `categories.depth`'s `max_depth <= 2` CHECK
+(`04-DATA-MODEL.md` § 2) caps the tree at three levels, a small bounded set unlike
+`users`/`audit_log`/`badges`, so this reuses the taxonomy module's OWN existing
+precedent instead of `GET /admin/badges`'s cursor pagination: `GET /categories` and
+`GET /tags` (§ Content — public reads, above) already return the standard `{ data, meta }`
+collection envelope with `meta.hasMore` always `false` because neither ever actually
+paginates. `GET /admin/categories` is `{ data, meta }` the same way, `meta.hasMore` always
+`false`, no `limit`/`cursor` query params at all.
+
+**Flat, not the nested tree `GET /categories` returns.** Each row is `{ id, parentId,
+slug, depth, sortOrder, icon, isActive, translations }`, ordered by `sortOrder` then
+`slug` (`TaxonomyRepository.listAllCategories`'s existing order, already used by the
+write paths' own depth/descendant walks) — no `children` array. The admin UI builds its
+own tree client-side from the flat set using `parentId` plus the `depth`/`sortOrder` each
+row already carries; a second recursive tree shape, with a translation map repeated at
+every nesting level, would only add structure the client does not need to be handed
+pre-built. `translations` carries **every locale the category has a row for** — a
+`Record<LocaleCode, { name, description }>`-shaped partial map, one entry per
+`category_translations` row, `description` nullable exactly as the column is — unlike
+`GET /categories`' single locale-resolved `name`/`description`, because the admin edit
+form (`PATCH … { translations }`) edits every locale in one request and needs to know
+what each one currently holds, including a locale that has no row at all (simply absent
+from the map, not a null-filled placeholder).
+
+**`GET /admin/tags`** (Phase 7 T12b — owner ruling 2026-08-30, same unit as
+`GET /admin/categories` above, ruled together after a T11c review found a
+fallback-resurrection bug that would have corrupted saved translations on BOTH taxonomy
+admin screens). Moderator-only. Same shape philosophy as `GET /admin/categories`: flat
+rows (tags have no parent/tree at all, so there is no `parentId` question to answer here
+the way there is for categories), `{ id, slug, usageCount, translations }`, ordered by
+`usage_count` desc then `slug` — `TaxonomyRepository.listTagsByUsageDesc`'s existing
+order, already used by the public `GET /tags`. **No pagination**, same `{ data, meta }`
+never-paginated envelope `GET /tags` (§ Content — public reads, above) already uses;
+unlike categories, `tags` carries no structural cap (`04-DATA-MODEL.md` § 2's `max_depth`
+CHECK is a categories-only constraint), so this extends the module's existing
+never-paginated convention to the admin read as a deliberate owner ruling rather than a
+size guarantee — a future revisit if the tag catalogue grows enough to need paging.
+**No `isActive` filtering question either** — `tags` carries no such column at all, so
+every tag is always in this list, unlike `GET /admin/categories`/`GET /admin/badges`.
+
+`translations` carries **every locale the tag has a `tag_translations` row for** — `name`
+only (tags have no `description` column, unlike categories) — built directly from the raw
+rows, deliberately never through `resolveTagTranslation`'s uz → ru → en fallback. That
+fallback is correct for the public `GET /tags`' single resolved `name`; it is wrong here,
+because the admin edit form (`PATCH … { translations }`) uses this read as the current
+value each locale's input starts from, and a borrowed string silently written back under
+a locale that never actually had one would corrupt `tag_translations` — `PATCH` cannot
+tell a genuine translation from a resurrected fallback once it lands in the table. The
+T11c review found the same risk on the categories screen too (`GET /admin/categories`
+above never resolves fallbacks for the same reason), which is why the two reads were
+ruled as one unit.
 
 **`GET /admin/stats`** (moderator). Every field is computed at request time, never a
 stored/cached value (`AGENTS.md` hard rule 7) — see `packages/contracts/src/admin.ts`'s

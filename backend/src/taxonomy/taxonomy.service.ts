@@ -3,6 +3,10 @@ import { Injectable } from '@nestjs/common';
 import {
   ErrorCode,
   LOCALE_CODES,
+  type AdminCategoryRow,
+  type AdminCategoryTranslations,
+  type AdminTagRow,
+  type AdminTagTranslations,
   type CategoryTreeNode,
   type CreateCategoryRequest,
   type CreateTagRequest,
@@ -24,6 +28,7 @@ import {
   type CategoryRow,
   type CategoryTranslationRow,
   type TagRow,
+  type TagTranslationRow,
 } from './taxonomy.repository';
 
 function translationMapFromRows(
@@ -301,6 +306,44 @@ export class TaxonomyService {
     };
   }
 
+  /**
+   * `GET /admin/categories` (Phase 7 T12 — owner ruling 2026-08-30). Flat, includes
+   * inactive categories, ordered `sortOrder` then `slug` — the same order
+   * `listAllCategories` already returns for the write paths' depth/descendant walks. Each
+   * row carries every locale it has a `category_translations` row for, not just one
+   * resolved locale (`packages/contracts/src/taxonomy.ts`'s `adminCategoryRowSchema`
+   * header comment).
+   */
+  async listAdminCategories(): Promise<AdminCategoryRow[]> {
+    const rows = await this.repository.listAllCategories();
+    const ids = rows.map((row) => row.id);
+    const translationRows = await this.repository.listTranslationsForCategories(ids);
+
+    const translationsByCategory = new Map<string, CategoryTranslationRow[]>();
+    for (const tr of translationRows) {
+      const list = translationsByCategory.get(tr.categoryId) ?? [];
+      list.push(tr);
+      translationsByCategory.set(tr.categoryId, list);
+    }
+
+    return rows.map((row) => {
+      const translations: AdminCategoryTranslations = {};
+      for (const tr of translationsByCategory.get(row.id) ?? []) {
+        translations[tr.locale] = { name: tr.name, description: tr.description };
+      }
+      return {
+        id: row.id,
+        parentId: row.parentId,
+        slug: row.slug,
+        depth: row.depth,
+        sortOrder: row.sortOrder,
+        icon: row.icon,
+        isActive: row.isActive,
+        translations,
+      };
+    });
+  }
+
   async createTag(input: CreateTagRequest): Promise<TagRow> {
     try {
       const row = await this.repository.insertTag({ slug: input.slug });
@@ -385,5 +428,42 @@ export class TaxonomyService {
       usageCount: row.usageCount,
       name: resolved?.translation.name ?? row.slug,
     };
+  }
+
+  /**
+   * `GET /admin/tags` (Phase 7 T12b — owner ruling 2026-08-30, same unit as
+   * `listAdminCategories`). Ordered by `usage_count` desc then `slug` — the same order
+   * `listTagsByUsageDesc` already returns for the public `GET /tags`. Each row carries
+   * every locale it has a `tag_translations` row for, built directly from the raw rows —
+   * deliberately NOT via `resolveTagTranslation`, which fallback-borrows another locale's
+   * text for a missing one. That borrowing is correct for the public single-locale
+   * `name`, and wrong here: an admin edit form must see a missing locale as missing, never
+   * pre-filled with a borrowed string that a subsequent `PATCH` would then persist as if it
+   * were a genuine translation for that locale.
+   */
+  async listAdminTags(): Promise<AdminTagRow[]> {
+    const rows = await this.repository.listTagsByUsageDesc();
+    const ids = rows.map((row) => row.id);
+    const translationRows = await this.repository.listTranslationsForTags(ids);
+
+    const translationsByTag = new Map<string, TagTranslationRow[]>();
+    for (const tr of translationRows) {
+      const list = translationsByTag.get(tr.tagId) ?? [];
+      list.push(tr);
+      translationsByTag.set(tr.tagId, list);
+    }
+
+    return rows.map((row) => {
+      const translations: AdminTagTranslations = {};
+      for (const tr of translationsByTag.get(row.id) ?? []) {
+        translations[tr.locale] = { name: tr.name };
+      }
+      return {
+        id: row.id,
+        slug: row.slug,
+        usageCount: row.usageCount,
+        translations,
+      };
+    });
   }
 }
