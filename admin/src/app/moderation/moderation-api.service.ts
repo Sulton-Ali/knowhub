@@ -1,10 +1,14 @@
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import {
+  contentDiffResponseSchema,
   moderationApproveRequestSchema,
+  moderationDetailItemSchema,
   moderationQueueResponseSchema,
   moderationRejectRequestSchema,
   moderationReviewSchema,
+  type ContentDiffResponse,
+  type ModerationDetailItem,
   type ModerationQueueQuery,
   type ModerationQueueResponse,
   type ModerationReview,
@@ -13,21 +17,14 @@ import {
 import { map, Observable } from 'rxjs';
 
 import { KNOWHUB_API_BASE_URL } from '../auth/knowhub-api-url';
-import { contentDiffResponseSchema, type ContentDiffResponse } from './content-diff.schema';
 
 const AUTH_HTTP = { withCredentials: true } as const;
 
 export type RejectDecision = 'rejected' | 'changes_requested';
 
 /**
- * `GET /moderation/queue`, the approve/reject decision pair, and the content revision
- * diff read (docs/05-API.md § Moderation (admin panel)).
- *
- * `getContentDiff` is isolated on purpose: `GET /moderation/content/{id}/diff` is not on
- * `main` yet (Phase 7 T4b, branch `phase-7/t4b-content-revisions`), so it validates
- * against a LOCAL schema (`content-diff.schema.ts`) instead of a `@knowhub/contracts`
- * export. Swap that one import for the real contract once T4b merges — every other method
- * here already uses the merged `moderation.ts` contract.
+ * `GET /moderation/queue`, the approve/reject decision pair, the per-target detail read
+ * and the content revision diff read (docs/05-API.md § Moderation (admin panel)).
  */
 @Injectable({ providedIn: 'root' })
 export class ModerationApiService {
@@ -75,5 +72,12 @@ export class ModerationApiService {
     return this.http
       .get<unknown>(url, AUTH_HTTP)
       .pipe(map((raw) => contentDiffResponseSchema.parse(raw)));
+  }
+
+  getDetail(targetType: ModerationTargetType, targetId: string): Observable<ModerationDetailItem> {
+    const url = `${this.apiBase}/v1/moderation/${targetType}/${encodeURIComponent(targetId)}`;
+    return this.http
+      .get<unknown>(url, AUTH_HTTP)
+      .pipe(map((raw) => moderationDetailItemSchema.parse(raw)));
   }
 }

@@ -47,6 +47,15 @@ export class ModerationController {
     return this.moderation.getContentDiff(contentId);
   }
 
+  @Get(':targetType/:id')
+  async getDetail(
+    @Param('targetType') targetTypeRaw: string,
+    @Param('id', ParseUUIDPipe) targetId: string,
+  ) {
+    const targetType = this.parseTargetType(targetTypeRaw);
+    return this.moderation.getDetail(targetType, targetId);
+  }
+
   @Post(':targetType/:id/approve')
   @HttpCode(200)
   @Audited({

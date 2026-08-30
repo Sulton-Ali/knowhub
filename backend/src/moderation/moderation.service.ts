@@ -2,18 +2,24 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 
 import {
   contentDiffResponseSchema,
+  contentMineDetailResponseSchema,
   ErrorCode,
   MODERATION_TARGET_TYPES,
+  moderationDetailItemSchema,
   moderationQueueItemSchema,
   moderationQueueResponseSchema,
   moderationReviewSchema,
+  type ContentAuthoringDetailResponse,
   type ContentDiffPayload,
   type ContentDiffResponse,
+  type LocaleCode,
   type ModerationDecision,
+  type ModerationDetailItem,
   type ModerationQueueQuery,
   type ModerationQueueResponse,
   type ModerationReview,
   type ModerationTargetType,
+  type PathItem,
 } from '@knowhub/contracts';
 
 import type { DbExecutor } from '../audit/audit.repository';
@@ -22,7 +28,13 @@ import {
   type ContentRevisionSnapshotItem,
   type ContentRevisionSnapshotTranslation,
 } from '../content/content-revision-snapshot';
-import { ContentRepository, type ContentItemRow } from '../content/content.repository';
+import { ContentMediaService } from '../content/content-media.service';
+import {
+  ContentRepository,
+  type ContentItemRow,
+  type ContentTranslationRow,
+  type LatestContentReviewRow,
+} from '../content/content.repository';
 import { ContentService } from '../content/content.service';
 import type { DbClient } from '../db/client';
 import { DRIZZLE } from '../db/db.constants';
@@ -32,7 +44,10 @@ import {
   decodeCursor,
   InvalidCursorError,
 } from '../http/cursor-pagination';
+import { resolveLibraryTranslation } from '../library/library-locale';
 import { LibraryRepository } from '../library/library.repository';
+import { resolvePathTranslation } from '../paths/paths-locale';
+import { PathsRepository } from '../paths/paths.repository';
 import { AssessmentService } from '../assessment/assessment.service';
 import { NotificationsProducer } from '../notifications/notifications-producer.service';
 import { throwModerationDomainError } from './moderation-domain.error';
@@ -41,6 +56,19 @@ import {
   type ModerationCandidate,
   type ModerationCursor,
 } from './moderation.repository';
+
+/**
+ * `library_item`/`path` variant item shapes — `.extend({ status })` on
+ * `moderationDetailItemSchema` (moderation-only, owner ruling 2026-08-30; the underlying
+ * `libraryDetailResponseSchema`/`pathDetailResponseSchema` stay unchanged). Derived from
+ * the union itself, not redeclared, so a future field addition to either schema cannot
+ * silently drift out of sync with what `getLibraryDetail`/`getPathDetail` below build.
+ */
+type ModerationLibraryItemDetail = Extract<
+  ModerationDetailItem,
+  { targetType: 'library_item' }
+>['item'];
+type ModerationPathItemDetail = Extract<ModerationDetailItem, { targetType: 'path' }>['item'];
 
 function mapReviewRow(row: {
   id: string;
@@ -140,6 +168,59 @@ function buildContentDiffPayload(
   };
 }
 
+/**
+ * `GET /moderation/content/{id}` detail — the same fields `ContentService`'s own private
+ * `mapAuthoringDetailRow` builds for `GET /content/mine/{id}` (`content.service.ts`),
+ * duplicated here rather than called: that function is private, and this endpoint's
+ * caller is a moderator, not the item's owner, so `ContentService#getAuthoringDetail`'s
+ * `assertContentOwner` gate does not apply — same "compose our own payload from
+ * repository reads" posture `buildContentDiffPayload` above already established for this
+ * file. `gallery` is composed by the caller (`getContentDetail` below), mirroring
+ * `ContentController#getAuthoringDetail`'s own controller-layer composition.
+ */
+function buildContentAuthoringDetail(
+  row: ContentItemRow,
+  translations: ContentTranslationRow[],
+  latestReview: LatestContentReviewRow | undefined,
+): ContentAuthoringDetailResponse {
+  return {
+    id: row.id,
+    type: row.type,
+    status: row.status,
+    categoryId: row.categoryId,
+    authorId: row.authorId,
+    coverMediaId: row.coverMediaId,
+    videoProvider: row.videoProvider,
+    videoUrl: row.videoUrl as ContentAuthoringDetailResponse['videoUrl'],
+    videoId: row.videoId,
+    videoDurationSeconds: row.videoDurationSeconds,
+    accessLevel: row.accessLevel as ContentAuthoringDetailResponse['accessLevel'],
+    originalLocale: row.originalLocale,
+    readingTimeMinutes: row.readingTimeMinutes,
+    viewCount: row.viewCount,
+    publishedAt: row.publishedAt === null ? null : row.publishedAt.toISOString(),
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+    translations: translations.map((tr) => ({
+      locale: tr.locale,
+      title: tr.title,
+      slug: tr.slug,
+      summary: tr.summary,
+      bodyJson: tr.bodyJson as ContentAuthoringDetailResponse['translations'][number]['bodyJson'],
+    })),
+    latestReview:
+      latestReview === undefined
+        ? null
+        : {
+            decision: latestReview.decision as NonNullable<
+              ContentAuthoringDetailResponse['latestReview']
+            >['decision'],
+            reason: latestReview.reason,
+            createdAt: latestReview.createdAt.toISOString(),
+          },
+  };
+}
+
 @Injectable()
 export class ModerationService {
   private readonly logger = new Logger(ModerationService.name);
@@ -148,11 +229,201 @@ export class ModerationService {
     private readonly repository: ModerationRepository,
     private readonly contentService: ContentService,
     private readonly contentRepository: ContentRepository,
+    private readonly contentMedia: ContentMediaService,
     private readonly libraryRepository: LibraryRepository,
     private readonly assessmentService: AssessmentService,
+    private readonly pathsRepository: PathsRepository,
     private readonly notifications: NotificationsProducer,
     @Inject(DRIZZLE) private readonly dbClient: DbClient,
   ) {}
+
+  /**
+   * `GET /moderation/{targetType}/{id}` (`05-API.md` § Moderation, Phase 7 T4c, owner
+   * ruling 2026-08-30). Plain reads throughout, same posture as `getContentDiff` below —
+   * not part of `decide()`'s transaction. Every status is readable (no `in_review` gate),
+   * `404 NOT_FOUND` on a missing or soft-deleted target — each branch's own repository
+   * read already excludes soft-deleted rows the same way its module's other reads do.
+   */
+  async getDetail(
+    targetType: ModerationTargetType,
+    targetId: string,
+  ): Promise<ModerationDetailItem> {
+    switch (targetType) {
+      case 'content':
+        return this.getContentDetail(targetId);
+      case 'test':
+        return this.getTestDetail(targetId);
+      case 'library_item':
+        return this.getLibraryDetail(targetId);
+      case 'path':
+        return this.getPathDetail(targetId);
+    }
+  }
+
+  private async getContentDetail(contentId: string): Promise<ModerationDetailItem> {
+    const row = await this.contentRepository.findItemById(contentId);
+    if (row === undefined) {
+      throwModerationDomainError(ErrorCode.NOT_FOUND);
+    }
+    const translations = await this.contentRepository.listTranslations(contentId);
+    const latestReview = await this.contentRepository.findLatestReview(contentId);
+    const gallery = await this.contentMedia.hydrateGallery(contentId);
+    const item = contentMineDetailResponseSchema.parse({
+      ...buildContentAuthoringDetail(row, translations, latestReview),
+      gallery,
+    });
+    return moderationDetailItemSchema.parse({ targetType: 'content', item });
+  }
+
+  private async getTestDetail(testId: string): Promise<ModerationDetailItem> {
+    const item = await this.assessmentService.getTestDetailForModeration(testId);
+    if (item === undefined) {
+      throwModerationDomainError(ErrorCode.NOT_FOUND);
+    }
+    return moderationDetailItemSchema.parse({ targetType: 'test', item });
+  }
+
+  /**
+   * `library_item`/`path` resolve one translation locale "as authored", not by
+   * `Accept-Language` — the same rule `moderationQueueItemSchema`'s own JSDoc states for
+   * queue rows ("a moderator reviews the content as authored, not as it would render for
+   * an arbitrary reader"). `resolveLibraryTranslation`/`resolvePathTranslation` both
+   * already implement a `uz → ru → en` fallback order for their SECOND argument
+   * (`library`'s `content_locale` anchor, or `path`'s fixed order when there is no anchor
+   * column at all) — passing `'uz'` as the REQUESTED locale here just enters that same
+   * fallback chain at its first step, reproducing `ModerationRepository#pickTitle`'s
+   * `preferred: null` behaviour for the queue's own title resolution.
+   */
+  private async getLibraryDetail(libraryItemId: string): Promise<ModerationDetailItem> {
+    const row = await this.libraryRepository.findItemById(libraryItemId);
+    if (row === undefined) {
+      throwModerationDomainError(ErrorCode.NOT_FOUND);
+    }
+    const translations = await this.libraryRepository.listTranslations(libraryItemId);
+    const resolved = resolveLibraryTranslation(translations, 'uz', row.contentLocale);
+    if (resolved === undefined) {
+      // Unreachable today — `library_items` gets at least one translation on create
+      // (`LibraryService#createSubmission`'s own `MISSING_TRANSLATION` guard) — but this
+      // 404 gives no trace of WHY if that invariant is ever violated later. Logged so the
+      // dead end is at least visible if it ever fires.
+      this.logger.warn(
+        `moderation_library_detail_zero_translations libraryItemId=${libraryItemId}`,
+      );
+      throwModerationDomainError(ErrorCode.NOT_FOUND);
+    }
+    const item: ModerationLibraryItemDetail = {
+      id: row.id,
+      itemType: row.itemType,
+      categoryId: row.categoryId,
+      submittedBy: row.submittedBy,
+      status: row.status,
+      url: row.url,
+      sourceName: row.sourceName,
+      authorName: row.authorName,
+      publishedYear: row.publishedYear,
+      contentLocale: row.contentLocale,
+      locale: resolved.locale,
+      translationFallback: resolved.translationFallback,
+      title: resolved.translation.title,
+      description: resolved.translation.description,
+      lastCheckedAt: row.lastCheckedAt === null ? null : row.lastCheckedAt.toISOString(),
+      isReachable: row.isReachable,
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
+    };
+    return moderationDetailItemSchema.parse({ targetType: 'library_item', item });
+  }
+
+  private async getPathDetail(pathId: string): Promise<ModerationDetailItem> {
+    const row = await this.pathsRepository.findPathById(pathId);
+    if (row === undefined) {
+      throwModerationDomainError(ErrorCode.NOT_FOUND);
+    }
+    const translations = await this.pathsRepository.listTranslations(pathId);
+    const resolved = resolvePathTranslation(translations, 'uz');
+    if (resolved === undefined) {
+      // Unreachable today — `learning_paths` gets at least one translation on create
+      // (`createPathRequestSchema.translations.min(1)`) — but this 404 gives no trace of
+      // WHY if that invariant is ever violated later. Logged so the dead end is at least
+      // visible if it ever fires.
+      this.logger.warn(`moderation_path_detail_zero_translations pathId=${pathId}`);
+      throwModerationDomainError(ErrorCode.NOT_FOUND);
+    }
+    const items = await this.hydratePathItems(pathId);
+    const item: ModerationPathItemDetail = {
+      id: row.id,
+      categoryId: row.categoryId,
+      authorId: row.authorId,
+      status: row.status,
+      coverMediaId: row.coverMediaId,
+      accessLevel: row.accessLevel as ModerationPathItemDetail['accessLevel'],
+      locale: resolved.locale,
+      translationFallback: resolved.translationFallback,
+      title: resolved.translation.title,
+      slug: resolved.translation.slug,
+      description: resolved.translation.description,
+      publishedAt: row.publishedAt === null ? null : row.publishedAt.toISOString(),
+      createdAt: row.createdAt.toISOString(),
+      items,
+    };
+    return moderationDetailItemSchema.parse({ targetType: 'path', item });
+  }
+
+  /**
+   * Duplicates `PathsService#hydrateItemRows` (private there) against the same
+   * `PathsRepository` reads it uses — `listItems`/`listContentTitles`/`listTestTitles`.
+   * `listContentTitles`/`listTestTitles` only resolve a title for a `published`,
+   * non-soft-deleted target (that method's own doc comment: "fail closed" against an
+   * unauthorized reader) — inherited as-is here, so a path item pointing at a still-draft
+   * content/test renders with `title: ''` on this moderator read too, same as it would on
+   * the public `GET /paths/{slug}` read this mirrors. Not this task's gap to close.
+   */
+  private async hydratePathItems(pathId: string): Promise<PathItem[]> {
+    const rows = await this.pathsRepository.listItems(pathId);
+    const contentIds = rows
+      .filter((row) => row.itemType === 'content' && row.contentId !== null)
+      .map((row) => row.contentId as string);
+    const testIds = rows
+      .filter((row) => row.itemType === 'test' && row.testId !== null)
+      .map((row) => row.testId as string);
+
+    const [contentTitles, testTitles] = await Promise.all([
+      this.pathsRepository.listContentTitles(contentIds),
+      this.pathsRepository.listTestTitles(testIds),
+    ]);
+
+    const titleByContentId = new Map<string, { locale: LocaleCode; title: string }[]>();
+    for (const tr of contentTitles) {
+      const list = titleByContentId.get(tr.id) ?? [];
+      list.push({ locale: tr.locale, title: tr.title });
+      titleByContentId.set(tr.id, list);
+    }
+    const titleByTestId = new Map<string, { locale: LocaleCode; title: string }[]>();
+    for (const tr of testTitles) {
+      const list = titleByTestId.get(tr.id) ?? [];
+      list.push({ locale: tr.locale, title: tr.title });
+      titleByTestId.set(tr.id, list);
+    }
+
+    return rows.map((row) => {
+      const source =
+        row.itemType === 'content' && row.contentId !== null
+          ? (titleByContentId.get(row.contentId) ?? [])
+          : row.testId !== null
+            ? (titleByTestId.get(row.testId) ?? [])
+            : [];
+      const resolved = resolvePathTranslation(source, 'uz');
+      return {
+        id: row.id,
+        sortOrder: row.sortOrder,
+        itemType: row.itemType,
+        contentId: row.contentId,
+        testId: row.testId,
+        isRequired: row.isRequired,
+        title: resolved?.translation.title ?? '',
+      };
+    });
+  }
 
   /**
    * `GET /moderation/content/{id}/diff` (`05-API.md` § Moderation, owner ruling

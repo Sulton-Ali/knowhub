@@ -463,6 +463,51 @@
         "changes_requested": "Запрошена доработка."
       }
     },
+    "detailView": {
+      "statusLabel": "Статус",
+      "status": {
+        "draft": "Черновик",
+        "in_review": "На проверке",
+        "published": "Опубликован",
+        "rejected": "Отклонён",
+        "archived": "В архиве"
+      },
+      "content": {
+        "heading": "Детали контента",
+        "type": "Тип",
+        "accessLevel": "Уровень доступа",
+        "gallery": "Изображения галереи",
+        "translations": "Переводы",
+        "noSummary": "Нет краткого описания",
+        "latestReview": "Последняя проверка"
+      },
+      "test": {
+        "heading": "Детали теста",
+        "questionCount": "Количество вопросов",
+        "passScorePercent": "Проходной балл (%)",
+        "timeLimitSeconds": "Ограничение по времени (с)",
+        "revealAnswers": "Показ ответов",
+        "poolCount": "Размер пула вопросов",
+        "translations": "Переводы"
+      },
+      "libraryItem": {
+        "heading": "Детали материала библиотеки",
+        "itemType": "Тип",
+        "url": "Ссылка",
+        "sourceName": "Источник",
+        "authorName": "Автор",
+        "publishedYear": "Год публикации",
+        "isReachable": "Доступна",
+        "lastCheckedAt": "Последняя проверка"
+      },
+      "path": {
+        "heading": "Детали учебного маршрута",
+        "items": "Элементы",
+        "noItems": "Нет элементов",
+        "itemRequired": "обязательно",
+        "itemOptional": "по желанию"
+      }
+    },
     "diff": {
       "unavailable": "Нет черновой ревизии для сравнения — это первая подача.",
       "fieldsHeading": "Изменённые поля",

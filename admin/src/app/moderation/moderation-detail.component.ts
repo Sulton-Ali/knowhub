@@ -13,6 +13,7 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 import { TranslocoPipe } from '@jsverse/transloco';
 import {
   MODERATION_TARGET_TYPES,
+  type ModerationDetailItem,
   type ModerationQueueItem,
   type ModerationTargetType,
 } from '@knowhub/contracts';
@@ -21,6 +22,7 @@ import { knowhubApiErrorCode } from '../api/knowhub-api-error';
 import { ContentDiffViewComponent } from './content-diff-view.component';
 import { computeContentDiff, type ContentDiffResult } from './content-diff.util';
 import { ModerationApiService, type RejectDecision } from './moderation-api.service';
+import { ModerationDetailViewComponent } from './moderation-detail-view.component';
 import { ModerationQueueStore } from './moderation-queue-store.service';
 import { trimmedMinLength } from './trimmed-min-length.validator';
 
@@ -28,18 +30,17 @@ import { trimmedMinLength } from './trimmed-min-length.validator';
 const MAX_QUEUE_SEARCH_PAGES = 200;
 
 /**
- * Decision view for one queue item, plus (for `content`) the revision diff.
+ * Decision view for one queue item, plus its full detail (`GET
+ * /moderation/{targetType}/{id}`, Phase 7 T4c) and, for `content`, the revision diff.
  *
- * There is no `GET /moderation/queue/{id}` single-item read and no moderator-accessible
- * "full detail" read for any of the four target types (`GET /content/mine/{id}`,
- * `GET /library/{id}`, and the assessment authoring reads are all owner-scoped or
- * public-published-only — docs/05-API.md § Content/Library/Assessment — authoring). This
- * screen therefore shows exactly the fields `GET /moderation/queue` carries
- * (`title`/`locale`/`authorId`/`submittedAt`/`revisionNo`), read from
- * `ModerationQueueStore`'s cache — falling back, when the cache is cold (direct link or
- * refresh), to walking the queue's cursor pages (filtered by `targetType`) sequentially
- * until the row turns up or the queue is exhausted; see `searchQueuePage` — see this
- * task's final report for the full gap writeup.
+ * There is no `GET /moderation/queue/{id}` single-item read, so the queue-row fields at
+ * the top of the screen (`title`/`locale`/`authorId`/`submittedAt`/`revisionNo`) still
+ * come from `ModerationQueueStore`'s cache — falling back, when the cache is cold (direct
+ * link or refresh), to walking the queue's cursor pages (filtered by `targetType`)
+ * sequentially until the row turns up or the queue is exhausted; see `searchQueuePage`.
+ * The type-appropriate FULL detail below it (`ModerationDetailViewComponent`) is a
+ * separate fetch keyed on the same `targetType`/`targetId`, independent of whether the
+ * queue-row lookup above hits cache or has to page-walk.
  */
 @Component({
   selector: 'app-moderation-detail',
@@ -50,6 +51,7 @@ const MAX_QUEUE_SEARCH_PAGES = 200;
     RouterLink,
     TranslocoPipe,
     ContentDiffViewComponent,
+    ModerationDetailViewComponent,
     MatButtonModule,
     MatCardModule,
     MatFormFieldModule,
@@ -84,6 +86,16 @@ const MAX_QUEUE_SEARCH_PAGES = 200;
           <dd>{{ row.revisionNo ?? ('moderation.detail.revisionNoNone' | transloco) }}</dd>
         </dl>
       </mat-card>
+
+      @if (detailLoading()) {
+        <mat-spinner diameter="24" />
+      } @else if (detail(); as fullDetail) {
+        <app-moderation-detail-view [detail]="fullDetail" />
+      } @else if (detailErrorKey()) {
+        <p class="mb-6 rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900">
+          {{ detailErrorKey()! | transloco }}
+        </p>
+      }
 
       @if (row.targetType === 'content') {
         @if (diffLoading()) {
@@ -167,6 +179,10 @@ export class ModerationDetailComponent {
   readonly decided = signal<{ decision: string } | null>(null);
   readonly deciding = signal(false);
   readonly decisionErrorKey = signal<string | null>(null);
+
+  readonly detail = signal<ModerationDetailItem | null>(null);
+  readonly detailLoading = signal(false);
+  readonly detailErrorKey = signal<string | null>(null);
 
   readonly diffLoading = signal(false);
   readonly diffResult = signal<ContentDiffResult | null>(null);
@@ -300,9 +316,28 @@ export class ModerationDetailComponent {
   private applyItem(row: ModerationQueueItem): void {
     this.item.set(row);
     this.itemLoading.set(false);
+    this.loadDetail(row.targetType, row.targetId);
     if (row.targetType === 'content') {
       this.loadDiff(row.targetId);
     }
+  }
+
+  private loadDetail(targetType: ModerationTargetType, targetId: string): void {
+    this.detailLoading.set(true);
+    this.detailErrorKey.set(null);
+    this.api
+      .getDetail(targetType, targetId)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (fullDetail) => {
+          this.detail.set(fullDetail);
+          this.detailLoading.set(false);
+        },
+        error: (error: unknown) => {
+          this.detailLoading.set(false);
+          this.detailErrorKey.set(`errors.${knowhubApiErrorCode(error)}`);
+        },
+      });
   }
 
   private loadDiff(contentId: string): void {
