@@ -185,13 +185,15 @@ describe('libraryMineItemSchema', () => {
   });
 
   it('rejects a row missing status — public reads never carry it', () => {
-    const { status: _status, ...withoutStatus } = validMineItem;
+    const withoutStatus: Record<string, unknown> = { ...validMineItem };
+    delete withoutStatus['status'];
     const parsed = libraryMineItemSchema.safeParse(withoutStatus);
     expect(parsed.success).toBe(false);
   });
 
   it('rejects a row missing latestReview — never optional, only nullable', () => {
-    const { latestReview: _latestReview, ...withoutLatestReview } = validMineItem;
+    const withoutLatestReview: Record<string, unknown> = { ...validMineItem };
+    delete withoutLatestReview['latestReview'];
     const parsed = libraryMineItemSchema.safeParse(withoutLatestReview);
     expect(parsed.success).toBe(false);
   });
