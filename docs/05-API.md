@@ -1325,6 +1325,7 @@ question before shipping.
 | `GET`                   | `/admin/stats`                                                  | moderator — platform dashboard                            |
 | `GET`                   | `/admin/badges`                                                 | moderator — cursor-paginated, includes inactive badges    |
 | `GET`                   | `/admin/categories`                                             | moderator — flat list, no pagination, includes inactive   |
+| `GET`                   | `/admin/tags`                                                   | moderator — flat list, no pagination                      |
 | `POST`/`PATCH`/`DELETE` | `/admin/categories`, `/admin/tags`, `/admin/badges`             | moderator                                                 |
 
 **`GET /moderation/queue` ordering** (Opus review round 2, finding 9). Newest-first across
@@ -1446,6 +1447,34 @@ pre-built. `translations` carries **every locale the category has a row for** �
 form (`PATCH … { translations }`) edits every locale in one request and needs to know
 what each one currently holds, including a locale that has no row at all (simply absent
 from the map, not a null-filled placeholder).
+
+**`GET /admin/tags`** (Phase 7 T12b — owner ruling 2026-08-30, same unit as
+`GET /admin/categories` above, ruled together after a T11c review found a
+fallback-resurrection bug that would have corrupted saved translations on BOTH taxonomy
+admin screens). Moderator-only. Same shape philosophy as `GET /admin/categories`: flat
+rows (tags have no parent/tree at all, so there is no `parentId` question to answer here
+the way there is for categories), `{ id, slug, usageCount, translations }`, ordered by
+`usage_count` desc then `slug` — `TaxonomyRepository.listTagsByUsageDesc`'s existing
+order, already used by the public `GET /tags`. **No pagination**, same `{ data, meta }`
+never-paginated envelope `GET /tags` (§ Content — public reads, above) already uses;
+unlike categories, `tags` carries no structural cap (`04-DATA-MODEL.md` § 2's `max_depth`
+CHECK is a categories-only constraint), so this extends the module's existing
+never-paginated convention to the admin read as a deliberate owner ruling rather than a
+size guarantee — a future revisit if the tag catalogue grows enough to need paging.
+**No `isActive` filtering question either** — `tags` carries no such column at all, so
+every tag is always in this list, unlike `GET /admin/categories`/`GET /admin/badges`.
+
+`translations` carries **every locale the tag has a `tag_translations` row for** — `name`
+only (tags have no `description` column, unlike categories) — built directly from the raw
+rows, deliberately never through `resolveTagTranslation`'s uz → ru → en fallback. That
+fallback is correct for the public `GET /tags`' single resolved `name`; it is wrong here,
+because the admin edit form (`PATCH … { translations }`) uses this read as the current
+value each locale's input starts from, and a borrowed string silently written back under
+a locale that never actually had one would corrupt `tag_translations` — `PATCH` cannot
+tell a genuine translation from a resurrected fallback once it lands in the table. The
+T11c review found the same risk on the categories screen too (`GET /admin/categories`
+above never resolves fallbacks for the same reason), which is why the two reads were
+ruled as one unit.
 
 **`GET /admin/stats`** (moderator). Every field is computed at request time, never a
 stored/cached value (`AGENTS.md` hard rule 7) — see `packages/contracts/src/admin.ts`'s
