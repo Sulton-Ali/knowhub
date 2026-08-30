@@ -1708,6 +1708,14 @@ CREATE TABLE moderation_reviews (
   )
 );
 
+-- Every "latest review for this target" read (content, test, library item — one query
+-- each; ModerationRepository#findLatestReviewRevisionNos batches across mixed types by
+-- target_id alone) filters by (target_type, target_id) and orders by created_at DESC.
+-- Before this index, the PK was the table's only index, so every such lookup was a seq
+-- scan over every decision ever made. Mirrors audit_log_target's shape below.
+CREATE INDEX moderation_reviews_target
+  ON moderation_reviews (target_type, target_id, created_at DESC);
+
 CREATE TABLE reports (
   id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   reporter_id text REFERENCES auth_user(id) ON DELETE SET NULL,

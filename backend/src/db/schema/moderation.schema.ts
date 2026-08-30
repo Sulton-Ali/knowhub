@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { check, integer, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { check, index, integer, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 
 import { auth_user } from './auth.schema';
 import { moderationDecisionEnum, reportStatusEnum } from './enums';
@@ -29,6 +29,25 @@ export const moderation_reviews = pgTable(
       'rejection_needs_reason',
       sql`${table.decision} = 'approved'::moderation_decision OR (${table.reason} IS NOT NULL AND length(trim(${table.reason})) >= 10)`,
     ),
+    // P7-T19: before this index, the PK was the only index on the table, so every
+    // "latest review for this target" lookup (ContentRepository#findLatestReview,
+    // AssessmentRepository#findLatestReview/#findLatestReviewsForTestIds,
+    // LibraryRepository#findLatestReviews) was a seq scan over every decision ever made,
+    // growing without bound. Mirrors `audit_log_target`'s shape (identity.schema.ts) —
+    // same "one shared table, filter by target, order by created_at DESC" read pattern.
+    // `id` is not in the key: `.desc()` composite indexes tie-break fine on `created_at`
+    // alone for these reads (a page-sized "reduce to latest per target in JS" loop, not a
+    // single-row LIMIT 1 that needs a deterministic tie-break baked into the index scan
+    // order — `findLatestReviewsForTestIds`' own `id` tie-break is a JS `>` compare on
+    // already-fetched rows, not an ORDER BY clause this index would serve). Adding `id`
+    // would only widen the index for no read this table currently runs.
+    // `ModerationRepository#findLatestReviewRevisionNos` filters by `target_id` alone
+    // (no `target_type` predicate — it batches across a mixed-type queue page), so it
+    // does not get an index-condition seek on this index's leading column; `target_type`
+    // has only five values, though, so the planner can still walk this index instead of
+    // the heap when it chooses to. Not changing that query's WHERE clause — no code
+    // changes in this task, and correctness does not depend on it.
+    index('moderation_reviews_target').on(table.targetType, table.targetId, table.createdAt.desc()),
   ],
 );
 
