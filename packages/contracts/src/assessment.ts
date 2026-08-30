@@ -355,6 +355,18 @@ export const testAuthoringTranslationSchema = z.object({
 });
 export type TestAuthoringTranslation = z.infer<typeof testAuthoringTranslationSchema>;
 
+/**
+ * `latestReview` lives here — shared by `testAuthoringItemSchema` AND
+ * `testAuthoringDetailResponseSchema` — rather than only on the detail schema (owner
+ * ruling, 2026-08-30, P7-T18 scope amendment). `PUT /tests/{id}/questions` (the detail
+ * read) reopens a `rejected` test to `draft` as part of its own write, so its response
+ * can never show `status: 'rejected'` alongside `latestReview` together; `GET /tests`'s
+ * list rows (`testAuthoringItemSchema`) have no such write-coupling, so this is the one
+ * read that can show a still-`rejected` row's reason before the teacher's first edit.
+ * Same `contentLatestReviewSchema` shape as `contentAuthoringDetailResponseSchema`'s
+ * field of the same name (P7-T16) — imported, not redeclared. `null` for a test never
+ * yet decided.
+ */
 const testAuthoringCoreFields = {
   id: z.uuid(),
   authorId: z.string(),
@@ -377,6 +389,7 @@ const testAuthoringCoreFields = {
   publishedAt: z.iso.datetime().nullable(),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
+  latestReview: contentLatestReviewSchema.nullable(),
 };
 
 export const testAuthoringItemSchema = z.object({
@@ -406,20 +419,17 @@ export type TestPoolEntry = z.infer<typeof testPoolEntrySchema>;
 
 /**
  * `PUT /tests/{id}/questions` — reused, unchanged, by `GET /moderation/test/{id}`
- * (`moderation-detail.ts`). `latestReview` mirrors `contentAuthoringDetailResponseSchema`'s
- * field of the same name (owner ruling, 2026-08-30, P7-T16 — same shape, imported rather
- * than redeclared): the most recent `moderation_reviews` decision for this test, so its
- * author can read why it was rejected without access to the moderation queue. `null` for
- * a test never yet decided. Safe to compose here — unlike `library.ts`'s
- * `libraryDetailResponseSchema`, this shape is never served to a public or student caller
- * (teacher + owner, or moderator, only), so there is no published-only base schema this
- * would leak review detail through.
+ * (`moderation-detail.ts`). `latestReview` (see `testAuthoringCoreFields`'s doc comment
+ * above, P7-T16 then P7-T18) is inherited from the shared core fields, not redeclared
+ * here. Safe to compose here — unlike `library.ts`'s `libraryDetailResponseSchema`, this
+ * shape is never served to a public or student caller (teacher + owner, or moderator,
+ * only), so there is no published-only base schema this would leak review detail
+ * through.
  */
 export const testAuthoringDetailResponseSchema = z.object({
   ...testAuthoringCoreFields,
   translations: z.array(testAuthoringTranslationSchema),
   pool: z.array(testPoolEntrySchema),
-  latestReview: contentLatestReviewSchema.nullable(),
 });
 export type TestAuthoringDetailResponse = z.infer<typeof testAuthoringDetailResponseSchema>;
 
