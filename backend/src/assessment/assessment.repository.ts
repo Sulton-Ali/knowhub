@@ -17,6 +17,7 @@ import {
   test_translations,
   tests,
 } from '../db/schema/assessment.schema';
+import { moderation_reviews } from '../db/schema/moderation.schema';
 
 export type QuestionBankRow = typeof question_banks.$inferSelect;
 export type QuestionRow = typeof questions.$inferSelect;
@@ -28,6 +29,14 @@ export type ShortAnswerKeyRow = typeof short_answer_keys.$inferSelect;
 export type TestRow = typeof tests.$inferSelect;
 export type TestTranslationRow = typeof test_translations.$inferSelect;
 export type TestQuestionRow = typeof test_questions.$inferSelect;
+
+/** Mirrors `ContentRepository`'s `LatestContentReviewRow` (`content.repository.ts`) —
+ * same shape, same reasoning, one per module that owns a `latestReview` read. */
+export type LatestTestReviewRow = {
+  decision: string;
+  reason: string | null;
+  createdAt: Date;
+};
 
 export type InsertQuestionBankInput = {
   ownerId: string;
@@ -731,6 +740,30 @@ export class AssessmentRepository {
       .from(test_questions)
       .where(eq(test_questions.testId, testId))
       .orderBy(asc(test_questions.sortOrder));
+  }
+
+  /**
+   * The latest `moderation_reviews` decision for this test (owner ruling, 2026-08-30,
+   * P7-T16), mirroring `ContentRepository#findLatestReview` field-for-field and
+   * reasoning-for-reasoning — see that method's own JSDoc. `target_type` is part of the
+   * lookup predicate for the same reason: `moderation_reviews` is a shared table across
+   * four target types and `target_id` alone is not guaranteed unique across them.
+   * `undefined` when this test has never been decided.
+   */
+  async findLatestReview(testId: string): Promise<LatestTestReviewRow | undefined> {
+    const [row] = await this.dbClient.db
+      .select({
+        decision: moderation_reviews.decision,
+        reason: moderation_reviews.reason,
+        createdAt: moderation_reviews.createdAt,
+      })
+      .from(moderation_reviews)
+      .where(
+        and(eq(moderation_reviews.targetType, 'test'), eq(moderation_reviews.targetId, testId)),
+      )
+      .orderBy(desc(moderation_reviews.createdAt))
+      .limit(1);
+    return row;
   }
 
   async replaceTestPool(testId: string, questionIds: string[]): Promise<void> {

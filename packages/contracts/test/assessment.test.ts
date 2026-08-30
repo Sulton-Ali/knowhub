@@ -332,6 +332,7 @@ describe('authoring response schemas', () => {
     const detail = testAuthoringDetailResponseSchema.safeParse({
       ...testItem,
       pool: [{ questionId, sortOrder: 0, pointsOverride: null }],
+      latestReview: null,
     });
     expect(detail.success).toBe(true);
   });

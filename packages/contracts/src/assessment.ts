@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { accessLevelSchema, contentStatusSchema } from './content.js';
+import { accessLevelSchema, contentLatestReviewSchema, contentStatusSchema } from './content.js';
 import { cursorPaginationMetaSchema } from './cursor-pagination.js';
 import { localeCodeSchema } from './locale.js';
 
@@ -404,10 +404,22 @@ export const testPoolEntrySchema = z.object({
 });
 export type TestPoolEntry = z.infer<typeof testPoolEntrySchema>;
 
+/**
+ * `PUT /tests/{id}/questions` — reused, unchanged, by `GET /moderation/test/{id}`
+ * (`moderation-detail.ts`). `latestReview` mirrors `contentAuthoringDetailResponseSchema`'s
+ * field of the same name (owner ruling, 2026-08-30, P7-T16 — same shape, imported rather
+ * than redeclared): the most recent `moderation_reviews` decision for this test, so its
+ * author can read why it was rejected without access to the moderation queue. `null` for
+ * a test never yet decided. Safe to compose here — unlike `library.ts`'s
+ * `libraryDetailResponseSchema`, this shape is never served to a public or student caller
+ * (teacher + owner, or moderator, only), so there is no published-only base schema this
+ * would leak review detail through.
+ */
 export const testAuthoringDetailResponseSchema = z.object({
   ...testAuthoringCoreFields,
   translations: z.array(testAuthoringTranslationSchema),
   pool: z.array(testPoolEntrySchema),
+  latestReview: contentLatestReviewSchema.nullable(),
 });
 export type TestAuthoringDetailResponse = z.infer<typeof testAuthoringDetailResponseSchema>;
 

@@ -78,6 +78,7 @@ export {
   putContentMediaRequestSchema,
   contentGalleryResponseSchema,
   contentMineDetailResponseSchema,
+  contentLatestReviewSchema,
   type ContentType,
   type ContentStatus,
   type VideoProvider,
@@ -107,6 +108,7 @@ export {
   type PutContentMediaRequest,
   type ContentGalleryResponse,
   type ContentMineDetailResponse,
+  type ContentLatestReview,
 } from './content.js';
 export {
   teacherPublicSummarySchema,

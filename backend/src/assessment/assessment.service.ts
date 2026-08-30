@@ -42,6 +42,7 @@ import {
 } from './assessment-test-config';
 import {
   AssessmentRepository,
+  type LatestTestReviewRow,
   type QuestionBankRow,
   type QuestionOptionRow,
   type QuestionOptionTranslationRow,
@@ -162,6 +163,27 @@ export function mapTestItem(row: TestRow, translations: TestTranslationRow[]): T
     updatedAt: toIso(row.updatedAt),
     translations: mapTestTranslations(translations),
   };
+}
+
+/**
+ * Maps `AssessmentRepository#findLatestReview`'s row to `TestAuthoringDetailResponse
+ * ['latestReview']` — mirrors `content.service.ts`'s inline mapping for the same field on
+ * `ContentAuthoringDetail` field-for-field (owner ruling, 2026-08-30, P7-T16). Exported
+ * alongside `mapTestItem` above for the same reason: `assessment-moderation-read.service.ts`
+ * (P7-T14) needs the identical public-shape mapping for its moderator-facing read.
+ */
+export function mapLatestReview(
+  latestReview: LatestTestReviewRow | undefined,
+): TestAuthoringDetailResponse['latestReview'] {
+  return latestReview === undefined
+    ? null
+    : {
+        decision: latestReview.decision as NonNullable<
+          TestAuthoringDetailResponse['latestReview']
+        >['decision'],
+        reason: latestReview.reason,
+        createdAt: latestReview.createdAt.toISOString(),
+      };
 }
 
 function mergedTestConfig(
@@ -778,6 +800,7 @@ export class AssessmentService {
 
     const poolRows = await this.repository.listPoolEntries(testId);
     const translations = await this.repository.listTestTranslations(testId);
+    const latestReview = await this.repository.findLatestReview(testId);
     return {
       ...mapTestItem(reopened, translations),
       pool: poolRows.map((entry) => ({
@@ -785,6 +808,7 @@ export class AssessmentService {
         sortOrder: entry.sortOrder,
         pointsOverride: entry.pointsOverride,
       })),
+      latestReview: mapLatestReview(latestReview),
     };
   }
 

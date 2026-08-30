@@ -257,6 +257,9 @@ describe('ModerationService', () => {
             pointsOverride: null,
           },
         ],
+        // P7-T16 — `testAuthoringDetailResponseSchema` now requires `latestReview`
+        // (nullable, never optional) — same shape as content's field of the same name.
+        latestReview: null,
       };
       vi.mocked(assessmentModerationRead.getTestDetailForModeration).mockResolvedValue(
         detail as never,
@@ -329,6 +332,9 @@ describe('ModerationService', () => {
             explanation: 'SECRET_EXPLANATION_TEXT',
           },
         ],
+        // P7-T16 — `testAuthoringDetailResponseSchema` now requires `latestReview`
+        // (nullable, never optional) — same shape as content's field of the same name.
+        latestReview: null,
       };
       vi.mocked(assessmentModerationRead.getTestDetailForModeration).mockResolvedValue(
         detail as never,

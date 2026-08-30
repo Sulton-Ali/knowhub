@@ -66,6 +66,7 @@ const testItem = {
     { locale: 'uz' as const, title: 'Test', slug: 'test', description: null, instructions: null },
   ],
   pool: [{ questionId, sortOrder: 0, pointsOverride: null }],
+  latestReview: null,
 };
 
 const libraryItemId = '01927e1a-0000-7000-8000-000000000030';
