@@ -23,7 +23,7 @@ import {
 } from '../testing/infra-containers';
 
 const REAL_MIGRATIONS_DIR = path.join(__dirname, '../../drizzle');
-const BACKFILL_TAG = '0023_backfill_stale_pending_content_revisions';
+const BACKFILL_TAG = '0024_backfill_stale_pending_content_revisions';
 
 type JournalEntry = {
   idx: number;

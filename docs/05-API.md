@@ -252,14 +252,14 @@ bucket, never presigned upload URLs, never `GET /media/{id}` object keys.
 ### Content — authoring
 
 | Method   | Path                                  | Auth                                                                       |
-| -------- | ------------------------------------- | --------------------------------------------------------------------------- |
+| -------- | ------------------------------------- | -------------------------------------------------------------------------- |
 | `POST`   | `/content`                            | teacher — creates a `draft`                                                |
 | `GET`    | `/content/mine`                       | teacher — own items, any status                                            |
 | `GET`    | `/content/mine/{id}`                  | teacher + owner — item + translations w/ `bodyJson`                        |
 | `PATCH`  | `/content/{id}`                       | teacher + owner                                                            |
 | `PUT`    | `/content/{id}/translations/{locale}` | teacher + owner                                                            |
 | `DELETE` | `/content/{id}/translations/{locale}` | teacher + owner — blocked for `original_locale`                            |
-| `PUT`    | `/content/{id}/media`                 | teacher + owner — replaces the gallery, see below                         |
+| `PUT`    | `/content/{id}/media`                 | teacher + owner — replaces the gallery, see below                          |
 | `POST`   | `/content/{id}/submit`                | teacher + owner — `draft` → `in_review`                                    |
 | `POST`   | `/content/{id}/publish`               | moderator — alias of the decide flow, see below                            |
 | `POST`   | `/content/{id}/archive`               | teacher + owner — `409 REVISION_PENDING` if ANY revision is `in_review`    |
