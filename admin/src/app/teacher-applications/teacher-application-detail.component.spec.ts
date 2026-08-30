@@ -3,6 +3,7 @@ import { ApplicationInitStatus, provideZonelessChangeDetection } from '@angular/
 import { TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { ActivatedRoute, convertToParamMap } from '@angular/router';
+import { TranslocoService } from '@jsverse/transloco';
 import type { TeacherApplication, TeacherApplicationsResponse } from '@knowhub/contracts';
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
@@ -11,6 +12,10 @@ import { provideKnowhubI18n } from '../i18n/provide-knowhub-i18n';
 import { TeacherApplicationDetailComponent } from './teacher-application-detail.component';
 import { TeacherApplicationsApiService } from './teacher-applications-api.service';
 import { TeacherApplicationsStore } from './teacher-applications-store.service';
+import {
+  TeacherApplicationSubjectsService,
+  type SubjectDisplayItem,
+} from './teacher-application-subjects.service';
 
 const ROW: TeacherApplication = {
   id: 'app-1',
@@ -29,10 +34,18 @@ async function setup(options: {
   decide?: TeacherApplicationsApiService['decide'];
   getApplications?: TeacherApplicationsApiService['getApplications'];
   find?: TeacherApplicationsStore['find'];
+  resolveSubjects?: TeacherApplicationSubjectsService['resolveSubjects'];
 }) {
   const store = {
     find: vi.fn(options.find ?? (() => ROW)),
     put: vi.fn(),
+  };
+  const subjectsApi = {
+    resolveSubjects:
+      options.resolveSubjects ??
+      vi.fn((subjectIds: readonly string[]) =>
+        of(subjectIds.map((id): SubjectDisplayItem => ({ id, name: null }))),
+      ),
   };
   await TestBed.configureTestingModule({
     imports: [TeacherApplicationDetailComponent],
@@ -52,6 +65,7 @@ async function setup(options: {
         },
       },
       { provide: TeacherApplicationsStore, useValue: store },
+      { provide: TeacherApplicationSubjectsService, useValue: subjectsApi },
     ],
   }).compileComponents();
   await TestBed.inject(ApplicationInitStatus).donePromise;
@@ -192,6 +206,52 @@ describe('TeacherApplicationDetailComponent', () => {
       fixture.detectChanges();
 
       expect(fixture.componentInstance.item()).toBeNull();
+    });
+  });
+
+  describe('subjects display (subjectIds resolved to category names)', () => {
+    it('renders resolved category names, comma-separated', async () => {
+      const rowWithSubjects: TeacherApplication = { ...ROW, subjectIds: ['cat-1', 'cat-2'] };
+      const resolveSubjects = vi.fn(() =>
+        of([
+          { id: 'cat-1', name: 'Matematika' },
+          { id: 'cat-2', name: 'Fizika' },
+        ] satisfies SubjectDisplayItem[]),
+      ) as unknown as TeacherApplicationSubjectsService['resolveSubjects'];
+      const { fixture } = await setup({ resolveSubjects, find: () => rowWithSubjects });
+      fixture.detectChanges();
+
+      expect(resolveSubjects).toHaveBeenCalledWith(['cat-1', 'cat-2']);
+      expect(fixture.componentInstance.subjects()).toEqual([
+        { id: 'cat-1', name: 'Matematika' },
+        { id: 'cat-2', name: 'Fizika' },
+      ]);
+      expect(fixture.nativeElement.textContent as string).toContain('Matematika, Fizika');
+    });
+
+    it('renders a distinct "unknown" label for a subjectId with no matching category', async () => {
+      const rowWithSubjects: TeacherApplication = { ...ROW, subjectIds: ['deleted-cat'] };
+      const resolveSubjects = vi.fn(() =>
+        of([{ id: 'deleted-cat', name: null }] satisfies SubjectDisplayItem[]),
+      ) as unknown as TeacherApplicationSubjectsService['resolveSubjects'];
+      const { fixture } = await setup({ resolveSubjects, find: () => rowWithSubjects });
+      // Pinned explicitly, not left to `readStoredLocale`'s default — that default reads
+      // `localStorage`, which other spec files in this suite can leave populated.
+      TestBed.inject(TranslocoService).setActiveLang('uz');
+      fixture.detectChanges();
+
+      expect(fixture.nativeElement.textContent as string).toContain("Noma'lum fan");
+    });
+
+    it('renders empty subjectIds sensibly (a dash, not blank, never a crash)', async () => {
+      const resolveSubjects = vi.fn(() =>
+        of([] satisfies SubjectDisplayItem[]),
+      ) as unknown as TeacherApplicationSubjectsService['resolveSubjects'];
+      const { fixture } = await setup({ resolveSubjects });
+      fixture.detectChanges();
+
+      expect(fixture.componentInstance.subjects()).toEqual([]);
+      expect(fixture.nativeElement.textContent as string).toContain('—');
     });
   });
 });

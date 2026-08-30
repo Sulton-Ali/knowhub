@@ -84,4 +84,24 @@ describe('TeacherApplicationsListComponent', () => {
 
     expect(fixture.nativeElement.textContent as string).toContain('Bu filtrga mos ariza yoʻq.');
   });
+
+  it('shows a subjects column with the count of subjectIds — lighter than the full names', async () => {
+    const rowWithSubjects: TeacherApplication = { ...ROW, subjectIds: ['s1', 's2', 's3'] };
+    const getApplications = vi.fn(
+      (): ReturnType<TeacherApplicationsApiService['getApplications']> =>
+        of({
+          data: [rowWithSubjects],
+          meta: { hasMore: false },
+        } satisfies TeacherApplicationsResponse),
+    ) as unknown as TeacherApplicationsApiService['getApplications'];
+    const fixture = await setup(getApplications);
+
+    await vi.waitFor(() => expect(fixture.componentInstance.items().length).toBe(1));
+    fixture.detectChanges();
+
+    const cells = fixture.nativeElement.querySelectorAll(
+      'tr[data-application-id="app-1"] td',
+    ) as NodeListOf<HTMLElement>;
+    expect(cells[2]?.textContent?.trim()).toBe('3');
+  });
 });
