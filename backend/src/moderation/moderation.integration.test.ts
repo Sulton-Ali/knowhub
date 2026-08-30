@@ -34,6 +34,8 @@ import {
 import { library_items } from '../db/schema/library.schema';
 import { moderation_reviews } from '../db/schema/moderation.schema';
 import { notifications } from '../db/schema/notifications.schema';
+import { learning_paths } from '../db/schema/paths.schema';
+import { tests } from '../db/schema/assessment.schema';
 import { search_outbox } from '../db/schema/search.schema';
 import { teacher_profiles, user_roles } from '../db/schema/identity.schema';
 import { categories } from '../db/schema/taxonomy.schema';
@@ -1467,20 +1469,28 @@ describe('Moderation queue + decisions HTTP (Testcontainers)', () => {
   });
 
   describe('GET /moderation/{targetType}/{id}', () => {
-    async function createDraftTestWithSecretQuestions(): Promise<{
+    /**
+     * `authToken` defaults to the shared `teacherToken` (every existing caller). The path
+     * secrecy test below passes a FRESH, dedicated teacher token instead — that test's
+     * own bank+questions+test+submit+approve+path+items sequence, stacked on top of every
+     * other test in this file already sharing `teacherToken`'s per-minute request budget
+     * (`RATE_LIMIT_DEFAULT.authenticatedPerMinute`, `rate-limit.constants.ts`), was enough
+     * to trip a `429` when it also shared that account.
+     */
+    async function createDraftTestWithSecretQuestions(authToken: string = teacherToken): Promise<{
       testId: string;
       questionIds: string[];
     }> {
       const bankRes = await request(app.getHttpServer())
         .post('/v1/question-banks')
-        .set('Authorization', `Bearer ${teacherToken}`)
+        .set('Authorization', `Bearer ${authToken}`)
         .send({ categoryId, name: `T4c detail bank ${randomUUID()}` });
       expect(bankRes.status).toBe(201);
       const bankId = bankRes.body.id as string;
 
       const choiceQ = await request(app.getHttpServer())
         .post(`/v1/question-banks/${bankId}/questions`)
-        .set('Authorization', `Bearer ${teacherToken}`)
+        .set('Authorization', `Bearer ${authToken}`)
         .send({
           type: 'single_choice',
           translations: [
@@ -1495,7 +1505,7 @@ describe('Moderation queue + decisions HTTP (Testcontainers)', () => {
 
       const shortAnswerQ = await request(app.getHttpServer())
         .post(`/v1/question-banks/${bankId}/questions`)
-        .set('Authorization', `Bearer ${teacherToken}`)
+        .set('Authorization', `Bearer ${authToken}`)
         .send({
           type: 'short_answer',
           translations: [{ locale: 'uz', prompt: 'Detail secrecy Q2?' }],
@@ -1505,7 +1515,7 @@ describe('Moderation queue + decisions HTTP (Testcontainers)', () => {
 
       const testRes = await request(app.getHttpServer())
         .post('/v1/tests')
-        .set('Authorization', `Bearer ${teacherToken}`)
+        .set('Authorization', `Bearer ${authToken}`)
         .send({
           categoryId,
           originalLocale: 'uz',
@@ -1520,7 +1530,7 @@ describe('Moderation queue + decisions HTTP (Testcontainers)', () => {
       const questionIds = [choiceQ.body.id as string, shortAnswerQ.body.id as string];
       const poolRes = await request(app.getHttpServer())
         .put(`/v1/tests/${testId}/questions`)
-        .set('Authorization', `Bearer ${teacherToken}`)
+        .set('Authorization', `Bearer ${authToken}`)
         .send({ questionIds });
       expect(poolRes.status).toBe(200);
 
@@ -1652,6 +1662,27 @@ describe('Moderation queue + decisions HTTP (Testcontainers)', () => {
       expect(apiErrorEnvelopeSchema.parse(res.body).error.code).toBe(ErrorCode.ACCESS_DENIED);
     });
 
+    it('test — 404 NOT_FOUND for a soft-deleted test', async (context) => {
+      if (!dockerAvailable) {
+        return context.skip();
+      }
+      const { testId } = await createDraftTestWithSecretQuestions();
+      // `tests.controller.ts` carries no `DELETE /tests/{id}` route (`AssessmentModule`'s
+      // own doc comment on why `AssessmentRepository` stays unexported means this task
+      // cannot add one either) — same direct-`deletedAt` update several other integration
+      // suites already use (e.g. `attempts-sweep.integration.test.ts`) when no HTTP path
+      // to a soft-delete exists.
+      const client = createDbClient(process.env['DATABASE_URL']!);
+      await client.db.update(tests).set({ deletedAt: new Date() }).where(eq(tests.id, testId));
+      await closeDbClient(client);
+
+      const detailRes = await request(app.getHttpServer())
+        .get(`/v1/moderation/test/${testId}`)
+        .set('Authorization', `Bearer ${moderatorToken}`);
+      expect(detailRes.status).toBe(404);
+      expect(apiErrorEnvelopeSchema.parse(detailRes.body).error.code).toBe(ErrorCode.NOT_FOUND);
+    });
+
     it('library_item — reads a PUBLISHED item (not just what the in_review-only queue shows)', async (context) => {
       if (!dockerAvailable) {
         return context.skip();
@@ -1693,6 +1724,23 @@ describe('Moderation queue + decisions HTTP (Testcontainers)', () => {
         .set('Authorization', `Bearer ${teacherToken}`);
       expect(res.status).toBe(403);
       expect(apiErrorEnvelopeSchema.parse(res.body).error.code).toBe(ErrorCode.ACCESS_DENIED);
+    });
+
+    it('library_item — 404 NOT_FOUND for a soft-deleted item', async (context) => {
+      if (!dockerAvailable) {
+        return context.skip();
+      }
+      const libraryId = await createSubmittedLibraryItem('Detail library soft-delete post');
+      await request(app.getHttpServer())
+        .delete(`/v1/library/${libraryId}`)
+        .set('Authorization', `Bearer ${teacherToken}`)
+        .expect(204);
+
+      const detailRes = await request(app.getHttpServer())
+        .get(`/v1/moderation/library_item/${libraryId}`)
+        .set('Authorization', `Bearer ${moderatorToken}`);
+      expect(detailRes.status).toBe(404);
+      expect(apiErrorEnvelopeSchema.parse(detailRes.body).error.code).toBe(ErrorCode.NOT_FOUND);
     });
 
     it('path — reads a DRAFT path (never submitted)', async (context) => {
@@ -1754,5 +1802,139 @@ describe('Moderation queue + decisions HTTP (Testcontainers)', () => {
       expect(res.status).toBe(403);
       expect(apiErrorEnvelopeSchema.parse(res.body).error.code).toBe(ErrorCode.ACCESS_DENIED);
     });
+
+    it('path — 404 NOT_FOUND for a soft-deleted path', async (context) => {
+      if (!dockerAvailable) {
+        return context.skip();
+      }
+      const pathRes = await request(app.getHttpServer())
+        .post('/v1/paths')
+        .set('Authorization', `Bearer ${teacherToken}`)
+        .send({
+          categoryId,
+          accessLevel: 'public',
+          translations: [
+            {
+              locale: 'uz',
+              title: 'Detail path soft-delete',
+              slug: `detail-path-soft-delete-${Date.now()}`,
+            },
+          ],
+        });
+      expect(pathRes.status).toBe(201);
+      const pathId = pathRes.body.id as string;
+
+      // `paths.controller.ts` carries no `DELETE /paths/{id}` route — same direct
+      // `deletedAt` update the `test` soft-delete fixture above uses, for the same reason
+      // (no HTTP path to a soft-delete exists for this target type).
+      const client = createDbClient(process.env['DATABASE_URL']!);
+      await client.db
+        .update(learning_paths)
+        .set({ deletedAt: new Date() })
+        .where(eq(learning_paths.id, pathId));
+      await closeDbClient(client);
+
+      const detailRes = await request(app.getHttpServer())
+        .get(`/v1/moderation/path/${pathId}`)
+        .set('Authorization', `Bearer ${moderatorToken}`);
+      expect(detailRes.status).toBe(404);
+      expect(apiErrorEnvelopeSchema.parse(detailRes.body).error.code).toBe(ErrorCode.NOT_FOUND);
+    });
+
+    /**
+     * MAJOR fix (Sonnet review, 2026-08-30) — the "path — reads a DRAFT path" test above
+     * asserts an EMPTY `items` array, so `hydratePathItems` → `PathsRepository
+     * .listTestTitles` is never exercised against a test that actually carries graded
+     * secrets. This test closes that gap: a path item pointing at a PUBLISHED test built
+     * from `createDraftTestWithSecretQuestions()` (the same fixture the `test` target-type
+     * secrecy test above uses), read through the PATH detail endpoint, not the test one —
+     * proving the transitive path (`GET /moderation/path/{id}` → `PathsRepository
+     * .listTestTitles` → `test_translations.title` only) never surfaces
+     * `question_options.is_correct`, `short_answer_keys.*` or
+     * `question_translations.explanation` either.
+     */
+    it(
+      'path — an item referencing a secret-bearing test never leaks the test’s graded ' +
+        'secrets through path item title hydration',
+      async (context) => {
+        if (!dockerAvailable) {
+          return context.skip();
+        }
+
+        // A DEDICATED teacher account, not the shared `teacherToken` — this test's own
+        // ~9-request sequence, stacked on every other test in this file already sharing
+        // `teacherToken`'s per-minute request budget, trips a `429` on the shared account
+        // (see `createDraftTestWithSecretQuestions`'s own doc comment).
+        const freshEmail = `moderation-path-secret-teacher-${randomUUID()}@example.com`;
+        await auth.api.signUpEmail({
+          body: { name: 'Path Secret Teacher', email: freshEmail, password: 'ValidPass123!' },
+          headers: new Headers(),
+        });
+        const freshSignIn = await auth.api.signInEmail({
+          body: { email: freshEmail, password: 'ValidPass123!' },
+          headers: new Headers(),
+        });
+        const freshSession = await auth.api.getSession({
+          headers: new Headers({ authorization: `Bearer ${freshSignIn.token}` }),
+        });
+        const freshUserId = freshSession!.user!.id;
+        const setupClient = createDbClient(process.env['DATABASE_URL']!);
+        await setupClient.db
+          .insert(teacher_profiles)
+          .values({ userId: freshUserId, status: 'verified' });
+        await closeDbClient(setupClient);
+        const freshTeacherToken = freshSignIn.token;
+
+        const { testId } = await createDraftTestWithSecretQuestions(freshTeacherToken);
+        await request(app.getHttpServer())
+          .post(`/v1/tests/${testId}/submit`)
+          .set('Authorization', `Bearer ${freshTeacherToken}`)
+          .expect(200);
+        await request(app.getHttpServer())
+          .post(`/v1/moderation/test/${testId}/approve`)
+          .set('Authorization', `Bearer ${moderatorToken}`)
+          .send({})
+          .expect(200);
+
+        const pathRes = await request(app.getHttpServer())
+          .post('/v1/paths')
+          .set('Authorization', `Bearer ${freshTeacherToken}`)
+          .send({
+            categoryId,
+            accessLevel: 'public',
+            translations: [
+              {
+                locale: 'uz',
+                title: 'Path referencing a secret test',
+                slug: `path-secret-test-${Date.now()}`,
+              },
+            ],
+          });
+        expect(pathRes.status).toBe(201);
+        const pathId = pathRes.body.id as string;
+
+        const itemsRes = await request(app.getHttpServer())
+          .put(`/v1/paths/${pathId}/items`)
+          .set('Authorization', `Bearer ${freshTeacherToken}`)
+          .send({ items: [{ itemType: 'test', testId, isRequired: true }] });
+        expect(itemsRes.status).toBe(200);
+
+        const detailRes = await request(app.getHttpServer())
+          .get(`/v1/moderation/path/${pathId}`)
+          .set('Authorization', `Bearer ${moderatorToken}`);
+        expect(detailRes.status).toBe(200);
+        expect(detailRes.body.item.items).toHaveLength(1);
+        // The title DID hydrate from the real test — this is not a vacuous "empty items"
+        // pass; `listTestTitles` genuinely ran against the secret-bearing test row.
+        expect(detailRes.body.item.items[0].title).toBe('Detail secrecy test');
+
+        const serialized = JSON.stringify(detailRes.body);
+        expect(serialized).not.toMatch(/isCorrect/i);
+        expect(serialized).not.toMatch(/shortAnswerKey/i);
+        expect(serialized).not.toMatch(/explanation/i);
+        expect(serialized).not.toContain('SECRET_EXPLANATION_TEXT');
+        expect(serialized).not.toContain('SECRET_ANSWER_KEY_TEXT');
+      },
+    );
   });
 });

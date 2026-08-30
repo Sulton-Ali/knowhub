@@ -89,6 +89,11 @@ function mapItemRow(
   };
 }
 
+// `ModerationService#buildContentAuthoringDetail` (`moderation.service.ts`, Phase 7 T4c)
+// is a deliberate duplicate of this mapping — it needs the same field-for-field shape for
+// a moderator's `GET /moderation/content/{id}` read, but `getAuthoringDetail` below
+// enforces `assertContentOwner`, which does not apply to a moderator. If a field is added
+// here, add it there too — see that function's own doc comment for the reverse pointer.
 function mapAuthoringDetailRow(
   row: ContentItemRow,
   translations: ContentTranslationRow[],

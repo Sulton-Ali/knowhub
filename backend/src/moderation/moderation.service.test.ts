@@ -267,7 +267,23 @@ describe('ModerationService', () => {
       await expect(service.getDetail('test', testId)).rejects.toMatchObject({ code: 'NOT_FOUND' });
     });
 
-    it('test — the wrapped item never carries a graded-secret field (mutation-proof: flip to fail by adding one)', async () => {
+    /**
+     * NOT a claim that `AssessmentService.getTestDetailForModeration` can leak a secret
+     * through `getTestDetail` and this test would catch it that way — it structurally
+     * cannot: `TestAuthoringDetailResponse`'s `pool` entries are `{ questionId, sortOrder,
+     * pointsOverride }` with no secret-shaped field to leak in the first place (see
+     * `AssessmentService.getTestDetailForModeration`'s own doc comment). A field that
+     * doesn't exist on the type can't be "flipped to fail" by adding it to a real caller —
+     * the mock below smuggles one in anyway (past the TS type via `as never`) specifically
+     * to exercise a DIFFERENT, genuinely provable property: `getDetail` always runs its
+     * result through `moderationDetailItemSchema.parse()` before returning, so even a
+     * smuggled/unexpected field from a misbehaving upstream is stripped, never reaches the
+     * caller. Mutation-proof: temporarily change `getTestDetail` to return `{ targetType:
+     * 'test', item }` WITHOUT the `.parse()` call — this test then fails (the smuggled
+     * fields survive); reverting restores the pass. See this task's PR report for the
+     * before/after mutation run.
+     */
+    it('test — a smuggled graded-secret field on the upstream result is stripped by the schema parse on the way out', async () => {
       const testId = '55555555-5555-4555-8555-555555555555';
       const detail = {
         id: testId,
@@ -297,6 +313,10 @@ describe('ModerationService', () => {
             questionId: '01927e1a-0000-7000-8000-0000000000a1',
             sortOrder: 0,
             pointsOverride: null,
+            // Smuggled — not part of `testPoolEntrySchema`. Only reachable in the response
+            // if `getTestDetail` ever skipped its own `moderationDetailItemSchema.parse()`.
+            isCorrect: true,
+            explanation: 'SECRET_EXPLANATION_TEXT',
           },
         ],
       };
@@ -304,9 +324,12 @@ describe('ModerationService', () => {
 
       const result = await service.getDetail('test', testId);
 
-      expect(JSON.stringify(result)).not.toMatch(
-        /isCorrect|shortAnswerKey|explanation|answerNorm/i,
-      );
+      if (result.targetType !== 'test') {
+        throw new Error('expected test variant');
+      }
+      expect(result.item.pool[0]).not.toHaveProperty('isCorrect');
+      expect(result.item.pool[0]).not.toHaveProperty('explanation');
+      expect(JSON.stringify(result)).not.toContain('SECRET_EXPLANATION_TEXT');
     });
 
     it('library_item — returns any status (unpublished included), resolving one locale as authored', async () => {
