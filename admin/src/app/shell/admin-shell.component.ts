@@ -23,8 +23,20 @@ import { AuthStatusComponent } from '../auth/auth-status.component';
       <mat-toolbar color="primary" class="gap-4">
         <span class="flex-1 text-lg font-medium">{{ 'common.appName' | transloco }}</span>
         @if (session()) {
+          <a routerLink="/" class="text-sm font-medium">
+            {{ 'dashboard.navLink' | transloco }}
+          </a>
           <a routerLink="/moderation" class="text-sm font-medium">
             {{ 'moderation.navLink' | transloco }}
+          </a>
+          <a routerLink="/taxonomy/categories" class="text-sm font-medium">
+            {{ 'taxonomyAdmin.categories.navLink' | transloco }}
+          </a>
+          <a routerLink="/taxonomy/tags" class="text-sm font-medium">
+            {{ 'taxonomyAdmin.tags.navLink' | transloco }}
+          </a>
+          <a routerLink="/badges" class="text-sm font-medium">
+            {{ 'badgesAdmin.navLink' | transloco }}
           </a>
           <a routerLink="/people/applications" class="text-sm font-medium">
             {{ 'teacherApplications.navLink' | transloco }}

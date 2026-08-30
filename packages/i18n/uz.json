@@ -535,6 +535,132 @@
       }
     }
   },
+  "dashboard": {
+    "navLink": "Boshqaruv paneli",
+    "title": "Platforma boshqaruv paneli",
+    "subtitle": "Foydalanuvchilar, kontent, urinishlar va moderatsiya navbati boʻyicha joriy sonlar.",
+    "refresh": "Yangilash",
+    "users": {
+      "heading": "Foydalanuvchilar",
+      "students": "{{count}} oʻquvchi",
+      "teachers": "{{count}} oʻqituvchi"
+    },
+    "content": {
+      "heading": "Kontent",
+      "inReview": "{{count}} tekshiruvda"
+    },
+    "attempts": {
+      "heading": "Test urinishlari",
+      "passed": "{{count}} oʻtildi",
+      "passRate": "Oʻtish foizi"
+    },
+    "queueDepth": {
+      "heading": "Moderatsiya navbati chuqurligi"
+    },
+    "computedAt": "Hisoblangan vaqt"
+  },
+  "taxonomyAdmin": {
+    "categories": {
+      "navLink": "Kategoriyalar",
+      "title": "Kategoriyalar",
+      "subtitle": "Kategoriyalar daraxtini uchala tilda boshqarish.",
+      "addRoot": "Ildiz kategoriya qoʻshish",
+      "empty": "Hozircha kategoriyalar yoʻq.",
+      "edit": "Tahrirlash",
+      "addChild": "Quyi kategoriya qoʻshish",
+      "inactiveBadge": "Faol emas",
+      "createHeading": "Yangi kategoriya",
+      "editHeading": "Kategoriyani tahrirlash",
+      "slug": "Slug",
+      "parent": "Ota kategoriya",
+      "parentNone": "Yoʻq (ildiz kategoriya)",
+      "sortOrder": "Tartib raqami",
+      "icon": "Ikonka",
+      "isActive": "Faol",
+      "deactivateWarning": "Faolsizlantirilgan kategoriya shu roʻyxatda koʻrinishda qoladi (\"Faol emas\" belgisi bilan), shunda uni keyinroq qayta faollashtirish mumkin.",
+      "translationsHint": "Kategoriyani faollashtirish uchun uchala tilda ham tarjima kerak.",
+      "name": "Nomi",
+      "description": "Tavsif",
+      "save": "Saqlash",
+      "cancel": "Bekor qilish",
+      "delete": "Oʻchirish",
+      "confirmDelete": "Bu kategoriya oʻchirilsinmi? Buni ortga qaytarib boʻlmaydi.",
+      "confirmButton": "Tasdiqlash",
+      "cancelButton": "Bekor qilish"
+    },
+    "tags": {
+      "navLink": "Teglar",
+      "title": "Teglar",
+      "subtitle": "Teglarni uchala tilda boshqarish.",
+      "addTag": "Teg qoʻshish",
+      "empty": "Hozircha teglar yoʻq.",
+      "columnName": "Nomi",
+      "columnSlug": "Slug",
+      "columnUsage": "Ishlatilishi",
+      "edit": "Tahrirlash",
+      "createHeading": "Yangi teg",
+      "editHeading": "Tegni tahrirlash",
+      "slug": "Slug",
+      "name": "Nomi",
+      "save": "Saqlash",
+      "cancel": "Bekor qilish",
+      "delete": "Oʻchirish",
+      "confirmDelete": "Bu teg oʻchirilsinmi? Buni ortga qaytarib boʻlmaydi.",
+      "confirmButton": "Tasdiqlash",
+      "cancelButton": "Bekor qilish"
+    }
+  },
+  "badgesAdmin": {
+    "navLink": "Nishonlar",
+    "title": "Nishonlar",
+    "subtitle": "Nishonlar katalogini, jumladan faolsiz nishonlarni ham boshqarish.",
+    "addBadge": "Nishon qoʻshish",
+    "empty": "Hozircha nishon yoʻq.",
+    "columnName": "Nomi",
+    "columnSlug": "Slug",
+    "columnKind": "Turi",
+    "columnPoints": "Ball",
+    "columnStatus": "Holati",
+    "statusActive": "Faol",
+    "statusInactive": "Faol emas",
+    "viewLink": "Tahrirlash",
+    "loadMore": "Yana yuklash",
+    "kind": {
+      "automatic": "Avtomatik",
+      "manual": "Qoʻlda"
+    },
+    "ruleType": {
+      "tests_passed": "Oʻtilgan testlar soni",
+      "total_points": "Umumiy ball",
+      "perfect_score": "Aʼlo natija",
+      "tests_passed_in_category": "Kategoriyadagi oʻtilgan testlar"
+    },
+    "form": {
+      "backToList": "Nishonlarga qaytish",
+      "createHeading": "Yangi nishon",
+      "editHeading": "Nishonni tahrirlash",
+      "slug": "Slug",
+      "kind": "Turi",
+      "pointsReward": "Mukofot ballari",
+      "iconMediaId": "Ikonka media ID",
+      "isActive": "Faol",
+      "ruleHeading": "Avtomatik qoida",
+      "ruleType": "Qoida turi",
+      "ruleTypeNone": "Qoida yoʻq",
+      "ruleCount": "Soni",
+      "rulePoints": "Ball",
+      "ruleCategory": "Kategoriya",
+      "name": "Nomi",
+      "description": "Tavsif",
+      "save": "Saqlash",
+      "saved": "Saqlandi.",
+      "notFound": "Bu nishon topilmadi.",
+      "delete": "Oʻchirish",
+      "confirmDelete": "Bu nishon oʻchirilsinmi? Buni ortga qaytarib boʻlmaydi.",
+      "confirmButton": "Tasdiqlash",
+      "cancelButton": "Bekor qilish"
+    }
+  },
   "teacherApplications": {
     "navLink": "Oʻqituvchi arizalari",
     "title": "Oʻqituvchi boʻlish arizalari",

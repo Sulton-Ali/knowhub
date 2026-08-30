@@ -535,6 +535,132 @@
       }
     }
   },
+  "dashboard": {
+    "navLink": "Панель",
+    "title": "Панель платформы",
+    "subtitle": "Актуальные показатели пользователей, контента, попыток и очереди модерации.",
+    "refresh": "Обновить",
+    "users": {
+      "heading": "Пользователи",
+      "students": "{{count}} учеников",
+      "teachers": "{{count}} учителей"
+    },
+    "content": {
+      "heading": "Контент",
+      "inReview": "{{count}} на проверке"
+    },
+    "attempts": {
+      "heading": "Попытки тестов",
+      "passed": "{{count}} пройдено",
+      "passRate": "Доля успешных"
+    },
+    "queueDepth": {
+      "heading": "Размер очереди модерации"
+    },
+    "computedAt": "Вычислено"
+  },
+  "taxonomyAdmin": {
+    "categories": {
+      "navLink": "Категории",
+      "title": "Категории",
+      "subtitle": "Управление деревом категорий на всех трёх языках.",
+      "addRoot": "Добавить корневую категорию",
+      "empty": "Пока нет категорий.",
+      "edit": "Изменить",
+      "addChild": "Добавить подкатегорию",
+      "inactiveBadge": "Неактивна",
+      "createHeading": "Новая категория",
+      "editHeading": "Изменить категорию",
+      "slug": "Слаг",
+      "parent": "Родительская категория",
+      "parentNone": "Нет (корневая категория)",
+      "sortOrder": "Порядок сортировки",
+      "icon": "Иконка",
+      "isActive": "Активна",
+      "deactivateWarning": "Деактивированная категория остаётся видна в этом списке (с пометкой «Неактивна»), чтобы её можно было снова активировать позже.",
+      "translationsHint": "Для активации категории нужны переводы на все три языка.",
+      "name": "Название",
+      "description": "Описание",
+      "save": "Сохранить",
+      "cancel": "Отмена",
+      "delete": "Удалить",
+      "confirmDelete": "Удалить эту категорию? Это действие нельзя отменить.",
+      "confirmButton": "Подтвердить",
+      "cancelButton": "Отмена"
+    },
+    "tags": {
+      "navLink": "Теги",
+      "title": "Теги",
+      "subtitle": "Управление тегами на всех трёх языках.",
+      "addTag": "Добавить тег",
+      "empty": "Пока нет тегов.",
+      "columnName": "Название",
+      "columnSlug": "Слаг",
+      "columnUsage": "Использований",
+      "edit": "Изменить",
+      "createHeading": "Новый тег",
+      "editHeading": "Изменить тег",
+      "slug": "Слаг",
+      "name": "Название",
+      "save": "Сохранить",
+      "cancel": "Отмена",
+      "delete": "Удалить",
+      "confirmDelete": "Удалить этот тег? Это действие нельзя отменить.",
+      "confirmButton": "Подтвердить",
+      "cancelButton": "Отмена"
+    }
+  },
+  "badgesAdmin": {
+    "navLink": "Значки",
+    "title": "Значки",
+    "subtitle": "Управление каталогом значков, включая неактивные.",
+    "addBadge": "Добавить значок",
+    "empty": "Пока нет значков.",
+    "columnName": "Название",
+    "columnSlug": "Слаг",
+    "columnKind": "Тип",
+    "columnPoints": "Баллы",
+    "columnStatus": "Статус",
+    "statusActive": "Активен",
+    "statusInactive": "Неактивен",
+    "viewLink": "Изменить",
+    "loadMore": "Показать ещё",
+    "kind": {
+      "automatic": "Автоматический",
+      "manual": "Ручной"
+    },
+    "ruleType": {
+      "tests_passed": "Пройдено тестов",
+      "total_points": "Всего баллов",
+      "perfect_score": "Идеальный результат",
+      "tests_passed_in_category": "Пройдено тестов в категории"
+    },
+    "form": {
+      "backToList": "К списку значков",
+      "createHeading": "Новый значок",
+      "editHeading": "Изменить значок",
+      "slug": "Слаг",
+      "kind": "Тип",
+      "pointsReward": "Награда баллами",
+      "iconMediaId": "ID иконки",
+      "isActive": "Активен",
+      "ruleHeading": "Автоматическое правило",
+      "ruleType": "Тип правила",
+      "ruleTypeNone": "Без правила",
+      "ruleCount": "Количество",
+      "rulePoints": "Баллы",
+      "ruleCategory": "Категория",
+      "name": "Название",
+      "description": "Описание",
+      "save": "Сохранить",
+      "saved": "Сохранено.",
+      "notFound": "Этот значок не найден.",
+      "delete": "Удалить",
+      "confirmDelete": "Удалить этот значок? Это действие нельзя отменить.",
+      "confirmButton": "Подтвердить",
+      "cancelButton": "Отмена"
+    }
+  },
   "teacherApplications": {
     "navLink": "Заявки учителей",
     "title": "Заявки на статус учителя",
