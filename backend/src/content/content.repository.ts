@@ -961,7 +961,7 @@ export class ContentRepository {
       }
 
       // MAJOR fix, 2026-08-30 Opus review round 2, finding 7: `.returning()` here is
-      // load-bearing, not decorative. A dropped locale's OWN Meilisearch document
+      // load-bearing, not decorative. A dropped locale's OWN search-index document
       // (`searchDocumentId(contentId, locale)`) is never touched by the `op: 'upsert',
       // locale: null` enqueue below — that plan only re-derives documents for locales
       // still present in `content_translations` after this swap (`SearchDrainDocumentBuilder
