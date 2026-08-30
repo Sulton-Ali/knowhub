@@ -664,6 +664,7 @@
     "ACCOUNT_NOT_ACTIVE": "Этот аккаунт заблокирован или удалён.",
     "ACCESS_DENIED": "Доступ запрещён.",
     "CANNOT_REVOKE_OWN_SUPER_ADMIN": "Нельзя снять роль супер-администратора с самого себя.",
+    "SELF_MODERATION_FORBIDDEN": "Нельзя одобрить или отклонить собственную заявку.",
     "NOT_FOUND": "Не найдено.",
     "ATTEMPT_ALREADY_ACTIVE": "Для этого теста уже есть активная попытка.",
     "ATTEMPT_ALREADY_SUBMITTED": "Попытка уже отправлена.",

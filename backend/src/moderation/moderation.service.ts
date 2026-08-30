@@ -597,6 +597,20 @@ export class ModerationService {
     if (target === undefined) {
       throwModerationDomainError(ErrorCode.NOT_FOUND);
     }
+    // Self-moderation ban (`05-API.md` § Moderation, owner ruling 2026-08-30) — checked
+    // here, before the status gate below (same "identity check before state check"
+    // ordering the two `super_admin` revoke rules already use, `05-API.md` § Role
+    // management), and OUTSIDE `decide()`'s transaction: `target.authorId` comes from
+    // `content_items.author_id` / `tests.author_id` / `library_items.submitted_by` /
+    // `learning_paths.author_id`, all four set once at row creation and never updated by
+    // any write path (verified: no `.update(...)` on any of those four tables ever sets
+    // that column) — so there is no concurrent-author race this pre-transaction read
+    // could miss. Covers the delegated direct-publish routes too (`POST
+    // /content/{id}/publish`, `POST /tests/{id}/publish`), since both call this same
+    // `decide()` through `approve()`.
+    if (target.authorId === moderatorId) {
+      throwModerationDomainError(ErrorCode.SELF_MODERATION_FORBIDDEN);
+    }
     if (target.status !== 'in_review') {
       throwModerationDomainError(ErrorCode.ALREADY_DECIDED);
     }

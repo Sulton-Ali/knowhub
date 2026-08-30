@@ -664,6 +664,7 @@
     "ACCOUNT_NOT_ACTIVE": "Bu hisob bloklangan yoki oʻchirilgan.",
     "ACCESS_DENIED": "Kirish huquqi yoʻq.",
     "CANNOT_REVOKE_OWN_SUPER_ADMIN": "Oʻzingizdan super admin rolini olib boʻlmaydi.",
+    "SELF_MODERATION_FORBIDDEN": "Oʻz arizangizni tasdiqlay yoki rad eta olmaysiz.",
     "NOT_FOUND": "Topilmadi.",
     "ATTEMPT_ALREADY_ACTIVE": "Bu test uchun faol urinish mavjud.",
     "ATTEMPT_ALREADY_SUBMITTED": "Urinish allaqachon yuborilgan.",
