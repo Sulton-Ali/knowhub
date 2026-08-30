@@ -599,6 +599,36 @@ export class ModerationService {
     if (target === undefined) {
       throwModerationDomainError(ErrorCode.NOT_FOUND);
     }
+    // Self-moderation ban (`05-API.md` § Moderation, owner ruling 2026-08-30) — checked
+    // here, before the status gate below (same "identity check before state check"
+    // ordering the two `super_admin` revoke rules already use, `05-API.md` § Role
+    // management), and OUTSIDE `decide()`'s transaction: `target.authorId` comes from
+    // `content_items.author_id` / `tests.author_id` / `library_items.submitted_by` /
+    // `learning_paths.author_id`, all four set once at row creation and never updated by
+    // any write path (verified: no `.update(...)` on any of those four tables ever sets
+    // that column) — so there is no concurrent-author race this pre-transaction read
+    // could miss. Within `decide()` itself this precedes every decision-state write it
+    // makes — the target-table transition, the `moderation_reviews` insert, the
+    // notification — so no partial DECISION ever lands on a self-moderation attempt.
+    // `decide()` never writes the audit row itself either way (decided or refused) — its
+    // CALLER does, only on success (the `@Audited` decorator on the dedicated/alias
+    // routes, or the explicit `audit.write()` call in `LibraryService#patchItem`/
+    // `PathsService#patchPath`) — and that call site is never reached when this throws.
+    //
+    // Covers every caller that reaches `approve()`/`reject()` internally, not just the
+    // four `/moderation/{targetType}/{id}/approve`\|`reject` routes: `POST
+    // /content/{id}/publish`, `POST /tests/{id}/publish`, and the moderator-status branch
+    // of `PATCH /library/{id}`/`PATCH /paths/{id}`. Those last two PATCH routes can
+    // already have committed OTHER, non-status body fields (e.g. `sourceName`,
+    // `categoryId`) BEFORE this call — `LibraryService#patchItem`/`PathsService
+    // #patchPath` both run their own field/translation write first, unchanged by this
+    // task (`05-API.md` § Moderation has the residual detail). So a self-moderating
+    // moderator's field edit on their own `in_review` item still commits even though the
+    // decision itself gets refused here — a pre-existing property of the moderator-PATCH
+    // bypass, not something this check closes.
+    if (target.authorId === moderatorId) {
+      throwModerationDomainError(ErrorCode.SELF_MODERATION_FORBIDDEN);
+    }
     if (target.status !== 'in_review') {
       throwModerationDomainError(ErrorCode.ALREADY_DECIDED);
     }

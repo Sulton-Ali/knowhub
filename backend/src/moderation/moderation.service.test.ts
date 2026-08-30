@@ -456,6 +456,73 @@ describe('ModerationService', () => {
       expect(contentService.publish).not.toHaveBeenCalled();
     });
 
+    it('throws SELF_MODERATION_FORBIDDEN when the moderator is the target author — checked before ALREADY_DECIDED', async () => {
+      vi.mocked(repository.loadTargetMeta).mockResolvedValue({
+        // `published` here would trip ALREADY_DECIDED if the status gate ran first —
+        // asserting SELF_MODERATION_FORBIDDEN instead proves the identity check runs
+        // BEFORE the status check (`05-API.md` § Moderation, same ordering the two
+        // `super_admin` revoke rules already use).
+        status: 'published',
+        authorId: 'mod-1',
+      });
+
+      await expect(
+        service.approve('mod-1', 'content', '11111111-1111-4111-8111-111111111111'),
+      ).rejects.toMatchObject({ code: 'SELF_MODERATION_FORBIDDEN' });
+      expect(repository.insertReview).not.toHaveBeenCalled();
+      expect(contentService.publish).not.toHaveBeenCalled();
+    });
+
+    it('throws SELF_MODERATION_FORBIDDEN on reject too, for every target type, writing no review row', async () => {
+      for (const targetType of ['content', 'test', 'library_item', 'path'] as const) {
+        vi.mocked(repository.loadTargetMeta).mockResolvedValue({
+          status: 'in_review',
+          authorId: 'mod-1',
+        });
+
+        await expect(
+          service.reject(
+            'mod-1',
+            targetType,
+            '11111111-1111-4111-8111-111111111111',
+            'rejected',
+            'Some reason text here',
+          ),
+        ).rejects.toMatchObject({ code: 'SELF_MODERATION_FORBIDDEN' });
+      }
+      expect(repository.insertReview).not.toHaveBeenCalled();
+      expect(contentService.reject).not.toHaveBeenCalled();
+      expect(assessmentService.rejectTest).not.toHaveBeenCalled();
+      expect(libraryRepository.transitionFromInReview).not.toHaveBeenCalled();
+      expect(repository.transitionPath).not.toHaveBeenCalled();
+    });
+
+    it('a DIFFERENT moderator than the author still succeeds', async () => {
+      vi.mocked(repository.loadTargetMeta).mockResolvedValue({
+        status: 'in_review',
+        authorId: 'author-1',
+      });
+      vi.mocked(repository.insertReview).mockResolvedValue({
+        id: 'cccccccc-0000-4000-8000-000000000006',
+        targetType: 'content',
+        targetId: '11111111-1111-4111-8111-111111111111',
+        revisionNo: null,
+        reviewerId: 'mod-1',
+        decision: 'approved',
+        reason: null,
+        createdAt: new Date('2026-08-29T00:00:00Z'),
+      });
+
+      const result = await service.approve(
+        'mod-1',
+        'content',
+        '11111111-1111-4111-8111-111111111111',
+      );
+
+      expect(result.decision).toBe('approved');
+      expect(contentService.publish).toHaveBeenCalled();
+    });
+
     it('approve delegates to ContentService.publish for content, then writes the review row and notifies the author', async () => {
       vi.mocked(repository.loadTargetMeta).mockResolvedValue({
         status: 'in_review',

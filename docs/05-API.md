@@ -176,6 +176,7 @@ Validation failures list every offending field at once, not just the first:
 | 403  | `ACCOUNT_NOT_ACTIVE`                  | `POST /me/teacher-application` while the caller's own `user_profiles.status` is not `active` — a suspended or soft-deleted account cannot apply to teach (owner ruling, 2026-08-29)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | 403  | `ACCESS_DENIED`                       | `access_level` not satisfied (no entitlement)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | 403  | `CANNOT_REVOKE_OWN_SUPER_ADMIN`       | `DELETE /admin/users/{id}/roles?role=super_admin` targeting the CALLER's own user id — a super_admin may not revoke their own `super_admin` role (owner ruling, 2026-08-29, self-lockout guard). Revoking any other role from themselves, or `super_admin` from a different user, is unaffected                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| 403  | `SELF_MODERATION_FORBIDDEN`           | `POST /moderation/{targetType}/{id}/approve`\|`reject` (and their `POST /content/{id}/publish`/`POST /tests/{id}/publish` direct-route aliases) when the acting moderator IS the target's own author/submitter — `content`, `test`, `library_item`, `path` alike (owner ruling, 2026-08-30, after two reviewers independently flagged the gap). Checked before the target's status, so it also fires ahead of `ALREADY_DECIDED` on an already-decided item                                                                                                                                                                                                                                                                                                         |
 | 404  | `NOT_FOUND`                           | Absent, or soft-deleted, or not visible to this caller                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | 409  | `ATTEMPT_ALREADY_ACTIVE`              | An in-progress attempt exists for this test                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | 409  | `ATTEMPT_ALREADY_SUBMITTED`           | **RESERVED** — defined in the enum, i18n and error map but not thrown by any endpoint today. A submit replay on an already-`submitted` attempt returns `200` with the original result instead, no error at all — see § Assessment — taking a test, submit precedence table, row 2                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
@@ -508,10 +509,25 @@ writes the `moderation_reviews` row, the `content.approved`/`content.rejected`
 notification and an audit-log entry, same as `POST
 /moderation/library_item/{id}/approve`\|`reject` would. `rejected` requires `reason`
 (≥10 chars) in the same PATCH body, mirroring `POST /moderation/{targetType}/{id}/reject`
-— `409 ALREADY_DECIDED` if the item is no longer `in_review` by the time it commits. Any
-other `status` value, or a status transition that is not `in_review` → `published`\|
-`rejected`, is the plain field update it always was — this is not a full replacement for
-the moderation queue, only that one pair.
+— `409 ALREADY_DECIDED` if the item is no longer `in_review` by the time it commits.
+
+**Every other `status` value a moderator sends is checked against a whitelist, not
+written directly** (owner ruling, 2026-08-30 — closes a laundering hole two reviewers
+found: before this whitelist, ANY `status` value from ANY current status wrote directly
+with no transition check at all, so a moderator who is also an item's own author could
+route around the `SELF_MODERATION_FORBIDDEN` ban above in two `PATCH` calls —
+`{ status: 'archived' }` from `in_review` first, skipping `decide()` entirely with no
+`moderation_reviews` row, then `{ status: 'published' }` from `archived`, skipping it
+again — ending with their own item published and no review ever recorded). The ONLY two
+transitions this route may write directly, mirroring `PathsService#patchPath`'s own
+`INVALID_TRANSITION` gate, are exactly the two edges `03-ARCHITECTURE.md` § 2's state
+diagram places OUTSIDE `decide()`'s ownership: `published → archived` and
+`archived → published` (restore). Every other `status`/current-status combination —
+`in_review → archived` (the laundering attempt's first step) included — is `400
+VALIDATION_FAILED` with `{ path: 'status', code: 'INVALID_TRANSITION' }`, checked before
+any field on the same PATCH body is written. **Identity transitions are rejected too** —
+`{ status: 'published' }` sent while the item is already `published` is the same `400
+INVALID_TRANSITION`, not a silent no-op that echoes the current status back.
 
 ### Assessment — authoring
 
@@ -1601,6 +1617,56 @@ block; a `403` here would wrongly suggest the moderator lacks permission. The ch
 for either decision direction (`approved` or `rejected`) — a suspended or soft-deleted
 applicant cannot be decided on at all until reactivated, so the moderator learns why the
 decide failed rather than getting a generic authorization error.
+
+**Self-moderation is forbidden** (owner ruling, 2026-08-30, after two reviewers
+independently flagged the gap). `POST /moderation/{targetType}/{id}/approve`\|`reject`
+refuses with `403 SELF_MODERATION_FORBIDDEN` when the acting moderator IS the target's own
+author/submitter — `content_items.author_id`, `tests.author_id`,
+`library_items.submitted_by`, `learning_paths.author_id` for the four target types
+respectively. The check runs in `ModerationService#decide()` right after the target is
+loaded, before the `status !== 'in_review'` gate (same ordering precedent as the two
+`super_admin` revoke rules above, § Role management: an identity-based rule is checked
+before a state-based one) — so it fires ahead of `ALREADY_DECIDED` too, and precedes every
+decision-state write `decide()` itself makes: the target-table transition, the
+`moderation_reviews` insert, and the notification. No partial DECISION ever lands on a
+self-moderation attempt — and since `decide()` never returns on that path, the audit row
+its CALLER would otherwise write on success (the `@Audited` decorator on the dedicated/
+alias routes, or the explicit `audit.write()` call in `LibraryService#patchItem`/
+`PathsService#patchPath` below) is never reached either; `decide()` itself does not write
+the audit row on any path, decided or refused. It runs OUTSIDE `decide()`'s transaction:
+author/submitter is set once at row creation on all four target tables and no write path
+ever updates it afterwards, so there is no concurrent-author race for the check to miss.
+
+This also covers every caller that reaches `ModerationService#approve`/`reject`
+internally, not just the four `/moderation/{targetType}/{id}/approve`\|`reject` routes
+themselves: `POST /content/{id}/publish`, `POST /tests/{id}/publish` (§ Content —
+authoring, § Assessment — authoring), and the moderator-status branch of `PATCH
+/library/{id}` and `PATCH /paths/{id}` (§ Library, § Learning paths) — both PATCH bodies
+also accept `status: 'published'`\|`'rejected'` from a moderator, which
+`LibraryService#patchItem`/`PathsService#patchPath` route through the same `decide()`
+internally ("direct publish routes DELEGATE", the same precedent the first two routes
+already establish). A teacher who is also a moderator cannot approve or reject their own
+submission through any of these five surfaces — the transitions `ModerationService#decide()`
+owns for the four `ModerationTargetType`s (`content`, `test`, `library_item`, `path`)
+only. **`POST /moderation/applications/{id}/decide`** (teacher applications, § below) is a
+structurally similar but ENTIRELY SEPARATE decide flow — a different service
+(`TeacherApplicationsService`), a different table (`teacher_applications`), never routed
+through `ModerationService`— and this ban does NOT cover it: a moderator deciding their
+own teacher application is unaffected by anything in this section. Closing that is a
+forthcoming, separate owner ruling, not part of this one.
+
+**Residual — the moderator-PATCH bypass can still commit a field edit.**
+`LibraryService#patchItem`/`PathsService#patchPath` apply any OTHER, non-status body field
+(e.g. `sourceName`, `categoryId`) with their own write BEFORE calling into `decide()` — a
+pre-existing ordering this task did not change (the write that can fail, e.g. a
+duplicate-URL `409`, must run before the step that cannot be undone; see
+`LibraryService#patchItem`'s own comment). So a self-moderating moderator PATCHing `{
+status: 'published', sourceName: 'x' }` on their own `in_review` item gets the field edit
+committed, THEN the `403 SELF_MODERATION_FORBIDDEN` — the decision itself never lands, but
+the field edit does. A status-only body (no other field in the same request) commits
+nothing before the refused decision, same as the four dedicated endpoints. Closing the
+field-edit residual — e.g. also gating an ordinary field edit on a moderator's own
+submission — is a follow-up, out of this ruling's scope.
 
 **`changes_requested` semantics** (owner ruling, 2026-08-29). `moderation_decision` has
 three values — `approved`, `rejected`, `changes_requested` — but the endpoint shape stays

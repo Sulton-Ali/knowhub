@@ -821,6 +821,7 @@
     "ACCOUNT_NOT_ACTIVE": "This account is suspended or deleted.",
     "ACCESS_DENIED": "Access denied.",
     "CANNOT_REVOKE_OWN_SUPER_ADMIN": "You cannot remove your own super admin role.",
+    "SELF_MODERATION_FORBIDDEN": "You cannot approve or reject your own submission.",
     "NOT_FOUND": "Not found.",
     "ATTEMPT_ALREADY_ACTIVE": "An active attempt already exists for this test.",
     "ATTEMPT_ALREADY_SUBMITTED": "This attempt was already submitted.",

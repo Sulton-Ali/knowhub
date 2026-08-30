@@ -202,6 +202,11 @@ pair (e.g. `published` → `archived`), which is a plain field update with neith
 see `05-API.md` § Library's scope note. A rejection without a reason is rejected by the
 API, not by convention.
 
+A moderator who is also the target's own author cannot decide it — `403
+SELF_MODERATION_FORBIDDEN` for all four target types, checked before any of `decide()`'s
+own writes (owner ruling, 2026-08-30; `05-API.md` § Moderation (admin panel) has the full
+residual note on the `PATCH` delegate routes' own field writes, which are unaffected).
+
 ### 3. Image upload
 
 ```mermaid
