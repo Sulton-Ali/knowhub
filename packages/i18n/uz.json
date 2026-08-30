@@ -247,6 +247,46 @@
       "INSERT_FAILED": "Saqlash xatosi"
     }
   },
+  "pathBuilder": {
+    "newTitle": "Yangi ta'lim yo'li",
+    "editTitle": "Yo'l konstruktori",
+    "createNote": "Yo'l yaratilgach, ushbu brauzer yorlig'ini ochiq qoldiring — saqlangan yo'lni havola orqali qayta ochish hali imkonsiz.",
+    "createPath": "Yo'l yaratish",
+    "fields": {
+      "title": "Sarlavha",
+      "slug": "Slug (ixtiyoriy)",
+      "description": "Tavsif (ixtiyoriy)"
+    },
+    "category": "Kategoriya",
+    "detailsHeading": "Ma'lumotlar",
+    "saveDetails": "Ma'lumotlarni saqlash",
+    "itemsHeading": "Elementlar",
+    "itemsEmpty": "Bu yo'lda hali elementlar yo'q.",
+    "pickerContentType": "Kontent",
+    "pickerTestType": "Test",
+    "pickerLabel": "Nashr etilgan ishlaringizdan qo'shish",
+    "pickerEmpty": "Sizda hali bu turdagi nashr etilgan element yo'q.",
+    "addItem": "Qo'shish",
+    "moveUp": "Yuqoriga surish",
+    "moveDown": "Pastga surish",
+    "removeItem": "O'chirish",
+    "isRequired": "Majburiy",
+    "saveItems": "Elementlarni saqlash",
+    "submit": "Ko'rib chiqishga yuborish",
+    "status": {
+      "draft": "Qoralama",
+      "in_review": "Ko'rib chiqilmoqda",
+      "published": "Nashr etilgan",
+      "rejected": "Rad etilgan"
+    },
+    "readOnlyNotice": "Bu yo'l holati «{{status}}» va bu yerda tahrirlanmaydi.",
+    "rejectedNotice": "Bu yo'l rad etildi. Sababini bildirishnomalardan ko'ring.",
+    "backToNotifications": "Bildirishnomalarim",
+    "errors": {
+      "cacheMissing": "Bu yo'lni tahrirlash ma'lumotlari ushbu brauzer yorlig'ida mavjud emas. Uni yaratgan yoki oxirgi marta tahrirlagan yorliqda oching yoki yangisini yarating.",
+      "missingId": "Yo'l tanlanmagan."
+    }
+  },
   "attempt": {
     "starting": "Test boshlanmoqda…",
     "loading": "Testingiz yuklanmoqda…",
@@ -394,7 +434,8 @@
       "signIn": "Kirish",
       "signUp": "Roʻyxatdan oʻtish",
       "authorLink": "Qoralamalarim",
-      "libraryLink": "Mening kutubxonam"
+      "libraryLink": "Mening kutubxonam",
+      "pathsLink": "Yangi yo'l"
     }
   },
   "authErrors": {
