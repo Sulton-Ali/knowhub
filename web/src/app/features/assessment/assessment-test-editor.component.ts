@@ -231,22 +231,21 @@ export class AssessmentTestEditorComponent {
   });
 
   /**
-   * `PUT /tests/{id}/questions`'s response is the ONLY place the web app can read a
-   * test's `latestReview` (docs/05-API.md § Assessment — authoring: "there is no separate
-   * `GET /tests/{id}`"). Unlike `ContentEditorComponent`'s banner, this cannot populate
-   * on cold open — `listTests` (what `bootstrap` reads) has no `latestReview` field — so
-   * the rejection reason is invisible until the teacher's first pool save this session
-   * (see `savePool`). Known, reported limitation (P7-T18); no new backend read invented.
+   * `latestReview` now populates on cold open too (owner ruling, 2026-08-30, P7-T18
+   * scope amendment, closing the gap the first pass of this task reported rather than
+   * worked around): `GET /tests`'s list rows carry it, same field/shape as `PUT
+   * /tests/{id}/questions`'s detail response, so `bootstrap` sets this straight from the
+   * matched `listTests` row before the teacher makes any edit.
    *
-   * A second, sharper difference from content: `replaceTestPool` reopens a rejected test
-   * to `draft` as part of the SAME write that returns `latestReview` (`assessment.service
-   * .ts#replaceTestPool` calls `reopenIfRejected` unconditionally on every accepted
-   * write), so by the time this signal is ever non-null the test's `status` has usually
-   * already flipped away from `'rejected'`. Gating the banner on `status === 'rejected'`
-   * the way content does would therefore make it unreachable in practice. Instead this
-   * gates on the review `decision` itself, which stays accurate until the NEXT
-   * moderation decision replaces it (e.g. a later `approved` naturally clears the
-   * banner).
+   * `PUT /tests/{id}/questions` still ALSO refreshes it after a pool save — worth
+   * keeping, not redundant: that write reopens a `rejected` test to `draft` as part of
+   * its own success (`assessment.service.ts#replaceTestPool` calls `reopenIfRejected`
+   * unconditionally on every accepted write), so its response can show the historical
+   * decision even once `status` has already moved on. Gating the banner on the review
+   * `decision` itself (below), not on `status`, is what makes both sources correct with
+   * the same check: visible while still `rejected` (cold open) AND immediately after the
+   * reopening write (historical context) — either way until the NEXT moderation decision
+   * replaces `latestReview` (e.g. a later `approved` naturally clears the banner).
    */
   readonly latestReview = signal<TestAuthoringDetailResponse['latestReview']>(null);
   readonly rejectionBanner = computed(() => {
@@ -338,6 +337,7 @@ export class AssessmentTestEditorComponent {
         return;
       }
       this.test.set(found);
+      this.latestReview.set(found.latestReview);
       this.configForm.patchValue({
         questionCount: found.questionCount,
         timeLimitMinutes: found.timeLimitSeconds ? Math.round(found.timeLimitSeconds / 60) : 30,

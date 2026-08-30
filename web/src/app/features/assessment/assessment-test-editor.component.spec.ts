@@ -44,6 +44,9 @@ function testItemFixture(overrides: Partial<TestAuthoringItem> = {}): TestAuthor
     publishedAt: null,
     createdAt: '2026-08-04T10:00:00.000Z',
     updatedAt: '2026-08-04T10:00:00.000Z',
+    // P7-T18 scope amendment: `GET /tests`'s list rows (what `bootstrap` reads) now
+    // carry `latestReview` too — `null` by default here, same as a test never decided.
+    latestReview: null,
     translations: [
       { locale: 'uz', title: 'Test 1', slug: 'test-1', description: null, instructions: null },
     ],
@@ -57,7 +60,6 @@ function testDetailFixture(
   return {
     ...testItemFixture(),
     pool: [],
-    latestReview: null,
     ...overrides,
   };
 }
@@ -124,30 +126,14 @@ afterEach(() => {
   TestBed.resetTestingModule();
 });
 
-describe('AssessmentTestEditorComponent — rejection banner', () => {
-  it('shows no banner on cold open, even for a rejected test — latestReview has no read path yet', async () => {
-    const { host } = await setup(testItemFixture({ status: 'rejected' }));
-
-    expect(
-      host.querySelector('[data-testid="assessment-test-editor-rejection-banner"]'),
-    ).toBeNull();
-  });
-
-  it('renders the decision label, reason and date once a pool save response carries a rejected latestReview', async () => {
+describe('AssessmentTestEditorComponent — rejection banner on cold open (P7-T18)', () => {
+  it('shows the decision label, reason and date straight from the list row, before any edit', async () => {
     const review: TestLatestReview = {
       decision: 'rejected',
       reason: 'The pool has too few short-answer questions.',
       createdAt: '2026-08-24T09:00:00.000Z',
     };
-    const rejectedItem = testItemFixture({ status: 'rejected' });
-    const replaceTestPool = vi.fn(() =>
-      of(testDetailFixture({ id: rejectedItem.id, status: 'draft', latestReview: review })),
-    );
-    const { fixture, host } = await setup(rejectedItem, { replaceTestPool });
-
-    fixture.componentInstance.selectedPoolIds.set(['q-1']);
-    await fixture.componentInstance.savePool();
-    fixture.detectChanges();
+    const { host } = await setup(testItemFixture({ status: 'rejected', latestReview: review }));
 
     const banner = host.querySelector('[data-testid="assessment-test-editor-rejection-banner"]');
     expect(banner).not.toBeNull();
@@ -169,15 +155,7 @@ describe('AssessmentTestEditorComponent — rejection banner', () => {
       reason: 'Add at least one true/false question.',
       createdAt: '2026-08-25T09:00:00.000Z',
     };
-    const rejectedItem = testItemFixture({ status: 'rejected' });
-    const replaceTestPool = vi.fn(() =>
-      of(testDetailFixture({ id: rejectedItem.id, status: 'draft', latestReview: review })),
-    );
-    const { fixture, host } = await setup(rejectedItem, { replaceTestPool });
-
-    fixture.componentInstance.selectedPoolIds.set(['q-1']);
-    await fixture.componentInstance.savePool();
-    fixture.detectChanges();
+    const { host } = await setup(testItemFixture({ status: 'rejected', latestReview: review }));
 
     expect(
       host
@@ -186,21 +164,21 @@ describe('AssessmentTestEditorComponent — rejection banner', () => {
     ).toBe(t.assessmentEditor.latestReview.decision.changes_requested);
   });
 
+  it('shows no banner when the test has never been decided (latestReview null)', async () => {
+    const { host } = await setup(testItemFixture({ status: 'draft', latestReview: null }));
+
+    expect(
+      host.querySelector('[data-testid="assessment-test-editor-rejection-banner"]'),
+    ).toBeNull();
+  });
+
   it('shows no banner when the latest decision is an approval', async () => {
     const review: TestLatestReview = {
       decision: 'approved',
       reason: null,
       createdAt: '2026-08-10T09:00:00.000Z',
     };
-    const draftItem = testItemFixture({ status: 'draft' });
-    const replaceTestPool = vi.fn(() =>
-      of(testDetailFixture({ id: draftItem.id, status: 'draft', latestReview: review })),
-    );
-    const { fixture, host } = await setup(draftItem, { replaceTestPool });
-
-    fixture.componentInstance.selectedPoolIds.set(['q-1']);
-    await fixture.componentInstance.savePool();
-    fixture.detectChanges();
+    const { host } = await setup(testItemFixture({ status: 'published', latestReview: review }));
 
     expect(
       host.querySelector('[data-testid="assessment-test-editor-rejection-banner"]'),
@@ -224,18 +202,23 @@ describe('AssessmentTestEditorComponent — rejected test editability', () => {
 });
 
 describe('AssessmentTestEditorComponent — rejected --> draft reopen on write', () => {
-  it('reopens a rejected test to draft via a pool save and surfaces the resubmit button again', async () => {
+  it('keeps the rejection banner visible as historical context after a pool save reopens the test, and surfaces the resubmit button again', async () => {
     const review: TestLatestReview = {
       decision: 'rejected',
       reason: 'Pool is too small for the configured sample size.',
       createdAt: '2026-08-24T09:00:00.000Z',
     };
-    const rejectedItem = testItemFixture({ status: 'rejected' });
+    // Cold open already shows the banner (P7-T18) — the write below is what reopens the
+    // test, not what first reveals the reason.
+    const rejectedItem = testItemFixture({ status: 'rejected', latestReview: review });
     const replaceTestPool = vi.fn(() =>
       of(testDetailFixture({ id: rejectedItem.id, status: 'draft', latestReview: review })),
     );
     const { fixture, host } = await setup(rejectedItem, { replaceTestPool });
 
+    expect(
+      host.querySelector('[data-testid="assessment-test-editor-rejection-banner"]'),
+    ).not.toBeNull();
     expect(buttonWithText(host, t.assessmentEditor.submitTest)).toBeUndefined();
 
     fixture.componentInstance.selectedPoolIds.set(['q-1']);
@@ -244,6 +227,12 @@ describe('AssessmentTestEditorComponent — rejected --> draft reopen on write',
 
     expect(replaceTestPool).toHaveBeenCalledWith(rejectedItem.id, { questionIds: ['q-1'] });
     expect(fixture.componentInstance.test()?.status).toBe('draft');
+    // The decision itself (`rejected`) is what gates the banner, not `status` — it stays
+    // visible describing WHY the just-reopened draft was rejected, until the next
+    // moderation decision replaces `latestReview`.
+    expect(
+      host.querySelector('[data-testid="assessment-test-editor-rejection-banner"]'),
+    ).not.toBeNull();
     expect(buttonWithText(host, t.assessmentEditor.submitTest)).not.toBeUndefined();
   });
 });
