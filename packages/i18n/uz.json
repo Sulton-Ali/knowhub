@@ -431,6 +431,30 @@
     "pointsHeader": "Ballar",
     "empty": "Hozircha hech kim ball toʻplamagan."
   },
+  "notifications": {
+    "bellLabel": "Bildirishnomalar",
+    "title": "Bildirishnomalar",
+    "subtitle": "Kontentingiz va arizalaringiz boʻyicha oxirgi yangilanishlar.",
+    "empty": "Hozircha bildirishnomalar yoʻq.",
+    "markRead": "Oʻqilgan deb belgilash",
+    "targetType": {
+      "content": "kontent",
+      "library_item": "kutubxona materiali",
+      "test": "test",
+      "path": "oʻquv yoʻnalishi"
+    },
+    "message": {
+      "content": {
+        "approved": "Sizning {{targetType}} elementingiz tasdiqlandi va nashr etildi.",
+        "rejected": "Sizning {{targetType}} elementingiz rad etildi. Sababini koʻrish uchun oching.",
+        "changes_requested": "Moderator sizning {{targetType}} elementingizga tuzatish talab qildi."
+      },
+      "application": {
+        "approved": "Sizning oʻqituvchi boʻlish arizangiz tasdiqlandi.",
+        "rejected": "Sizning oʻqituvchi boʻlish arizangiz rad etildi."
+      }
+    }
+  },
   "moderation": {
     "navLink": "Moderatsiya",
     "title": "Moderatsiya navbati",

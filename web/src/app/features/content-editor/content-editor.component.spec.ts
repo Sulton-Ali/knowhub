@@ -1,7 +1,7 @@
 import { ApplicationInitStatus, provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router, convertToParamMap } from '@angular/router';
-import type { ContentAuthoringDetailResponse, ContentLatestReview } from '@knowhub/contracts';
+import type { ContentAuthoringDetailResponse } from '@knowhub/contracts';
 import { translations } from '@knowhub/i18n';
 import { of } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -14,6 +14,11 @@ import { ContentEditorComponent } from './content-editor.component';
 const t = translations.uz;
 
 const CONTENT_ID = '0192b2e0-0000-7000-8000-000000000d01';
+
+// `ContentLatestReview` is not re-exported from `@knowhub/contracts`'s index (only
+// `ContentAuthoringDetailResponse` is) — derived here rather than widening the package's
+// public surface, which is outside this task's file scope (flagged in the task report).
+type ContentLatestReview = NonNullable<ContentAuthoringDetailResponse['latestReview']>;
 
 const VALID_DOC = {
   type: 'doc',
@@ -128,7 +133,9 @@ describe('ContentEditorComponent — rejection banner', () => {
       reason: 'Fix the broken link in paragraph two.',
       createdAt: '2026-08-22T09:00:00.000Z',
     };
-    const { fixture, host } = await setup(detailFixture({ status: 'rejected', latestReview: review }));
+    const { fixture, host } = await setup(
+      detailFixture({ status: 'rejected', latestReview: review }),
+    );
 
     expect(fixture.componentInstance.loadErrorKey()).toBeNull();
     expect(host.querySelector('input[formcontrolname="title"]')).not.toBeNull();

@@ -1,6 +1,7 @@
 import { Routes } from '@angular/router';
 
 import { teacherSessionGuard } from './features/content-editor/teacher-session.guard';
+import { notificationsSessionGuard } from './features/notifications/notifications-session.guard';
 import { profileSessionGuard } from './features/profile/profile-session.guard';
 
 export const routes: Routes = [
@@ -85,6 +86,16 @@ export const routes: Routes = [
     canActivate: [profileSessionGuard],
     loadComponent: () =>
       import('./features/profile/profile.component').then((m) => m.ProfileComponent),
+  },
+  {
+    // The caller's own `/me/notifications`, `req.knowHubUserId`-scoped — same posture as
+    // `/profile`, never a shell worth prerendering (see `app.routes.server.ts`).
+    path: 'notifications',
+    canActivate: [notificationsSessionGuard],
+    loadComponent: () =>
+      import('./features/notifications/notifications-list.component').then(
+        (m) => m.NotificationsListComponent,
+      ),
   },
   {
     path: 'auth/sign-in',
