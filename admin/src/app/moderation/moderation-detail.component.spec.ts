@@ -2,7 +2,11 @@ import { ApplicationInitStatus, provideZonelessChangeDetection } from '@angular/
 import { TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { ActivatedRoute, convertToParamMap } from '@angular/router';
-import type { ModerationQueueItem, ModerationReview } from '@knowhub/contracts';
+import type {
+  ModerationQueueItem,
+  ModerationQueueResponse,
+  ModerationReview,
+} from '@knowhub/contracts';
 import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -39,9 +43,12 @@ async function setup(options: {
   approve?: ModerationApiService['approve'];
   reject?: ModerationApiService['reject'];
   getContentDiff?: ModerationApiService['getContentDiff'];
+  getQueue?: ModerationApiService['getQueue'];
+  /** Defaults to a cache HIT returning `ROW` — pass `() => undefined` for a cold cache. */
+  find?: ModerationQueueStore['find'];
 }) {
   const store = {
-    find: vi.fn(() => ROW),
+    find: vi.fn(options.find ?? (() => ROW)),
     put: vi.fn(),
     remove: vi.fn(),
   };
@@ -65,6 +72,7 @@ async function setup(options: {
           approve: options.approve ?? vi.fn(),
           reject: options.reject ?? vi.fn(),
           getContentDiff: options.getContentDiff ?? vi.fn(),
+          getQueue: options.getQueue ?? vi.fn(),
         },
       },
       { provide: ModerationQueueStore, useValue: store },
@@ -159,5 +167,73 @@ describe('ModerationDetailComponent', () => {
     await setup({ getContentDiff });
 
     expect(getContentDiff).not.toHaveBeenCalled();
+  });
+
+  describe('cold cache (direct link / refresh — no single-item GET exists)', () => {
+    it('walks a second queue page and finds the target there', async () => {
+      const otherRow: ModerationQueueItem = { ...ROW, targetId: 'lib-other', title: 'Other item' };
+      const getQueue = vi.fn((query: { cursor?: string }) => {
+        if (!query.cursor) {
+          return of({
+            data: [otherRow],
+            meta: { hasMore: true, nextCursor: 'cursor-2' },
+          } satisfies ModerationQueueResponse);
+        }
+        if (query.cursor === 'cursor-2') {
+          return of({ data: [ROW], meta: { hasMore: false } } satisfies ModerationQueueResponse);
+        }
+        throw new Error(`unexpected cursor ${query.cursor}`);
+      }) as unknown as ModerationApiService['getQueue'];
+
+      const { fixture } = await setup({ getQueue, find: () => undefined });
+
+      await vi.waitFor(() => expect(fixture.componentInstance.item()).not.toBeNull());
+      fixture.detectChanges();
+
+      expect(getQueue).toHaveBeenCalledTimes(2);
+      expect(getQueue).toHaveBeenNthCalledWith(1, {
+        targetType: 'library_item',
+        cursor: undefined,
+      });
+      expect(getQueue).toHaveBeenNthCalledWith(2, {
+        targetType: 'library_item',
+        cursor: 'cursor-2',
+      });
+      expect(fixture.componentInstance.item()).toMatchObject({ targetId: 'lib-1' });
+      // Not the "no longer in the queue" message — the item WAS found, just on page 2.
+      expect(fixture.nativeElement.textContent as string).toContain(ROW.title);
+    });
+
+    it('shows the reworded "could not be found" message once the queue is exhausted', async () => {
+      const getQueue = vi.fn(() =>
+        of({ data: [], meta: { hasMore: false } } satisfies ModerationQueueResponse),
+      ) as unknown as ModerationApiService['getQueue'];
+
+      const { fixture } = await setup({ getQueue, find: () => undefined });
+
+      await vi.waitFor(() => expect(fixture.componentInstance.itemLoading()).toBe(false));
+      fixture.detectChanges();
+
+      expect(fixture.componentInstance.item()).toBeNull();
+      // `provideKnowhubI18n()` defaults to `uz`. The message stays honest that "decided"
+      // is only one possibility, not the only one, after the queue is exhausted.
+      expect(fixture.nativeElement.textContent as string).toContain(
+        'Bu element navbatda topilmadi',
+      );
+    });
+
+    it('stops paging as soon as meta.hasMore is false, without requesting a further page', async () => {
+      const otherRow: ModerationQueueItem = { ...ROW, targetId: 'lib-other', title: 'Other item' };
+      const getQueue = vi.fn(() =>
+        of({ data: [otherRow], meta: { hasMore: false } } satisfies ModerationQueueResponse),
+      ) as unknown as ModerationApiService['getQueue'];
+
+      const { fixture } = await setup({ getQueue, find: () => undefined });
+
+      await vi.waitFor(() => expect(fixture.componentInstance.itemLoading()).toBe(false));
+
+      expect(getQueue).toHaveBeenCalledTimes(1);
+      expect(fixture.componentInstance.item()).toBeNull();
+    });
   });
 });

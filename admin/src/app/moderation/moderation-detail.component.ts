@@ -11,7 +11,11 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatRadioModule } from '@angular/material/radio';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { TranslocoPipe } from '@jsverse/transloco';
-import { MODERATION_TARGET_TYPES, type ModerationQueueItem } from '@knowhub/contracts';
+import {
+  MODERATION_TARGET_TYPES,
+  type ModerationQueueItem,
+  type ModerationTargetType,
+} from '@knowhub/contracts';
 
 import { knowhubApiErrorCode } from '../api/knowhub-api-error';
 import { ContentDiffViewComponent } from './content-diff-view.component';
@@ -19,6 +23,9 @@ import { computeContentDiff, type ContentDiffResult } from './content-diff.util'
 import { ModerationApiService, type RejectDecision } from './moderation-api.service';
 import { ModerationQueueStore } from './moderation-queue-store.service';
 import { trimmedMinLength } from './trimmed-min-length.validator';
+
+/** Safety cap for `searchQueuePage`'s sequential cursor walk — see its doc comment. */
+const MAX_QUEUE_SEARCH_PAGES = 200;
 
 /**
  * Decision view for one queue item, plus (for `content`) the revision diff.
@@ -29,8 +36,10 @@ import { trimmedMinLength } from './trimmed-min-length.validator';
  * public-published-only — docs/05-API.md § Content/Library/Assessment — authoring). This
  * screen therefore shows exactly the fields `GET /moderation/queue` carries
  * (`title`/`locale`/`authorId`/`submittedAt`/`revisionNo`), read from
- * `ModerationQueueStore`'s cache (falling back to a fresh queue fetch when the cache is
- * cold) — see this task's final report for the full gap writeup.
+ * `ModerationQueueStore`'s cache — falling back, when the cache is cold (direct link or
+ * refresh), to walking the queue's cursor pages (filtered by `targetType`) sequentially
+ * until the row turns up or the queue is exhausted; see `searchQueuePage` — see this
+ * task's final report for the full gap writeup.
  */
 @Component({
   selector: 'app-moderation-detail',
@@ -240,10 +249,33 @@ export class ModerationDetailComponent {
       return;
     }
 
-    // Cold cache (direct link / refresh) — re-fetch the queue's first page filtered by
-    // `targetType` and look for this row there, since there is no single-item read.
+    // Cold cache (direct link / refresh) — there is no single-item read, so walk the
+    // queue's cursor pages (filtered by `targetType`) sequentially until the row turns
+    // up or the queue is exhausted. A backlog can span many pages; stopping after page
+    // one would wrongly tell a moderator on a bookmarked link that a still-pending item
+    // "may already have been decided" when it is simply further down the list.
+    this.searchQueuePage(targetType, targetId, undefined, 0);
+  }
+
+  /**
+   * Sequential cursor walk over `GET /moderation/queue?targetType=…` looking for one
+   * `targetId`, page by page — each request depends on the previous page's `nextCursor`,
+   * so this cannot be parallelised. `MAX_QUEUE_SEARCH_PAGES` bounds it defensively
+   * against a server bug that returns `hasMore: true` forever; at the default page size
+   * that already covers a far larger in-review backlog than this MVP expects.
+   */
+  private searchQueuePage(
+    targetType: ModerationTargetType,
+    targetId: string,
+    cursor: string | undefined,
+    pageCount: number,
+  ): void {
+    if (pageCount >= MAX_QUEUE_SEARCH_PAGES) {
+      this.itemLoading.set(false);
+      return;
+    }
     this.api
-      .getQueue({ targetType })
+      .getQueue({ targetType, cursor })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (page) => {
@@ -251,9 +283,13 @@ export class ModerationDetailComponent {
           const found = page.data.find((row) => row.targetId === targetId);
           if (found) {
             this.applyItem(found);
-          } else {
-            this.itemLoading.set(false);
+            return;
           }
+          if (page.meta.hasMore && page.meta.nextCursor) {
+            this.searchQueuePage(targetType, targetId, page.meta.nextCursor, pageCount + 1);
+            return;
+          }
+          this.itemLoading.set(false);
         },
         error: () => {
           this.itemLoading.set(false);

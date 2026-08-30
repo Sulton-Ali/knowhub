@@ -456,7 +456,7 @@
       "reasonTooShort": "Give a reason of at least 10 characters.",
       "decisionRejected": "Reject",
       "decisionChangesRequested": "Request changes",
-      "notFoundInCache": "This item is no longer in the queue — it may already have been decided.",
+      "notFoundInCache": "This item could not be found in the queue — it may have been decided, or removed.",
       "success": {
         "approved": "Approved.",
         "rejected": "Rejected.",

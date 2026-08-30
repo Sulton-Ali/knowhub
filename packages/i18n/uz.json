@@ -456,7 +456,7 @@
       "reasonTooShort": "Kamida 10 belgidan iborat sabab kiriting.",
       "decisionRejected": "Rad etish",
       "decisionChangesRequested": "Tuzatish talab qilish",
-      "notFoundInCache": "Bu element endi navbatda yoʻq — ehtimol, qaror allaqachon qabul qilingan.",
+      "notFoundInCache": "Bu element navbatda topilmadi — ehtimol, qaror allaqachon qabul qilingan yoki u olib tashlangan.",
       "success": {
         "approved": "Tasdiqlandi.",
         "rejected": "Rad etildi.",
