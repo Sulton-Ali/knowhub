@@ -497,7 +497,4 @@ export {
   type CompletePathItemRequest,
   type PathItemCompletion,
 } from './learning-paths.js';
-export {
-  moderationDetailItemSchema,
-  type ModerationDetailItem,
-} from './moderation-detail.js';
+export { moderationDetailItemSchema, type ModerationDetailItem } from './moderation-detail.js';

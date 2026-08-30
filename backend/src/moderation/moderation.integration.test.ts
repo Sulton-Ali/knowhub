@@ -1465,4 +1465,294 @@ describe('Moderation queue + decisions HTTP (Testcontainers)', () => {
     expect(diffRes.status).toBe(403);
     expect(apiErrorEnvelopeSchema.parse(diffRes.body).error.code).toBe(ErrorCode.ACCESS_DENIED);
   });
+
+  describe('GET /moderation/{targetType}/{id}', () => {
+    async function createDraftTestWithSecretQuestions(): Promise<{
+      testId: string;
+      questionIds: string[];
+    }> {
+      const bankRes = await request(app.getHttpServer())
+        .post('/v1/question-banks')
+        .set('Authorization', `Bearer ${teacherToken}`)
+        .send({ categoryId, name: `T4c detail bank ${randomUUID()}` });
+      expect(bankRes.status).toBe(201);
+      const bankId = bankRes.body.id as string;
+
+      const choiceQ = await request(app.getHttpServer())
+        .post(`/v1/question-banks/${bankId}/questions`)
+        .set('Authorization', `Bearer ${teacherToken}`)
+        .send({
+          type: 'single_choice',
+          translations: [
+            { locale: 'uz', prompt: 'Detail secrecy Q1?', explanation: 'SECRET_EXPLANATION_TEXT' },
+          ],
+          options: [
+            { sortOrder: 0, isCorrect: true, translations: [{ locale: 'uz', text: 'A' }] },
+            { sortOrder: 1, isCorrect: false, translations: [{ locale: 'uz', text: 'B' }] },
+          ],
+        });
+      expect(choiceQ.status).toBe(201);
+
+      const shortAnswerQ = await request(app.getHttpServer())
+        .post(`/v1/question-banks/${bankId}/questions`)
+        .set('Authorization', `Bearer ${teacherToken}`)
+        .send({
+          type: 'short_answer',
+          translations: [{ locale: 'uz', prompt: 'Detail secrecy Q2?' }],
+          shortAnswerKeys: [{ matchMode: 'exact', key: 'SECRET_ANSWER_KEY_TEXT' }],
+        });
+      expect(shortAnswerQ.status).toBe(201);
+
+      const testRes = await request(app.getHttpServer())
+        .post('/v1/tests')
+        .set('Authorization', `Bearer ${teacherToken}`)
+        .send({
+          categoryId,
+          originalLocale: 'uz',
+          questionCount: 2,
+          translations: [
+            { locale: 'uz', title: 'Detail secrecy test', slug: `detail-secrecy-${Date.now()}` },
+          ],
+        });
+      expect(testRes.status).toBe(201);
+      const testId = testRes.body.id as string;
+
+      const questionIds = [choiceQ.body.id as string, shortAnswerQ.body.id as string];
+      const poolRes = await request(app.getHttpServer())
+        .put(`/v1/tests/${testId}/questions`)
+        .set('Authorization', `Bearer ${teacherToken}`)
+        .send({ questionIds });
+      expect(poolRes.status).toBe(200);
+
+      return { testId, questionIds };
+    }
+
+    it('content — reads a DRAFT item (not just what the queue shows), gallery composed in', async (context) => {
+      if (!dockerAvailable) {
+        return context.skip();
+      }
+
+      const createRes = await request(app.getHttpServer())
+        .post('/v1/content')
+        .set('Authorization', `Bearer ${teacherToken}`)
+        .send({ type: 'post', categoryId, originalLocale: 'uz' });
+      expect(createRes.status).toBe(201);
+      const contentId = createRes.body.id as string;
+
+      const detailRes = await request(app.getHttpServer())
+        .get(`/v1/moderation/content/${contentId}`)
+        .set('Authorization', `Bearer ${moderatorToken}`);
+      expect(detailRes.status).toBe(200);
+      expect(detailRes.body.targetType).toBe('content');
+      expect(detailRes.body.item.id).toBe(contentId);
+      expect(detailRes.body.item.status).toBe('draft');
+      expect(detailRes.body.item.gallery).toEqual([]);
+    });
+
+    it('content — 404 NOT_FOUND for a soft-deleted item', async (context) => {
+      if (!dockerAvailable) {
+        return context.skip();
+      }
+
+      const contentId = await createSubmittedContent('Detail soft-delete post');
+      // `rejected` first — `DELETE /content/{id}` is only reachable from an editable status.
+      await request(app.getHttpServer())
+        .post(`/v1/moderation/content/${contentId}/reject`)
+        .set('Authorization', `Bearer ${moderatorToken}`)
+        .send({ reason: 'Soft-delete fixture setup' })
+        .expect(200);
+      await request(app.getHttpServer())
+        .delete(`/v1/content/${contentId}`)
+        .set('Authorization', `Bearer ${teacherToken}`)
+        .expect(204);
+
+      const detailRes = await request(app.getHttpServer())
+        .get(`/v1/moderation/content/${contentId}`)
+        .set('Authorization', `Bearer ${moderatorToken}`);
+      expect(detailRes.status).toBe(404);
+      expect(apiErrorEnvelopeSchema.parse(detailRes.body).error.code).toBe(ErrorCode.NOT_FOUND);
+    });
+
+    it('content — 404 NOT_FOUND for a nonexistent id', async (context) => {
+      if (!dockerAvailable) {
+        return context.skip();
+      }
+      const res = await request(app.getHttpServer())
+        .get(`/v1/moderation/content/${randomUUID()}`)
+        .set('Authorization', `Bearer ${moderatorToken}`);
+      expect(res.status).toBe(404);
+      expect(apiErrorEnvelopeSchema.parse(res.body).error.code).toBe(ErrorCode.NOT_FOUND);
+    });
+
+    it('content — 403 for a non-moderator (teacher)', async (context) => {
+      if (!dockerAvailable) {
+        return context.skip();
+      }
+      const contentId = await createSubmittedContent('Detail auth post');
+      const res = await request(app.getHttpServer())
+        .get(`/v1/moderation/content/${contentId}`)
+        .set('Authorization', `Bearer ${teacherToken}`);
+      expect(res.status).toBe(403);
+      expect(apiErrorEnvelopeSchema.parse(res.body).error.code).toBe(ErrorCode.ACCESS_DENIED);
+    });
+
+    it(
+      'test — pool carries only { questionId, sortOrder, pointsOverride }; the serialized ' +
+        'response contains NO isCorrect/shortAnswerKeys/explanation and NO secret text',
+      async (context) => {
+        if (!dockerAvailable) {
+          return context.skip();
+        }
+
+        const { testId, questionIds } = await createDraftTestWithSecretQuestions();
+
+        const detailRes = await request(app.getHttpServer())
+          .get(`/v1/moderation/test/${testId}`)
+          .set('Authorization', `Bearer ${moderatorToken}`);
+        expect(detailRes.status).toBe(200);
+        expect(detailRes.body.targetType).toBe('test');
+        expect(detailRes.body.item.status).toBe('draft');
+        expect(detailRes.body.item.pool).toHaveLength(2);
+        expect(
+          new Set(detailRes.body.item.pool.map((p: { questionId: string }) => p.questionId)),
+        ).toEqual(new Set(questionIds));
+        for (const entry of detailRes.body.item.pool) {
+          expect(Object.keys(entry).sort()).toEqual(['pointsOverride', 'questionId', 'sortOrder']);
+        }
+
+        const serialized = JSON.stringify(detailRes.body);
+        expect(serialized).not.toMatch(/isCorrect/i);
+        expect(serialized).not.toMatch(/shortAnswerKey/i);
+        expect(serialized).not.toMatch(/explanation/i);
+        expect(serialized).not.toContain('SECRET_EXPLANATION_TEXT');
+        expect(serialized).not.toContain('SECRET_ANSWER_KEY_TEXT');
+      },
+    );
+
+    it('test — 404 NOT_FOUND for a nonexistent id', async (context) => {
+      if (!dockerAvailable) {
+        return context.skip();
+      }
+      const res = await request(app.getHttpServer())
+        .get(`/v1/moderation/test/${randomUUID()}`)
+        .set('Authorization', `Bearer ${moderatorToken}`);
+      expect(res.status).toBe(404);
+      expect(apiErrorEnvelopeSchema.parse(res.body).error.code).toBe(ErrorCode.NOT_FOUND);
+    });
+
+    it('test — 403 for a non-moderator (teacher)', async (context) => {
+      if (!dockerAvailable) {
+        return context.skip();
+      }
+      const { testId } = await createDraftTestWithSecretQuestions();
+      const res = await request(app.getHttpServer())
+        .get(`/v1/moderation/test/${testId}`)
+        .set('Authorization', `Bearer ${teacherToken}`);
+      expect(res.status).toBe(403);
+      expect(apiErrorEnvelopeSchema.parse(res.body).error.code).toBe(ErrorCode.ACCESS_DENIED);
+    });
+
+    it('library_item — reads a PUBLISHED item (not just what the in_review-only queue shows)', async (context) => {
+      if (!dockerAvailable) {
+        return context.skip();
+      }
+      const libraryId = await createSubmittedLibraryItem('Detail library post');
+      await request(app.getHttpServer())
+        .post(`/v1/moderation/library_item/${libraryId}/approve`)
+        .set('Authorization', `Bearer ${moderatorToken}`)
+        .send({})
+        .expect(200);
+
+      const detailRes = await request(app.getHttpServer())
+        .get(`/v1/moderation/library_item/${libraryId}`)
+        .set('Authorization', `Bearer ${moderatorToken}`);
+      expect(detailRes.status).toBe(200);
+      expect(detailRes.body.targetType).toBe('library_item');
+      expect(detailRes.body.item.id).toBe(libraryId);
+      expect(detailRes.body.item.title).toBe('Detail library post');
+    });
+
+    it('library_item — 404 NOT_FOUND for a nonexistent id', async (context) => {
+      if (!dockerAvailable) {
+        return context.skip();
+      }
+      const res = await request(app.getHttpServer())
+        .get(`/v1/moderation/library_item/${randomUUID()}`)
+        .set('Authorization', `Bearer ${moderatorToken}`);
+      expect(res.status).toBe(404);
+      expect(apiErrorEnvelopeSchema.parse(res.body).error.code).toBe(ErrorCode.NOT_FOUND);
+    });
+
+    it('library_item — 403 for a non-moderator (teacher)', async (context) => {
+      if (!dockerAvailable) {
+        return context.skip();
+      }
+      const libraryId = await createSubmittedLibraryItem('Detail library auth post');
+      const res = await request(app.getHttpServer())
+        .get(`/v1/moderation/library_item/${libraryId}`)
+        .set('Authorization', `Bearer ${teacherToken}`);
+      expect(res.status).toBe(403);
+      expect(apiErrorEnvelopeSchema.parse(res.body).error.code).toBe(ErrorCode.ACCESS_DENIED);
+    });
+
+    it('path — reads a DRAFT path (never submitted)', async (context) => {
+      if (!dockerAvailable) {
+        return context.skip();
+      }
+      const pathRes = await request(app.getHttpServer())
+        .post('/v1/paths')
+        .set('Authorization', `Bearer ${teacherToken}`)
+        .send({
+          categoryId,
+          accessLevel: 'public',
+          translations: [{ locale: 'uz', title: 'Detail path', slug: `detail-path-${Date.now()}` }],
+        });
+      expect(pathRes.status).toBe(201);
+      const pathId = pathRes.body.id as string;
+
+      const detailRes = await request(app.getHttpServer())
+        .get(`/v1/moderation/path/${pathId}`)
+        .set('Authorization', `Bearer ${moderatorToken}`);
+      expect(detailRes.status).toBe(200);
+      expect(detailRes.body.targetType).toBe('path');
+      expect(detailRes.body.item.id).toBe(pathId);
+      expect(detailRes.body.item.title).toBe('Detail path');
+      expect(detailRes.body.item.items).toEqual([]);
+    });
+
+    it('path — 404 NOT_FOUND for a nonexistent id', async (context) => {
+      if (!dockerAvailable) {
+        return context.skip();
+      }
+      const res = await request(app.getHttpServer())
+        .get(`/v1/moderation/path/${randomUUID()}`)
+        .set('Authorization', `Bearer ${moderatorToken}`);
+      expect(res.status).toBe(404);
+      expect(apiErrorEnvelopeSchema.parse(res.body).error.code).toBe(ErrorCode.NOT_FOUND);
+    });
+
+    it('path — 403 for a non-moderator (teacher)', async (context) => {
+      if (!dockerAvailable) {
+        return context.skip();
+      }
+      const pathRes = await request(app.getHttpServer())
+        .post('/v1/paths')
+        .set('Authorization', `Bearer ${teacherToken}`)
+        .send({
+          categoryId,
+          accessLevel: 'public',
+          translations: [
+            { locale: 'uz', title: 'Detail path auth', slug: `detail-path-auth-${Date.now()}` },
+          ],
+        });
+      expect(pathRes.status).toBe(201);
+      const pathId = pathRes.body.id as string;
+
+      const res = await request(app.getHttpServer())
+        .get(`/v1/moderation/path/${pathId}`)
+        .set('Authorization', `Bearer ${teacherToken}`);
+      expect(res.status).toBe(403);
+      expect(apiErrorEnvelopeSchema.parse(res.body).error.code).toBe(ErrorCode.ACCESS_DENIED);
+    });
+  });
 });

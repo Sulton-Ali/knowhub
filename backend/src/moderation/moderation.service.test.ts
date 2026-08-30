@@ -1,10 +1,12 @@
 import { Logger } from '@nestjs/common';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { ContentMediaService } from '../content/content-media.service';
 import type { ContentRepository } from '../content/content.repository';
 import type { ContentService } from '../content/content.service';
 import type { DbClient } from '../db/client';
 import type { LibraryRepository } from '../library/library.repository';
+import type { PathsRepository } from '../paths/paths.repository';
 import type { AssessmentService } from '../assessment/assessment.service';
 import type { NotificationsProducer } from '../notifications/notifications-producer.service';
 import type { ModerationCandidate, ModerationRepository } from './moderation.repository';
@@ -34,8 +36,10 @@ describe('ModerationService', () => {
   let repository: ModerationRepository;
   let contentService: ContentService;
   let contentRepository: ContentRepository;
+  let contentMedia: ContentMediaService;
   let libraryRepository: LibraryRepository;
   let assessmentService: AssessmentService;
+  let pathsRepository: PathsRepository;
   let notifications: NotificationsProducer;
   let dbClient: DbClient;
   let service: ModerationService;
@@ -59,16 +63,32 @@ describe('ModerationService', () => {
       findItemById: vi.fn(),
       findPendingRevision: vi.fn(),
       listTranslations: vi.fn(async () => []),
+      findLatestReview: vi.fn(async () => undefined),
     } as unknown as ContentRepository;
+
+    contentMedia = {
+      hydrateGallery: vi.fn(async () => []),
+    } as unknown as ContentMediaService;
 
     libraryRepository = {
       transitionFromInReview: vi.fn(),
+      findItemById: vi.fn(),
+      listTranslations: vi.fn(async () => []),
     } as unknown as LibraryRepository;
 
     assessmentService = {
       publishTest: vi.fn(async () => ({}) as never),
       rejectTest: vi.fn(async () => ({}) as never),
+      getTestDetailForModeration: vi.fn(async () => undefined),
     } as unknown as AssessmentService;
+
+    pathsRepository = {
+      findPathById: vi.fn(),
+      listTranslations: vi.fn(async () => []),
+      listItems: vi.fn(async () => []),
+      listContentTitles: vi.fn(async () => []),
+      listTestTitles: vi.fn(async () => []),
+    } as unknown as PathsRepository;
 
     notifications = {
       create: vi.fn(async () => ({}) as never),
@@ -85,8 +105,10 @@ describe('ModerationService', () => {
       repository,
       contentService,
       contentRepository,
+      contentMedia,
       libraryRepository,
       assessmentService,
+      pathsRepository,
       notifications,
       dbClient,
     );
@@ -140,6 +162,229 @@ describe('ModerationService', () => {
       await expect(service.getQueue({ cursor: 'not-base64url-json' })).rejects.toMatchObject({
         code: 'VALIDATION_FAILED',
       });
+    });
+  });
+
+  describe('getDetail', () => {
+    const contentId = '44444444-4444-4444-8444-444444444444';
+    const contentRow = {
+      id: contentId,
+      type: 'post',
+      status: 'draft',
+      categoryId: '01927e1a-0000-7000-8000-0000000000c1',
+      authorId: 'author-1',
+      coverMediaId: null,
+      videoProvider: null,
+      videoUrl: null,
+      videoId: null,
+      videoDurationSeconds: null,
+      accessLevel: 'public',
+      originalLocale: 'uz',
+      readingTimeMinutes: 1,
+      viewCount: 0,
+      publishedAt: null,
+      createdAt: new Date('2026-08-04T10:00:00Z'),
+      updatedAt: new Date('2026-08-04T10:00:00Z'),
+      deletedAt: null,
+    };
+
+    it('content — returns any status (draft, not just published/in_review), gallery composed in', async () => {
+      vi.mocked(contentRepository.findItemById).mockResolvedValue(contentRow as never);
+      vi.mocked(contentRepository.listTranslations).mockResolvedValue([]);
+      vi.mocked(contentMedia.hydrateGallery).mockResolvedValue([
+        {
+          mediaId: '01927e1a-0000-7000-8000-0000000000d1',
+          sortOrder: 0,
+          blurhash: null,
+          variants: [],
+          caption: {},
+        },
+      ] as never);
+
+      const result = await service.getDetail('content', contentId);
+
+      expect(result).toMatchObject({ targetType: 'content' });
+      if (result.targetType !== 'content') {
+        throw new Error('expected content variant');
+      }
+      expect(result.item.status).toBe('draft');
+      expect(result.item.gallery).toHaveLength(1);
+    });
+
+    it('content — throws NOT_FOUND when the item does not exist (or is soft-deleted)', async () => {
+      vi.mocked(contentRepository.findItemById).mockResolvedValue(undefined);
+
+      await expect(service.getDetail('content', contentId)).rejects.toMatchObject({
+        code: 'NOT_FOUND',
+      });
+    });
+
+    it('test — delegates to AssessmentService.getTestDetailForModeration and wraps the result', async () => {
+      const testId = '55555555-5555-4555-8555-555555555555';
+      const detail = {
+        id: testId,
+        authorId: 'author-1',
+        categoryId: '01927e1a-0000-7000-8000-0000000000c1',
+        status: 'in_review',
+        originalLocale: 'uz',
+        timeLimitSeconds: null,
+        questionCount: 10,
+        passScorePercent: 60,
+        maxAttempts: null,
+        shuffleQuestions: true,
+        shuffleOptions: true,
+        revealAnswers: 'after_submit',
+        pointsReward: 10,
+        grantsCertificate: false,
+        certificateTemplateId: null,
+        availableFrom: null,
+        availableTo: null,
+        accessLevel: 'registered',
+        publishedAt: null,
+        createdAt: '2026-08-04T10:00:00Z',
+        updatedAt: '2026-08-04T10:00:00Z',
+        translations: [],
+        pool: [
+          {
+            questionId: '01927e1a-0000-7000-8000-0000000000a1',
+            sortOrder: 0,
+            pointsOverride: null,
+          },
+        ],
+      };
+      vi.mocked(assessmentService.getTestDetailForModeration).mockResolvedValue(detail as never);
+
+      const result = await service.getDetail('test', testId);
+
+      expect(vi.mocked(assessmentService.getTestDetailForModeration)).toHaveBeenCalledWith(testId);
+      expect(result).toMatchObject({ targetType: 'test', item: { id: testId } });
+    });
+
+    it('test — throws NOT_FOUND when AssessmentService.getTestDetailForModeration returns undefined', async () => {
+      const testId = '55555555-5555-4555-8555-555555555555';
+      vi.mocked(assessmentService.getTestDetailForModeration).mockResolvedValue(undefined);
+
+      await expect(service.getDetail('test', testId)).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    });
+
+    it('test — the wrapped item never carries a graded-secret field (mutation-proof: flip to fail by adding one)', async () => {
+      const testId = '55555555-5555-4555-8555-555555555555';
+      const detail = {
+        id: testId,
+        authorId: 'author-1',
+        categoryId: '01927e1a-0000-7000-8000-0000000000c1',
+        status: 'in_review',
+        originalLocale: 'uz',
+        timeLimitSeconds: null,
+        questionCount: 10,
+        passScorePercent: 60,
+        maxAttempts: null,
+        shuffleQuestions: true,
+        shuffleOptions: true,
+        revealAnswers: 'after_submit',
+        pointsReward: 10,
+        grantsCertificate: false,
+        certificateTemplateId: null,
+        availableFrom: null,
+        availableTo: null,
+        accessLevel: 'registered',
+        publishedAt: null,
+        createdAt: '2026-08-04T10:00:00Z',
+        updatedAt: '2026-08-04T10:00:00Z',
+        translations: [],
+        pool: [
+          {
+            questionId: '01927e1a-0000-7000-8000-0000000000a1',
+            sortOrder: 0,
+            pointsOverride: null,
+          },
+        ],
+      };
+      vi.mocked(assessmentService.getTestDetailForModeration).mockResolvedValue(detail as never);
+
+      const result = await service.getDetail('test', testId);
+
+      expect(JSON.stringify(result)).not.toMatch(
+        /isCorrect|shortAnswerKey|explanation|answerNorm/i,
+      );
+    });
+
+    it('library_item — returns any status (unpublished included), resolving one locale as authored', async () => {
+      const libraryItemId = '66666666-6666-4666-8666-666666666666';
+      vi.mocked(libraryRepository.findItemById).mockResolvedValue({
+        id: libraryItemId,
+        itemType: 'law',
+        categoryId: '01927e1a-0000-7000-8000-0000000000c1',
+        submittedBy: '01927e1a-0000-7000-8000-0000000000e1',
+        url: 'https://lex.uz/x',
+        urlHash: 'hash',
+        sourceName: null,
+        authorName: null,
+        publishedYear: null,
+        contentLocale: 'uz',
+        status: 'in_review',
+        lastCheckedAt: null,
+        isReachable: null,
+        createdAt: new Date('2026-08-04T10:00:00Z'),
+        updatedAt: new Date('2026-08-04T10:00:00Z'),
+        deletedAt: null,
+      } as never);
+      vi.mocked(libraryRepository.listTranslations).mockResolvedValue([
+        { libraryItemId, locale: 'uz', title: 'Kodeks', description: 'Tavsif' },
+      ] as never);
+
+      const result = await service.getDetail('library_item', libraryItemId);
+
+      expect(result).toMatchObject({
+        targetType: 'library_item',
+        item: { title: 'Kodeks', locale: 'uz' },
+      });
+    });
+
+    it('library_item — throws NOT_FOUND when the item does not exist', async () => {
+      vi.mocked(libraryRepository.findItemById).mockResolvedValue(undefined);
+
+      await expect(
+        service.getDetail('library_item', '66666666-6666-4666-8666-666666666666'),
+      ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    });
+
+    it('path — returns any status, hydrating items via PathsRepository reads', async () => {
+      const pathId = '77777777-7777-4777-8777-777777777777';
+      vi.mocked(pathsRepository.findPathById).mockResolvedValue({
+        id: pathId,
+        authorId: 'author-1',
+        categoryId: '01927e1a-0000-7000-8000-0000000000c1',
+        status: 'draft',
+        coverMediaId: null,
+        accessLevel: 'public',
+        publishedAt: null,
+        createdAt: new Date('2026-08-04T10:00:00Z'),
+        deletedAt: null,
+      } as never);
+      vi.mocked(pathsRepository.listTranslations).mockResolvedValue([
+        { pathId, locale: 'uz', title: 'Kirish', slug: 'kirish', description: null },
+      ] as never);
+      vi.mocked(pathsRepository.listItems).mockResolvedValue([]);
+
+      const result = await service.getDetail('path', pathId);
+
+      expect(result).toMatchObject({
+        targetType: 'path',
+        item: { title: 'Kirish' },
+      });
+      if (result.targetType !== 'path') {
+        throw new Error('expected path variant');
+      }
+      expect(result.item.items).toEqual([]);
+    });
+
+    it('path — throws NOT_FOUND when the path does not exist', async () => {
+      vi.mocked(pathsRepository.findPathById).mockResolvedValue(undefined);
+
+      await expect(
+        service.getDetail('path', '77777777-7777-4777-8777-777777777777'),
+      ).rejects.toMatchObject({ code: 'NOT_FOUND' });
     });
   });
 

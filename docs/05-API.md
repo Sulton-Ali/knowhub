@@ -1354,11 +1354,11 @@ already serves to an authoring/public caller — no redeclared shape, no new pro
 - `content` → `contentMineDetailResponseSchema`, identical to `GET /content/mine/{id}`
   (translations with `bodyJson`, `latestReview`, `gallery`).
 - `test` → `testAuthoringDetailResponseSchema`, identical to `PUT /tests/{id}/questions`'s
-  response (`translations` plus `pool`, a flat list of `{ questionId, sortOrder,
-  pointsOverride }`). This shape never expanded a question's options or short-answer keys
-  in the first place — `pool` entries are bare question IDs, so `question_options
-  .is_correct`, `short_answer_keys.*` and `question_translations.explanation` (AGENTS.md
-  hard rule 3) are structurally unreachable through it, not filtered out on this read.
+  response — `translations` plus `pool`, a flat list of question IDs with sort order and
+  a points override. This shape never expanded a question's options or short-answer keys
+  in the first place, so `question_options.is_correct`, `short_answer_keys.*` and
+  `question_translations.explanation` (AGENTS.md hard rule 3) are structurally
+  unreachable through it, not filtered out on this read.
 - `library_item` → `libraryDetailResponseSchema`, identical to `GET /library/{id}` minus
   its `published`-only gate.
 - `path` → `pathDetailResponseSchema`, identical to `GET /paths/{slug}` minus its
