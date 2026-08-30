@@ -1,12 +1,14 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { ApplicationInitStatus, provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
 import type {
   Certificate,
   MeBadgesResponse,
   MeCertificatesResponse,
   MePointsResponse,
   MeStatsResponse,
+  MeTeacherApplication,
 } from '@knowhub/contracts';
 import { translations } from '@knowhub/i18n';
 import { of, throwError, type Observable } from 'rxjs';
@@ -14,6 +16,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { CertificatesApiService } from '../../api/certificates-api.service';
 import { ScoringApiService } from '../../api/scoring-api.service';
+import { TeacherApplicationApiService } from '../../api/teacher-application-api.service';
 import { provideKnowhubI18n } from '../../i18n/provide-knowhub-i18n';
 import { routes } from '../../app.routes';
 import { ProfileComponent } from './profile.component';
@@ -72,8 +75,15 @@ type CertificatesStub = {
   listMine?: ReturnType<typeof vi.fn>;
   download?: ReturnType<typeof vi.fn>;
 };
+type TeacherApplicationStub = {
+  getMine?: ReturnType<typeof vi.fn>;
+};
 
-async function setup(scoring: ScoringStub = {}, certificates: CertificatesStub = {}) {
+async function setup(
+  scoring: ScoringStub = {},
+  certificates: CertificatesStub = {},
+  teacherApplication: TeacherApplicationStub = {},
+) {
   const scoringStub = {
     meStats: scoring.meStats ?? vi.fn(() => of(statsBody())),
     mePoints: scoring.mePoints ?? vi.fn(() => of(EMPTY_POINTS)),
@@ -83,14 +93,22 @@ async function setup(scoring: ScoringStub = {}, certificates: CertificatesStub =
     listMine: certificates.listMine ?? vi.fn(() => of(EMPTY_CERTIFICATES)),
     download: certificates.download ?? vi.fn(() => of(new Blob(['pdf']))),
   };
+  // Default: the caller has never applied to teach (404 NOT_FOUND) — the section shows
+  // the "become a teacher" CTA, same default `GET /me/teacher-application` state a fresh
+  // account has.
+  const teacherApplicationStub = {
+    getMine: teacherApplication.getMine ?? vi.fn(() => apiError(404, 'NOT_FOUND')),
+  };
 
   await TestBed.configureTestingModule({
     imports: [ProfileComponent],
     providers: [
       provideZonelessChangeDetection(),
+      provideRouter([]),
       ...provideKnowhubI18n(),
       { provide: ScoringApiService, useValue: scoringStub },
       { provide: CertificatesApiService, useValue: certificatesStub },
+      { provide: TeacherApplicationApiService, useValue: teacherApplicationStub },
     ],
   }).compileComponents();
   await TestBed.inject(ApplicationInitStatus).donePromise;
@@ -110,6 +128,18 @@ async function setup(scoring: ScoringStub = {}, certificates: CertificatesStub =
     host: fixture.nativeElement as HTMLElement,
     ...scoringStub,
     ...certificatesStub,
+    ...teacherApplicationStub,
+  };
+}
+
+function meTeacherApplication(overrides: Partial<MeTeacherApplication> = {}): MeTeacherApplication {
+  return {
+    id: '0192b2e0-0000-7000-8000-000000000f01',
+    status: 'pending',
+    reason: null,
+    createdAt: '2026-08-20T00:00:00.000Z',
+    reviewedAt: null,
+    ...overrides,
   };
 }
 
@@ -274,6 +304,56 @@ describe('ProfileComponent — certificates', () => {
       t.errors.CERTIFICATE_NOT_RENDERED,
     );
     expect(host.textContent).not.toContain('CERTIFICATE_NOT_RENDERED');
+  });
+});
+
+describe('ProfileComponent — become a teacher entry point (P7-T20)', () => {
+  it('shows the "apply now" CTA when the caller has never applied', async () => {
+    const { fixture, component, host } = await setup();
+    await vi.waitFor(() => expect(component.becomeTeacherState()).not.toBeNull());
+    fixture.detectChanges();
+
+    expect(textOf(host, '[data-testid="profile-become-teacher-link"]')).toBe(
+      t.profile.becomeTeacher.cta,
+    );
+  });
+
+  it('points at the status view, not the CTA, while an application is pending', async () => {
+    const getMine = vi.fn(() => of(meTeacherApplication({ status: 'pending' })));
+    const { fixture, component, host } = await setup({}, {}, { getMine });
+    await vi.waitFor(() => expect(component.becomeTeacherState()).not.toBeNull());
+    fixture.detectChanges();
+
+    expect(textOf(host, '[data-testid="profile-become-teacher-link"]')).toContain(
+      t.profile.becomeTeacher.statusPending,
+    );
+  });
+
+  it('offers to re-apply, not the first-time CTA, once the application is rejected', async () => {
+    const getMine = vi.fn(() => of(meTeacherApplication({ status: 'rejected', reason: 'No CV.' })));
+    const { fixture, component, host } = await setup({}, {}, { getMine });
+    await vi.waitFor(() => expect(component.becomeTeacherState()).not.toBeNull());
+    fixture.detectChanges();
+
+    expect(textOf(host, '[data-testid="profile-become-teacher-link"]')).toContain(
+      t.profile.becomeTeacher.statusRejected,
+    );
+  });
+
+  it('hides the entry point entirely once the caller is a verified teacher', async () => {
+    const getMine = vi.fn(() => of(meTeacherApplication({ status: 'verified' })));
+    const { fixture, component, host } = await setup({}, {}, { getMine });
+    await vi.waitFor(() => expect(component.becomeTeacherState()).not.toBeNull());
+    fixture.detectChanges();
+
+    expect(host.querySelector('[data-testid="profile-become-teacher"]')).toBeNull();
+  });
+
+  it('hides the entry point on a real load failure, rather than showing a raw error', async () => {
+    const getMine = vi.fn(() => apiError(500, 'INTERNAL_ERROR'));
+    const { host } = await setup({}, {}, { getMine });
+
+    expect(host.querySelector('[data-testid="profile-become-teacher"]')).toBeNull();
   });
 });
 

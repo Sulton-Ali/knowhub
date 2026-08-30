@@ -1,16 +1,27 @@
 import { DatePipe, DecimalPipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
-import type { Certificate, MeStatsResponse, PointEvent, UserBadge } from '@knowhub/contracts';
+import type {
+  Certificate,
+  MeStatsResponse,
+  PointEvent,
+  TeacherApplicationStatus,
+  UserBadge,
+} from '@knowhub/contracts';
 import { type I18nLocale } from '@knowhub/i18n';
 import { firstValueFrom } from 'rxjs';
 
 import { CertificatesApiService } from '../../api/certificates-api.service';
 import { knowhubApiErrorCode, knowhubApiErrorCodeAsync } from '../../api/knowhub-api-error';
 import { ScoringApiService } from '../../api/scoring-api.service';
+import { TeacherApplicationApiService } from '../../api/teacher-application-api.service';
 
 type DownloadState = { pending: boolean; errorCode: string | null };
 const IDLE_DOWNLOAD: DownloadState = { pending: false, errorCode: null };
+
+/** `becomeTeacher` entry-point state: `'none'` means the caller has never applied. */
+type BecomeTeacherState = 'none' | TeacherApplicationStatus;
 
 /**
  * `/profile` (`docs/05-API.md` § Scoring and gamification, § Certificates) — the caller's
@@ -20,15 +31,48 @@ const IDLE_DOWNLOAD: DownloadState = { pending: false, errorCode: null };
  *
  * Each section (stats, points, badges, certificates) loads independently and fails
  * independently: a `/me/badges` outage does not blank the stats header, and vice versa.
+ * The `becomeTeacher` section (P7-T20) follows the same posture, but fails SILENTLY — a
+ * `/me/teacher-application` outage here just hides the entry point rather than adding a
+ * banner, since it is a minor nav affordance, not one of this page's own data sections.
  */
 @Component({
   selector: 'app-profile',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslocoPipe, DatePipe, DecimalPipe],
+  imports: [TranslocoPipe, DatePipe, DecimalPipe, RouterLink],
   template: `
     <header class="mb-8">
       <h1 class="text-3xl font-semibold tracking-tight">{{ 'profile.title' | transloco }}</h1>
     </header>
+
+    @if (becomeTeacherState(); as state) {
+      @if (state !== 'verified') {
+        <section class="mb-10" data-testid="profile-become-teacher">
+          <div class="rounded-xl border border-slate-200 bg-white p-4">
+            <h2 class="text-lg font-semibold text-slate-900">
+              {{ 'profile.becomeTeacher.heading' | transloco }}
+            </h2>
+            <p class="mt-1 text-sm text-slate-600">
+              {{ 'profile.becomeTeacher.description' | transloco }}
+            </p>
+            <a
+              routerLink="/apply-to-teach"
+              class="mt-3 inline-block text-sm font-medium text-slate-900 hover:underline"
+              data-testid="profile-become-teacher-link"
+            >
+              @if (state === 'pending') {
+                {{ 'profile.becomeTeacher.statusPending' | transloco }}
+                {{ 'profile.becomeTeacher.viewLink' | transloco }}
+              } @else if (state === 'rejected') {
+                {{ 'profile.becomeTeacher.statusRejected' | transloco }}
+                {{ 'profile.becomeTeacher.viewLink' | transloco }}
+              } @else {
+                {{ 'profile.becomeTeacher.cta' | transloco }}
+              }
+            </a>
+          </div>
+        </section>
+      }
+    }
 
     <section class="mb-10" data-testid="profile-stats">
       @if (statsLoading()) {
@@ -286,11 +330,15 @@ const IDLE_DOWNLOAD: DownloadState = { pending: false, errorCode: null };
 export class ProfileComponent {
   private readonly scoringApi = inject(ScoringApiService);
   private readonly certificatesApi = inject(CertificatesApiService);
+  private readonly teacherApplicationApi = inject(TeacherApplicationApiService);
   private readonly transloco = inject(TranslocoService);
 
   readonly statsLoading = signal(true);
   readonly statsErrorCode = signal<string | null>(null);
   readonly stats = signal<MeStatsResponse | null>(null);
+
+  /** `null` while loading or on a load failure — the section stays hidden either way. */
+  readonly becomeTeacherState = signal<BecomeTeacherState | null>(null);
 
   readonly points = signal<PointEvent[]>([]);
   readonly pointsLoading = signal(true);
@@ -323,6 +371,7 @@ export class ProfileComponent {
     void this.loadMorePoints();
     void this.loadMoreBadges();
     void this.loadMoreCertificates();
+    void this.loadBecomeTeacherState();
   }
 
   private async loadStats(): Promise<void> {
@@ -332,6 +381,19 @@ export class ProfileComponent {
       this.statsErrorCode.set(knowhubApiErrorCode(error));
     } finally {
       this.statsLoading.set(false);
+    }
+  }
+
+  private async loadBecomeTeacherState(): Promise<void> {
+    try {
+      const application = await firstValueFrom(this.teacherApplicationApi.getMine());
+      this.becomeTeacherState.set(application.status);
+    } catch (error: unknown) {
+      if (knowhubApiErrorCode(error) === 'NOT_FOUND') {
+        this.becomeTeacherState.set('none');
+      }
+      // Any other failure leaves `becomeTeacherState` at `null` — the section stays
+      // hidden (see the class doc comment).
     }
   }
 

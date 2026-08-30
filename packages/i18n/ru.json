@@ -347,6 +347,30 @@
     "publishedContent": "Опубликованный контент",
     "noPublishedContent": "Пока нет опубликованного контента."
   },
+  "teacherApplication": {
+    "title": "Стать преподавателем",
+    "subtitle": "Расскажите, почему вы хотите преподавать и какие предметы можете вести.",
+    "form": {
+      "motivationLabel": "Почему вы хотите преподавать?",
+      "credentialsLabel": "Ваша квалификация",
+      "subjectsLabel": "Предметы",
+      "subjectsEmpty": "Пока нет доступных предметов.",
+      "submit": "Отправить заявку",
+      "submitting": "Отправка…"
+    },
+    "success": "Ваша заявка отправлена. Мы рассмотрим её в ближайшее время.",
+    "status": {
+      "pending": "На рассмотрении",
+      "verified": "Одобрено",
+      "rejected": "Отклонено"
+    },
+    "submittedAtLabel": "Подано",
+    "decidedAtLabel": "Решение",
+    "reasonLabel": "Причина",
+    "reapplyHint": "Вы можете подать новую заявку ниже.",
+    "alreadyVerified": "Вы уже являетесь подтверждённым преподавателем.",
+    "backToProfile": "Назад в профиль"
+  },
   "auth": {
     "signIn": {
       "title": "Вход",
@@ -439,6 +463,14 @@
       "revokedBadge": "Аннулирован",
       "downloadButton": "Скачать",
       "downloading": "Скачивание…"
+    },
+    "becomeTeacher": {
+      "heading": "Стать преподавателем",
+      "description": "Подайте заявку, чтобы преподавать на KnowHub и делиться знаниями.",
+      "cta": "Подать заявку",
+      "statusPending": "Заявка на рассмотрении.",
+      "statusRejected": "Заявка отклонена — вы можете подать повторно.",
+      "viewLink": "Посмотреть статус"
     }
   },
   "leaderboard": {

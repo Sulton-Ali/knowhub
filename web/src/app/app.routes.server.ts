@@ -48,6 +48,11 @@ export const serverRoutes: ServerRoute[] = [
     path: 'notifications',
     renderMode: RenderMode.Client,
   },
+  // Same reasoning as `profile` above: `req.knowHubUserId`-scoped application state.
+  {
+    path: 'apply-to-teach',
+    renderMode: RenderMode.Client,
+  },
   // Live, authenticated, per-student state: an attempt paper and its countdown must never
   // be prerendered or server-rendered. A cached shell of one student's exam served to
   // another is the failure this entry exists to prevent — and the countdown is only honest
