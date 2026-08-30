@@ -502,10 +502,16 @@ export class ModerationRepository {
   }
 
   /**
-   * `path` has no dedicated service (`06-ROADMAP.md` Phase 7: "`learning_paths` + items +
-   * completions" is still unbuilt — T9). No search-outbox write either: the `path` search
-   * entity has no producer anywhere yet, the same pre-existing gap `rejectTest` documents
-   * for `test`. Gated by `status = 'in_review'` in the `WHERE` clause — the atomic
+   * `PathsModule`/`PathsService` now exist (T9), but this transition deliberately stayed
+   * here rather than moving to a `PathsRepository.publishPath`/`.rejectPath` pair: T9
+   * found the outbox drain's document builder has no case for `entity = 'path'` yet
+   * (`search-drain-document.builder.ts#planForRows` silently skips, then the drain still
+   * deletes, any row whose entity it does not recognise — see `PathsModule`'s doc
+   * comment), so there is no search-outbox write to add here that would do anything, and
+   * refactoring this already-tested atomic-gate seam for no functional change was judged
+   * not worth the risk. No search-outbox write either: the `path` search entity has no
+   * producer anywhere yet, the same pre-existing gap `rejectTest` documents for `test`.
+   * Gated by `status = 'in_review'` in the `WHERE` clause — the atomic
    * concurrency guard for moderation's decide() (see `ModerationService`'s own comment).
    * Returns `false` when zero rows matched (a losing concurrent decision, or the target no
    * longer exists); the caller maps that to `ALREADY_DECIDED`. `executor` defaults to the

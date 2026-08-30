@@ -45,6 +45,7 @@ const validContentDetail = {
   readingTimeMinutes: 3,
   viewCount: 0,
   publishedAt: '2026-08-04T10:00:00Z',
+  gallery: [],
 };
 
 describe('upsertTranslationRequestSchema', () => {
@@ -239,6 +240,36 @@ describe('contentDetailResponseSchema', () => {
     });
     expect(parsed.success).toBe(true);
     expect(contentPublicCoverSchema.safeParse(parsed.data?.cover).success).toBe(true);
+  });
+
+  it('requires gallery — it cannot be omitted', () => {
+    const withoutGallery: Record<string, unknown> = { ...validContentDetail };
+    delete withoutGallery.gallery;
+    const parsed = contentDetailResponseSchema.safeParse(withoutGallery);
+    expect(parsed.success).toBe(false);
+  });
+
+  it('accepts a hydrated gallery with per-locale captions', () => {
+    const parsed = contentDetailResponseSchema.safeParse({
+      ...validContentDetail,
+      gallery: [
+        {
+          mediaId: '01927e1a-0000-7000-8000-000000000099',
+          sortOrder: 0,
+          blurhash: 'LKO2?U%2Tw=w]~RBVZRi};RPxuwH',
+          variants: [
+            {
+              label: 'md',
+              format: 'webp',
+              url: 'https://cdn.example/objects/variants/y/md.webp',
+            },
+          ],
+          caption: { uz: 'Birinchi rasm' },
+        },
+      ],
+    });
+    expect(parsed.success).toBe(true);
+    expect(parsed.data?.gallery).toHaveLength(1);
   });
 });
 

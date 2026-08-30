@@ -74,9 +74,10 @@ export type PathItem = z.infer<typeof pathItemSchema>;
 /**
  * `PUT /paths/{id}/items` — replaces the entire item list. `sortOrder` follows array
  * index, never client-supplied (same precedent as `replaceTestPoolRequestSchema`,
- * `assessment.ts`) — the `UNIQUE (path_id, sort_order) DEFERRABLE INITIALLY DEFERRED`
- * constraint exists so a full-array replace can commit without the API inventing
- * temporary sort values, not so a client can pick its own order numbers.
+ * `assessment.ts`) — `learning_path_items` carries a plain IMMEDIATE `UNIQUE (path_id,
+ * sort_order)` (no `DEFERRABLE`, owner ruling 2026-08-29; `04-DATA-MODEL.md` § 9), so the
+ * server does a full delete-then-reinsert to commit a reorder rather than the API
+ * inventing temporary sort values, not so a client can pick its own order numbers.
  */
 export const putPathItemsRequestSchema = z.strictObject({
   items: z.array(
@@ -225,3 +226,31 @@ export const pathProgressResponseSchema = z.object({
   items: z.array(pathProgressItemSchema),
 });
 export type PathProgressResponse = z.infer<typeof pathProgressResponseSchema>;
+
+// ——— POST /paths/{id}/items/{itemId}/complete (auth, content items only) ———
+
+/**
+ * `learning_path_completions` has exactly two writers (`05-API.md`'s "Completions" note,
+ * owner ruling 2026-08-30, P7-T9b): a `test` item completes automatically the moment the
+ * student's attempt grades into a PASS (`AttemptsPostGradingService`, no client-facing
+ * shape of its own); a `content` item completes through this endpoint instead, since
+ * there is no server-observable "the student finished reading/watching this" event to
+ * hang an automatic write on. Empty body — `z.strictObject({})` matches
+ * `moderationApproveRequestSchema`'s identical shape for the same reason (a POST that
+ * needs no body still gets its body validated, so an accidental payload is rejected
+ * rather than silently ignored).
+ */
+export const completePathItemRequestSchema = z.strictObject({});
+export type CompletePathItemRequest = z.infer<typeof completePathItemRequestSchema>;
+
+/**
+ * The `learning_path_completions` row for the just-completed (or already-completed —
+ * this endpoint is idempotent) item. `completedAt` is the FIRST completion's timestamp on
+ * a replay, never refreshed to "now" — same "re-derive the same stable value" posture
+ * `POST /badges/{id}/award`'s response documents for its own idempotent replay.
+ */
+export const pathItemCompletionSchema = z.object({
+  pathItemId: z.uuid(),
+  completedAt: z.iso.datetime(),
+});
+export type PathItemCompletion = z.infer<typeof pathItemCompletionSchema>;

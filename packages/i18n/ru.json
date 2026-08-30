@@ -82,8 +82,8 @@
     "typeVideo": "Видео",
     "typeGallery": "Фотогалерея",
     "authorLink": "Профиль преподавателя",
-    "galleryPlaceholderTitle": "Галерея скоро появится",
-    "galleryPlaceholderBody": "Полные фотогалереи и обложки появятся в следующих версиях. Медиа выдаётся по подписанным URL."
+    "galleryPlaceholderTitle": "В этой галерее пока нет фото",
+    "galleryPlaceholderBody": "Преподаватель ещё не добавил фотографии в эту галерею."
   },
   "contentEditor": {
     "mineTitle": "Мой контент",

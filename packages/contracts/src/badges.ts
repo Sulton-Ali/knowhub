@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { cursorPaginationMetaSchema } from './cursor-pagination.js';
 import { localeCodeSchema } from './locale.js';
 import { badgeKindSchema, userBadgeSchema } from './scoring.js';
 
@@ -138,3 +139,26 @@ export type PatchBadgeRequest = z.infer<typeof patchBadgeRequestSchema>;
  * `user_badges.badge_id` (`ON DELETE RESTRICT`) has at least one row referencing this
  * badge; deactivate (`PATCH … { isActive: false }`) instead of deleting an awarded badge.
  */
+
+/**
+ * `GET /admin/badges` (docs/05-API.md § Moderation (admin panel), owner ruling
+ * 2026-08-30). Same `limit`/`cursor` shape as `adminUsersQuerySchema` (`admin.ts`) — no
+ * status/active filter, since this listing deliberately includes inactive badges (a
+ * moderator managing the catalogue needs to see and reactivate an archived one).
+ */
+export const adminBadgesQuerySchema = z.object({
+  limit: z.coerce.number().int().optional(),
+  cursor: z.string().optional(),
+});
+export type AdminBadgesQuery = z.infer<typeof adminBadgesQuerySchema>;
+
+/**
+ * `GET /admin/badges` response — same `{ data, meta }` cursor-page envelope as
+ * `adminUsersResponseSchema`. Each row is `badgeDefinitionSchema`, resolved to one locale
+ * the same way `POST`/`PATCH /admin/badges` resolve their own response.
+ */
+export const adminBadgesResponseSchema = z.object({
+  data: z.array(badgeDefinitionSchema),
+  meta: cursorPaginationMetaSchema,
+});
+export type AdminBadgesResponse = z.infer<typeof adminBadgesResponseSchema>;

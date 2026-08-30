@@ -166,15 +166,8 @@
     {
       "idx": 23,
       "version": "7",
-      "when": 1788051809433,
-      "tag": "0023_backfill_stale_pending_content_revisions",
-      "breakpoints": true
-    },
-    {
-      "idx": 24,
-      "version": "7",
-      "when": 1788051829201,
-      "tag": "0024_content_revisions_one_pending_idx",
+      "when": 1788032600881,
+      "tag": "0023_wise_azazel",
       "breakpoints": true
     }
   ]

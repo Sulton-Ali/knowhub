@@ -226,6 +226,63 @@ export const contentPublicCoverSchema = z.object({
 export type ContentPublicCover = z.infer<typeof contentPublicCoverSchema>;
 
 /**
+ * `content_media.caption` — the house per-locale JSONB map (docs/04-DATA-MODEL.md § 4:
+ * "captions never searched, never slugged, never queried by locale"), not translation
+ * rows. Every locale key is optional; returned verbatim, never resolved to one locale
+ * server-side (docs/05-API.md § Gallery).
+ */
+export const galleryCaptionSchema = z.partialRecord(localeCodeSchema, z.string().min(1));
+export type GalleryCaption = z.infer<typeof galleryCaptionSchema>;
+
+/**
+ * Hydrated `content_media` row on both `GET /content/mine/{id}` and `GET /content/{slug}`
+ * — deliberately the same shape on both reads, unlike `cover` (docs/05-API.md § Gallery).
+ * Omitted from the array entirely when the underlying asset isn't `ready` or has no
+ * qualifying `sm`/`md`/`lg` variant, same rule `cover` uses.
+ */
+export const contentGalleryItemSchema = z.object({
+  mediaId: z.uuid(),
+  sortOrder: z.number().int().nonnegative(),
+  blurhash: z.string().nullable(),
+  variants: z.array(contentPublicCoverVariantSchema),
+  caption: galleryCaptionSchema,
+});
+export type ContentGalleryItem = z.infer<typeof contentGalleryItemSchema>;
+
+/**
+ * `PUT /content/{id}/media` — full-array replacement, never a separate attach/detach/
+ * reorder trio (docs/05-API.md § Gallery). `sortOrder` is never client-supplied — like
+ * `putPathItemsRequestSchema`, it is the array index at write time.
+ */
+export const putContentMediaItemInputSchema = z.strictObject({
+  mediaId: z.uuid(),
+  caption: galleryCaptionSchema.optional(),
+});
+export type PutContentMediaItemInput = z.infer<typeof putContentMediaItemInputSchema>;
+
+export const putContentMediaRequestSchema = z.strictObject({
+  items: z.array(putContentMediaItemInputSchema),
+});
+export type PutContentMediaRequest = z.infer<typeof putContentMediaRequestSchema>;
+
+/** Response for `PUT /content/{id}/media` — the freshly written gallery, hydrated. */
+export const contentGalleryResponseSchema = z.object({
+  gallery: z.array(contentGalleryItemSchema),
+});
+export type ContentGalleryResponse = z.infer<typeof contentGalleryResponseSchema>;
+
+/**
+ * `GET /content/mine/{id}` response, with `gallery` composed in at the controller layer
+ * (not part of `contentAuthoringDetailResponseSchema` itself — `ContentService` and its
+ * private mapping functions are out of this task's file scope, see the module's own
+ * `content-media.controller.ts`).
+ */
+export const contentMineDetailResponseSchema = contentAuthoringDetailResponseSchema.extend({
+  gallery: z.array(contentGalleryItemSchema),
+});
+export type ContentMineDetailResponse = z.infer<typeof contentMineDetailResponseSchema>;
+
+/**
  * `GET /content/{slug}` — the resolved translation plus the three-step locale-fallback
  * outcome (docs/03-ARCHITECTURE.md § Internationalisation). `locale` is the locale
  * actually served; `translationFallback` is required, never optional, so clients cannot
@@ -254,6 +311,7 @@ export const contentDetailResponseSchema = z.object({
   viewCount: z.number().int().nonnegative(),
   publishedAt: z.iso.datetime().nullable(),
   cover: contentPublicCoverSchema.optional(),
+  gallery: z.array(contentGalleryItemSchema),
 });
 export type ContentDetailResponse = z.infer<typeof contentDetailResponseSchema>;
 

@@ -14,15 +14,19 @@ import {
 } from '@nestjs/common';
 import type { Request } from 'express';
 
-import { ErrorCode, moderationReviewSchema } from '@knowhub/contracts';
+import {
+  ErrorCode,
+  contentMineDetailResponseSchema,
+  moderationReviewSchema,
+} from '@knowhub/contracts';
 
 import { Audited } from '../audit/decorators/audited.decorator';
 import { Auth } from '../auth/decorators/auth.decorator';
 import { ModerationService } from '../moderation/moderation.service';
+import { ContentMediaService } from './content-media.service';
 import { throwContentDomainError } from './content-domain.error';
 import { zodErrorToValidationFields } from './content-validation';
 import {
-  contentAuthoringDetailResponseSchema,
   contentAuthoringItemSchema,
   contentMineQuerySchema,
   contentMineResponseSchema,
@@ -41,6 +45,7 @@ export class ContentController {
   constructor(
     private readonly content: ContentService,
     private readonly moderation: ModerationService,
+    private readonly contentMedia: ContentMediaService,
   ) {}
 
   @Auth('teacher')
@@ -74,7 +79,11 @@ export class ContentController {
   @Get('mine/:id')
   async getAuthoringDetail(@Req() req: Request, @Param('id', ParseUUIDPipe) contentId: string) {
     const item = await this.content.getAuthoringDetail(req.knowHubUserId!, contentId);
-    return contentAuthoringDetailResponseSchema.parse(item);
+    // `gallery` is composed here, not inside `ContentService#getAuthoringDetail` — that
+    // service/its private mapping functions are out of this task's file scope
+    // (docs/05-API.md § Gallery: "composed in at the controller layer").
+    const gallery = await this.contentMedia.hydrateGallery(contentId);
+    return contentMineDetailResponseSchema.parse({ ...item, gallery });
   }
 
   @Auth('teacher')

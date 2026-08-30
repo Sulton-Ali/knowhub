@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  adminBadgesQuerySchema,
+  adminBadgesResponseSchema,
   awardBadgeRequestSchema,
   awardBadgeResponseSchema,
   badgeDefinitionSchema,
@@ -169,6 +171,48 @@ describe('badgeDefinitionSchema', () => {
       name: 'Perfectionist',
       description: 'Scored 100% on a test.',
     });
+    expect(parsed.success).toBe(true);
+  });
+});
+
+describe('adminBadgesQuerySchema', () => {
+  it('accepts an empty query', () => {
+    expect(adminBadgesQuerySchema.safeParse({}).success).toBe(true);
+  });
+
+  it('accepts a cursor + limit combination', () => {
+    const parsed = adminBadgesQuerySchema.safeParse({ cursor: 'abc123', limit: 10 });
+    expect(parsed.success).toBe(true);
+  });
+});
+
+describe('adminBadgesResponseSchema', () => {
+  const row = {
+    id: '01927e1a-0000-7000-8000-000000000022',
+    slug: 'perfectionist',
+    kind: 'automatic' as const,
+    iconMediaId: null,
+    rule: { type: 'perfect_score' as const },
+    pointsReward: 25,
+    isActive: false,
+    locale: 'en' as const,
+    translationFallback: false,
+    name: 'Perfectionist',
+    description: 'Scored 100% on a test.',
+  };
+
+  // The whole point of this listing (owner ruling, 2026-08-30): a moderator managing the
+  // catalogue must see an archived badge, not just active ones.
+  it('parses a page that includes an inactive (isActive: false) badge', () => {
+    const parsed = adminBadgesResponseSchema.safeParse({
+      data: [row],
+      meta: { hasMore: false },
+    });
+    expect(parsed.success).toBe(true);
+  });
+
+  it('parses an empty page with hasMore: false', () => {
+    const parsed = adminBadgesResponseSchema.safeParse({ data: [], meta: { hasMore: false } });
     expect(parsed.success).toBe(true);
   });
 });

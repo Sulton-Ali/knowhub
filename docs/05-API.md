@@ -252,13 +252,14 @@ bucket, never presigned upload URLs, never `GET /media/{id}` object keys.
 ### Content — authoring
 
 | Method   | Path                                  | Auth                                                                       |
-| -------- | ------------------------------------- | -------------------------------------------------------------------------- |
+| -------- | ------------------------------------- | --------------------------------------------------------------------------- |
 | `POST`   | `/content`                            | teacher — creates a `draft`                                                |
 | `GET`    | `/content/mine`                       | teacher — own items, any status                                            |
 | `GET`    | `/content/mine/{id}`                  | teacher + owner — item + translations w/ `bodyJson`                        |
 | `PATCH`  | `/content/{id}`                       | teacher + owner                                                            |
 | `PUT`    | `/content/{id}/translations/{locale}` | teacher + owner                                                            |
 | `DELETE` | `/content/{id}/translations/{locale}` | teacher + owner — blocked for `original_locale`                            |
+| `PUT`    | `/content/{id}/media`                 | teacher + owner — replaces the gallery, see below                         |
 | `POST`   | `/content/{id}/submit`                | teacher + owner — `draft` → `in_review`                                    |
 | `POST`   | `/content/{id}/publish`               | moderator — alias of the decide flow, see below                            |
 | `POST`   | `/content/{id}/archive`               | teacher + owner — `409 REVISION_PENDING` if ANY revision is `in_review`    |
@@ -347,6 +348,98 @@ same `moderation_reviews` row, notification and audit-log entry as any other dec
 createdAt } | null` — the most recent `moderation_reviews` decision for this item, so its
 author can read why it was rejected (or that it was approved) without access to the
 moderation queue. `null` for an item never yet decided.
+
+#### Gallery (`content_media`) — deferred from Phase 2, written 2026-08-30
+
+`PUT /content/{id}/media` — teacher + owner, **`draft`/`rejected` only**, same editable
+window `assertEditable` already enforces for every other content mutation
+(`400 VALIDATION_FAILED`, `{ path: 'status', code: 'NOT_EDITABLE' }` otherwise). Same
+reopen rule too: a successful call against a `rejected` item flips it back to `draft`
+first, per the state diagram cited above.
+
+**Published items' galleries are frozen for MVP** (owner ruling, 2026-08-30) — there is
+no revision integration for gallery edits this phase. This mirrors the limitation
+`PUT /paths/{id}/items` already documents for learning paths ("no revision flow for paths
+this phase"): `content` itself has a revision flow for its translations, but a gallery
+attached post-publish would bypass moderation entirely, so it isn't allowed at all yet,
+not silently un-reviewed.
+
+**Replacement-style — one endpoint, one transaction**, not a separate attach / detach /
+reorder trio. The request body is the full desired gallery; the server deletes and
+re-inserts every `content_media` row for this `content_id` inside one transaction, the
+same `PathsRepository#replaceItems` pattern `PUT /paths/{id}/items` already uses for an
+identical reason: `content_media`'s primary key is `(content_id, media_id)`, not
+`(content_id, sort_order)`, so there is no in-place reorder to make atomic — a
+delete-then-reinsert is simplest. **`sortOrder` is never client-supplied** — like
+`putPathItemsRequestSchema`, it is the array's index at write time, not a request field.
+
+```json
+// PUT /content/{id}/media
+{
+  "items": [
+    { "mediaId": "0192b2e0-...-000000000010", "caption": { "uz": "Bino old tomoni" } },
+    { "mediaId": "0192b2e0-...-000000000011" }
+  ]
+}
+```
+
+Each `mediaId` must be a `ready` `media_assets` row **owned by the caller** — the exact
+check `PATCH /content/{id}`'s `coverMediaId` already makes, reusing its field-level
+codes under `400 VALIDATION_FAILED`: `{ code: 'INVALID_MEDIA' }` (asset exists but isn't
+owned by the caller), `{ code: 'MEDIA_NOT_READY' }` (asset is `pending`/`failed`). An
+unknown `mediaId` — no `media_assets` row at all — is `404 NOT_FOUND`, same as an unknown
+`contentId`. One field code is new, minted here because nothing existing fits: `{ path:
+'items', code: 'DUPLICATE_MEDIA_ID' }` when the same `mediaId` appears twice in one
+request — `content_media`'s primary key would otherwise turn that into a raw constraint
+violation instead of a clean `400`. All of these are **field-level** codes inside the
+existing `VALIDATION_FAILED` catalogue entry, not new top-level error codes — no
+catalogue, `error-code.ts`, or i18n changes needed for any of them (`resolveDomainError`
+never translates `details.fields[].code`, only the outer `code`).
+
+`caption` is optional per item and defaults to `{}` — it is `content_media.caption`
+verbatim, the house per-locale JSONB map `04-DATA-MODEL.md` § 4 already documents
+("captions never searched, never slugged, never queried by locale," hence JSONB, not
+translation rows). Allowed keys are the three `locale_code` values (`uz`, `ru`, `en`); any
+other key is `400 VALIDATION_FAILED`. Every key is optional — a caption may name one
+locale, all three, or none. **It is returned to readers exactly as stored, not resolved
+to one locale server-side.** Choosing a display locale and falling back (requested locale
+→ `uz` → `ru` → `en` → no caption shown) is left to the client, spelled out here because
+it deliberately differs from `title`/`summary` on `ContentDetailResponse`, which the
+server does resolve to one locale — those are real per-locale rows with a documented
+fallback chain (`resolveContentTranslation`); a gallery caption is optional decoration on
+an already-resolved item, not a second parallel translation problem worth resolving
+server-side.
+
+Response: `{ "gallery": ContentGalleryItem[] }` — same hydrated shape the two read
+surfaces below use, freshly computed from the write.
+
+**Read surfaces — no separate `GET`.** `gallery: ContentGalleryItem[]` hydrates onto the
+two existing single-item reads, ordered by `sort_order` ascending:
+
+- `GET /content/mine/{id}` (teacher + owner)
+- `GET /content/{slug}` (public, and therefore only ever a `published` item)
+
+| Field       | Type    | Notes                                                                                                    |
+| ----------- | ------- | -------------------------------------------------------------------------------------------------------- |
+| `mediaId`   | string  | uuid                                                                                                     |
+| `sortOrder` | integer | position, ascending — redundant with array order, kept for parity with `PathItem.sortOrder`              |
+| `blurhash`  | string? | `null` when not computed                                                                                 |
+| `variants`  | array   | `{ label, format, url }` — **sm**/**md**/**lg** only, same rule and same CDN URL shape as public `cover` |
+| `caption`   | object  | the stored per-locale map, verbatim (see above)                                                          |
+
+**Omission rule:** an attached row whose asset is not yet `ready`, or has no qualifying
+`sm`/`md`/`lg` variant, is dropped from the array entirely — the same "omitted, not
+half-rendered" rule `cover` already uses (§ Public cover above). This is **deliberately
+identical on both reads**, unlike `cover` (raw `coverMediaId` on authoring, hydrated
+`cover` object only on public): a teacher editing a draft sees the same "what's actually
+servable" picture of their gallery that a visitor will see once it publishes, rather than
+a set of ids they'd have to cross-reference against `GET /media/{id}` one at a time.
+
+No new visibility logic is needed beyond what each endpoint already enforces:
+`GET /content/mine/{id}` already 404s/403s for a non-owner before gallery hydration runs
+at all, and `GET /content/{slug}` already 404s for anything not `published` — an
+unpublished item's `content_media` rows are therefore never reachable through the public
+route, full stop, not because of anything gallery-specific.
 
 ### Search
 
@@ -1146,11 +1239,71 @@ issue time (`04-DATA-MODEL.md` § 8).
 
 ### Learning paths
 
-| Method | Path                                                     | Auth                          |
-| ------ | -------------------------------------------------------- | ----------------------------- |
-| `GET`  | `/paths` / `/paths/{slug}`                               | public                        |
-| `GET`  | `/paths/{id}/progress`                                   | auth — computed, never stored |
-| `POST` | `/paths` · `PATCH /paths/{id}` · `PUT /paths/{id}/items` | teacher + owner               |
+| Method | Path                                                     | Auth                              |
+| ------ | -------------------------------------------------------- | --------------------------------- |
+| `GET`  | `/paths` / `/paths/{slug}`                               | public                            |
+| `GET`  | `/paths/{id}/progress`                                   | auth — computed, never stored     |
+| `POST` | `/paths` · `PATCH /paths/{id}` · `PUT /paths/{id}/items` | teacher + owner                   |
+| `POST` | `/paths/{id}/items/{itemId}/complete`                    | auth — student marks an item done |
+
+**Published paths are immutable for MVP** (owner ruling, 2026-08-30). Once a path reaches
+`published`, `PATCH /paths/{id}` and `PUT /paths/{id}/items` reject further edits — there
+is no revision flow for paths this phase, unlike `content`/`library`/`tests`. This is
+deliberate MVP scope, not an oversight.
+
+**`GET /paths` / `GET /paths/{slug}` item titles fail closed.** Each `PathItem.title` is
+hydrated from the referenced content/test's own translations, filtered to
+`status = 'published' AND deleted_at IS NULL` on the target — the same visibility gate
+every other public read in this doc applies. A `learning_path_items` row can reference a
+target that is no longer published (edits are only blocked once the PATH itself is
+published, not the items it points at) — such an item is still returned, but with
+`title: ''`; its real title never reaches an unauthorized reader.
+
+**Completions — how a `learning_path_items` row gets marked done** (owner ruling,
+2026-08-30, P7-T9b — this task closes the "no documented writer" gap the T9 report
+flagged). `learning_path_completions` (`04-DATA-MODEL.md` § 9) has exactly two writers,
+one per `path_item_type`:
+
+- **`test` items complete automatically.** The instant a student's attempt is graded into
+  a PASS (`AttemptsPostGradingService.runAfterFreshPass`, `docs/03-ARCHITECTURE.md` § 1 —
+  the same post-commit step that evaluates badges and issues a certificate, run strictly
+  after the grading transaction commits, never inside it), every `learning_path_items` row
+  on a **published** path that targets the just-passed test is completed for that student
+  in one idempotent write. There is no student-facing endpoint for this — a `test` item
+  cannot be marked complete through `POST .../complete` (below); it is `400
+VALIDATION_FAILED` if tried.
+- **`content` items complete on explicit student action** — `POST
+/paths/{id}/items/{itemId}/complete`. Auth: any authenticated user (student and up — no
+  role beyond a session). `404 NOT_FOUND` when `{id}` is not a **published** path (same
+  fail-closed rule `GET /paths/{id}/progress` already applies — an unpublished path's
+  items are not a thing a caller can complete) or when `{itemId}` does not identify a
+  `learning_path_items` row belonging to `{id}`. `400 VALIDATION_FAILED` when `{itemId}`
+  resolves but is a `test` item — the two rules above are exclusive, not "either writer,
+  either type". **Idempotent**: replaying against an item the caller already completed is
+  a no-op `200` returning the SAME row (`completedAt` from the FIRST call, unchanged) —
+  same posture as `POST /badges/{id}/award`, since `learning_path_completions` primary-keys
+  on `(user_id, path_item_id)` and the write is a plain `ON CONFLICT DO NOTHING`.
+
+Both writers are idempotent for the same reason: a `point_events`-free feature like this
+one has no ledger to double-post to, but a duplicate `INSERT` racing itself (a retried
+request, or two published paths that happen to share the same test) must still resolve to
+exactly one row per `(user_id, path_item_id)`, never an error.
+
+**Why a published path can never lose a completion to `PUT /paths/{id}/items`'s
+delete-then-reinsert** (closes the cascade risk `PathsRepository#replaceItems`'s own
+comment flagged as latent pending this task): `learning_path_completions.path_item_id`
+cascades on `learning_path_items` delete, and `replaceItems` is exactly a delete-then-
+reinsert. The two rules above only ever write a completion against a path's CURRENT items
+while that path is `published`. `replaceItems` itself only ever runs while the path is
+`draft`/`rejected` (`PathsService#loadOwnedEditablePath`) — and `published` is a terminal
+status for `learning_paths.status`: nothing in this codebase transitions a path OUT of
+`published` (`PathsService#patchPath`'s status-transition guard rejects every PATCH once
+`status = 'published'`, and `ModerationRepository#transitionPath` only fires `WHERE status
+= 'in_review'`, so it can never touch an already-published row either). A path that has
+ever accrued a completion is therefore a path `replaceItems` can never run against again —
+not "unlikely", structurally unreachable. If a future task ever adds a way back from
+`published` to `draft`/`rejected` (an unpublish/archive flow), it must re-open this
+question before shipping.
 
 ### Moderation (admin panel)
 
@@ -1170,6 +1323,7 @@ issue time (`04-DATA-MODEL.md` § 8).
 | `GET`                   | `/admin/users` · `POST /admin/users/{id}/roles` · `DELETE …`    | super_admin                                               |
 | `GET`                   | `/admin/audit-log`                                              | super_admin                                               |
 | `GET`                   | `/admin/stats`                                                  | moderator — platform dashboard                            |
+| `GET`                   | `/admin/badges`                                                 | moderator — cursor-paginated, includes inactive badges    |
 | `POST`/`PATCH`/`DELETE` | `/admin/categories`, `/admin/tags`, `/admin/badges`             | moderator                                                 |
 
 **`GET /moderation/queue` ordering** (Opus review round 2, finding 9). Newest-first across
@@ -1251,6 +1405,18 @@ remains — is unaffected by either rule. `04-DATA-MODEL.md` § 1's "every inser
 [to `user_roles`] writes an `audit_log` row — no exceptions" holds for both endpoints.
 `GET /admin/audit-log` reads `audit_log` read-only, newest-`id`-first (a `bigserial` is
 already a total, gap-free order — no secondary tie-break column needed).
+
+**`GET /admin/badges`** (Phase 7 T8 — delegated placement, owner ruling 2026-08-30).
+Moderator-only, cursor-paginated, same conventions as `GET /admin/users`: `limit`/`cursor`
+query params, `{ data, meta }` response shape. **Includes inactive badges** — unlike `GET
+/me/badges` (a student's own earned badges) there is no active-only filter here, since a
+moderator managing the catalogue needs to see (and reactivate) a badge it has archived via
+`PATCH … { isActive: false }` just as much as an active one. Ordered by `badges.slug`
+ascending (`badges` carries no `created_at` column to sort newest-first by, and `slug` is
+already `UNIQUE`, so it is both the ordering and the cursor's sole field — no tie-break
+column needed, the same reasoning `GET /admin/audit-log` gives for `id` alone). Each row is
+`badgeDefinitionSchema`, resolved to `Accept-Language` the same way `POST`/`PATCH
+/admin/badges` resolve their own response.
 
 **`GET /admin/stats`** (moderator). Every field is computed at request time, never a
 stored/cached value (`AGENTS.md` hard rule 7) — see `packages/contracts/src/admin.ts`'s

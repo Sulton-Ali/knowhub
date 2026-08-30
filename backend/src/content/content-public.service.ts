@@ -4,6 +4,7 @@ import { ConfigService } from '@nestjs/config';
 import {
   ErrorCode,
   type ContentDetailResponse,
+  type ContentGalleryItem,
   type ContentListItem,
   type ContentListQuery,
   type ContentPublicCover,
@@ -21,6 +22,7 @@ import {
   decodeCursor,
   type CursorPageResult,
 } from '../http/cursor-pagination';
+import { ContentMediaService } from './content-media.service';
 import { resolveContentTranslation } from './content-locale';
 import { throwContentDomainError } from './content-domain.error';
 import {
@@ -72,6 +74,7 @@ function mapDetail(
   row: ContentItemRow,
   resolved: NonNullable<ReturnType<typeof resolveContentTranslation>>,
   cover: ContentPublicCover | undefined,
+  gallery: ContentGalleryItem[],
 ): ContentDetailResponse {
   const bodyHtml = resolved.translation.bodyHtml ?? '';
   return {
@@ -97,6 +100,7 @@ function mapDetail(
     viewCount: row.viewCount,
     publishedAt: toIso(row.publishedAt),
     ...(cover !== undefined ? { cover } : {}),
+    gallery,
   };
 }
 
@@ -107,6 +111,7 @@ export class ContentPublicService {
   constructor(
     private readonly repository: ContentRepository,
     private readonly config: ConfigService<Env, true>,
+    private readonly contentMedia: ContentMediaService,
   ) {}
 
   private async loadCoverByMediaId(
@@ -255,7 +260,8 @@ export class ContentPublicService {
     }
 
     const cover = await this.loadCoverByMediaId(match.item.coverMediaId);
-    const detail = mapDetail(match.item, resolved, cover);
+    const gallery = await this.contentMedia.hydrateGallery(match.item.id);
+    const detail = mapDetail(match.item, resolved, cover, gallery);
 
     setImmediate(() => {
       void this.repository.incrementViewCount(match.item.id).catch((error: unknown) => {

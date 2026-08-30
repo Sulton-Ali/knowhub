@@ -16,8 +16,11 @@ import { ModerationService } from './moderation.service';
  * `AssessmentService.publishTest`/`.rejectTest`,
  * `LibraryRepository.patchItemWithSearchOutbox`/`.transitionFromInReview` — rather than
  * duplicating their transition logic (task instruction: "REUSE"). `learning_paths`
- * ('path' target type) has no dedicated module yet (T9), so its transition lives
- * directly in `ModerationRepository`.
+ * ('path' target type) now has a dedicated module (`PathsModule`, T9), but its
+ * approve/reject transition deliberately stayed in `ModerationRepository#transitionPath`
+ * rather than moving there — see that method's doc comment for why (no functional
+ * change available to make: the search-outbox drain has no consumer for `entity =
+ * 'path'` yet).
  *
  * `forwardRef` on all three (owner ruling, 2026-08-29 — "direct publish routes
  * DELEGATE"): `POST /content/{id}/publish`, `POST /tests/{id}/publish` and the library

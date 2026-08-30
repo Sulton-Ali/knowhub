@@ -32,6 +32,7 @@ const mockDetail: ContentDetailResponse = {
   readingTimeMinutes: 1,
   viewCount: 0,
   publishedAt: '2026-08-01T10:00:00.000Z',
+  gallery: [],
 };
 
 describe('ContentReaderComponent', () => {
@@ -77,5 +78,76 @@ describe('ContentReaderComponent', () => {
     await vi.waitFor(() => expect(fixture.componentInstance.item()?.slug).toBe('found'));
     expect(getBySlug).toHaveBeenCalledTimes(2);
     expect(fixture.componentInstance.errorCode()).toBeNull();
+  });
+
+  it('renders the gallery grid for a photo_gallery item with images', async () => {
+    const galleryDetail: ContentDetailResponse = {
+      ...mockDetail,
+      type: 'photo_gallery',
+      gallery: [
+        {
+          mediaId: '0192b2e0-0000-7000-8000-000000000010',
+          sortOrder: 0,
+          blurhash: null,
+          variants: [{ label: 'sm', format: 'jpeg', url: 'https://cdn.example/a.jpeg' }],
+          caption: {},
+        },
+      ],
+    };
+    const getBySlug = vi.fn().mockReturnValue(of(galleryDetail));
+
+    await TestBed.configureTestingModule({
+      imports: [ContentReaderComponent],
+      providers: [
+        provideZonelessChangeDetection(),
+        ...provideKnowhubI18n(),
+        {
+          provide: ActivatedRoute,
+          useValue: {
+            paramMap: of(convertToParamMap({ slug: 'found' })),
+            queryParamMap: of(convertToParamMap({})),
+          },
+        },
+        { provide: ContentApiService, useValue: { getBySlug } },
+      ],
+    }).compileComponents();
+    await TestBed.inject(ApplicationInitStatus).donePromise;
+
+    const fixture = TestBed.createComponent(ContentReaderComponent);
+    fixture.detectChanges();
+    await vi.waitFor(() => expect(fixture.componentInstance.item()).not.toBeNull());
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('app-content-gallery')).not.toBeNull();
+  });
+
+  it('shows the empty-gallery placeholder for a photo_gallery item with no images', async () => {
+    const emptyGalleryDetail: ContentDetailResponse = { ...mockDetail, type: 'photo_gallery' };
+    const getBySlug = vi.fn().mockReturnValue(of(emptyGalleryDetail));
+
+    await TestBed.configureTestingModule({
+      imports: [ContentReaderComponent],
+      providers: [
+        provideZonelessChangeDetection(),
+        ...provideKnowhubI18n(),
+        {
+          provide: ActivatedRoute,
+          useValue: {
+            paramMap: of(convertToParamMap({ slug: 'found' })),
+            queryParamMap: of(convertToParamMap({})),
+          },
+        },
+        { provide: ContentApiService, useValue: { getBySlug } },
+      ],
+    }).compileComponents();
+    await TestBed.inject(ApplicationInitStatus).donePromise;
+
+    const fixture = TestBed.createComponent(ContentReaderComponent);
+    fixture.detectChanges();
+    await vi.waitFor(() => expect(fixture.componentInstance.item()).not.toBeNull());
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('app-content-gallery')).toBeNull();
+    expect(fixture.nativeElement.textContent).toContain('Bu galereyada hali fotosurat yo‘q');
   });
 });

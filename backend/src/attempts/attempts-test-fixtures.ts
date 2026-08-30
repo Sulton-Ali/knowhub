@@ -24,6 +24,7 @@ import { BadgesRepository } from '../badges/badges.repository';
 import { CertificatesRepository } from '../certificates/certificates.repository';
 import { CertificatesService } from '../certificates/certificates.service';
 import { CertificateRenderQueueService } from '../certificates/render/certificate-render-queue.service';
+import { PathsRepository } from '../paths/paths.repository';
 import type { LeaderboardQueueService } from '../scoring/leaderboard-queue.service';
 import type { ScoringRebuildQueueService } from '../scoring/scoring-rebuild-queue.service';
 import { AttemptsPostGradingService } from './attempts-post-grading.service';
@@ -622,6 +623,11 @@ export type GradingFixture = {
   testId: string;
   attemptId: string;
   studentId: string;
+  /** The real `auth_user` row `tests.author_id` (and the question bank's `owner_id`)
+   * references — exposed so a caller that needs a valid FK target for something ELSE
+   * authored by "a teacher" (P7-T9b: a `learning_paths.author_id`) does not have to insert
+   * its own throwaway user just to satisfy a foreign key. */
+  teacherId: string;
   /** Same order as the input `questions` array. */
   questions: GradingFixtureAttemptQuestion[];
 };
@@ -840,7 +846,7 @@ export async function seedGradingFixture(
     resultQuestions.push({ attemptQuestionId, optionIds });
   }
 
-  return { testId, attemptId, studentId, questions: resultQuestions };
+  return { testId, attemptId, studentId, teacherId, questions: resultQuestions };
 }
 
 /**
@@ -909,11 +915,17 @@ export async function seedQuestionExplanation(
  * standing up a real `Queue` here would need a real Redis connection this fixture has no
  * other reason to open. A caller that DOES want to assert an enqueue call passes its own
  * spy.
+ *
+ * `pathsRepository` (P7-T9b) defaults to a REAL `PathsRepository(client)` — unlike the
+ * two queue stubs above, it needs no external service (same reason `badgesRepository`
+ * below is real, not stubbed), so suites that want to assert `learning_path_completions`
+ * rows get real behaviour for free without passing anything.
  */
 export function buildRealPostGradingService(
   client: DbClient,
   scoringRebuildQueue?: ScoringRebuildQueueService,
   leaderboardQueue?: LeaderboardQueueService,
+  pathsRepository?: PathsRepository,
 ): AttemptsPostGradingService {
   const reviewRepository = new AttemptsReviewReadRepository(client);
   const badgesEvaluationService = new BadgesEvaluationService(client, new BadgesRepository(client));
@@ -939,5 +951,6 @@ export function buildRealPostGradingService(
     certificatesService,
     rebuildQueue,
     materialiseQueue,
+    pathsRepository ?? new PathsRepository(client),
   );
 }

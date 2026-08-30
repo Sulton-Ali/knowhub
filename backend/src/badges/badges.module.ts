@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 
 import { DbModule } from '../db/db.module';
+import { BadgesAdminController } from './badges-admin.controller';
 import { BadgesController } from './badges.controller';
 import { BadgesEvaluationService } from './badges-evaluation.service';
 import { BadgesRepository } from './badges.repository';
@@ -17,7 +18,7 @@ import { MeBadgesController } from './me-badges.controller';
  */
 @Module({
   imports: [DbModule],
-  controllers: [BadgesController, MeBadgesController],
+  controllers: [BadgesController, MeBadgesController, BadgesAdminController],
   providers: [BadgesRepository, BadgesService, BadgesEvaluationService],
   exports: [BadgesRepository, BadgesService, BadgesEvaluationService],
 })

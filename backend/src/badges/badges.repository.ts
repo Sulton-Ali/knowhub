@@ -1,5 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, desc, eq, inArray, lt, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, lt, or, sql, type SQL } from 'drizzle-orm';
+
+import { ErrorCode } from '@knowhub/contracts';
 
 import type { DbClient } from '../db/client';
 import { DRIZZLE } from '../db/db.constants';
@@ -9,6 +11,7 @@ import { tests } from '../db/schema/assessment.schema';
 import { test_attempts } from '../db/schema/attempts.schema';
 import { point_events } from '../db/schema/scoring.schema';
 import type { DbExecutor } from '../audit/audit.repository';
+import { throwBadgesDomainError } from './badges-domain.error';
 
 export type BadgeRow = typeof badges.$inferSelect;
 export type BadgeTranslationRow = typeof badge_translations.$inferSelect;
@@ -28,6 +31,9 @@ export type UserBadgeJoinRow = {
 
 export type ListUserBadgesCursor = { awardedAt: Date; id: string };
 
+/** `GET /admin/badges`'s cursor — see `listAdminBadges` below for why `slug` alone. */
+export type ListAdminBadgesCursor = { slug: string };
+
 export type AwardBadgeInput = {
   userId: string;
   badgeId: string;
@@ -39,6 +45,33 @@ export type AwardBadgeResult = {
   row: UserBadgeRow;
   /** `false` means `user_badges (user_id, badge_id)` already held a row — no-op. */
   inserted: boolean;
+};
+
+/** `POST /admin/badges` insert input — see `badges-admin.controller.ts`. */
+export type InsertBadgeInput = {
+  slug: string;
+  kind: BadgeRow['kind'];
+  iconMediaId: string | null;
+  rule: unknown;
+  pointsReward: number;
+  isActive: boolean;
+};
+
+/** `PATCH /admin/badges/{id}` — only the fields the caller sent are present. */
+export type UpdateBadgePatch = {
+  slug?: string;
+  kind?: BadgeRow['kind'];
+  iconMediaId?: string | null;
+  rule?: unknown;
+  pointsReward?: number;
+  isActive?: boolean;
+};
+
+export type UpsertBadgeTranslationInput = {
+  badgeId: string;
+  locale: BadgeTranslationRow['locale'];
+  name: string;
+  description: string;
 };
 
 /**
@@ -307,5 +340,147 @@ export class BadgesRepository {
       .limit(params.limit);
 
     return rows;
+  }
+
+  // ——— GET/POST/PATCH/DELETE /admin/badges (Phase 7 badge-admin) ———
+
+  /** `GET /admin/badges` (docs/05-API.md § Moderation (admin panel), owner ruling
+   * 2026-08-30) — keyset-paginated on `badges.slug` (`badges` carries no `created_at`
+   * column to sort newest-first by, and `slug` is already `UNIQUE`, so it doubles as the
+   * ordering and the cursor's sole field, same reasoning `GET /admin/audit-log` gives for
+   * `id` alone). Deliberately no `isActive` filter — this listing includes archived
+   * badges, unlike `listActiveAutomaticBadges` above. */
+  async listAdminBadges(
+    params: { limit: number; after?: ListAdminBadgesCursor },
+    executor: DbExecutor = this.dbClient.db,
+  ): Promise<BadgeRow[]> {
+    const filters: SQL[] = [];
+    if (params.after !== undefined) {
+      filters.push(gt(badges.slug, params.after.slug));
+    }
+    return executor
+      .select()
+      .from(badges)
+      .where(filters.length > 0 ? and(...filters) : undefined)
+      .orderBy(badges.slug)
+      .limit(params.limit);
+  }
+
+  async insertBadge(input: InsertBadgeInput): Promise<BadgeRow> {
+    const [row] = await this.dbClient.db
+      .insert(badges)
+      .values({
+        slug: input.slug,
+        kind: input.kind,
+        iconMediaId: input.iconMediaId,
+        rule: input.rule,
+        pointsReward: input.pointsReward,
+        isActive: input.isActive,
+      })
+      .returning();
+    if (!row) {
+      throw new Error('badges insert returned no row');
+    }
+    return row;
+  }
+
+  async updateBadge(id: string, patch: UpdateBadgePatch): Promise<BadgeRow> {
+    const [row] = await this.dbClient.db
+      .update(badges)
+      .set(patch)
+      .where(eq(badges.id, id))
+      .returning();
+    if (!row) {
+      throw new Error('badges update returned no row');
+    }
+    return row;
+  }
+
+  async upsertBadgeTranslation(input: UpsertBadgeTranslationInput): Promise<void> {
+    await this.dbClient.db
+      .insert(badge_translations)
+      .values({
+        badgeId: input.badgeId,
+        locale: input.locale,
+        name: input.name,
+        description: input.description,
+      })
+      .onConflictDoUpdate({
+        target: [badge_translations.badgeId, badge_translations.locale],
+        set: { name: input.name, description: input.description },
+      });
+  }
+
+  /** `DELETE /admin/badges/{id}`'s `409 BADGE_IN_USE` guard — checked BEFORE the delete
+   * (proactive, same precedent as `TaxonomyRepository.countContentTagLinks`) for the
+   * common case. This check-then-act is NOT transactional, so `deleteBadge` below also
+   * catches the `user_badges.badge_id` `ON DELETE RESTRICT` violation as a backstop for
+   * an award landing in the gap between this count and the DELETE. */
+  async countUserBadgesForBadge(badgeId: string): Promise<number> {
+    const [row] = await this.dbClient.db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(user_badges)
+      .where(eq(user_badges.badgeId, badgeId));
+    return row?.count ?? 0;
+  }
+
+  /** The proactive `countUserBadgesForBadge` check in `BadgesService.deleteBadge` is
+   * check-then-act, not transactional — an award can land between the count and this
+   * DELETE. Catches the `user_badges.badge_id` `ON DELETE RESTRICT` violation (pg 23503)
+   * that race produces and maps it to the same `409 BADGE_IN_USE` the proactive check
+   * throws, exactly like `TaxonomyRepository.deleteCategory` catches its own RESTRICT
+   * race — never let the raw FK violation surface as an uncaught 500. */
+  async deleteBadge(id: string): Promise<void> {
+    try {
+      await this.dbClient.db.delete(badges).where(eq(badges.id, id));
+    } catch (error) {
+      if (this.isForeignKeyViolation(error)) {
+        throwBadgesDomainError(ErrorCode.BADGE_IN_USE);
+      }
+      throw error;
+    }
+  }
+
+  /** Same traversal as `TaxonomyRepository.pgErrorCode`, including its message-substring
+   * fallbacks (a driver/pool wrapper can lose the raw `code` field but keep it in the
+   * message) — every module's repository owns this check itself rather than sharing a
+   * util, matching the existing house pattern. */
+  private pgErrorCode(error: unknown): string | undefined {
+    let current: unknown = error;
+    for (let depth = 0; depth < 6 && current !== undefined && current !== null; depth += 1) {
+      if (typeof current === 'object' && current !== null) {
+        const code = (current as { code?: unknown }).code;
+        if (typeof code === 'string' && /^\d{5}$/.test(code)) {
+          return code;
+        }
+        const message = (current as { message?: unknown }).message;
+        if (typeof message === 'string') {
+          if (
+            message.includes('23503') ||
+            message.includes('23001') ||
+            message.includes('violates foreign key constraint') ||
+            message.includes('violates RESTRICT')
+          ) {
+            return '23503';
+          }
+          if (message.includes('23505') || message.includes('duplicate key value')) {
+            return '23505';
+          }
+        }
+        current = (current as { cause?: unknown }).cause;
+      } else {
+        break;
+      }
+    }
+    return undefined;
+  }
+
+  isUniqueViolation(error: unknown): boolean {
+    return this.pgErrorCode(error) === '23505';
+  }
+
+  isForeignKeyViolation(error: unknown): boolean {
+    const code = this.pgErrorCode(error);
+    return code === '23503' || code === '23001';
   }
 }
