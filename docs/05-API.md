@@ -1626,6 +1626,10 @@ tables plus pending `teacher_applications` and open `reports`.
 `04-DATA-MODEL.md` § 3, was already normative). Body: `{ motivation, credentials,
 subjectIds }`, matching the table's `NOT NULL` columns one for one — `packages/contracts`
 enforces only non-emptiness, never an invented minimum length the schema does not pin.
+`subjectIds` are `categories.id` values (owner ruling, 2026-08-30, P7-T20) — the same
+taxonomy `content_items.category_id`/`tests.category_id` classify content under, `GET
+/categories` for the picker; `subject_ids` carries no FK by original design
+(`04-DATA-MODEL.md` § 1).
 `409 TEACHER_APPLICATION_ALREADY_PENDING` when the caller already has a `pending` row
 (`one_pending_application`, a partial unique index on `(user_id) WHERE status =
 'pending'`). `409 TEACHER_ALREADY_VERIFIED` when the caller's `teacher_profiles.status`
