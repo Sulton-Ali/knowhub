@@ -68,6 +68,9 @@ const TEST_DETAIL: ModerationDetailItem = {
       { locale: 'uz', title: 'A test', slug: 'a-test', description: null, instructions: null },
     ],
     pool: [{ questionId: 'question-1', sortOrder: 0, pointsOverride: null }],
+    // P7-T16 — `testAuthoringDetailResponseSchema` now requires `latestReview`
+    // (nullable, never optional) — same shape as content's field of the same name.
+    latestReview: null,
   },
 };
 
