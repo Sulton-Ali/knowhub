@@ -71,6 +71,7 @@ describe('AssessmentService', () => {
       replaceTestPool: vi.fn(),
       filterQuestionIdsOwnedByUser: vi.fn(),
       findLatestReview: vi.fn(async () => undefined),
+      findLatestReviewsForTestIds: vi.fn(async () => new Map()),
       submitTestForReview: vi.fn(),
       publishTest: vi.fn(),
       rejectTest: vi.fn(),
@@ -315,9 +316,10 @@ describe('AssessmentService', () => {
     // MAJOR fix (round 3, pool self-deadlock): `publishTest`/`rejectTest` take an
     // `executor` for `ModerationService#decide()`'s open transaction — every read beneath
     // them (`findTestById`, `assertTestReadyForReview`'s `findTestTranslation` and
-    // `countPoolQuestions`, `listTestTranslations`) must carry it down rather than falling
-    // back to `this.dbClient.db` (the pool) while that transaction is still open.
-    // Mutation-proof: reverting any one call below to drop its `TX` arg fails this test.
+    // `countPoolQuestions`, `listTestTranslations`, and now `findLatestReview` — P7-T18
+    // scope amendment) must carry it down rather than falling back to `this.dbClient.db`
+    // (the pool) while that transaction is still open. Mutation-proof: reverting any one
+    // call below to drop its `TX` arg fails this test.
     it('publishTest threads the caller-supplied executor into every read, not the pool', async () => {
       vi.mocked(repository.findTestById).mockResolvedValue(inReviewTestRow);
       vi.mocked(repository.findTestTranslation).mockResolvedValue({
@@ -346,6 +348,7 @@ describe('AssessmentService', () => {
       expect(repository.countPoolQuestions).toHaveBeenCalledWith(inReviewTestRow.id, TX);
       expect(repository.publishTest).toHaveBeenCalledWith(inReviewTestRow.id, expect.any(Date), TX);
       expect(repository.listTestTranslations).toHaveBeenCalledWith(inReviewTestRow.id, TX);
+      expect(repository.findLatestReview).toHaveBeenCalledWith(inReviewTestRow.id, TX);
     });
 
     it('rejectTest threads the caller-supplied executor into every read, not the pool', async () => {
@@ -361,6 +364,7 @@ describe('AssessmentService', () => {
       expect(repository.findTestById).toHaveBeenCalledWith(inReviewTestRow.id, TX);
       expect(repository.rejectTest).toHaveBeenCalledWith(inReviewTestRow.id, TX);
       expect(repository.listTestTranslations).toHaveBeenCalledWith(inReviewTestRow.id, TX);
+      expect(repository.findLatestReview).toHaveBeenCalledWith(inReviewTestRow.id, TX);
     });
   });
 
@@ -395,6 +399,73 @@ describe('AssessmentService', () => {
         reason: 'Needs a primary source',
         createdAt: '2026-08-29T00:00:00.000Z',
       });
+    });
+  });
+
+  /**
+   * P7-T18 scope amendment (owner ruling, 2026-08-30) — `GET /tests`'s list rows also
+   * carry `latestReview`, read with ONE batched `findLatestReviewsForTestIds` query for
+   * the whole page, not a per-row `findLatestReview` call. Two DIFFERENT tests with two
+   * DIFFERENT reviews: mutation-proof against (a) reverting to a per-row lookup — this
+   * test's own assertion on `findLatestReviewsForTestIds` having been called once, with
+   * BOTH ids, fails if that method is not what supplies the data — and (b) a broken
+   * per-target grouping that hands every row the SAME entry (e.g. "just take the map's
+   * first value") — testRowB's `approved` review would then wrongly show up on testRowA's
+   * row, and vice versa.
+   */
+  describe('listTests — latestReview (P7-T18)', () => {
+    const testRowB = { ...testRow, id: '66666666-6666-4666-8666-666666666666' };
+
+    it('maps each row to its own latest review, not another test or a shared default', async () => {
+      vi.mocked(repository.listTestsPaginated).mockResolvedValue([testRow, testRowB]);
+      vi.mocked(repository.listTestTranslationsForTestIds).mockResolvedValue([]);
+      vi.mocked(repository.findLatestReviewsForTestIds).mockResolvedValue(
+        new Map([
+          [
+            testRow.id,
+            {
+              decision: 'rejected',
+              reason: 'Test A: needs a harder question',
+              createdAt: new Date('2026-08-29T00:00:00.000Z'),
+            },
+          ],
+          [
+            testRowB.id,
+            { decision: 'approved', reason: null, createdAt: new Date('2026-08-30T00:00:00.000Z') },
+          ],
+        ]),
+      );
+
+      const page = await service.listTests('teacher_1', { limit: 2 });
+
+      expect(repository.findLatestReviewsForTestIds).toHaveBeenCalledTimes(1);
+      expect(repository.findLatestReviewsForTestIds).toHaveBeenCalledWith([
+        testRow.id,
+        testRowB.id,
+      ]);
+
+      const rowA = page.data.find((item) => item.id === testRow.id);
+      const rowB = page.data.find((item) => item.id === testRowB.id);
+      expect(rowA?.latestReview).toEqual({
+        decision: 'rejected',
+        reason: 'Test A: needs a harder question',
+        createdAt: '2026-08-29T00:00:00.000Z',
+      });
+      expect(rowB?.latestReview).toEqual({
+        decision: 'approved',
+        reason: null,
+        createdAt: '2026-08-30T00:00:00.000Z',
+      });
+    });
+
+    it('surfaces null for a row absent from the batched map (never decided)', async () => {
+      vi.mocked(repository.listTestsPaginated).mockResolvedValue([testRow]);
+      vi.mocked(repository.listTestTranslationsForTestIds).mockResolvedValue([]);
+      vi.mocked(repository.findLatestReviewsForTestIds).mockResolvedValue(new Map());
+
+      const page = await service.listTests('teacher_1', { limit: 2 });
+
+      expect(page.data[0]?.latestReview).toBeNull();
     });
   });
 });

@@ -47,15 +47,14 @@ export class AssessmentModerationReadService {
     }
     const translations = await this.repository.listTestTranslations(testId);
     const poolRows = await this.repository.listPoolEntries(testId);
-    const latestReview = await this.repository.findLatestReview(testId);
+    const latestReview = mapLatestReview(await this.repository.findLatestReview(testId));
     return {
-      ...mapTestItem(row, translations),
+      ...mapTestItem(row, translations, latestReview),
       pool: poolRows.map((entry) => ({
         questionId: entry.questionId,
         sortOrder: entry.sortOrder,
         pointsOverride: entry.pointsOverride,
       })),
-      latestReview: mapLatestReview(latestReview),
     };
   }
 }

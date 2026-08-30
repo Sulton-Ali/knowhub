@@ -137,8 +137,21 @@ function mapTestTranslations(translations: TestTranslationRow[]) {
  * can reuse the same public-shape mapping for its moderator-facing read, without that
  * file importing anything secret-adjacent — this function only ever touches the public
  * `tests`/`test_translations` columns, never `question_options`/`short_answer_keys`.
+ *
+ * `latestReview` is a required third argument, not resolved inside this function
+ * (owner ruling, 2026-08-30, P7-T18 scope amendment): it needs its own async
+ * `moderation_reviews` read (a single `findLatestReview` for one test, or the batched
+ * `findLatestReviewsForTestIds` for a `GET /tests` page), and `mapTestItem` itself stays
+ * a plain sync mapper over already-fetched rows, same division of labour `pool`/
+ * `translations` already follow on the detail response. Callers that KNOW a test has
+ * never been reviewed (`createTest`, for a brand-new row) pass `null` directly rather
+ * than issuing a lookup that can only ever come back empty.
  */
-export function mapTestItem(row: TestRow, translations: TestTranslationRow[]): TestAuthoringItem {
+export function mapTestItem(
+  row: TestRow,
+  translations: TestTranslationRow[],
+  latestReview: TestAuthoringItem['latestReview'],
+): TestAuthoringItem {
   return {
     id: row.id,
     authorId: row.authorId,
@@ -162,6 +175,7 @@ export function mapTestItem(row: TestRow, translations: TestTranslationRow[]): T
     createdAt: toIso(row.createdAt),
     updatedAt: toIso(row.updatedAt),
     translations: mapTestTranslations(translations),
+    latestReview,
   };
 }
 
@@ -651,7 +665,10 @@ export class AssessmentService {
     }
 
     const translations = await this.repository.listTestTranslations(row.id);
-    return mapTestItem(row, translations);
+    // A freshly inserted test cannot already have a `moderation_reviews` row — its own
+    // ID did not exist for anything to reference before this call — so `null` needs no
+    // lookup, unlike every other `mapTestItem` call site below.
+    return mapTestItem(row, translations, null);
   }
 
   async listTests(
@@ -670,8 +687,18 @@ export class AssessmentService {
     const testIds = rows.map((row) => row.id);
     const translationRows = await this.repository.listTestTranslationsForTestIds(testIds);
     const translationsByTest = groupByTestId(translationRows);
+    // One batched query for the whole page (P7-T18 scope amendment) — see
+    // `AssessmentRepository#findLatestReviewsForTestIds`'s own doc comment for why this
+    // is not a per-row `findLatestReview` call.
+    const latestReviewsByTest = await this.repository.findLatestReviewsForTestIds(testIds);
 
-    const items = rows.map((row) => mapTestItem(row, translationsByTest.get(row.id) ?? []));
+    const items = rows.map((row) =>
+      mapTestItem(
+        row,
+        translationsByTest.get(row.id) ?? [],
+        mapLatestReview(latestReviewsByTest.get(row.id)),
+      ),
+    );
 
     return buildCursorPage({
       items,
@@ -764,7 +791,8 @@ export class AssessmentService {
       throwAssessmentDomainError(ErrorCode.NOT_FOUND);
     }
     const translations = await this.repository.listTestTranslations(testId);
-    return mapTestItem(refreshed, translations);
+    const latestReview = mapLatestReview(await this.repository.findLatestReview(testId));
+    return mapTestItem(refreshed, translations, latestReview);
   }
 
   async replaceTestPool(
@@ -800,15 +828,14 @@ export class AssessmentService {
 
     const poolRows = await this.repository.listPoolEntries(testId);
     const translations = await this.repository.listTestTranslations(testId);
-    const latestReview = await this.repository.findLatestReview(testId);
+    const latestReview = mapLatestReview(await this.repository.findLatestReview(testId));
     return {
-      ...mapTestItem(reopened, translations),
+      ...mapTestItem(reopened, translations, latestReview),
       pool: poolRows.map((entry) => ({
         questionId: entry.questionId,
         sortOrder: entry.sortOrder,
         pointsOverride: entry.pointsOverride,
       })),
-      latestReview: mapLatestReview(latestReview),
     };
   }
 
@@ -824,7 +851,11 @@ export class AssessmentService {
 
     const updated = await this.repository.submitTestForReview(testId);
     const translations = await this.repository.listTestTranslations(testId);
-    return mapTestItem(updated, translations);
+    // A `draft` test can still carry an OLD decision — e.g. it was `rejected`, then
+    // reopened by an edit and is only now being resubmitted — so this needs a real
+    // lookup, unlike `createTest`'s brand-new row.
+    const latestReview = mapLatestReview(await this.repository.findLatestReview(testId));
+    return mapTestItem(updated, translations, latestReview);
   }
 
   /**
@@ -857,7 +888,14 @@ export class AssessmentService {
       throwAssessmentDomainError(ErrorCode.ALREADY_DECIDED);
     }
     const translations = await this.repository.listTestTranslations(testId, executor);
-    return mapTestItem(updated, translations);
+    // Threaded through the same `executor` as every other read here (MAJOR fix, round 3
+    // — see this method's own doc comment): `decide()` calls this BEFORE its own
+    // `insertReview` within the one transaction, so this sees the PREVIOUS latest
+    // decision, not the one being recorded right now — the correct "latest as of this
+    // read" value either way, and `decide()`'s caller discards this return value anyway
+    // (it returns `mapReviewRow(reviewRow)`, not this `TestAuthoringItem`).
+    const latestReview = mapLatestReview(await this.repository.findLatestReview(testId, executor));
+    return mapTestItem(updated, translations, latestReview);
   }
 
   /**
@@ -882,7 +920,10 @@ export class AssessmentService {
       throwAssessmentDomainError(ErrorCode.ALREADY_DECIDED);
     }
     const translations = await this.repository.listTestTranslations(testId, executor);
-    return mapTestItem(updated, translations);
+    // Same executor-threading and "sees the previous decision, not this one" notes as
+    // `publishTest` above.
+    const latestReview = mapLatestReview(await this.repository.findLatestReview(testId, executor));
+    return mapTestItem(updated, translations, latestReview);
   }
 
   private mapListItem(
