@@ -498,6 +498,7 @@ API process.
 | -------- | --------------- | ----------------------------------------------------------------------- |
 | `GET`    | `/library`      | public — filter by `itemType`, `categoryId`, `contentLocale`, `q`       |
 | `GET`    | `/library/{id}` | public                                                                  |
+| `GET`    | `/library/mine` | teacher — own submissions, any status, cursor-paginated                 |
 | `POST`   | `/library`      | teacher — enters `in_review`; `409 DUPLICATE_LIBRARY_URL` on collision  |
 | `PATCH`  | `/library/{id}` | teacher + owner, or moderator — moderators may set `status` in the body |
 | `DELETE` | `/library/{id}` | teacher + owner, or moderator                                           |
@@ -528,6 +529,46 @@ VALIDATION_FAILED` with `{ path: 'status', code: 'INVALID_TRANSITION' }`, checke
 any field on the same PATCH body is written. **Identity transitions are rejected too** —
 `{ status: 'published' }` sent while the item is already `published` is the same `400
 INVALID_TRANSITION`, not a silent no-op that echoes the current status back.
+
+**`GET /library/mine` closes the P7-T16 gap** (owner ruling, 2026-08-30, P7-T16b): the
+authenticated teacher's own library submissions, every status included (`in_review`,
+`published`, `rejected`, `archived` — library items never have a `draft` status; `POST
+/library` enters `in_review` directly), cursor-paginated the same way `GET /library`
+already is (`createdAt`/`id` cursor, `limit`/`cursor` query, `Accept-Language` or
+`?locale=` resolves the returned `title`/`description`, same three-step fallback contract
+as every other library read — `GET /content/mine` returns every locale instead because a
+content item's authoring surface edits per-locale translations directly; a library
+item's `PATCH` writes the same `translations` record shape it was created with, so there
+is no analogous "edit one locale" step to support here). Each row is
+`libraryDetailResponseSchema` extended with two fields no public read may carry: `status`
+(`ContentStatus`) and `latestReview: { decision, reason, createdAt } | null` — the most
+recent `moderation_reviews` decision for that item, `null` before its first decision,
+reusing `contentLatestReviewSchema` unchanged (same shape `GET /content/mine/{id}` and
+`PUT /tests/{id}/questions` already return). This is why the gap noted at P7-T16 — "adding
+`latestReview` to `GET /library/{id}` would leak a moderation decision to any caller, not
+just the submitting teacher" — no longer blocks it: `/library/mine` is owner-scoped by
+construction (`WHERE submitted_by = caller`, soft-deleted items excluded), so nothing
+public gains new fields; `GET /library/{id}` itself is untouched.
+
+Batched, not per-row: one `moderation_reviews` query keyed by
+`(target_type = 'library_item', target_id IN (…page item ids…))`, picking the latest row
+per `target_id` by `created_at`, mirrors `ModerationRepository#findLatestReviewRevisionNos`
+(same shared-table `target_id` ambiguity it already guards against) and
+`ContentRepository#findLatestReview`'s per-item ownership pattern — never N+1 queries for
+a page of N items.
+
+**No `GET /library/mine/{id}` single-item read** — considered and deliberately not added.
+The two precedents that motivate the `/mine/{id}` shape elsewhere both have a REASON to
+exist beyond "read one row already visible in the list": `GET /content/mine/{id}` hydrates
+`bodyJson`/`gallery` for the rich-text editor, and `PUT /tests/{id}/questions` doubles as
+`GET /tests/{id}` because no other authoring read for a test exists at all. A library
+item's `/mine` list row already carries every field its own `PATCH` request body can
+change (`libraryDetailResponseSchema`'s full field set, plus `status`/`latestReview`) —
+there is no richer single-item shape behind it to justify a second endpoint, and nothing
+in the web client today (`notifications-list.component.ts`) reads a notification's
+`payload.targetId` as a deep link for ANY target type yet, `content` included — so "a
+future notification deep-link" is not yet a real caller either. Revisit if either
+changes.
 
 ### Assessment — authoring
 
@@ -565,18 +606,6 @@ there is no separate `GET /tests/{id}`, so the pool-replace response doubles as 
 web assessment editor reads the test's current state from this same call). The same
 field flows through to `GET /moderation/test/{id}` (§ Moderation below) since that route
 reuses `testAuthoringDetailResponseSchema` unchanged.
-
-**Library items have no equivalent owner-scoped detail read** (gap noted, P7-T16,
-2026-08-30): `GET /library/{id}` is public and published-only
-(`LibraryRepository#findPublishedItemById`), so adding `latestReview` there would leak a
-moderation decision to any caller, not just the submitting teacher — the same reason
-`moderationDetailItemSchema` extends `libraryDetailResponseSchema` with `.extend({
-status })` only inside that moderation-only composed schema rather than on the base one
-(§ Moderation below). `POST /library` (create) and `PATCH /library/{id}` both echo
-`libraryDetailResponseSchema` back as part of their write response, but neither is a
-read a teacher can return to later without another mutation. Out of scope for this task
-(no owner-scoped library read exists to extend without inventing one) — flagged for a
-future task, not fixed here.
 
 **Question create and update** — `POST /question-banks/{id}/questions` and
 `PATCH /questions/{id}` carry all locales in one request (Option A): no per-locale

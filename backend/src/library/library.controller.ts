@@ -23,6 +23,8 @@ import {
   libraryDetailResponseSchema,
   libraryListQuerySchema,
   libraryListResponseSchema,
+  libraryMineQuerySchema,
+  libraryMineResponseSchema,
   libraryPublicListQuerySchema,
   patchLibraryItemRequestSchema,
   type CreateLibraryItemRequest,
@@ -67,6 +69,28 @@ export class LibraryController {
       requestedLocale,
     );
     return libraryListResponseSchema.parse(page);
+  }
+
+  /**
+   * `GET /library/mine` — the caller's own submissions, every status, `latestReview`
+   * included (owner ruling, 2026-08-30, P7-T16b — docs/05-API.md § Library). Declared
+   * BEFORE `@Get(':id')` below — a static `mine` segment must be routed before the `:id`
+   * param route or Nest matches `:id = 'mine'` first, the same ordering `ContentController`
+   * uses for its own `mine`/`:id` pair.
+   */
+  @Auth('teacher')
+  @Get('mine')
+  async listMine(@Req() req: Request, @Query() queryRaw: Record<string, unknown>) {
+    const parsed = libraryMineQuerySchema.safeParse(queryRaw);
+    if (!parsed.success) {
+      throwLibraryDomainError(ErrorCode.VALIDATION_FAILED, {
+        fields: zodErrorToValidationFields(parsed.error),
+      });
+    }
+    const { locale: queryLocale, ...query } = parsed.data;
+    const requestedLocale = this.resolveRequestedLocale(req, queryLocale);
+    const page = await this.library.listMine(req.knowHubUserId!, query, requestedLocale);
+    return libraryMineResponseSchema.parse(page);
   }
 
   @Public()
