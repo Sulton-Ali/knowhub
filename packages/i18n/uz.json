@@ -82,8 +82,8 @@
     "typeVideo": "Video",
     "typeGallery": "Foto galereya",
     "authorLink": "O‘qituvchini ko‘rish",
-    "galleryPlaceholderTitle": "Galereya tez orada",
-    "galleryPlaceholderBody": "To‘liq foto galereyalar keyingi relizda paydo bo‘ladi. Media hozircha imzolangan URL orqali beriladi."
+    "galleryPlaceholderTitle": "Bu galereyada hali fotosurat yo‘q",
+    "galleryPlaceholderBody": "O‘qituvchi bu galereyaga hali fotosurat qo‘shmagan."
   },
   "contentEditor": {
     "mineTitle": "Mening kontentim",

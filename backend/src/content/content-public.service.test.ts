@@ -2,6 +2,7 @@ import { ConfigService } from '@nestjs/config';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { Env } from '../config/env.schema';
+import type { ContentMediaService } from './content-media.service';
 import { ContentPublicService } from './content-public.service';
 import type { ContentRepository } from './content.repository';
 
@@ -18,7 +19,8 @@ describe('ContentPublicService cover hydration', () => {
     const config = {
       get: vi.fn((key: keyof Env) => (key === 'S3_PUBLIC_BASE_URL' ? baseUrl : undefined)),
     } as unknown as ConfigService<Env, true>;
-    return new ContentPublicService(repository, config);
+    const contentMedia = {} as unknown as ContentMediaService;
+    return new ContentPublicService(repository, config, contentMedia);
   }
 
   it('hydrates public variant urls for a ready cover', async () => {

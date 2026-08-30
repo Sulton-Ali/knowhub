@@ -82,8 +82,8 @@
     "typeVideo": "Video",
     "typeGallery": "Photo gallery",
     "authorLink": "View teacher",
-    "galleryPlaceholderTitle": "Gallery preview coming soon",
-    "galleryPlaceholderBody": "Full photo galleries and cover images will appear in a later release. Media is served via signed URLs, not public buckets."
+    "galleryPlaceholderTitle": "No photos in this gallery yet",
+    "galleryPlaceholderBody": "The teacher hasn't added any photos to this gallery."
   },
   "contentEditor": {
     "mineTitle": "My content",
