@@ -22,11 +22,18 @@ import { PageSeoService } from '../../seo/page-seo.service';
 import { KNOWHUB_PUBLIC_ORIGIN } from '../../seo/public-origin';
 import { TranslationFallbackBannerComponent } from '../content/translation-fallback-banner.component';
 import { recoverLoadError } from '../content/load-stream';
+import { ReportButtonComponent } from '../reports/report-button.component';
 
 @Component({
   selector: 'app-library-detail',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, TranslocoPipe, LangQueryParamsPipe, TranslationFallbackBannerComponent],
+  imports: [
+    RouterLink,
+    TranslocoPipe,
+    LangQueryParamsPipe,
+    TranslationFallbackBannerComponent,
+    ReportButtonComponent,
+  ],
   template: `
     <nav class="mb-6 text-sm">
       <a
@@ -54,6 +61,9 @@ import { recoverLoadError } from '../content/load-stream';
         </p>
         <h1 class="text-3xl font-semibold tracking-tight text-slate-900">{{ item()!.title }}</h1>
       </header>
+      <div class="mb-6">
+        <app-report-button [targetType]="'library_item'" [targetId]="item()!.id" />
+      </div>
       <p class="mb-6 whitespace-pre-wrap text-slate-700">{{ item()!.description }}</p>
       <p class="mb-6">
         <a
