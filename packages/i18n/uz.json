@@ -463,6 +463,43 @@
         "changes_requested": "Tuzatish talab qilindi."
       }
     },
+    "detailView": {
+      "content": {
+        "heading": "Kontent tafsilotlari",
+        "type": "Turi",
+        "accessLevel": "Kirish darajasi",
+        "gallery": "Galereya rasmlari",
+        "translations": "Tarjimalar",
+        "noSummary": "Qisqacha mazmun yoʻq",
+        "latestReview": "Oxirgi koʻrib chiqish"
+      },
+      "test": {
+        "heading": "Test tafsilotlari",
+        "questionCount": "Savollar soni",
+        "passScorePercent": "Oʻtish balli (%)",
+        "timeLimitSeconds": "Vaqt chegarasi (soniya)",
+        "revealAnswers": "Javoblarni koʻrsatish",
+        "poolCount": "Savollar toʻplami hajmi",
+        "translations": "Tarjimalar"
+      },
+      "libraryItem": {
+        "heading": "Kutubxona materiali tafsilotlari",
+        "itemType": "Turi",
+        "url": "Havola",
+        "sourceName": "Manba",
+        "authorName": "Muallif",
+        "publishedYear": "Nashr yili",
+        "isReachable": "Ishlaydimi",
+        "lastCheckedAt": "Oxirgi tekshiruv"
+      },
+      "path": {
+        "heading": "Oʻquv yoʻnalishi tafsilotlari",
+        "items": "Elementlar",
+        "noItems": "Elementlar yoʻq",
+        "itemRequired": "majburiy",
+        "itemOptional": "ixtiyoriy"
+      }
+    },
     "diff": {
       "unavailable": "Solishtirish uchun kutilayotgan tahrir yoʻq — bu birinchi marta yuborilgan.",
       "fieldsHeading": "Oʻzgargan maydonlar",

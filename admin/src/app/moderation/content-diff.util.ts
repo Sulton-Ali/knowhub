@@ -1,4 +1,4 @@
-import type { ContentDiffPayload, ContentDiffTranslation } from './content-diff.schema';
+import type { ContentDiffPayload, ContentDiffTranslation } from '@knowhub/contracts';
 
 export type ScalarFieldDiff = {
   field: string;

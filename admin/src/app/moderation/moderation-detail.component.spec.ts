@@ -1,13 +1,15 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { ApplicationInitStatus, provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { ActivatedRoute, convertToParamMap } from '@angular/router';
 import type {
+  ModerationDetailItem,
   ModerationQueueItem,
   ModerationQueueResponse,
   ModerationReview,
 } from '@knowhub/contracts';
-import { of } from 'rxjs';
+import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { provideKnowhubI18n } from '../i18n/provide-knowhub-i18n';
@@ -39,11 +41,36 @@ function review(overrides: Partial<ModerationReview> = {}): ModerationReview {
   };
 }
 
+const LIBRARY_DETAIL: ModerationDetailItem = {
+  targetType: 'library_item',
+  item: {
+    id: 'lib-1',
+    itemType: 'article',
+    categoryId: 'category-1',
+    submittedBy: 'author-1',
+    url: 'https://example.com/a',
+    sourceName: null,
+    authorName: null,
+    publishedYear: null,
+    contentLocale: 'uz',
+    locale: 'uz',
+    translationFallback: false,
+    title: 'A library submission',
+    description: 'A description',
+    lastCheckedAt: null,
+    isReachable: null,
+    createdAt: '2026-08-04T10:00:00.000Z',
+    updatedAt: '2026-08-04T10:00:00.000Z',
+  },
+};
+
 async function setup(options: {
   approve?: ModerationApiService['approve'];
   reject?: ModerationApiService['reject'];
   getContentDiff?: ModerationApiService['getContentDiff'];
   getQueue?: ModerationApiService['getQueue'];
+  /** Defaults to resolving `LIBRARY_DETAIL` — pass a custom mock to test other shapes. */
+  getDetail?: ModerationApiService['getDetail'];
   /** Defaults to a cache HIT returning `ROW` — pass `() => undefined` for a cold cache. */
   find?: ModerationQueueStore['find'];
 }) {
@@ -73,6 +100,7 @@ async function setup(options: {
           reject: options.reject ?? vi.fn(),
           getContentDiff: options.getContentDiff ?? vi.fn(),
           getQueue: options.getQueue ?? vi.fn(),
+          getDetail: options.getDetail ?? vi.fn(() => of(LIBRARY_DETAIL)),
         },
       },
       { provide: ModerationQueueStore, useValue: store },
@@ -167,6 +195,41 @@ describe('ModerationDetailComponent', () => {
     await setup({ getContentDiff });
 
     expect(getContentDiff).not.toHaveBeenCalled();
+  });
+
+  describe('full detail (GET /moderation/{targetType}/{id})', () => {
+    it('fetches the detail for the resolved row and renders it', async () => {
+      const getDetail = vi.fn(() =>
+        of(LIBRARY_DETAIL),
+      ) as unknown as ModerationApiService['getDetail'];
+      const { fixture } = await setup({ getDetail });
+
+      expect(getDetail).toHaveBeenCalledWith('library_item', 'lib-1');
+      expect(fixture.componentInstance.detail()).toEqual(LIBRARY_DETAIL);
+      expect(fixture.nativeElement.textContent as string).toContain('A library submission');
+    });
+
+    it('sets an error key on a detail fetch failure, without blocking the decision actions', async () => {
+      const getDetail = vi.fn(() =>
+        throwError(
+          () =>
+            new HttpErrorResponse({
+              status: 404,
+              error: { error: { code: 'NOT_FOUND' } },
+            }),
+        ),
+      ) as unknown as ModerationApiService['getDetail'];
+      const { fixture } = await setup({ getDetail });
+
+      await vi.waitFor(() => expect(fixture.componentInstance.detailLoading()).toBe(false));
+      fixture.detectChanges();
+
+      expect(fixture.componentInstance.detail()).toBeNull();
+      expect(fixture.componentInstance.detailErrorKey()).toBe('errors.NOT_FOUND');
+      // The queue-row card and decision buttons still render — a detail fetch failure is
+      // not fatal to the rest of the screen.
+      expect(fixture.nativeElement.textContent as string).toContain(ROW.title);
+    });
   });
 
   describe('cold cache (direct link / refresh — no single-item GET exists)', () => {

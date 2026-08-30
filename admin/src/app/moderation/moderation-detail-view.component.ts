@@ -1,0 +1,199 @@
+import { DatePipe } from '@angular/common';
+import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
+import { MatCardModule } from '@angular/material/card';
+import { TranslocoPipe } from '@jsverse/transloco';
+import type { ModerationDetailItem } from '@knowhub/contracts';
+
+/**
+ * Renders `GET /moderation/{targetType}/{id}`'s full, type-appropriate detail (Phase 7
+ * T4c) — the real content a moderator did not have before this task: `ModerationDetailComponent`
+ * used to show only the five fields the queue row itself carries.
+ *
+ * Purely presentational — `computed()` narrows the discriminated union by `targetType`
+ * once, into four typed getters, so the template never needs its own narrowing. Kept
+ * deliberately minimal per task scope: scalar fields and per-locale title/summary text,
+ * no rich-text body rendering (`bodyJson` is ProseMirror JSON, not HTML — rendering it
+ * client-side would be a new ADR-005 rendering path, out of this task's scope; the diff
+ * view already covers the one case, published-edit content, where a rendered `bodyHtml`
+ * is available to show).
+ */
+@Component({
+  selector: 'app-moderation-detail-view',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [DatePipe, MatCardModule, TranslocoPipe],
+  template: `
+    <mat-card class="mb-6 p-4">
+      @if (contentItem(); as c) {
+        <h2 class="mb-3 text-lg font-medium">
+          {{ 'moderation.detailView.content.heading' | transloco }}
+        </h2>
+        <dl class="mb-4 grid grid-cols-2 gap-2 text-sm sm:grid-cols-3">
+          <dt class="text-gray-500">{{ 'moderation.detailView.content.type' | transloco }}</dt>
+          <dd>{{ c.type }}</dd>
+          <dt class="text-gray-500">
+            {{ 'moderation.detailView.content.accessLevel' | transloco }}
+          </dt>
+          <dd>{{ c.accessLevel }}</dd>
+          <dt class="text-gray-500">{{ 'moderation.detailView.content.gallery' | transloco }}</dt>
+          <dd>{{ c.gallery.length }}</dd>
+        </dl>
+        <h3 class="mb-2 text-sm font-medium text-gray-600">
+          {{ 'moderation.detailView.content.translations' | transloco }}
+        </h3>
+        @for (tr of c.translations; track tr.locale) {
+          <div class="mb-3 border-l-2 border-gray-200 pl-3">
+            <p class="text-xs font-medium uppercase text-gray-500">{{ tr.locale }}</p>
+            <p class="text-sm font-medium">{{ tr.title }}</p>
+            <p class="text-xs text-gray-600">
+              {{ tr.summary ?? ('moderation.detailView.content.noSummary' | transloco) }}
+            </p>
+          </div>
+        }
+        @if (c.latestReview; as review) {
+          <p class="mt-2 text-xs text-gray-600">
+            {{ 'moderation.detailView.content.latestReview' | transloco }}:
+            {{ 'moderation.detail.success.' + review.decision | transloco }}
+            @if (review.reason) {
+              — {{ review.reason }}
+            }
+          </p>
+        }
+      }
+
+      @if (testItem(); as t) {
+        <h2 class="mb-3 text-lg font-medium">
+          {{ 'moderation.detailView.test.heading' | transloco }}
+        </h2>
+        <dl class="mb-4 grid grid-cols-2 gap-2 text-sm sm:grid-cols-3">
+          <dt class="text-gray-500">
+            {{ 'moderation.detailView.test.questionCount' | transloco }}
+          </dt>
+          <dd>{{ t.questionCount }}</dd>
+          <dt class="text-gray-500">
+            {{ 'moderation.detailView.test.passScorePercent' | transloco }}
+          </dt>
+          <dd>{{ t.passScorePercent }}</dd>
+          <dt class="text-gray-500">
+            {{ 'moderation.detailView.test.timeLimitSeconds' | transloco }}
+          </dt>
+          <dd>{{ t.timeLimitSeconds ?? '—' }}</dd>
+          <dt class="text-gray-500">
+            {{ 'moderation.detailView.test.revealAnswers' | transloco }}
+          </dt>
+          <dd>{{ t.revealAnswers }}</dd>
+          <dt class="text-gray-500">{{ 'moderation.detailView.test.poolCount' | transloco }}</dt>
+          <dd>{{ t.pool.length }}</dd>
+        </dl>
+        <h3 class="mb-2 text-sm font-medium text-gray-600">
+          {{ 'moderation.detailView.test.translations' | transloco }}
+        </h3>
+        @for (tr of t.translations; track tr.locale) {
+          <div class="mb-3 border-l-2 border-gray-200 pl-3">
+            <p class="text-xs font-medium uppercase text-gray-500">{{ tr.locale }}</p>
+            <p class="text-sm font-medium">{{ tr.title }}</p>
+            <p class="text-xs text-gray-600">{{ tr.description ?? '—' }}</p>
+          </div>
+        }
+      }
+
+      @if (libraryItem(); as l) {
+        <h2 class="mb-3 text-lg font-medium">
+          {{ 'moderation.detailView.libraryItem.heading' | transloco }}
+        </h2>
+        <p class="mb-1 text-sm font-medium">{{ l.title }}</p>
+        <p class="mb-3 text-sm text-gray-600">{{ l.description }}</p>
+        <dl class="grid grid-cols-2 gap-2 text-sm sm:grid-cols-3">
+          <dt class="text-gray-500">
+            {{ 'moderation.detailView.libraryItem.itemType' | transloco }}
+          </dt>
+          <dd>{{ l.itemType }}</dd>
+          <dt class="text-gray-500">{{ 'moderation.detailView.libraryItem.url' | transloco }}</dt>
+          <dd class="truncate">
+            <a
+              [href]="l.url"
+              target="_blank"
+              rel="noopener"
+              class="text-blue-600 hover:underline"
+              >{{ l.url }}</a
+            >
+          </dd>
+          <dt class="text-gray-500">
+            {{ 'moderation.detailView.libraryItem.sourceName' | transloco }}
+          </dt>
+          <dd>{{ l.sourceName ?? '—' }}</dd>
+          <dt class="text-gray-500">
+            {{ 'moderation.detailView.libraryItem.authorName' | transloco }}
+          </dt>
+          <dd>{{ l.authorName ?? '—' }}</dd>
+          <dt class="text-gray-500">
+            {{ 'moderation.detailView.libraryItem.publishedYear' | transloco }}
+          </dt>
+          <dd>{{ l.publishedYear ?? '—' }}</dd>
+          <dt class="text-gray-500">
+            {{ 'moderation.detailView.libraryItem.isReachable' | transloco }}
+          </dt>
+          <dd>{{ l.isReachable === null ? '—' : l.isReachable }}</dd>
+          <dt class="text-gray-500">
+            {{ 'moderation.detailView.libraryItem.lastCheckedAt' | transloco }}
+          </dt>
+          <dd>{{ l.lastCheckedAt ? (l.lastCheckedAt | date: 'medium') : '—' }}</dd>
+        </dl>
+      }
+
+      @if (pathItem(); as p) {
+        <h2 class="mb-3 text-lg font-medium">
+          {{ 'moderation.detailView.path.heading' | transloco }}
+        </h2>
+        <p class="mb-1 text-sm font-medium">{{ p.title }}</p>
+        <p class="mb-3 text-sm text-gray-600">
+          {{ p.description ?? ('moderation.detailView.content.noSummary' | transloco) }}
+        </p>
+        <h3 class="mb-2 text-sm font-medium text-gray-600">
+          {{ 'moderation.detailView.path.items' | transloco }}
+        </h3>
+        @if (p.items.length === 0) {
+          <p class="text-xs italic text-gray-400">
+            {{ 'moderation.detailView.path.noItems' | transloco }}
+          </p>
+        } @else {
+          <ol class="list-decimal pl-5 text-sm">
+            @for (item of p.items; track item.id) {
+              <li>
+                {{ item.title }} ({{ 'moderation.targetType.' + item.itemType | transloco }}) —
+                {{
+                  (item.isRequired
+                    ? 'moderation.detailView.path.itemRequired'
+                    : 'moderation.detailView.path.itemOptional'
+                  ) | transloco
+                }}
+              </li>
+            }
+          </ol>
+        }
+      }
+    </mat-card>
+  `,
+})
+export class ModerationDetailViewComponent {
+  readonly detail = input.required<ModerationDetailItem>();
+
+  readonly contentItem = computed(() => {
+    const value = this.detail();
+    return value.targetType === 'content' ? value.item : null;
+  });
+
+  readonly testItem = computed(() => {
+    const value = this.detail();
+    return value.targetType === 'test' ? value.item : null;
+  });
+
+  readonly libraryItem = computed(() => {
+    const value = this.detail();
+    return value.targetType === 'library_item' ? value.item : null;
+  });
+
+  readonly pathItem = computed(() => {
+    const value = this.detail();
+    return value.targetType === 'path' ? value.item : null;
+  });
+}
