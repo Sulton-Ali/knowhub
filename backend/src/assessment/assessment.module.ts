@@ -3,6 +3,7 @@ import { forwardRef, Module } from '@nestjs/common';
 import { DbModule } from '../db/db.module';
 import { ModerationModule } from '../moderation/moderation.module';
 import { AssessmentAttemptSafeRepository } from './assessment-attempt-safe.repository';
+import { AssessmentModerationReadService } from './assessment-moderation-read.service';
 import { AssessmentSnapshotSourceRepository } from './assessment-snapshot-source.repository';
 import { AssessmentRepository } from './assessment.repository';
 import { AssessmentService } from './assessment.service';
@@ -22,6 +23,7 @@ import { TestsController } from './tests.controller';
     AssessmentRepository,
     AssessmentAttemptSafeRepository,
     AssessmentSnapshotSourceRepository,
+    AssessmentModerationReadService,
     AssessmentService,
     QuestionBankImportService,
     TestAnalyticsRepository,
@@ -39,7 +41,16 @@ import { TestsController } from './tests.controller';
   // specifically to read the live correctness flag and short-answer key) — it is exported anyway,
   // narrowly, because T4's attempt-start service is the one legitimate caller that needs
   // the real values to freeze them; nothing else in the codebase has a reason to import
-  // AssessmentModule for this provider.
-  exports: [AssessmentService, AssessmentAttemptSafeRepository, AssessmentSnapshotSourceRepository],
+  // AssessmentModule for this provider. AssessmentModerationReadService (P7-T14) is
+  // exported the same narrow way — it takes AssessmentRepository as a module-internal
+  // dependency and hands ModerationModule only the one moderator-facing read, kept out of
+  // AssessmentService (and off scripts/guards.sh's whole-file allow-list for this module)
+  // so the answer-secrecy grep stays live over it.
+  exports: [
+    AssessmentService,
+    AssessmentAttemptSafeRepository,
+    AssessmentSnapshotSourceRepository,
+    AssessmentModerationReadService,
+  ],
 })
 export class AssessmentModule {}
