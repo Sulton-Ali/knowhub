@@ -11,6 +11,7 @@ import {
   text,
   timestamp,
   unique,
+  uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
 
@@ -153,5 +154,18 @@ export const content_revisions = pgTable(
       .references(() => auth_user.id),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
-  (table) => [unique().on(table.contentId, table.revisionNo)],
+  (table) => [
+    unique().on(table.contentId, table.revisionNo),
+    // At most one `in_review` revision per content item (CRITICAL fix, 2026-08-30 Opus
+    // review round 2). `ContentRepository#stagePublishedEdit` already serializes every
+    // staging call for the SAME content_id through a `content_items` row lock, so this
+    // index should never actually be hit under normal operation — it is the DB-level
+    // belt-and-braces backstop for that application-level lock, not the primary defense.
+    // Ordered AFTER `0023_backfill_stale_pending_content_revisions` in the migration
+    // journal — see that file's own header for why the index cannot build until stale
+    // pre-branch `in_review` rows are cleaned up first.
+    uniqueIndex('content_revisions_one_pending_idx')
+      .on(table.contentId)
+      .where(sql`${table.status} = 'in_review'`),
+  ],
 );

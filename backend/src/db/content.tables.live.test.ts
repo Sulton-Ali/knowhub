@@ -10,6 +10,7 @@ import {
   auth_user,
   categories,
   content_items,
+  content_revisions,
   content_tags,
   content_translations,
   tags,
@@ -266,5 +267,47 @@ describe.skipIf(!runLiveDb)('content tables (live Compose)', () => {
       constraint = (error as { cause?: { constraint?: string } }).cause?.constraint;
     }
     expect(constraint).toBe('content_tags_content_id_tag_id_pk');
+  });
+
+  // CRITICAL fix, 2026-08-30 Opus review round 2, finding 1(a)/11(a). DB-level proof that
+  // `content_revisions_one_pending_idx` (a partial unique index on `(content_id) WHERE
+  // status = 'in_review'`, migration `0024`) is the belt behind `ContentRepository
+  // #stagePublishedEdit`'s `content_items` row lock (the primary defense — see that
+  // method's own JSDoc): even a raw insert that bypasses the application entirely cannot
+  // create a second `in_review` row for the same content item. Mutation-proof: dropping the
+  // `.where(...)` clause from the schema's `uniqueIndex(...)` (making it a plain
+  // multi-column-less unique constraint on `content_id` alone, which would then ALSO reject
+  // two `published`/`rejected` rows for the same item — an invariant this codebase does NOT
+  // want) would still pass this specific test; what it would NOT survive is
+  // `drizzle-kit generate` producing a DIFFERENT migration body next time the schema is
+  // touched, and the `0022`/pre-existing decided-revision rows this branch's own backfill
+  // (`0023`) had to clean up first. This test's job is narrower and cheaper: prove the
+  // constraint that exists right now actually blocks two pending rows.
+  it('rejects a second in_review content_revisions row for the same content_id', async () => {
+    const authorId = await createAuthor();
+    const categoryId = await defaultCategoryId();
+    const contentId = await insertDraftPost(authorId, categoryId);
+
+    await client.db.insert(content_revisions).values({
+      contentId,
+      revisionNo: 1,
+      snapshot: { item: {}, translations: [] },
+      status: 'in_review',
+      createdBy: authorId,
+    });
+
+    let constraint: unknown;
+    try {
+      await client.db.insert(content_revisions).values({
+        contentId,
+        revisionNo: 2,
+        snapshot: { item: {}, translations: [] },
+        status: 'in_review',
+        createdBy: authorId,
+      });
+    } catch (error) {
+      constraint = (error as { cause?: { constraint?: string } }).cause?.constraint;
+    }
+    expect(constraint).toBe('content_revisions_one_pending_idx');
   });
 });
