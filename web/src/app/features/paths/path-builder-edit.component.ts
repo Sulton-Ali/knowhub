@@ -1,8 +1,9 @@
+import { DatePipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
-import type { ContentAuthoringItem, PathAuthoringItem } from '@knowhub/contracts';
+import type { ContentAuthoringItem, PathAuthoringItem, PathMineItem } from '@knowhub/contracts';
 import { I18N_LOCALES, type I18nLocale } from '@knowhub/i18n';
 import { firstValueFrom } from 'rxjs';
 
@@ -12,12 +13,10 @@ import { knowhubApiErrorCode } from '../../api/knowhub-api-error';
 import { PathsAuthoringApiService } from '../../api/paths-authoring-api.service';
 import {
   moveDraftItem,
-  readPathBuilderCache,
   toDraftItem,
   toPutItemsRequest,
-  writePathBuilderCache,
   type PathBuilderDraftItem,
-} from './path-builder-cache';
+} from './path-builder-items';
 
 /** `draft`/`rejected` are the only statuses `PATCH /paths/{id}` and `PUT
  * /paths/{id}/items` accept from a teacher-owner (`PathsService#patchPath`/
@@ -30,34 +29,46 @@ interface PickerOption {
   title: string;
 }
 
+// `PathLatestReview` is not re-exported from `@knowhub/contracts`'s index (only
+// `PathMineItem` is) — derived here rather than widening the package's public surface,
+// same workaround `content-editor.component.spec.ts`/`assessment-test-editor.component.spec.ts`
+// already use for the identical `latestReview` field on their own mine/detail schemas.
+type PathLatestReview = NonNullable<PathMineItem['latestReview']>;
+
 function primaryContentTitle(row: ContentAuthoringItem): string {
   const original = row.translations.find((tr) => tr.locale === row.originalLocale);
   return original?.title ?? row.translations[0]?.title ?? row.id;
 }
 
 /**
- * `/author/paths/:id/edit` — `docs/05-API.md` § Learning paths. There is no `GET` read
- * for a path outside `published` status and none by id at all (`path-builder-cache.ts`'s
- * doc comment) — every field shown here comes from the session cache written by the
- * create step or a previous write in this same browser tab, never from a fetch on
- * mount. `cacheMissing` covers the direct-navigation / different-tab case honestly
- * (`pathBuilder.errors.cacheMissing`) rather than pretending a reload is possible.
+ * `/author/paths/:id/edit` — `docs/05-API.md` § Learning paths. Hydrates from
+ * `GET /paths/mine` (P7-T21b closed the read gap this editor used to work around with a
+ * `sessionStorage` cache): fetches the caller's own paths and finds the row matching
+ * `:id`, the same "list, then find by id" shape `AssessmentTestEditorComponent#bootstrap`
+ * already uses for tests (no `GET /tests/{id}` either). `notFound` covers the id not
+ * being present on that page — same honest-degradation posture the old cache-missing
+ * notice had, now backed by a real read instead of a same-tab-only guess.
  */
 @Component({
   selector: 'app-path-builder-edit',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ReactiveFormsModule, RouterLink, TranslocoPipe],
+  imports: [ReactiveFormsModule, RouterLink, TranslocoPipe, DatePipe],
   template: `
     <header class="mb-6">
+      <a routerLink="/author/paths" class="text-sm text-slate-600 hover:underline">
+        {{ 'pathBuilder.backToMine' | transloco }}
+      </a>
       <h1 class="text-2xl font-semibold">{{ 'pathBuilder.editTitle' | transloco }}</h1>
     </header>
 
-    @if (cacheMissing()) {
+    @if (loading()) {
+      <p class="text-slate-600">{{ 'content.loading' | transloco }}</p>
+    } @else if (notFound()) {
       <p
         class="rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900"
-        data-testid="path-builder-cache-missing"
+        data-testid="path-builder-not-found"
       >
-        {{ 'pathBuilder.errors.cacheMissing' | transloco }}
+        {{ 'pathBuilder.errors.notFound' | transloco }}
       </p>
     } @else if (path(); as current) {
       @if (errorKey()) {
@@ -73,15 +84,20 @@ function primaryContentTitle(row: ContentAuthoringItem): string {
         {{ 'pathBuilder.status.' + current.status | transloco }}
       </p>
 
-      @if (current.status === 'rejected') {
+      @if (rejectionBanner(); as review) {
         <div
           class="mb-6 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900"
-          data-testid="path-builder-rejected-notice"
+          data-testid="path-builder-rejection-banner"
         >
-          <p>{{ 'pathBuilder.rejectedNotice' | transloco }}</p>
-          <a routerLink="/notifications" class="mt-1 inline-block underline">
-            {{ 'pathBuilder.backToNotifications' | transloco }}
-          </a>
+          <p class="font-semibold" data-testid="path-builder-rejection-decision">
+            {{ 'pathBuilder.latestReview.decision.' + review.decision | transloco }}
+          </p>
+          @if (review.reason) {
+            <p class="mt-1" data-testid="path-builder-rejection-reason">{{ review.reason }}</p>
+          }
+          <p class="mt-1 text-xs text-red-700" data-testid="path-builder-rejection-date">
+            {{ review.createdAt | date: 'mediumDate' }}
+          </p>
         </div>
       }
 
@@ -273,8 +289,6 @@ function primaryContentTitle(row: ContentAuthoringItem): string {
           </div>
         }
       </section>
-    } @else {
-      <p class="text-slate-600">{{ 'content.loading' | transloco }}</p>
     }
   `,
 })
@@ -289,8 +303,10 @@ export class PathBuilderEditComponent {
   readonly locales = I18N_LOCALES;
 
   readonly path = signal<PathAuthoringItem | null>(null);
+  readonly latestReview = signal<PathLatestReview | null>(null);
   readonly items = signal<PathBuilderDraftItem[]>([]);
-  readonly cacheMissing = signal(false);
+  readonly loading = signal(true);
+  readonly notFound = signal(false);
   readonly activeLocale = signal<I18nLocale>('uz');
   readonly errorKey = signal<string | null>(null);
 
@@ -318,6 +334,23 @@ export class PathBuilderEditComponent {
     return status ? this.transloco.translate(`pathBuilder.status.${status}`) : '';
   });
 
+  /**
+   * Gated on `status === 'rejected'`, not on `latestReview` alone — same posture
+   * `ContentEditorComponent#rejectionBanner` documents: the server invariant that
+   * `status === 'rejected'` implies `latestReview` is that same decision means this never
+   * shows a stale `approved` review once the path has moved on. Once the teacher's first
+   * edit reopens the path (`rejected --> draft`, mirrored locally in `saveItems`/read
+   * directly off the `PATCH` response in `saveDetails`), the banner drops with it.
+   */
+  readonly rejectionBanner = computed(() => {
+    const current = this.path();
+    const review = this.latestReview();
+    if (!current || current.status !== 'rejected' || !review) {
+      return null;
+    }
+    return review;
+  });
+
   readonly detailsForm = new FormGroup({
     title: new FormControl('', { nonNullable: true }),
     slug: new FormControl('', { nonNullable: true }),
@@ -338,18 +371,27 @@ export class PathBuilderEditComponent {
     }
     this.pathId = id;
 
-    const cache =
-      typeof sessionStorage !== 'undefined' ? readPathBuilderCache(sessionStorage, id) : null;
-    if (cache === null) {
-      this.cacheMissing.set(true);
-      return;
+    try {
+      // Same "list, then find by id" shape `AssessmentTestEditorComponent#bootstrap`
+      // already uses for tests — `GET /paths/mine` has no single-id read either.
+      const page = await firstValueFrom(this.api.listMine({ limit: 100 }));
+      const found = page.data.find((row) => row.id === id);
+      if (!found) {
+        this.notFound.set(true);
+        return;
+      }
+      this.path.set(found);
+      this.latestReview.set(found.latestReview);
+      this.items.set(found.items.map(toDraftItem));
+      const firstLocale = found.translations[0]?.locale ?? 'uz';
+      this.activeLocale.set(firstLocale);
+      this.applyLocaleForm();
+      void this.loadPickerOptions();
+    } catch (error: unknown) {
+      this.errorKey.set(`errors.${knowhubApiErrorCode(error)}`);
+    } finally {
+      this.loading.set(false);
     }
-    this.path.set(cache.path);
-    this.items.set(cache.items);
-    const firstLocale = cache.path.translations[0]?.locale ?? 'uz';
-    this.activeLocale.set(firstLocale);
-    this.applyLocaleForm();
-    void this.loadPickerOptions();
   }
 
   private applyLocaleForm(): void {
@@ -370,14 +412,6 @@ export class PathBuilderEditComponent {
     }
     this.activeLocale.set(next);
     this.applyLocaleForm();
-  }
-
-  private persistCache(): void {
-    const current = this.path();
-    if (!this.pathId || !current || typeof sessionStorage === 'undefined') {
-      return;
-    }
-    writePathBuilderCache(sessionStorage, this.pathId, { path: current, items: this.items() });
   }
 
   async saveDetails(): Promise<void> {
@@ -405,7 +439,6 @@ export class PathBuilderEditComponent {
         }),
       );
       this.path.set(updated);
-      this.persistCache();
     } catch (error: unknown) {
       this.errorKey.set(`errors.${knowhubApiErrorCode(error)}`);
     } finally {
@@ -471,17 +504,14 @@ export class PathBuilderEditComponent {
             title: option.title,
           };
     this.items.update((current) => [...current, draft]);
-    this.persistCache();
   }
 
   removeItem(clientId: string): void {
     this.items.update((current) => current.filter((item) => item.clientId !== clientId));
-    this.persistCache();
   }
 
   moveItem(index: number, direction: -1 | 1): void {
     this.items.update((current) => moveDraftItem(current, index, direction));
-    this.persistCache();
   }
 
   async saveItems(): Promise<void> {
@@ -503,7 +533,6 @@ export class PathBuilderEditComponent {
       if (current && current.status === 'rejected') {
         this.path.set({ ...current, status: 'draft' });
       }
-      this.persistCache();
     } catch (error: unknown) {
       this.errorKey.set(`errors.${knowhubApiErrorCode(error)}`);
     } finally {
@@ -521,7 +550,6 @@ export class PathBuilderEditComponent {
     try {
       const updated = await firstValueFrom(this.api.submit(this.pathId));
       this.path.set(updated);
-      this.persistCache();
     } catch (error: unknown) {
       this.errorKey.set(`errors.${knowhubApiErrorCode(error)}`);
     } finally {

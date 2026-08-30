@@ -3,8 +3,8 @@ import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router, convertToParamMap } from '@angular/router';
 import type {
   ContentAuthoringItem,
-  PathAuthoringItem,
   PathItem,
+  PathMineItem,
   TestAuthoringItem,
 } from '@knowhub/contracts';
 import { translations } from '@knowhub/i18n';
@@ -15,16 +15,29 @@ import { AssessmentAuthoringApiService } from '../../api/assessment-authoring-ap
 import { ContentAuthoringApiService } from '../../api/content-authoring-api.service';
 import { PathsAuthoringApiService } from '../../api/paths-authoring-api.service';
 import { provideKnowhubI18n } from '../../i18n/provide-knowhub-i18n';
-import { writePathBuilderCache, type PathBuilderCacheEntry } from './path-builder-cache';
 import { PathBuilderEditComponent } from './path-builder-edit.component';
 
 const t = translations.uz;
 
 const PATH_ID = '0192b2e0-0000-7000-8000-000000000p01';
+const OTHER_PATH_ID = '0192b2e0-0000-7000-8000-000000000p02';
 const CONTENT_ID = '0192b2e0-0000-7000-8000-000000000c01';
 const TEST_ID = '0192b2e0-0000-7000-8000-000000000t01';
 
-function pathFixture(overrides: Partial<PathAuthoringItem> = {}): PathAuthoringItem {
+function pathItem(overrides: Partial<PathItem> = {}): PathItem {
+  return {
+    id: 'item-1',
+    sortOrder: 0,
+    itemType: 'content',
+    contentId: 'content-a',
+    testId: null,
+    isRequired: true,
+    title: 'Item A',
+    ...overrides,
+  };
+}
+
+function pathMineFixture(overrides: Partial<PathMineItem> = {}): PathMineItem {
   return {
     id: PATH_ID,
     authorId: 'author-1',
@@ -37,6 +50,8 @@ function pathFixture(overrides: Partial<PathAuthoringItem> = {}): PathAuthoringI
     translations: [
       { locale: 'uz', title: 'Boshlang‘ich yo‘l', slug: 'boshlangich-yol', description: null },
     ],
+    latestReview: null,
+    items: [],
     ...overrides,
   };
 }
@@ -102,33 +117,28 @@ function testOption(overrides: Partial<TestAuthoringItem> = {}): TestAuthoringIt
   };
 }
 
-function seedCache(entry: PathBuilderCacheEntry): void {
-  writePathBuilderCache(sessionStorage, entry.path.id, entry);
-}
-
 async function setup(
   overrides: {
-    path?: PathAuthoringItem;
-    seedItems?: PathBuilderCacheEntry['items'];
-    seedNothing?: boolean;
+    path?: PathMineItem;
     patch?: ReturnType<typeof vi.fn>;
     replaceItems?: ReturnType<typeof vi.fn>;
     submit?: ReturnType<typeof vi.fn>;
     listMine?: ReturnType<typeof vi.fn>;
+    listMineContent?: ReturnType<typeof vi.fn>;
     listTests?: ReturnType<typeof vi.fn>;
+    routeId?: string;
   } = {},
 ) {
-  sessionStorage.clear();
-  const path = overrides.path ?? pathFixture();
-  if (!overrides.seedNothing) {
-    seedCache({ path, items: overrides.seedItems ?? [] });
-  }
+  const path = overrides.path ?? pathMineFixture();
+  const listMine =
+    overrides.listMine ?? vi.fn(() => of({ data: [path], meta: { hasMore: false } }));
 
   const patch = overrides.patch ?? vi.fn(() => of(path));
   const replaceItems = overrides.replaceItems ?? vi.fn(() => of({ items: [] as PathItem[] }));
   const submit = overrides.submit ?? vi.fn(() => of({ ...path, status: 'in_review' as const }));
-  const listMine =
-    overrides.listMine ?? vi.fn(() => of({ data: [contentOption()], meta: { hasMore: false } }));
+  const listMineContent =
+    overrides.listMineContent ??
+    vi.fn(() => of({ data: [contentOption()], meta: { hasMore: false } }));
   const listTests =
     overrides.listTests ?? vi.fn(() => of({ data: [testOption()], meta: { hasMore: false } }));
 
@@ -139,22 +149,20 @@ async function setup(
       ...provideKnowhubI18n(),
       {
         provide: ActivatedRoute,
-        useValue: { snapshot: { paramMap: convertToParamMap({ id: path.id }) } },
+        useValue: {
+          snapshot: { paramMap: convertToParamMap({ id: overrides.routeId ?? path.id }) },
+        },
       },
       { provide: Router, useValue: { navigate: vi.fn(async () => true) } },
-      { provide: PathsAuthoringApiService, useValue: { patch, replaceItems, submit } },
-      { provide: ContentAuthoringApiService, useValue: { listMine } },
+      { provide: PathsAuthoringApiService, useValue: { listMine, patch, replaceItems, submit } },
+      { provide: ContentAuthoringApiService, useValue: { listMine: listMineContent } },
       { provide: AssessmentAuthoringApiService, useValue: { listTests } },
     ],
   }).compileComponents();
   await TestBed.inject(ApplicationInitStatus).donePromise;
   const fixture = TestBed.createComponent(PathBuilderEditComponent);
   fixture.detectChanges();
-  await vi.waitFor(() => {
-    expect(
-      fixture.componentInstance.cacheMissing() || fixture.componentInstance.path() !== null,
-    ).toBe(true);
-  });
+  await vi.waitFor(() => expect(fixture.componentInstance.loading()).toBe(false));
   fixture.detectChanges();
   return {
     fixture,
@@ -163,37 +171,43 @@ async function setup(
     replaceItems,
     submit,
     listMine,
+    listMineContent,
     listTests,
   };
 }
 
 afterEach(() => {
   TestBed.resetTestingModule();
-  sessionStorage.clear();
 });
 
-describe('PathBuilderEditComponent — cold open', () => {
-  it('shows the honest cache-missing notice when nothing was cached for this id', async () => {
-    const { host } = await setup({ seedNothing: true });
+describe('PathBuilderEditComponent — hydration from GET /paths/mine', () => {
+  it('shows a not-found notice when the id is not among the caller’s own paths', async () => {
+    const { host } = await setup({ routeId: OTHER_PATH_ID });
 
-    expect(host.querySelector('[data-testid="path-builder-cache-missing"]')).not.toBeNull();
-    expect(
-      host.querySelector('[data-testid="path-builder-cache-missing"]')?.textContent?.trim(),
-    ).toBe(t.pathBuilder.errors.cacheMissing);
+    expect(host.querySelector('[data-testid="path-builder-not-found"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="path-builder-not-found"]')?.textContent?.trim()).toBe(
+      t.pathBuilder.errors.notFound,
+    );
   });
 
-  it('hydrates from the session cache when present', async () => {
-    const { host } = await setup();
+  it('hydrates title and items from the matching row', async () => {
+    const path = pathMineFixture({ items: [pathItem({ id: 'item-1', title: 'Item A' })] });
+    const { fixture, host } = await setup({ path });
 
-    expect(host.querySelector('[data-testid="path-builder-cache-missing"]')).toBeNull();
     const titleInput = host.querySelector<HTMLInputElement>('[data-testid="path-builder-title"]');
     expect(titleInput?.value).toBe('Boshlang‘ich yo‘l');
+    expect(fixture.componentInstance.items()).toHaveLength(1);
+    expect(fixture.componentInstance.items()[0]).toMatchObject({
+      itemType: 'content',
+      contentId: 'content-a',
+      title: 'Item A',
+    });
   });
 });
 
 describe('PathBuilderEditComponent — read-only for published/in_review', () => {
   it('hides item and detail edit controls once published', async () => {
-    const { host } = await setup({ path: pathFixture({ status: 'published' }) });
+    const { host } = await setup({ path: pathMineFixture({ status: 'published' }) });
 
     expect(host.querySelector('[data-testid="path-builder-readonly-notice"]')).not.toBeNull();
     expect(host.querySelector('[data-testid="path-builder-save-details"]')).toBeNull();
@@ -202,18 +216,64 @@ describe('PathBuilderEditComponent — read-only for published/in_review', () =>
   });
 
   it('hides edit controls while in_review', async () => {
-    const { host } = await setup({ path: pathFixture({ status: 'in_review' }) });
+    const { host } = await setup({ path: pathMineFixture({ status: 'in_review' }) });
 
     expect(host.querySelector('[data-testid="path-builder-readonly-notice"]')).not.toBeNull();
     expect(host.querySelector('[data-testid="path-builder-save-items"]')).toBeNull();
   });
+});
 
-  it('shows edit controls and the rejection notice for a rejected path', async () => {
-    const { host } = await setup({ path: pathFixture({ status: 'rejected' }) });
+describe('PathBuilderEditComponent — rejection banner shows the real reason', () => {
+  it('shows the decision label, reason and date, and keeps edit controls available', async () => {
+    const path = pathMineFixture({
+      status: 'rejected',
+      latestReview: {
+        decision: 'rejected',
+        reason: 'The items list is empty.',
+        createdAt: '2026-08-24T09:00:00.000Z',
+      },
+    });
+    const { host } = await setup({ path });
 
-    expect(host.querySelector('[data-testid="path-builder-rejected-notice"]')).not.toBeNull();
-    expect(host.querySelector('[data-testid="path-builder-readonly-notice"]')).toBeNull();
+    const banner = host.querySelector('[data-testid="path-builder-rejection-banner"]');
+    expect(banner).not.toBeNull();
+    expect(
+      host.querySelector('[data-testid="path-builder-rejection-decision"]')?.textContent?.trim(),
+    ).toBe(t.pathBuilder.latestReview.decision.rejected);
+    expect(
+      host.querySelector('[data-testid="path-builder-rejection-reason"]')?.textContent?.trim(),
+    ).toBe('The items list is empty.');
     expect(host.querySelector('[data-testid="path-builder-add-item"]')).not.toBeNull();
+  });
+
+  it('labels a changes_requested decision distinctly from a hard rejection', async () => {
+    const path = pathMineFixture({
+      status: 'rejected',
+      latestReview: {
+        decision: 'changes_requested',
+        reason: 'Add at least one required item.',
+        createdAt: '2026-08-25T09:00:00.000Z',
+      },
+    });
+    const { host } = await setup({ path });
+
+    expect(
+      host.querySelector('[data-testid="path-builder-rejection-decision"]')?.textContent?.trim(),
+    ).toBe(t.pathBuilder.latestReview.decision.changes_requested);
+  });
+
+  it('shows no banner once the status has moved on from rejected, even with a stale latestReview', async () => {
+    const path = pathMineFixture({
+      status: 'draft',
+      latestReview: {
+        decision: 'rejected',
+        reason: 'Old reason.',
+        createdAt: '2026-08-01T09:00:00.000Z',
+      },
+    });
+    const { host } = await setup({ path });
+
+    expect(host.querySelector('[data-testid="path-builder-rejection-banner"]')).toBeNull();
   });
 });
 
@@ -254,11 +314,13 @@ describe('PathBuilderEditComponent — items: add, reorder, remove, save', () =>
 
   it('reorders items with the up/down buttons and reflects the new order in the save payload', async () => {
     const replaceItems = vi.fn(() => of({ items: [] as PathItem[] }));
-    const seedItems: PathBuilderCacheEntry['items'] = [
-      { clientId: 'a', itemType: 'content', contentId: 'content-a', isRequired: true, title: 'A' },
-      { clientId: 'b', itemType: 'content', contentId: 'content-b', isRequired: true, title: 'B' },
-    ];
-    const { fixture, replaceItems: rep } = await setup({ replaceItems, seedItems });
+    const path = pathMineFixture({
+      items: [
+        pathItem({ id: 'a', contentId: 'content-a', title: 'A' }),
+        pathItem({ id: 'b', contentId: 'content-b', title: 'B' }),
+      ],
+    });
+    const { fixture, replaceItems: rep } = await setup({ replaceItems, path });
 
     fixture.componentInstance.moveItem(0, 1);
     expect(fixture.componentInstance.items().map((i) => i.clientId)).toEqual(['b', 'a']);
@@ -274,11 +336,13 @@ describe('PathBuilderEditComponent — items: add, reorder, remove, save', () =>
 
   it('removes an item and excludes it from the save payload', async () => {
     const replaceItems = vi.fn(() => of({ items: [] as PathItem[] }));
-    const seedItems: PathBuilderCacheEntry['items'] = [
-      { clientId: 'a', itemType: 'content', contentId: 'content-a', isRequired: true, title: 'A' },
-      { clientId: 'b', itemType: 'content', contentId: 'content-b', isRequired: true, title: 'B' },
-    ];
-    const { fixture, replaceItems: rep } = await setup({ replaceItems, seedItems });
+    const path = pathMineFixture({
+      items: [
+        pathItem({ id: 'a', contentId: 'content-a', title: 'A' }),
+        pathItem({ id: 'b', contentId: 'content-b', title: 'B' }),
+      ],
+    });
+    const { fixture, replaceItems: rep } = await setup({ replaceItems, path });
 
     fixture.componentInstance.removeItem('a');
     expect(fixture.componentInstance.items().map((i) => i.clientId)).toEqual(['b']);
@@ -292,7 +356,7 @@ describe('PathBuilderEditComponent — items: add, reorder, remove, save', () =>
   it('mirrors the server’s rejected --> draft reopen locally after a successful items save', async () => {
     const replaceItems = vi.fn(() => of({ items: [] as PathItem[] }));
     const { fixture } = await setup({
-      path: pathFixture({ status: 'rejected' }),
+      path: pathMineFixture({ status: 'rejected' }),
       replaceItems,
     });
 
@@ -304,7 +368,7 @@ describe('PathBuilderEditComponent — items: add, reorder, remove, save', () =>
 
 describe('PathBuilderEditComponent — save details', () => {
   it('PATCHes the active locale translation only', async () => {
-    const updated = pathFixture({
+    const updated = pathMineFixture({
       translations: [
         { locale: 'uz', title: 'Yangi sarlavha', slug: 'boshlangich-yol', description: 'Tavsif' },
       ],
@@ -324,13 +388,13 @@ describe('PathBuilderEditComponent — save details', () => {
         { locale: 'uz', title: 'Yangi sarlavha', slug: undefined, description: 'Tavsif' },
       ],
     });
-    expect(fixture.componentInstance.path()).toEqual(updated);
+    expect(fixture.componentInstance.path()?.translations).toEqual(updated.translations);
   });
 });
 
 describe('PathBuilderEditComponent — submit for review', () => {
   it('submits from draft and updates the local status', async () => {
-    const submit = vi.fn(() => of(pathFixture({ status: 'in_review' })));
+    const submit = vi.fn(() => of(pathMineFixture({ status: 'in_review' })));
     const { fixture, host } = await setup({ submit });
 
     const button = host.querySelector<HTMLButtonElement>('[data-testid="path-builder-submit"]');
@@ -342,8 +406,8 @@ describe('PathBuilderEditComponent — submit for review', () => {
   });
 
   it('also submits from rejected (PATCH allows in_review from rejected too)', async () => {
-    const submit = vi.fn(() => of(pathFixture({ status: 'in_review' })));
-    const { fixture } = await setup({ path: pathFixture({ status: 'rejected' }), submit });
+    const submit = vi.fn(() => of(pathMineFixture({ status: 'in_review' })));
+    const { fixture } = await setup({ path: pathMineFixture({ status: 'rejected' }), submit });
 
     await fixture.componentInstance.submitForReview();
 

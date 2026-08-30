@@ -221,9 +221,14 @@ export const routes: Routes = [
       import('./features/library/library-mine.component').then((m) => m.LibraryMineComponent),
   },
   {
-    // `docs/05-API.md` § Learning paths — `POST /paths`. No `author/paths` list route:
-    // there is no `GET /paths/mine` (`features/paths/path-builder-cache.ts`'s doc
-    // comment), so the entry point is straight into the create form.
+    // The caller's own paths, every status (docs/05-API.md § Learning paths —
+    // `GET /paths/mine`, P7-T21b).
+    path: 'author/paths',
+    canActivate: [teacherSessionGuard],
+    loadComponent: () =>
+      import('./features/paths/paths-mine.component').then((m) => m.PathsMineComponent),
+  },
+  {
     path: 'author/paths/new',
     canActivate: [teacherSessionGuard],
     loadComponent: () =>

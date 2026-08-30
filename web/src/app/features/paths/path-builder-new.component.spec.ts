@@ -8,7 +8,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PathsAuthoringApiService } from '../../api/paths-authoring-api.service';
 import { TaxonomyApiService } from '../../api/taxonomy-api.service';
 import { provideKnowhubI18n } from '../../i18n/provide-knowhub-i18n';
-import { readPathBuilderCache } from './path-builder-cache';
 import { PathBuilderNewComponent } from './path-builder-new.component';
 
 const CATEGORY_ID = '0192b2e0-0000-7000-8000-000000000c01';
@@ -88,8 +87,7 @@ describe('PathBuilderNewComponent — create', () => {
     });
   });
 
-  it('caches the created path and navigates to its edit route', async () => {
-    sessionStorage.clear();
+  it('navigates to the edit route for the created path', async () => {
     const navigate = vi.fn(async () => true);
     const created = pathFixture();
     const create = vi.fn(() => of(created));
@@ -102,8 +100,6 @@ describe('PathBuilderNewComponent — create', () => {
     await fixture.componentInstance.createDraft();
 
     expect(navigate).toHaveBeenCalledWith(['/author/paths', NEW_PATH_ID, 'edit']);
-    const cached = readPathBuilderCache(sessionStorage, NEW_PATH_ID);
-    expect(cached).toEqual({ path: created, items: [] });
   });
 
   it('does not submit with a blank title', async () => {

@@ -250,7 +250,7 @@
   "pathBuilder": {
     "newTitle": "Yangi ta'lim yo'li",
     "editTitle": "Yo'l konstruktori",
-    "createNote": "Yo'l yaratilgach, ushbu brauzer yorlig'ini ochiq qoldiring — saqlangan yo'lni havola orqali qayta ochish hali imkonsiz.",
+    "backToMine": "Yo'llarimga qaytish",
     "createPath": "Yo'l yaratish",
     "fields": {
       "title": "Sarlavha",
@@ -280,10 +280,22 @@
       "rejected": "Rad etilgan"
     },
     "readOnlyNotice": "Bu yo'l holati «{{status}}» va bu yerda tahrirlanmaydi.",
-    "rejectedNotice": "Bu yo'l rad etildi. Sababini bildirishnomalardan ko'ring.",
-    "backToNotifications": "Bildirishnomalarim",
+    "mine": {
+      "title": "Yo'llarim",
+      "subtitle": "Siz yaratgan ta'lim yo'llari, ko'rib chiqishning har bosqichida.",
+      "empty": "Siz hali birorta ham yo'l yaratmagansiz.",
+      "newPath": "Yangi yo'l",
+      "editLink": "Tahrirlash"
+    },
+    "latestReview": {
+      "decision": {
+        "approved": "Tasdiqlangan",
+        "rejected": "Rad etilgan",
+        "changes_requested": "O'zgartirish talab etiladi"
+      }
+    },
     "errors": {
-      "cacheMissing": "Bu yo'lni tahrirlash ma'lumotlari ushbu brauzer yorlig'ida mavjud emas. Uni yaratgan yoki oxirgi marta tahrirlagan yorliqda oching yoki yangisini yarating.",
+      "notFound": "Bu yo'l sizning yo'llaringiz orasida topilmadi.",
       "missingId": "Yo'l tanlanmagan."
     }
   },
@@ -459,7 +471,7 @@
       "signUp": "Roʻyxatdan oʻtish",
       "authorLink": "Qoralamalarim",
       "libraryLink": "Mening kutubxonam",
-      "pathsLink": "Yangi yo'l"
+      "pathsLink": "Yo'llarim"
     }
   },
   "authErrors": {

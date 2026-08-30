@@ -250,7 +250,7 @@
   "pathBuilder": {
     "newTitle": "New learning path",
     "editTitle": "Path builder",
-    "createNote": "Once you create a path, keep this browser tab open — there is no way to reopen a saved path from a link yet.",
+    "backToMine": "Back to my paths",
     "createPath": "Create path",
     "fields": {
       "title": "Title",
@@ -280,10 +280,22 @@
       "rejected": "Rejected"
     },
     "readOnlyNotice": "This path is {{status}} and cannot be edited here.",
-    "rejectedNotice": "This path was rejected. Check your notifications for the reason.",
-    "backToNotifications": "My notifications",
+    "mine": {
+      "title": "My paths",
+      "subtitle": "Learning paths you've created, at every stage of review.",
+      "empty": "You have not created any paths yet.",
+      "newPath": "New path",
+      "editLink": "Edit"
+    },
+    "latestReview": {
+      "decision": {
+        "approved": "Approved",
+        "rejected": "Rejected",
+        "changes_requested": "Changes requested"
+      }
+    },
     "errors": {
-      "cacheMissing": "This path's editing data isn't available in this browser tab. Reopen it from the tab where you created or last edited it, or create a new one.",
+      "notFound": "This path could not be found among your own paths.",
       "missingId": "No path selected."
     }
   },
@@ -459,7 +471,7 @@
       "signUp": "Register",
       "authorLink": "My drafts",
       "libraryLink": "My library",
-      "pathsLink": "New path"
+      "pathsLink": "My paths"
     }
   },
   "authErrors": {

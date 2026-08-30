@@ -2,29 +2,10 @@ import { describe, expect, it } from 'vitest';
 
 import {
   moveDraftItem,
-  readPathBuilderCache,
   toDraftItem,
   toPutItemsRequest,
-  writePathBuilderCache,
-  type PathBuilderCacheEntry,
   type PathBuilderDraftItem,
-} from './path-builder-cache';
-
-function fakeStorage(): Storage {
-  const map = new Map<string, string>();
-  return {
-    getItem: (key: string) => map.get(key) ?? null,
-    setItem: (key: string, value: string) => {
-      map.set(key, value);
-    },
-    removeItem: (key: string) => {
-      map.delete(key);
-    },
-    clear: () => map.clear(),
-    key: () => null,
-    length: 0,
-  } as Storage;
-}
+} from './path-builder-items';
 
 const contentItem: PathBuilderDraftItem = {
   clientId: 'a',
@@ -122,45 +103,5 @@ describe('moveDraftItem', () => {
   it('is a no-op moving the last item down', () => {
     const next = moveDraftItem(items, items.length - 1, 1);
     expect(next).toBe(items);
-  });
-});
-
-describe('read/write PathBuilderCache', () => {
-  const entry: PathBuilderCacheEntry = {
-    path: {
-      id: 'path-1',
-      authorId: 'author-1',
-      categoryId: 'cat-1',
-      status: 'draft',
-      coverMediaId: null,
-      accessLevel: 'public',
-      publishedAt: null,
-      createdAt: '2026-08-30T00:00:00.000Z',
-      translations: [{ locale: 'uz', title: 'Yo‘l', slug: 'yol', description: null }],
-    },
-    items: [contentItem],
-  };
-
-  it('round-trips through storage', () => {
-    const storage = fakeStorage();
-    writePathBuilderCache(storage, 'path-1', entry);
-    expect(readPathBuilderCache(storage, 'path-1')).toEqual(entry);
-  });
-
-  it('returns null when nothing is cached for this id', () => {
-    const storage = fakeStorage();
-    expect(readPathBuilderCache(storage, 'missing')).toBeNull();
-  });
-
-  it('returns null for malformed JSON rather than throwing', () => {
-    const storage = fakeStorage();
-    storage.setItem('knowhub:path-builder:path-1', '{not json');
-    expect(readPathBuilderCache(storage, 'path-1')).toBeNull();
-  });
-
-  it('returns null when the cached shape is missing the items array', () => {
-    const storage = fakeStorage();
-    storage.setItem('knowhub:path-builder:path-1', JSON.stringify({ path: entry.path }));
-    expect(readPathBuilderCache(storage, 'path-1')).toBeNull();
   });
 });

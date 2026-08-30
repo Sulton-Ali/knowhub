@@ -19,7 +19,7 @@ import { AuthSessionService } from './auth-session.service';
         <a routerLink="/author/library" class="underline">{{
           'auth.status.libraryLink' | transloco
         }}</a>
-        <a routerLink="/author/paths/new" class="underline">{{
+        <a routerLink="/author/paths" class="underline">{{
           'auth.status.pathsLink' | transloco
         }}</a>
         <button

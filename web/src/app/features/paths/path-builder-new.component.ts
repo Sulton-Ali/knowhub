@@ -9,7 +9,6 @@ import { firstValueFrom } from 'rxjs';
 import { PathsAuthoringApiService } from '../../api/paths-authoring-api.service';
 import { TaxonomyApiService } from '../../api/taxonomy-api.service';
 import { knowhubApiErrorCode } from '../../api/knowhub-api-error';
-import { writePathBuilderCache } from './path-builder-cache';
 
 /**
  * `/author/paths/new` — `docs/05-API.md` § Learning paths, `POST /paths`. One
@@ -29,9 +28,6 @@ import { writePathBuilderCache } from './path-builder-cache';
   template: `
     <header class="mb-6">
       <h1 class="text-2xl font-semibold">{{ 'pathBuilder.newTitle' | transloco }}</h1>
-      <p class="mt-2 max-w-xl text-sm text-amber-800" data-testid="path-builder-create-note">
-        {{ 'pathBuilder.createNote' | transloco }}
-      </p>
     </header>
 
     @if (errorKey()) {
@@ -123,9 +119,6 @@ export class PathBuilderNewComponent {
         translations: [{ locale, title: value.title.trim() }],
       });
       const item = await firstValueFrom(this.api.create(payload));
-      if (typeof sessionStorage !== 'undefined') {
-        writePathBuilderCache(sessionStorage, item.id, { path: item, items: [] });
-      }
       await this.router.navigate(['/author/paths', item.id, 'edit']);
     } catch (error: unknown) {
       this.errorKey.set(`errors.${knowhubApiErrorCode(error)}`);

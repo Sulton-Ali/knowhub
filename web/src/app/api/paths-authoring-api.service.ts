@@ -5,30 +5,42 @@ import {
   patchPathRequestSchema,
   pathAuthoringItemSchema,
   pathItemsResponseSchema,
+  pathMineQuerySchema,
+  pathMineResponseSchema,
   putPathItemsRequestSchema,
   type CreatePathRequest,
   type PatchPathRequest,
   type PathAuthoringItem,
   type PathItemsResponse,
+  type PathMineQuery,
+  type PathMineResponse,
   type PutPathItemsRequest,
 } from '@knowhub/contracts';
 import { map, Observable } from 'rxjs';
 
 import { KNOWHUB_API_BASE_URL } from '../auth/knowhub-api-url';
+import { buildQueryParams } from './build-query-params';
 
 const AUTH_HTTP = { withCredentials: true } as const;
 
 /**
  * `docs/05-API.md` § Learning paths — `POST /paths` · `PATCH /paths/{id}` ·
- * `PUT /paths/{id}/items`, all teacher + owner. There is no `GET` counterpart for a
- * draft/in_review/rejected path (see `../features/paths/path-builder-cache.ts`'s doc
- * comment) — every method here is a write, and every write's response is this app's only
- * way to see the path's current server state.
+ * `PUT /paths/{id}/items` · `GET /paths/mine`, all teacher (+ owner for the writes).
+ * `GET /paths/mine` (P7-T21b) is this app's only read for a draft/in_review/rejected
+ * path — `GET /paths`/`GET /paths/{slug}` stay published-only.
  */
 @Injectable({ providedIn: 'root' })
 export class PathsAuthoringApiService {
   private readonly http = inject(HttpClient);
   private readonly apiBase = inject(KNOWHUB_API_BASE_URL);
+
+  listMine(query: PathMineQuery = {}): Observable<PathMineResponse> {
+    const parsed = pathMineQuerySchema.parse(query);
+    const params = buildQueryParams(parsed);
+    return this.http
+      .get<unknown>(`${this.apiBase}/v1/paths/mine`, { ...AUTH_HTTP, params })
+      .pipe(map((raw) => pathMineResponseSchema.parse(raw)));
+  }
 
   create(body: CreatePathRequest): Observable<PathAuthoringItem> {
     const parsed = createPathRequestSchema.parse(body);
