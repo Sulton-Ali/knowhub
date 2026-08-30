@@ -295,8 +295,7 @@
       }
     },
     "errors": {
-      "notFound": "Bu yo'l sizning yo'llaringiz orasida topilmadi.",
-      "missingId": "Yo'l tanlanmagan."
+      "notFound": "Bu yo'l sizning yo'llaringiz orasida topilmadi."
     }
   },
   "attempt": {

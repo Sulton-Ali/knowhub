@@ -366,6 +366,38 @@ describe('PathBuilderEditComponent — items: add, reorder, remove, save', () =>
   });
 });
 
+describe('PathBuilderEditComponent — write methods guard on isEditable(), not just the template', () => {
+  it('addItem/removeItem/moveItem are no-ops on a published path, called directly (bypassing the DOM)', async () => {
+    const published = pathMineFixture({
+      status: 'published',
+      items: [
+        pathItem({ id: 'a', contentId: 'content-a', title: 'A' }),
+        pathItem({ id: 'b', contentId: 'content-b', title: 'B' }),
+      ],
+    });
+    const replaceItems = vi.fn(() => of({ items: [] as PathItem[] }));
+    const patch = vi.fn(() => of(published));
+    const submit = vi.fn(() => of(published));
+    const { fixture } = await setup({ path: published, replaceItems, patch, submit });
+
+    const before = fixture.componentInstance.items();
+
+    fixture.componentInstance.selectedOptionId.set(CONTENT_ID);
+    fixture.componentInstance.addItem();
+    fixture.componentInstance.removeItem('a');
+    fixture.componentInstance.moveItem(0, 1);
+
+    // No state change from any of the three calls...
+    expect(fixture.componentInstance.items()).toBe(before);
+    expect(fixture.componentInstance.items()).toHaveLength(2);
+    // ...and nothing downstream reached the network — the guard stops the local
+    // mutation `saveItems` would otherwise have gone on to PUT.
+    expect(replaceItems).not.toHaveBeenCalled();
+    expect(patch).not.toHaveBeenCalled();
+    expect(submit).not.toHaveBeenCalled();
+  });
+});
+
 describe('PathBuilderEditComponent — save details', () => {
   it('PATCHes the active locale translation only', async () => {
     const updated = pathMineFixture({

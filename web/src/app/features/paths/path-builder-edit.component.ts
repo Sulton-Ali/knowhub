@@ -373,7 +373,11 @@ export class PathBuilderEditComponent {
 
     try {
       // Same "list, then find by id" shape `AssessmentTestEditorComponent#bootstrap`
-      // already uses for tests — `GET /paths/mine` has no single-id read either.
+      // already uses for tests — `GET /paths/mine` has no single-id read either. A
+      // fixed `limit: 100` (no pagination walk) means a teacher with more than 100
+      // paths can hit a false `notFound` here for an id that genuinely exists on a
+      // later page — same accepted limitation `AssessmentTestEditorComponent#bootstrap`
+      // carries for its own `listTests({ limit: 100 })`, not fixed by this task.
       const page = await firstValueFrom(this.api.listMine({ limit: 100 }));
       const found = page.data.find((row) => row.id === id);
       if (!found) {
@@ -482,6 +486,9 @@ export class PathBuilderEditComponent {
   }
 
   addItem(): void {
+    if (!this.isEditable()) {
+      return;
+    }
     const optionId = this.selectedOptionId();
     const option = this.pickerOptions().find((opt) => opt.id === optionId);
     if (!option) {
@@ -507,10 +514,16 @@ export class PathBuilderEditComponent {
   }
 
   removeItem(clientId: string): void {
+    if (!this.isEditable()) {
+      return;
+    }
     this.items.update((current) => current.filter((item) => item.clientId !== clientId));
   }
 
   moveItem(index: number, direction: -1 | 1): void {
+    if (!this.isEditable()) {
+      return;
+    }
     this.items.update((current) => moveDraftItem(current, index, direction));
   }
 

@@ -295,8 +295,7 @@
       }
     },
     "errors": {
-      "notFound": "This path could not be found among your own paths.",
-      "missingId": "No path selected."
+      "notFound": "This path could not be found among your own paths."
     }
   },
   "attempt": {
