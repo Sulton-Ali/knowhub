@@ -11,7 +11,6 @@ import {
   max,
   ne,
   not,
-  notExists,
   or,
   sql,
 } from 'drizzle-orm';
@@ -39,7 +38,11 @@ import {
 import { media_assets, media_variants } from '../db/schema/media.schema';
 import { moderation_reviews } from '../db/schema/moderation.schema';
 import { SearchOutboxWriter } from '../search/search-outbox.writer';
-import type { ContentRevisionSnapshot } from './content-revision-snapshot';
+import {
+  parseContentRevisionSnapshot,
+  type ContentRevisionSnapshot,
+  type ContentRevisionSnapshotItem,
+} from './content-revision-snapshot';
 import { PUBLIC_CONTENT_COVER_LABELS } from './content-public-cover';
 
 export type ContentItemRow = typeof content_items.$inferSelect;
@@ -102,6 +105,23 @@ export type UpsertPendingRevisionSnapshotInput = {
   createdBy: string;
 };
 
+/**
+ * `ContentRepository#stagePublishedEdit`'s outcome — a discriminated union rather than
+ * `ContentRevisionRow | undefined` because `undefined` used to collapse two genuinely
+ * different causes into one (MAJOR fix, 2026-08-30 Opus review round 2): the locked
+ * `content_items` row no longer qualifying for this path at all (`not_editable` — e.g. a
+ * concurrent archive/soft-delete/first-submission-decide won the race for the row lock)
+ * versus the pending revision this call's baseline was merged against having been claimed
+ * by a moderator's decision mid-flight (`race_lost` — `ContentService#stageRevisionEdit`
+ * retries this ONCE from a fresh lock/baseline, same retry-once posture the previous round
+ * already established, just now driven off a shape that lets the caller tell the two
+ * apart instead of guessing).
+ */
+export type StagePublishedEditResult =
+  | { outcome: 'staged'; revision: ContentRevisionRow }
+  | { outcome: 'not_editable' }
+  | { outcome: 'race_lost' };
+
 export type ListAuthorItemsCursor = {
   updatedAt: Date;
   id: string;
@@ -160,6 +180,15 @@ export class ContentRepository {
   /** @internal Integration-test seam — runs after outbox enqueue, still inside the repository transaction. */
   private transactionPostEnqueueHook: (() => void) | undefined;
 
+  /**
+   * @internal Integration-test seam — awaited by `stagePublishedEdit` right after it
+   * acquires the `content_items` row lock (still inside that call's own open transaction),
+   * before it reads or writes `content_revisions`. Lets a test hold ONE call's transaction
+   * open at a controlled point so a genuinely concurrent second call can be proven to
+   * block on the SAME lock — see `content.integration.test.ts`'s mutation-proof lock test.
+   */
+  private stagePublishedEditPostLockHook: (() => Promise<void>) | undefined;
+
   constructor(
     @Inject(DRIZZLE) private readonly dbClient: DbClient,
     private readonly searchOutbox: SearchOutboxWriter,
@@ -172,6 +201,11 @@ export class ContentRepository {
 
   private invokeTransactionPostEnqueueHook(): void {
     this.transactionPostEnqueueHook?.();
+  }
+
+  /** @internal */
+  setStagePublishedEditPostLockHookForTests(hook: (() => Promise<void>) | undefined): void {
+    this.stagePublishedEditPostLockHook = hook;
   }
 
   async insertItem(input: InsertContentItemInput): Promise<ContentItemRow> {
@@ -335,52 +369,56 @@ export class ContentRepository {
   }
 
   /**
-   * `draft`/`rejected`/`published` → `archived`. Gated in ONE atomic `UPDATE` — `WHERE …
-   * AND NOT EXISTS (SELECT 1 FROM content_revisions WHERE content_id = … AND status =
-   * 'in_review')` (MAJOR-2 fix, owner ruling 2026-08-30) — rather than a separate
-   * pre-check `SELECT` before this call. A plain read-then-write leaves a gap between the
-   * two statements where a teacher's OWN concurrent edit (`ContentService#patchContent`/
-   * `upsertTranslation`/`deleteTranslation`'s `published` branch) can insert a fresh
-   * `in_review` revision after the check passed but before the archive write lands,
-   * stranding it under content no decide endpoint reaches again. Folding both into one
-   * `UPDATE … WHERE` closes that gap: under READ COMMITTED, the `NOT EXISTS` subquery
-   * reads the committed state at THIS statement's own execution — in the same round trip
-   * as the write it gates, so there is no "in between" left for anything to land in.
+   * `draft`/`rejected`/`published` → `archived`, refused with `undefined` while ANY
+   * `content_revisions` row for this content is `in_review` — a first-submission's own
+   * pending review as much as a published-edit's (owner ruling, 2026-08-30, finding 5:
+   * "block archive AND soft-delete while ANY review is pending, first submissions
+   * included"). `softDeleteItem` below runs the identical gate.
    *
-   * `undefined` on zero rows means the `NOT EXISTS` gate failed: a pending revision
-   * blocked the archive (the item's own existence and `deleted_at IS NULL` were already
-   * confirmed above by `loadContentItemForTagCount`, which throws first if the row is
-   * gone). The caller (`ContentService#archive`) maps `undefined` to `409
-   * REVISION_PENDING`. Tag-usage and `search_outbox` bookkeeping now run AFTER the gate
-   * succeeds, not before — nothing to undo for an archive that never happened.
+   * Race-safe shape (MAJOR fix, 2026-08-30 Opus review round 2 — the previous round's
+   * `NOT EXISTS`-in-`WHERE` version raced a concurrent `ContentRepository#stagePublishedEdit`
+   * insert under READ COMMITTED with no shared lock forcing an order between the two):
+   * `SELECT … FOR UPDATE` on the `content_items` row FIRST, THEN check `content_revisions`
+   * under that lock, THEN the gated `UPDATE`. `stagePublishedEdit` takes the SAME lock, in
+   * the SAME order (`content_items` before ever touching `content_revisions`) — so the two
+   * flows always fully serialize through this one row lock: whichever of a concurrent edit
+   * and a concurrent archive/delete acquires it first runs to completion (commit or
+   * rollback) before the other's own attempt to acquire that SAME lock can even begin, so
+   * there is never an "in between" for a revision to land in, in EITHER direction — and
+   * because neither flow ever needs the OTHER's lock while holding its own (this method
+   * never touches `content_revisions` before it already holds the `content_items` lock,
+   * and `stagePublishedEdit` never blocks on a `content_items` lock while holding a
+   * `content_revisions` one), a lock-wait cycle between the two can never form either.
    */
   async archiveItem(contentId: string): Promise<ContentItemRow | undefined> {
     return this.dbClient.db.transaction(async (tx) => {
-      const item = await loadContentItemForTagCount(tx, contentId);
+      const [item] = await tx
+        .select()
+        .from(content_items)
+        .where(eq(content_items.id, contentId))
+        .for('update');
       if (item === undefined) {
         throw new Error('content_items archive: not found');
+      }
+
+      const [pending] = await tx
+        .select({ id: content_revisions.id })
+        .from(content_revisions)
+        .where(
+          and(
+            eq(content_revisions.contentId, contentId),
+            eq(content_revisions.status, 'in_review'),
+          ),
+        )
+        .limit(1);
+      if (pending !== undefined) {
+        return undefined;
       }
 
       const [row] = await tx
         .update(content_items)
         .set({ status: 'archived' })
-        .where(
-          and(
-            eq(content_items.id, contentId),
-            isNull(content_items.deletedAt),
-            notExists(
-              tx
-                .select({ one: sql`1` })
-                .from(content_revisions)
-                .where(
-                  and(
-                    eq(content_revisions.contentId, contentId),
-                    eq(content_revisions.status, 'in_review'),
-                  ),
-                ),
-            ),
-          ),
-        )
+        .where(and(eq(content_items.id, contentId), isNull(content_items.deletedAt)))
         .returning();
       if (!row) {
         return undefined;
@@ -402,11 +440,35 @@ export class ContentRepository {
     });
   }
 
-  async softDeleteItem(contentId: string, deletedAt: Date): Promise<void> {
-    await this.dbClient.db.transaction(async (tx) => {
-      const item = await loadContentItemForTagCount(tx, contentId);
+  /**
+   * Soft delete, gated identically to `archiveItem` above — same `content_items` FOR
+   * UPDATE lock order, same "any `in_review` revision blocks it" rule (owner ruling,
+   * 2026-08-30, finding 5). `undefined` means the gate refused it; the caller
+   * (`ContentService#softDelete`) maps that to `409 REVISION_PENDING`, same as archive.
+   */
+  async softDeleteItem(contentId: string, deletedAt: Date): Promise<ContentItemRow | undefined> {
+    return this.dbClient.db.transaction(async (tx) => {
+      const [item] = await tx
+        .select()
+        .from(content_items)
+        .where(eq(content_items.id, contentId))
+        .for('update');
       if (item === undefined) {
         throw new Error('content_items soft delete: not found');
+      }
+
+      const [pending] = await tx
+        .select({ id: content_revisions.id })
+        .from(content_revisions)
+        .where(
+          and(
+            eq(content_revisions.contentId, contentId),
+            eq(content_revisions.status, 'in_review'),
+          ),
+        )
+        .limit(1);
+      if (pending !== undefined) {
+        return undefined;
       }
 
       if (countsTowardTagUsage(item.status, item.deletedAt)) {
@@ -430,6 +492,7 @@ export class ContentRepository {
           op: 'delete',
         });
       }
+      return row;
     });
   }
 
@@ -645,20 +708,131 @@ export class ContentRepository {
         .where(eq(content_revisions.contentId, input.contentId));
       const revisionNo = (maxRow?.maxNo ?? 0) + 1;
 
-      const [row] = await tx
-        .insert(content_revisions)
-        .values({
-          contentId: input.contentId,
-          revisionNo,
-          snapshot: input.snapshot,
-          status: 'in_review',
-          createdBy: input.createdBy,
-        })
-        .returning();
-      if (!row) {
-        throw new Error('content_revisions insert returned no row');
+      try {
+        const [row] = await tx
+          .insert(content_revisions)
+          .values({
+            contentId: input.contentId,
+            revisionNo,
+            snapshot: input.snapshot,
+            status: 'in_review',
+            createdBy: input.createdBy,
+          })
+          .returning();
+        if (!row) {
+          throw new Error('content_revisions insert returned no row');
+        }
+        return row;
+      } catch (error) {
+        // Belt for `content_revisions_one_pending_idx` (the partial unique index on
+        // `(content_id) WHERE status = 'in_review'` — MAJOR fix, 2026-08-30 Opus review
+        // round 2). `ContentRepository#stagePublishedEdit`'s `content_items` row lock
+        // should make this branch unreachable in practice — every concurrent staging call
+        // for the SAME content is already serialized before it ever reaches here. Caught
+        // anyway so a violated invariant surfaces as the SAME "stale, re-run from a fresh
+        // baseline" signal `undefined` already carries for the update-in-place branch
+        // above, never an unhandled `500`.
+        if (this.isUniqueViolation(error)) {
+          return undefined;
+        }
+        throw error;
       }
-      return row;
+    });
+  }
+
+  /**
+   * Builds a fresh `content_revisions.snapshot` from the LIVE row/translations —
+   * `stagePublishedEdit`'s baseline when nothing is staged yet (first edit since the item
+   * was last decided). Moved here from `ContentService` (MAJOR fix, 2026-08-30 Opus review
+   * round 2) so the whole read-baseline → merge → get-or-create-write flow can run inside
+   * ONE locked transaction (`stagePublishedEdit` below) instead of two separate,
+   * independently-racing repository calls.
+   */
+  private buildLiveRevisionSnapshot(
+    row: ContentItemRow,
+    translations: ContentTranslationRow[],
+  ): ContentRevisionSnapshot {
+    return {
+      item: {
+        categoryId: row.categoryId,
+        coverMediaId: row.coverMediaId,
+        videoProvider: row.videoProvider,
+        videoUrl: row.videoUrl,
+        videoId: row.videoId,
+        accessLevel: row.accessLevel as ContentRevisionSnapshotItem['accessLevel'],
+        readingTimeMinutes: row.readingTimeMinutes,
+      },
+      translations: translations.map((tr) => ({
+        locale: tr.locale,
+        title: tr.title,
+        slug: tr.slug,
+        summary: tr.summary,
+        bodyJson: tr.bodyJson,
+        bodyHtml: tr.bodyHtml,
+        bodyText: tr.bodyText,
+      })),
+    };
+  }
+
+  /**
+   * Stages a published-edit mutation into the pending revision, all inside ONE
+   * transaction that locks the `content_items` row FIRST (CRITICAL/MAJOR fix, 2026-08-30
+   * Opus review round 2 — findings 1 and 2). Every caller of this method for the SAME
+   * `contentId` therefore fully serializes: the second caller's `FOR UPDATE` blocks until
+   * the first's transaction commits (or rolls back), so its own `findPendingRevision` read
+   * — run AFTER acquiring the lock, inside this SAME transaction — sees the first edit's
+   * already-committed snapshot and `buildSnapshot` merges onto THAT, rather than the two
+   * clobbering each other's whole-snapshot replace (MAJOR-2, edit-vs-edit lost update: an
+   * integration test proves two sequential-under-lock edits both survive in the final
+   * merged snapshot). The same lock, in the same order, is what `archiveItem`/
+   * `softDeleteItem` take — see those methods' own comments for why that makes the two
+   * directions deadlock-free.
+   *
+   * Returns a `not_editable` outcome when the locked row no longer qualifies for this path
+   * at all — missing, soft-deleted, or no longer `published` (e.g. concurrently archived,
+   * which this SAME lock ordering makes impossible to race past silently). Returns
+   * `race_lost` when the merge lands on a revision a moderator's decision claimed
+   * mid-flight (`upsertPendingRevisionSnapshot` returning `undefined`, either branch) —
+   * `ContentService#stageRevisionEdit` retries this method ONCE from a fresh lock/baseline
+   * on that outcome.
+   */
+  async stagePublishedEdit(
+    contentId: string,
+    createdBy: string,
+    buildSnapshot: (baseline: ContentRevisionSnapshot) => ContentRevisionSnapshot,
+  ): Promise<StagePublishedEditResult> {
+    return this.dbClient.db.transaction(async (tx) => {
+      const [locked] = await tx
+        .select()
+        .from(content_items)
+        .where(eq(content_items.id, contentId))
+        .for('update');
+      if (locked === undefined || locked.status !== 'published' || locked.deletedAt !== null) {
+        return { outcome: 'not_editable' };
+      }
+      if (this.stagePublishedEditPostLockHook !== undefined) {
+        await this.stagePublishedEditPostLockHook();
+      }
+
+      const pending = await this.findPendingRevision(contentId, tx);
+      const baseline =
+        pending !== undefined
+          ? parseContentRevisionSnapshot(pending.snapshot)
+          : this.buildLiveRevisionSnapshot(locked, await this.listTranslations(contentId, tx));
+
+      const result = await this.upsertPendingRevisionSnapshot(
+        {
+          contentId,
+          existingRevisionId: pending?.id,
+          snapshot: buildSnapshot(baseline),
+          createdBy,
+        },
+        tx,
+      );
+      if (result === undefined) {
+        return { outcome: 'race_lost' };
+      }
+      return { outcome: 'staged', revision: result };
     });
   }
 
@@ -671,17 +845,43 @@ export class ContentRepository {
    * that was never written before this; and the PUBLISHED-EDIT decide path, where THIS is
    * the only gate — `content_items.status` never leaves `published` for that path, so
    * there is no target-table `UPDATE` to race against instead.
+   *
+   * Targets AT MOST ONE row — the same `revision_no DESC` tie-break `findPendingRevision`
+   * uses — via an `id IN (subquery ORDER BY … LIMIT 1)` predicate rather than a bare
+   * `WHERE content_id = … AND status = 'in_review'` (defensive fix, 2026-08-30 Opus review
+   * round 2, finding 1). The bare form has no `LIMIT`: if the one-pending invariant were
+   * ever violated (the partial unique index broken, or a manual DB fix gone wrong), it
+   * would flip EVERY matching row in one `UPDATE` — an arbitrary second `in_review`
+   * revision silently decided alongside the one the caller meant, never surfaced as an
+   * error. Repeating `content_id`/`status` on the outer `UPDATE`'s own `WHERE`, not just
+   * the subquery, mirrors `SearchDrainService#claimBatch`'s same belt-and-braces reasoning:
+   * the id list alone would still correctly target one row, but re-checking the predicate
+   * on the statement that actually writes costs nothing and never relies solely on an id
+   * captured in a separate sub-select.
    */
   async claimPendingRevision(
     contentId: string,
     status: 'published' | 'rejected',
     executor: DbExecutor = this.dbClient.db,
   ): Promise<ContentRevisionRow | undefined> {
+    const candidateIds = executor
+      .select({ id: content_revisions.id })
+      .from(content_revisions)
+      .where(
+        and(eq(content_revisions.contentId, contentId), eq(content_revisions.status, 'in_review')),
+      )
+      .orderBy(desc(content_revisions.revisionNo))
+      .limit(1);
+
     const [row] = await executor
       .update(content_revisions)
       .set({ status })
       .where(
-        and(eq(content_revisions.contentId, contentId), eq(content_revisions.status, 'in_review')),
+        and(
+          inArray(content_revisions.id, candidateIds),
+          eq(content_revisions.contentId, contentId),
+          eq(content_revisions.status, 'in_review'),
+        ),
       )
       .returning();
     return row;
@@ -760,16 +960,27 @@ export class ContentRepository {
           });
       }
 
+      // MAJOR fix, 2026-08-30 Opus review round 2, finding 7: `.returning()` here is
+      // load-bearing, not decorative. A dropped locale's OWN Meilisearch document
+      // (`searchDocumentId(contentId, locale)`) is never touched by the `op: 'upsert',
+      // locale: null` enqueue below — that plan only re-derives documents for locales
+      // still present in `content_translations` after this swap (`SearchDrainDocumentBuilder
+      // #resolveContentLocales`, called with `locale: null`, reads the LIVE table, which by
+      // then no longer has the dropped row). Without a dedicated per-locale delete, a
+      // locale a teacher removed from a published item stays searchable forever.
       const keptLocales = snapshot.translations.map((tr) => tr.locale);
+      let droppedLocales: LocaleCode[] = [];
       if (keptLocales.length > 0) {
-        await tx
+        const deleted = await tx
           .delete(content_translations)
           .where(
             and(
               eq(content_translations.contentId, contentId),
               not(inArray(content_translations.locale, keptLocales)),
             ),
-          );
+          )
+          .returning({ locale: content_translations.locale });
+        droppedLocales = deleted.map((deletedRow) => deletedRow.locale);
       }
 
       await this.searchOutbox.enqueue(tx, {
@@ -778,9 +989,66 @@ export class ContentRepository {
         locale: null,
         op: 'upsert',
       });
+      for (const locale of droppedLocales) {
+        await this.searchOutbox.enqueue(tx, {
+          entity: 'content',
+          entityId: contentId,
+          locale,
+          op: 'delete',
+        });
+      }
       this.invokeTransactionPostEnqueueHook();
 
       return row;
+    });
+  }
+
+  /**
+   * Claims + applies a pending published-edit revision atomically, locking `content_items`
+   * FIRST (`SELECT … FOR UPDATE`) — the SAME lock, in the SAME order,
+   * `stagePublishedEdit` takes (`content_items` before `content_revisions`) — MAJOR fix,
+   * 2026-08-30 Opus review round 2, finding 4. Matching the order on both sides is what
+   * makes the two flows deadlock-free: whichever of a concurrent edit and a concurrent
+   * approve acquires the `content_items` lock first fully completes (commits or rolls
+   * back) before the other's own attempt to acquire that SAME lock can even begin touching
+   * `content_revisions`, so a lock-wait cycle spanning the two tables can never form. (The
+   * `reject` published-edit path, `ContentService#reject`, does not need this — it only
+   * ever touches `content_revisions`, one table, so no cross-table cycle is possible there
+   * regardless of lock order.)
+   *
+   * `undefined` in two distinct cases the caller (`ContentService#approvePublishedEditRevision`)
+   * both map to `409 ALREADY_DECIDED`, same posture `reject`'s published-edit branch
+   * already had for `claimPendingRevision` alone: the locked row is no longer `published`
+   * by the time this runs (any other status means "this path no longer applies" — no
+   * separate code needed, `publish`/`reject`'s own first-submission `ALREADY_DECIDED`
+   * already collapses several stale-status causes into the one code), or the claim found
+   * no `in_review` revision (already decided by a concurrent call). `executor` defaults to
+   * the top-level `db` for a standalone `/content/{id}/publish` call;
+   * `ModerationService#decide()` passes its own open transaction so this nests via
+   * savepoint (Drizzle 0.45.2 on `node-postgres`), same pattern `applyRevisionSnapshot`/
+   * `publishItem` already use.
+   */
+  async claimAndApplyPendingRevision(
+    contentId: string,
+    executor: DbExecutor = this.dbClient.db,
+  ): Promise<ContentItemRow | undefined> {
+    return executor.transaction(async (tx) => {
+      const [locked] = await tx
+        .select()
+        .from(content_items)
+        .where(eq(content_items.id, contentId))
+        .for('update');
+      if (locked === undefined || locked.status !== 'published' || locked.deletedAt !== null) {
+        return undefined;
+      }
+
+      const claimed = await this.claimPendingRevision(contentId, 'published', tx);
+      if (claimed === undefined) {
+        return undefined;
+      }
+
+      const snapshot = parseContentRevisionSnapshot(claimed.snapshot);
+      return this.applyRevisionSnapshot(contentId, snapshot, tx);
     });
   }
 

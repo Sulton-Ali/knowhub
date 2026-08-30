@@ -190,6 +190,47 @@ describe('Tags and usage_count (Testcontainers)', () => {
     expect(await usageCount(tagId)).toBe(0);
   });
 
+  // Test-blind-spot closure, 2026-08-30 Opus review round 2, finding 11(d). A REFUSED
+  // archive (blocked by a pending `in_review` revision, owner ruling 2026-08-30) must
+  // leave `usage_count` exactly as it was — `archiveItem`'s own JSDoc: the pending-revision
+  // gate runs BEFORE any tag-usage bookkeeping, so a refusal never reaches that code at
+  // all. This proves the ordering holds, not just that the archive call itself returns
+  // `undefined`.
+  it('a refused archive (pending revision) leaves usage_count unchanged', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+
+    const tagId = await createTag(uniqueSlug('refused-archive'), 'Refused archive tag');
+    const contentId = await insertDraftContent();
+    await contentRepository.attachContentTag(contentId, tagId);
+    expect(await usageCount(tagId)).toBe(0);
+
+    const db = createDbClient(process.env['DATABASE_URL']!);
+    await db.db
+      .update(content_items)
+      .set({ status: 'in_review' })
+      .where(eq(content_items.id, contentId));
+    await closeDbClient(db);
+
+    await contentRepository.publishItem(contentId, new Date());
+    expect(await usageCount(tagId)).toBe(1);
+
+    // Stage a pending published-edit revision directly — a no-op edit is enough, this
+    // only needs a `content_revisions` row at `status = 'in_review'` to trip the gate.
+    const staged = await contentRepository.stagePublishedEdit(
+      contentId,
+      authorId,
+      (baseline) => baseline,
+    );
+    expect(staged.outcome).toBe('staged');
+
+    const blocked = await contentRepository.archiveItem(contentId);
+    expect(blocked).toBeUndefined();
+    expect(await usageCount(tagId)).toBe(1);
+  });
+
   it('rebuild job restores counts after drift', async (context) => {
     if (!dockerAvailable) {
       context.skip();

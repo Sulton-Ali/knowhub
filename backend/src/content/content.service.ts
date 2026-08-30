@@ -17,7 +17,6 @@ import {
 } from '../http/cursor-pagination';
 import { MediaRepository } from '../media/media.repository';
 import {
-  parseContentRevisionSnapshot,
   type ContentRevisionSnapshot,
   type ContentRevisionSnapshotItem,
   type ContentRevisionSnapshotTranslation,
@@ -147,108 +146,78 @@ export class ContentService {
    * paths differ in WHERE the write lands, not whether it is allowed: `draft`/`rejected`
    * mutate `content_items`/`content_translations` directly (`reopenIfRejected` handles the
    * status transition back to `draft`); `published` never touches those live rows at all
-   * — it stages into a `content_revisions` snapshot instead (`loadPublishedEditBaseline`/
-   * `stagePublishedItemEdit` below), so the live item a reader sees stays untouched until
-   * a moderator approves the revision. `in_review`/`archived` remain not editable.
+   * — it stages into a `content_revisions` snapshot instead
+   * (`ContentRepository#stagePublishedEdit` via `stagePublishedItemEdit`/
+   * `stageRevisionEdit` below), so the live item a reader sees stays untouched until a
+   * moderator approves the revision. `in_review`/`archived` remain not editable.
+   *
+   * This is a cheap, UNLOCKED pre-check against a read from earlier in the request
+   * (`loadOwnedItem`) — a fast rejection for the common case, not the real gate for the
+   * `published` path. `stageRevisionEdit`'s own locked re-check inside
+   * `ContentRepository#stagePublishedEdit` is what actually decides whether a `published`
+   * item is still editable at the moment the write happens; this only ever narrows what
+   * gets that far.
    */
   private assertEditable(row: ContentItemRow): void {
     if (row.status !== 'draft' && row.status !== 'rejected' && row.status !== 'published') {
-      throwContentDomainError(ErrorCode.VALIDATION_FAILED, {
-        fields: [{ path: 'status', code: 'NOT_EDITABLE' }],
-      });
+      this.throwNotEditable();
     }
   }
 
-  /**
-   * The pending published-edit revision's working snapshot, or a freshly-built one seeded
-   * from the LIVE row/translations when nothing is staged yet (first edit since the item
-   * was last decided) — `ContentRepository#findPendingRevision`'s JSDoc.
-   */
-  private async loadPublishedEditBaseline(
-    row: ContentItemRow,
-  ): Promise<{ pendingId: string | undefined; snapshot: ContentRevisionSnapshot }> {
-    const pending = await this.repository.findPendingRevision(row.id);
-    if (pending !== undefined) {
-      return { pendingId: pending.id, snapshot: parseContentRevisionSnapshot(pending.snapshot) };
-    }
-    const liveTranslations = await this.repository.listTranslations(row.id);
-    return {
-      pendingId: undefined,
-      snapshot: {
-        item: {
-          categoryId: row.categoryId,
-          coverMediaId: row.coverMediaId,
-          videoProvider: row.videoProvider,
-          videoUrl: row.videoUrl,
-          videoId: row.videoId,
-          accessLevel: row.accessLevel as ContentRevisionSnapshotItem['accessLevel'],
-          readingTimeMinutes: row.readingTimeMinutes,
-        },
-        translations: liveTranslations.map((tr) => ({
-          locale: tr.locale,
-          title: tr.title,
-          slug: tr.slug,
-          summary: tr.summary,
-          bodyJson: tr.bodyJson,
-          bodyHtml: tr.bodyHtml,
-          bodyText: tr.bodyText,
-        })),
-      },
-    };
+  private throwNotEditable(): never {
+    throwContentDomainError(ErrorCode.VALIDATION_FAILED, {
+      fields: [{ path: 'status', code: 'NOT_EDITABLE' }],
+    });
   }
 
   /**
    * Stages a published-edit mutation into the pending revision, retrying ONCE against a
-   * concurrent moderator decision (CRITICAL fix, 2026-08-30).
-   * `ContentRepository#upsertPendingRevisionSnapshot`'s update-in-place branch is gated
-   * `WHERE id = … AND status = 'in_review'`, so it returns `undefined` when the revision
-   * `buildSnapshot` merged against was claimed and decided
-   * (`ContentRepository#claimPendingRevision`) between this call's own read and its write
-   * — without that gate, the update would silently land on the now-decided row,
-   * overwriting the historical record of what was approved/rejected, while the edit
-   * itself never reached the queue (every reader filters `status = 'in_review'`).
+   * concurrent moderator decision (CRITICAL/MAJOR fix, 2026-08-30 Opus review round 2 —
+   * findings 1 and 2). `ContentRepository#stagePublishedEdit` runs the WHOLE read-baseline
+   * → merge → get-or-create-write flow inside one transaction that locks the
+   * `content_items` row first, so every call for the SAME content fully serializes there —
+   * see that method's own JSDoc for why this closes both the two-pending-revisions race
+   * and the edit-vs-edit lost update.
    *
-   * On a lost race this re-reads the LIVE item (`baseline.pendingId` from before is stale)
-   * and re-runs the whole staging flow from a fresh baseline: `loadPublishedEditBaseline`
-   * finds no pending revision any more (it was just decided) and seeds from the
-   * now-current live row/translations instead, so `buildSnapshot` re-applies the caller's
-   * edit on top of what the moderator actually decided — landing in a brand-new `in_review`
-   * revision (the insert branch, not the gated update branch, so it cannot lose this same
-   * race again). A second lost race surfaces as `409 ALREADY_DECIDED` rather than retrying
-   * forever — this mirrors the SAME code used for a first-submission decide race
-   * (`publish`/`reject`'s own `ALREADY_DECIDED` below), reused here because the underlying
-   * fact is identical: the target this call was working against was already decided.
+   * `race_lost` is the ONE outcome this still retries: the pending revision this call's
+   * baseline was merged against was claimed by a moderator's decision between the locked
+   * read and the locked write, inside `stagePublishedEdit`'s own transaction
+   * (`ContentRepository#claimPendingRevision`/`claimAndApplyPendingRevision` need no
+   * `content_items` lock to claim a revision this call has not yet written to — see
+   * `claimAndApplyPendingRevision`'s JSDoc). The retry calls `stagePublishedEdit` again
+   * from scratch: a fresh lock, a fresh `findPendingRevision` read (finds nothing — the
+   * revision was just decided) and a fresh baseline seeded from the NOW-current live row,
+   * so `buildSnapshot` re-applies the caller's edit on top of what the moderator actually
+   * decided, landing in a brand-new `in_review` revision (the insert branch, which cannot
+   * lose this same race again). A second lost race surfaces as `409 ALREADY_DECIDED`
+   * rather than retrying forever — the same code `publish`/`reject`'s own `ALREADY_DECIDED`
+   * below use, reused here because the underlying fact is identical: the target this call
+   * was working against was already decided.
+   *
+   * `not_editable` never retries — the locked row itself no longer qualifies (missing,
+   * soft-deleted, or no longer `published`), which a second attempt cannot change.
    */
   private async stageRevisionEdit(
     row: ContentItemRow,
     userId: string,
     buildSnapshot: (baseline: ContentRevisionSnapshot) => ContentRevisionSnapshot,
   ): Promise<void> {
-    const baseline = await this.loadPublishedEditBaseline(row);
-    const result = await this.repository.upsertPendingRevisionSnapshot({
-      contentId: row.id,
-      existingRevisionId: baseline.pendingId,
-      snapshot: buildSnapshot(baseline.snapshot),
-      createdBy: userId,
-    });
-    if (result !== undefined) {
+    const result = await this.repository.stagePublishedEdit(row.id, userId, buildSnapshot);
+    if (result.outcome === 'staged') {
       return;
     }
+    if (result.outcome === 'not_editable') {
+      this.throwNotEditable();
+    }
 
-    const freshRow = await this.repository.findItemById(row.id);
-    if (freshRow === undefined) {
-      throwContentDomainError(ErrorCode.NOT_FOUND);
+    const retry = await this.repository.stagePublishedEdit(row.id, userId, buildSnapshot);
+    if (retry.outcome === 'staged') {
+      return;
     }
-    const retryBaseline = await this.loadPublishedEditBaseline(freshRow);
-    const retryResult = await this.repository.upsertPendingRevisionSnapshot({
-      contentId: row.id,
-      existingRevisionId: retryBaseline.pendingId,
-      snapshot: buildSnapshot(retryBaseline.snapshot),
-      createdBy: userId,
-    });
-    if (retryResult === undefined) {
-      throwContentDomainError(ErrorCode.ALREADY_DECIDED);
+    if (retry.outcome === 'not_editable') {
+      this.throwNotEditable();
     }
+    throwContentDomainError(ErrorCode.ALREADY_DECIDED);
   }
 
   /** Merges an item-level patch into the pending published-edit revision's snapshot. */
@@ -599,9 +568,10 @@ export class ContentService {
    * `row.status` is already `published`, this is not a first-time submission at all — it
    * is a moderator approving a pending revision of already-live content
    * (`ModerationRepository#loadTargetMeta`'s content branch reports a virtual `in_review`
-   * to `decide()`'s gate for exactly this case). `ContentRepository#claimPendingRevision`
-   * is the real atomic gate there (content_items.status never leaves `published`, so there
-   * is no target-table `UPDATE` to race), and `applyRevisionSnapshot` does the swap.
+   * to `decide()`'s gate for exactly this case). `ContentRepository
+   * #claimAndApplyPendingRevision` is the real atomic gate there (content_items.status
+   * never leaves `published`, so there is no target-table `UPDATE` to race) — see that
+   * method's own JSDoc for why it also locks the `content_items` row first.
    */
   async publish(
     _moderatorUserId: string,
@@ -642,25 +612,23 @@ export class ContentService {
   }
 
   /**
-   * Swap-on-approve for a published-edit revision — claims the pending revision
-   * atomically (the real gate for this path, see `publish`'s JSDoc above), then applies
-   * its snapshot to the live tables. `SLUG_TAKEN` if the swap's translation upsert hits
-   * the `UNIQUE(locale, slug)` constraint (another content item claimed the slug in the
-   * meantime) — that aborts the whole caller transaction, same as any other error thrown
-   * inside `ModerationService#decide()`'s transaction callback.
+   * Swap-on-approve for a published-edit revision — locks the `content_items` row,
+   * claims the pending revision and applies its snapshot to the live tables, all
+   * atomically (`ContentRepository#claimAndApplyPendingRevision`'s own JSDoc — the real
+   * gate for this path, see `publish`'s JSDoc above). `SLUG_TAKEN` if the swap's
+   * translation upsert hits the `UNIQUE(locale, slug)` constraint (another content item
+   * claimed the slug in the meantime) — that aborts the whole caller transaction, same as
+   * any other error thrown inside `ModerationService#decide()`'s transaction callback.
    */
   private async approvePublishedEditRevision(
     contentId: string,
     executor?: DbExecutor,
   ): Promise<ContentAuthoringItem> {
-    const claimed = await this.repository.claimPendingRevision(contentId, 'published', executor);
-    if (claimed === undefined) {
-      throwContentDomainError(ErrorCode.ALREADY_DECIDED);
-    }
-    const snapshot = parseContentRevisionSnapshot(claimed.snapshot);
-
     try {
-      const updated = await this.repository.applyRevisionSnapshot(contentId, snapshot, executor);
+      const updated = await this.repository.claimAndApplyPendingRevision(contentId, executor);
+      if (updated === undefined) {
+        throwContentDomainError(ErrorCode.ALREADY_DECIDED);
+      }
       const translations = await this.repository.listTranslations(contentId, executor);
       return mapItemRow(updated, translations);
     } catch (error) {
@@ -738,8 +706,18 @@ export class ContentService {
     return mapItemRow(updated, translations);
   }
 
+  /**
+   * `undefined` from `softDeleteItem` means the SAME "any `in_review` revision blocks it"
+   * gate `archive` uses refused the delete (owner ruling, 2026-08-30, finding 5 — "block
+   * archive AND soft-delete while ANY review is pending, first submissions included").
+   * Mapped to the same `409 REVISION_PENDING` `archive` uses above, not a silent no-op:
+   * the item is not deleted at all here.
+   */
   async softDelete(userId: string, contentId: string): Promise<void> {
     await this.loadOwnedItem(contentId, userId);
-    await this.repository.softDeleteItem(contentId, new Date());
+    const updated = await this.repository.softDeleteItem(contentId, new Date());
+    if (updated === undefined) {
+      throwContentDomainError(ErrorCode.REVISION_PENDING);
+    }
   }
 }

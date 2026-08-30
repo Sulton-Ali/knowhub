@@ -22,7 +22,7 @@ import { AppConfigModule } from '../config/app-config.module';
 import { validEnvFixture } from '../config/env.schema';
 import { closeDbClient, createDbClient } from '../db/client';
 import { seedDatabase } from '../db/seed';
-import { content_revisions } from '../db/schema/content.schema';
+import { content_items, content_revisions } from '../db/schema/content.schema';
 import { teacher_profiles, user_roles } from '../db/schema/identity.schema';
 import { categories } from '../db/schema/taxonomy.schema';
 import { routesOutsideV1Prefix } from '../http-routes-outside-v1';
@@ -174,6 +174,27 @@ describe('Content authoring HTTP (Testcontainers)', () => {
     await request(app.getHttpServer())
       .post(`/v1/content/${contentId}/publish`)
       .set('Authorization', `Bearer ${moderatorToken}`);
+
+    return contentId;
+  }
+
+  /** draft -> translate uz -> submit, via HTTP, stopping short of a decision — the item
+   *  is left `in_review` with its OWN first-submission `content_revisions` row pending. */
+  async function createSubmittedContent(): Promise<string> {
+    const createRes = await request(app.getHttpServer())
+      .post('/v1/content')
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .send({ type: 'post', categoryId, originalLocale: 'uz' });
+    const contentId = createRes.body.id as string;
+
+    await request(app.getHttpServer())
+      .put(`/v1/content/${contentId}/translations/uz`)
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .send({ title: `Submitted post ${contentId}`, bodyJson: VALID_DOC });
+
+    await request(app.getHttpServer())
+      .post(`/v1/content/${contentId}/submit`)
+      .set('Authorization', `Bearer ${teacherToken}`);
 
     return contentId;
   }
@@ -588,5 +609,296 @@ describe('Content authoring HTTP (Testcontainers)', () => {
       .set('Authorization', `Bearer ${teacherToken}`);
     expect(archivedRes.status).toBe(200);
     expect(archivedRes.body.status).toBe('archived');
+  });
+
+  // MAJOR-2 fix, 2026-08-30 Opus review round 2, finding 2 (edit-vs-edit lost update).
+  // Two concurrent edits on the SAME published item — one an item-level patch, one a
+  // translation write — dispatched via `Promise.all` so they genuinely race at the HTTP
+  // layer, not just sequentially. `ContentRepository#stagePublishedEdit`'s `content_items`
+  // row lock (finding 1) is what makes the outcome deterministic regardless of which one
+  // reaches Postgres first: whichever wins the lock commits first; the other's own baseline
+  // read then happens AFTER that commit (inside its own locked transaction), so it merges
+  // onto the winner's already-staged snapshot instead of clobbering it with a
+  // whole-snapshot replace built from a stale baseline.
+  it('sequential-under-lock merging: two concurrent edits on the same published item both survive in the final pending snapshot', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+    }
+
+    const contentId = await createPublishedContent();
+
+    const [patchRes, translationRes] = await Promise.all([
+      request(app.getHttpServer())
+        .patch(`/v1/content/${contentId}`)
+        .set('Authorization', `Bearer ${teacherToken}`)
+        .send({ accessLevel: 'registered' }),
+      request(app.getHttpServer())
+        .put(`/v1/content/${contentId}/translations/uz`)
+        .set('Authorization', `Bearer ${teacherToken}`)
+        .send({ title: 'Concurrent edit title', bodyJson: VALID_DOC }),
+    ]);
+    expect(patchRes.status).toBe(200);
+    expect(translationRes.status).toBe(200);
+
+    const client = createDbClient(process.env['DATABASE_URL']!);
+    const pendingRows = await client.db
+      .select()
+      .from(content_revisions)
+      .where(
+        and(eq(content_revisions.contentId, contentId), eq(content_revisions.status, 'in_review')),
+      );
+    // Exactly ONE pending revision — the content_items row lock serialized the two edits
+    // into the SAME revision, never two separate ones racing the get-or-create (finding 1).
+    expect(pendingRows).toHaveLength(1);
+
+    const snapshot = parseContentRevisionSnapshot(pendingRows[0]!.snapshot);
+    expect(snapshot.item.accessLevel).toBe('registered');
+    const uzTranslation = snapshot.translations.find((tr) => tr.locale === 'uz');
+    expect(uzTranslation?.title).toBe('Concurrent edit title');
+
+    await closeDbClient(client);
+  });
+
+  /**
+   * Deterministic, mutation-proof companion to the HTTP-level test above — the two
+   * concurrent HTTP requests are a real, product-level proof of the fix, but their
+   * ordering is not under the test's control, so a missing lock does not reliably fail
+   * that test (queries this fast on localhost rarely interleave badly enough by accident).
+   * This test uses `ContentRepository#setStagePublishedEditPostLockHookForTests` (an
+   * `@internal` seam mirroring `transactionPostEnqueueHook`'s own pattern) to FORCE the
+   * interleaving: call A is paused, still holding its `content_items` row lock inside an
+   * open transaction, and the test proves call B — genuinely concurrent, no artificial
+   * delay of its own — stays unsettled the whole time A holds the lock, then completes
+   * (merging onto A's already-staged edit) only once A is released.
+   *
+   * Verified by hand: removing `.for('update')` from `stagePublishedEdit`'s lock query
+   * makes `bSettled` become `true` before `releaseA()` runs (B no longer waits on
+   * anything), failing the assertion below; reverting makes it pass again.
+   */
+  it('content_items row lock forces a genuinely concurrent second stagePublishedEdit call to wait for the first', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+    }
+
+    const contentId = await createPublishedContent();
+
+    let releaseA: (() => void) | undefined;
+    const holdA = new Promise<void>((resolve) => {
+      releaseA = resolve;
+    });
+    let aInsideHook = false;
+    contentRepository.setStagePublishedEditPostLockHookForTests(async () => {
+      aInsideHook = true;
+      await holdA;
+    });
+
+    const callA = contentRepository.stagePublishedEdit(contentId, teacherId, (baseline) => ({
+      item: { ...baseline.item, accessLevel: 'registered' as const },
+      translations: baseline.translations,
+    }));
+
+    const deadline = Date.now() + 5000;
+    while (!aInsideHook && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    expect(aInsideHook).toBe(true);
+
+    // Only call A should pause on the hook — B must race the lock for real, not the hook.
+    contentRepository.setStagePublishedEditPostLockHookForTests(undefined);
+
+    let bSettled = false;
+    const callB = contentRepository
+      .stagePublishedEdit(contentId, teacherId, (baseline) => ({
+        item: baseline.item,
+        translations: [
+          ...baseline.translations.filter((tr) => tr.locale !== 'uz'),
+          {
+            locale: 'uz' as const,
+            title: 'From B while A holds the lock',
+            slug: `from-b-${contentId}`,
+            summary: null,
+            bodyJson: VALID_DOC,
+            bodyHtml: '<p>B</p>',
+            bodyText: 'B',
+          },
+        ],
+      }))
+      .then((result) => {
+        bSettled = true;
+        return result;
+      });
+
+    // Give B every chance to finish if it were NOT actually blocked by A's row lock.
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(bSettled).toBe(false);
+
+    releaseA!();
+    const [resultA, resultB] = await Promise.all([callA, callB]);
+    expect(resultA.outcome).toBe('staged');
+    expect(resultB.outcome).toBe('staged');
+
+    const client = createDbClient(process.env['DATABASE_URL']!);
+    const pendingRows = await client.db
+      .select()
+      .from(content_revisions)
+      .where(
+        and(eq(content_revisions.contentId, contentId), eq(content_revisions.status, 'in_review')),
+      );
+    expect(pendingRows).toHaveLength(1);
+
+    const snapshot = parseContentRevisionSnapshot(pendingRows[0]!.snapshot);
+    expect(snapshot.item.accessLevel).toBe('registered');
+    const uzTranslation = snapshot.translations.find((tr) => tr.locale === 'uz');
+    expect(uzTranslation?.title).toBe('From B while A holds the lock');
+
+    await closeDbClient(client);
+    contentRepository.setStagePublishedEditPostLockHookForTests(undefined);
+  });
+
+  // Owner ruling, 2026-08-30, finding 5: soft delete gets the SAME "any in_review revision
+  // blocks it" gate `archive` above uses. Direct analog of the archive test above.
+  it('DELETE /content/{id} (soft delete) is blocked with 409 REVISION_PENDING while a revision is in_review, and succeeds once it is decided', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+    }
+
+    const contentId = await createPublishedContent();
+
+    await request(app.getHttpServer())
+      .patch(`/v1/content/${contentId}`)
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .send({ accessLevel: 'registered' });
+
+    const blockedRes = await request(app.getHttpServer())
+      .delete(`/v1/content/${contentId}`)
+      .set('Authorization', `Bearer ${teacherToken}`);
+    expect(blockedRes.status).toBe(409);
+    expect(apiErrorEnvelopeSchema.parse(blockedRes.body).error.code).toBe(
+      ErrorCode.REVISION_PENDING,
+    );
+
+    const stillThere = await request(app.getHttpServer())
+      .get(`/v1/content/mine/${contentId}`)
+      .set('Authorization', `Bearer ${teacherToken}`);
+    expect(stillThere.status).toBe(200);
+    expect(stillThere.body.status).toBe('published');
+
+    await request(app.getHttpServer())
+      .post(`/v1/content/${contentId}/publish`)
+      .set('Authorization', `Bearer ${moderatorToken}`);
+
+    const deletedRes = await request(app.getHttpServer())
+      .delete(`/v1/content/${contentId}`)
+      .set('Authorization', `Bearer ${teacherToken}`);
+    expect(deletedRes.status).toBe(204);
+  });
+
+  // Owner ruling, 2026-08-30, finding 5: "block archive AND soft-delete while ANY review is
+  // pending, first submissions included" — an `in_review` item's OWN first-submission
+  // revision (created by `submitForReview`, never a published-edit) blocks both endpoints
+  // too, not only a published-edit revision. The gate's `WHERE content_id = … AND status =
+  // 'in_review'` never distinguishes the two sources (`ContentRepository#archiveItem`'s
+  // own JSDoc), so this proves that holds in practice, not just by reading the SQL.
+  it('archive AND soft-delete are both blocked while the item is itself in_review awaiting its first decision', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+    }
+
+    const contentId = await createSubmittedContent();
+
+    const archiveRes = await request(app.getHttpServer())
+      .post(`/v1/content/${contentId}/archive`)
+      .set('Authorization', `Bearer ${teacherToken}`);
+    expect(archiveRes.status).toBe(409);
+    expect(apiErrorEnvelopeSchema.parse(archiveRes.body).error.code).toBe(
+      ErrorCode.REVISION_PENDING,
+    );
+
+    const deleteRes = await request(app.getHttpServer())
+      .delete(`/v1/content/${contentId}`)
+      .set('Authorization', `Bearer ${teacherToken}`);
+    expect(deleteRes.status).toBe(409);
+    expect(apiErrorEnvelopeSchema.parse(deleteRes.body).error.code).toBe(
+      ErrorCode.REVISION_PENDING,
+    );
+
+    const stillInReview = await request(app.getHttpServer())
+      .get(`/v1/content/mine/${contentId}`)
+      .set('Authorization', `Bearer ${teacherToken}`);
+    expect(stillInReview.body.status).toBe('in_review');
+  });
+
+  // Test-blind-spot closure, 2026-08-30 Opus review round 2, finding 11(b).
+  // `claimPendingRevision`'s `WHERE content_id = …` predicate must scope the claim to the
+  // TARGETED item only — a bug that dropped or widened that predicate would claim (and
+  // silently decide) another item's unrelated pending revision too.
+  it("claimPendingRevision only ever touches the targeted content — an unrelated item's pending revision is untouched", async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+    }
+
+    const contentIdA = await createPublishedContent();
+    const contentIdB = await createPublishedContent();
+
+    await request(app.getHttpServer())
+      .patch(`/v1/content/${contentIdA}`)
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .send({ accessLevel: 'registered' });
+    await request(app.getHttpServer())
+      .patch(`/v1/content/${contentIdB}`)
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .send({ accessLevel: 'registered' });
+
+    const claimed = await contentRepository.claimPendingRevision(contentIdA, 'published');
+    expect(claimed?.contentId).toBe(contentIdA);
+    expect(claimed?.status).toBe('published');
+
+    // `createPublishedContent` itself leaves a DECIDED (`published`) `revisionNo: 1` row
+    // behind (from the initial submit/publish) — filtering on `status = 'in_review'` here
+    // targets the SAME row `findPendingRevision` would, not that unrelated older one.
+    const client = createDbClient(process.env['DATABASE_URL']!);
+    const [revisionB] = await client.db
+      .select()
+      .from(content_revisions)
+      .where(
+        and(eq(content_revisions.contentId, contentIdB), eq(content_revisions.status, 'in_review')),
+      );
+    // Untouched — still `in_review`, never flipped by the OTHER item's claim.
+    expect(revisionB).toBeDefined();
+    expect(revisionB?.status).toBe('in_review');
+    await closeDbClient(client);
+  });
+
+  // Test-blind-spot closure, 2026-08-30 Opus review round 2, finding 11(c).
+  // `applyRevisionSnapshot`'s `WHERE … AND status = 'published'` predicate is the ONLY
+  // thing stopping a snapshot swap from landing on an item that left `published` between
+  // claim and swap. `ContentRepository#claimAndApplyPendingRevision`'s `content_items` row
+  // lock makes that window impossible through the app's own code path (see that method's
+  // JSDoc) — this proves the predicate itself still holds directly, calling the method the
+  // same way it would have been called before that lock existed.
+  it('applyRevisionSnapshot refuses to swap onto an item that is no longer published (direct repository-level proof)', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+    }
+
+    const contentId = await createPublishedContent();
+    await request(app.getHttpServer())
+      .patch(`/v1/content/${contentId}`)
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .send({ accessLevel: 'registered' });
+
+    const claimed = await contentRepository.claimPendingRevision(contentId, 'published');
+    expect(claimed).toBeDefined();
+    const snapshot = parseContentRevisionSnapshot(claimed!.snapshot);
+
+    const client = createDbClient(process.env['DATABASE_URL']!);
+    await client.db
+      .update(content_items)
+      .set({ status: 'archived' })
+      .where(eq(content_items.id, contentId));
+
+    await expect(contentRepository.applyRevisionSnapshot(contentId, snapshot)).rejects.toThrow();
+
+    await closeDbClient(client);
   });
 });
