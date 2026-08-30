@@ -568,6 +568,7 @@
       "empty": "No categories yet.",
       "edit": "Edit",
       "addChild": "Add subcategory",
+      "inactiveBadge": "Inactive",
       "createHeading": "New category",
       "editHeading": "Edit category",
       "slug": "Slug",
@@ -576,13 +577,16 @@
       "sortOrder": "Sort order",
       "icon": "Icon",
       "isActive": "Active",
-      "deactivateWarning": "Deactivating removes this category from every list this app can read. There is no way to find and reactivate it here afterwards.",
+      "deactivateWarning": "A deactivated category stays visible in this list (marked \"Inactive\") so it can be reactivated later.",
       "translationsHint": "All three languages are required to activate this category.",
       "name": "Name",
       "description": "Description",
       "save": "Save",
       "cancel": "Cancel",
-      "delete": "Delete"
+      "delete": "Delete",
+      "confirmDelete": "Delete this category? This cannot be undone.",
+      "confirmButton": "Confirm",
+      "cancelButton": "Cancel"
     },
     "tags": {
       "navLink": "Tags",
@@ -600,7 +604,10 @@
       "name": "Name",
       "save": "Save",
       "cancel": "Cancel",
-      "delete": "Delete"
+      "delete": "Delete",
+      "confirmDelete": "Delete this tag? This cannot be undone.",
+      "confirmButton": "Confirm",
+      "cancelButton": "Cancel"
     }
   },
   "badgesAdmin": {

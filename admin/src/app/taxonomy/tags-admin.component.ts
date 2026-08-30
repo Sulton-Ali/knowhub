@@ -8,13 +8,14 @@ import { MatInputModule } from '@angular/material/input';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatTableModule } from '@angular/material/table';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
-import { LOCALE_CODES, type LocaleCode, type Tag } from '@knowhub/contracts';
+import { LOCALE_CODES, type AdminTagRow, type LocaleCode } from '@knowhub/contracts';
 
 import { knowhubApiErrorCode } from '../api/knowhub-api-error';
 import { TaxonomyApiService } from './taxonomy-api.service';
 
 type NameFormGroup = FormGroup<{ name: FormControl<string> }>;
 type Selection = { editingId: string | null };
+type DisplayTagRow = { id: string; slug: string; usageCount: number; displayName: string };
 
 const COLUMNS = ['name', 'slug', 'usageCount', 'edit'] as const;
 
@@ -23,12 +24,17 @@ function makeNameGroup(): NameFormGroup {
 }
 
 /**
- * Tag management — `GET /tags` (ordered by `usage_count`, the only list path; there is
- * no `GET /admin/tags`) and `POST`/`PATCH`/`DELETE /admin/tags` (docs/05-API.md § Content
- * — public reads, § Moderation (admin panel)). Unlike categories, `tags` carries no
- * `is_active` column at all (`04-DATA-MODEL.md` § 2), so `GET /tags` — used for both this
- * screen's listing and, per `TaxonomyApiService`, the all-locales fan-out an edit form
- * prefills from — is never filtered; there is no analogous "can't see it again" gap here.
+ * Tag management — `GET /admin/tags` (flat rows, every locale it has a real translation
+ * for — Phase 7 T12b) and `POST`/`PATCH`/`DELETE /admin/tags` (docs/05-API.md § Moderation
+ * (admin panel)). Unlike categories, `tags` carries no `is_active` column at all
+ * (`04-DATA-MODEL.md` § 2), so there is no "can't see it again" gap for tags.
+ *
+ * Prefilling the edit form's per-locale `name` reads straight off the selected row's own
+ * `translations` map — a locale absent from that map means no real translation exists
+ * yet, so its field starts EMPTY, never borrowed from another locale (Phase 7 T11c fix
+ * pass; `TaxonomyApiService`'s header comment has the full "fallback resurrection"
+ * writeup this fixes). The list's own display name falls back to the row's `slug` when
+ * the ADMIN'S OWN UI locale has no translation — display only, never fed back as a value.
  */
 @Component({
   selector: 'app-tags-admin',
@@ -74,7 +80,7 @@ function makeNameGroup(): NameFormGroup {
               <th mat-header-cell *matHeaderCellDef>
                 {{ 'taxonomyAdmin.tags.columnName' | transloco }}
               </th>
-              <td mat-cell *matCellDef="let row">{{ row.name }}</td>
+              <td mat-cell *matCellDef="let row">{{ row.displayName }}</td>
             </ng-container>
             <ng-container matColumnDef="slug">
               <th mat-header-cell *matHeaderCellDef>
@@ -91,7 +97,7 @@ function makeNameGroup(): NameFormGroup {
             <ng-container matColumnDef="edit">
               <th mat-header-cell *matHeaderCellDef></th>
               <td mat-cell *matCellDef="let row">
-                <button mat-button color="primary" type="button" (click)="openEdit(row)">
+                <button mat-button color="primary" type="button" (click)="openEditById(row.id)">
                   {{ 'taxonomyAdmin.tags.edit' | transloco }}
                 </button>
               </td>
@@ -149,19 +155,46 @@ function makeNameGroup(): NameFormGroup {
               <button mat-button type="button" [disabled]="submitting()" (click)="cancel()">
                 {{ 'taxonomyAdmin.tags.cancel' | transloco }}
               </button>
-              @if (sel.editingId) {
+            </div>
+          </form>
+
+          @if (sel.editingId) {
+            <div class="mt-6 border-t pt-4">
+              @if (deleteArmed()) {
+                <div class="flex items-center gap-3">
+                  <span class="text-sm text-red-900">{{
+                    'taxonomyAdmin.tags.confirmDelete' | transloco
+                  }}</span>
+                  <button
+                    mat-flat-button
+                    color="warn"
+                    type="button"
+                    [disabled]="submitting()"
+                    (click)="confirmDelete(sel.editingId)"
+                  >
+                    {{ 'taxonomyAdmin.tags.confirmButton' | transloco }}
+                  </button>
+                  <button
+                    mat-button
+                    type="button"
+                    [disabled]="submitting()"
+                    (click)="deleteArmed.set(false)"
+                  >
+                    {{ 'taxonomyAdmin.tags.cancelButton' | transloco }}
+                  </button>
+                </div>
+              } @else {
                 <button
-                  mat-button
+                  mat-stroked-button
                   color="warn"
                   type="button"
-                  [disabled]="submitting()"
-                  (click)="delete(sel.editingId)"
+                  (click)="deleteArmed.set(true)"
                 >
                   {{ 'taxonomyAdmin.tags.delete' | transloco }}
                 </button>
               }
             </div>
-          </form>
+          }
         </mat-card>
       }
     }
@@ -175,14 +208,14 @@ export class TagsAdminComponent {
   readonly locales = LOCALE_CODES;
   readonly columns = COLUMNS;
 
-  readonly tagsByLocale = signal<Record<LocaleCode, Tag[]> | null>(null);
-  readonly displayLocale = signal<LocaleCode>('uz');
+  readonly rows = signal<AdminTagRow[]>([]);
   readonly loading = signal(true);
   readonly loadErrorKey = signal<string | null>(null);
 
   readonly selection = signal<Selection | null>(null);
   readonly submitting = signal(false);
   readonly formErrorKey = signal<string | null>(null);
+  readonly deleteArmed = signal(false);
 
   readonly form = new FormGroup({
     slug: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
@@ -197,8 +230,14 @@ export class TagsAdminComponent {
     this.load();
   }
 
-  displayTags(): Tag[] {
-    return this.tagsByLocale()?.[this.displayLocale()] ?? [];
+  displayTags(): DisplayTagRow[] {
+    const displayLocale = this.transloco.getActiveLang() as LocaleCode;
+    return this.rows().map((row) => ({
+      id: row.id,
+      slug: row.slug,
+      usageCount: row.usageCount,
+      displayName: row.translations[displayLocale]?.name ?? row.slug,
+    }));
   }
 
   nameGroup(locale: LocaleCode): NameFormGroup {
@@ -207,6 +246,7 @@ export class TagsAdminComponent {
 
   openCreate(): void {
     this.formErrorKey.set(null);
+    this.deleteArmed.set(false);
     this.form.reset({ slug: '' });
     for (const locale of LOCALE_CODES) {
       this.nameGroup(locale).reset({ name: '' });
@@ -214,13 +254,19 @@ export class TagsAdminComponent {
     this.selection.set({ editingId: null });
   }
 
-  openEdit(row: Tag): void {
+  openEditById(id: string): void {
+    const row = this.rows().find((tag) => tag.id === id);
+    if (row) {
+      this.openEdit(row);
+    }
+  }
+
+  openEdit(row: AdminTagRow): void {
     this.formErrorKey.set(null);
-    const byLocale = this.tagsByLocale();
+    this.deleteArmed.set(false);
     this.form.reset({ slug: row.slug });
     for (const locale of LOCALE_CODES) {
-      const match = byLocale?.[locale]?.find((tag) => tag.id === row.id);
-      this.nameGroup(locale).reset({ name: match?.name ?? '' });
+      this.nameGroup(locale).reset({ name: row.translations[locale]?.name ?? '' });
     }
     this.selection.set({ editingId: row.id });
   }
@@ -228,10 +274,15 @@ export class TagsAdminComponent {
   cancel(): void {
     this.selection.set(null);
     this.formErrorKey.set(null);
+    this.deleteArmed.set(false);
   }
 
   submit(sel: Selection): void {
     if (this.submitting()) {
+      return;
+    }
+    if (this.form.invalid) {
+      this.form.markAllAsTouched();
       return;
     }
     const raw = this.form.getRawValue();
@@ -265,7 +316,7 @@ export class TagsAdminComponent {
     });
   }
 
-  delete(id: string): void {
+  confirmDelete(id: string): void {
     if (this.submitting()) {
       return;
     }
@@ -277,11 +328,13 @@ export class TagsAdminComponent {
       .subscribe({
         next: () => {
           this.submitting.set(false);
+          this.deleteArmed.set(false);
           this.selection.set(null);
           this.load();
         },
         error: (error: unknown) => {
           this.submitting.set(false);
+          this.deleteArmed.set(false);
           this.formErrorKey.set(`errors.${knowhubApiErrorCode(error)}`);
         },
       });
@@ -290,13 +343,12 @@ export class TagsAdminComponent {
   private load(): void {
     this.loading.set(true);
     this.loadErrorKey.set(null);
-    this.displayLocale.set(this.transloco.getActiveLang() as LocaleCode);
     this.api
-      .getTagsAllLocales()
+      .getAdminTags()
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
-        next: (byLocale) => {
-          this.tagsByLocale.set(byLocale);
+        next: (rows) => {
+          this.rows.set(rows);
           this.loading.set(false);
         },
         error: (error: unknown) => {

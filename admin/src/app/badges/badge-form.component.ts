@@ -13,10 +13,10 @@ import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import {
   BADGE_KINDS,
   LOCALE_CODES,
+  type AdminCategoryRow,
   type BadgeDefinition,
   type BadgeKind,
   type BadgeRule,
-  type CategoryTreeNode,
   type CreateBadgeRequest,
   type LocaleCode,
 } from '@knowhub/contracts';
@@ -48,16 +48,18 @@ function ruleTypeOf(rule: BadgeRule | null): RuleType {
   return rule?.type ?? '';
 }
 
+/** Flat `{id, label}` options for the `tests_passed_in_category` rule's category select,
+ * built from `GET /admin/categories`'s flat, all-locales `AdminCategoryRow[]` — indented
+ * by the row's own `depth` (0..2). This is a display-only label (falls back to `slug`
+ * when the admin's active locale has no translation), never fed back into a save. */
 function flattenCategories(
-  nodes: readonly CategoryTreeNode[],
-  depth = 0,
+  rows: readonly AdminCategoryRow[],
+  locale: LocaleCode,
 ): { id: string; label: string }[] {
-  const out: { id: string; label: string }[] = [];
-  for (const node of nodes) {
-    out.push({ id: node.id, label: `${'— '.repeat(depth)}${node.name}` });
-    out.push(...flattenCategories(node.children, depth + 1));
-  }
-  return out;
+  return rows.map((row) => ({
+    id: row.id,
+    label: `${'— '.repeat(row.depth)}${row.translations[locale]?.name ?? row.slug}`,
+  }));
 }
 
 /**
@@ -73,11 +75,22 @@ function flattenCategories(
  * `ModerationDetailComponent`/`AdminUserDetailComponent` already use for a cold cache,
  * just fanned out over `uz`/`ru`/`en` since there is no cache to hit first here.
  *
+ * **Fallback resurrection fix (Phase 7 T11c fix pass)**: `GET /admin/badges?…` resolves
+ * each row's `name`/`description` through the SAME locale-fallback logic the public read
+ * uses for display, and flags it — `translationFallback: true` and/or `locale !==` the
+ * `Accept-Language` that was requested means that locale borrowed another locale's text,
+ * not its own. `applyBadge` only trusts a locale's `name`/`description` when the row for
+ * that locale search came back with `translationFallback === false` AND `locale` matching
+ * the one requested; otherwise the field prefills EMPTY, so a save can never write a
+ * borrowed string back under a locale that never had a real translation.
+ *
  * `iconMediaId` is a raw UUID text field — this app has no media picker yet (Phase 7 T11
  * scope did not include one); `ruleCategoryId` (for the `tests_passed_in_category` rule)
- * uses a proper `<mat-select>` instead, fed by `TaxonomyApiService.getCategoryTree`, since
- * the categories screen this same task built never displays a category's raw id anywhere
- * an admin could copy it from.
+ * uses a proper `<mat-select>` instead, fed by `TaxonomyApiService.getAdminCategories`,
+ * since the categories screen this same task built never displays a category's raw id
+ * anywhere an admin could copy it from. `ruleCategoryId` is only required — and `rule` is
+ * only ever sent — while `kind === 'automatic'`; switching `kind` back to `manual` nulls
+ * `rule` on submit regardless of whatever the (now-hidden) rule controls still hold.
  */
 @Component({
   selector: 'app-badge-form',
@@ -328,12 +341,32 @@ export class BadgeFormComponent {
   constructor() {
     this.badgeId = this.route.snapshot.paramMap.get('id');
     this.taxonomy
-      .getCategoryTree(this.activeLocale())
+      .getAdminCategories()
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
-        next: (tree) => this.categoryOptions.set(flattenCategories(tree)),
+        next: (rows) => this.categoryOptions.set(flattenCategories(rows, this.activeLocale())),
         error: () => this.categoryOptions.set([]),
       });
+
+    // `ruleCategoryId` is required only while `kind === 'automatic'` AND
+    // `ruleType === 'tests_passed_in_category'` — both controls can change independently
+    // (including via `applyBadge`'s `form.reset(...)` in edit mode), so both are watched
+    // and the validator is recomputed from each control's OWN current value, not the
+    // emitted event, to avoid acting on a stale combination mid-reset.
+    const updateRuleCategoryValidator = (): void => {
+      const control = this.form.controls.ruleCategoryId;
+      const needsCategory =
+        this.form.controls.kind.value === 'automatic' &&
+        this.form.controls.ruleType.value === 'tests_passed_in_category';
+      control.setValidators(needsCategory ? [Validators.required] : []);
+      control.updateValueAndValidity({ emitEvent: false });
+    };
+    this.form.controls.kind.valueChanges
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(updateRuleCategoryValidator);
+    this.form.controls.ruleType.valueChanges
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(updateRuleCategoryValidator);
 
     if (this.badgeId) {
       this.loadForEdit(this.badgeId);
@@ -348,6 +381,10 @@ export class BadgeFormComponent {
 
   submit(): void {
     if (this.submitting()) {
+      return;
+    }
+    if (this.form.invalid) {
+      this.form.markAllAsTouched();
       return;
     }
     const raw = this.form.getRawValue();
@@ -370,7 +407,12 @@ export class BadgeFormComponent {
       slug: raw.slug,
       kind: raw.kind,
       iconMediaId: raw.iconMediaId.trim().length > 0 ? raw.iconMediaId.trim() : undefined,
-      rule: this.buildRule(raw.ruleType, raw.ruleCount, raw.rulePoints, raw.ruleCategoryId),
+      // Never send a rule for a `manual` badge, however stale the (hidden) rule controls
+      // still are from a previous `kind === 'automatic'` selection (review finding, MINOR).
+      rule:
+        raw.kind === 'automatic'
+          ? this.buildRule(raw.ruleType, raw.ruleCount, raw.rulePoints, raw.ruleCategoryId)
+          : null,
       pointsReward: raw.pointsReward,
       isActive: raw.isActive,
       translations,
@@ -477,9 +519,19 @@ export class BadgeFormComponent {
     });
     for (const locale of LOCALE_CODES) {
       const row = byLocale[locale];
+      // A row with no real translation for this locale either isn't present at all (the
+      // locale-scoped walk never found the badge — impossible here since `canonical`
+      // already proved it exists in at least one locale, but still checked defensively)
+      // or came back resolved through the server's OWN locale-fallback: `translationFallback`
+      // true, or `locale` not equal to the one requested, both mean "this text belongs to
+      // a DIFFERENT locale" — never trusted as this locale's own value (review finding,
+      // CRITICAL: the previous version treated fallback-borrowed text as real and a save
+      // wrote it back under this locale's key).
+      const hasRealTranslation =
+        row !== undefined && !row.translationFallback && row.locale === locale;
       this.translationGroup(locale).reset({
-        name: row?.name ?? '',
-        description: row?.description ?? '',
+        name: hasRealTranslation ? row.name : '',
+        description: hasRealTranslation ? row.description : '',
       });
     }
   }

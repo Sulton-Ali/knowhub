@@ -568,6 +568,7 @@
       "empty": "Hozircha kategoriyalar yoʻq.",
       "edit": "Tahrirlash",
       "addChild": "Quyi kategoriya qoʻshish",
+      "inactiveBadge": "Faol emas",
       "createHeading": "Yangi kategoriya",
       "editHeading": "Kategoriyani tahrirlash",
       "slug": "Slug",
@@ -576,13 +577,16 @@
       "sortOrder": "Tartib raqami",
       "icon": "Ikonka",
       "isActive": "Faol",
-      "deactivateWarning": "Faolsizlantirish bu kategoriyani ushbu ilova oʻqiy oladigan barcha roʻyxatlardan olib tashlaydi. Uni bu yerda qayta topib, faollashtirib boʻlmaydi.",
+      "deactivateWarning": "Faolsizlantirilgan kategoriya shu roʻyxatda koʻrinishda qoladi (\"Faol emas\" belgisi bilan), shunda uni keyinroq qayta faollashtirish mumkin.",
       "translationsHint": "Kategoriyani faollashtirish uchun uchala tilda ham tarjima kerak.",
       "name": "Nomi",
       "description": "Tavsif",
       "save": "Saqlash",
       "cancel": "Bekor qilish",
-      "delete": "Oʻchirish"
+      "delete": "Oʻchirish",
+      "confirmDelete": "Bu kategoriya oʻchirilsinmi? Buni ortga qaytarib boʻlmaydi.",
+      "confirmButton": "Tasdiqlash",
+      "cancelButton": "Bekor qilish"
     },
     "tags": {
       "navLink": "Teglar",
@@ -600,7 +604,10 @@
       "name": "Nomi",
       "save": "Saqlash",
       "cancel": "Bekor qilish",
-      "delete": "Oʻchirish"
+      "delete": "Oʻchirish",
+      "confirmDelete": "Bu teg oʻchirilsinmi? Buni ortga qaytarib boʻlmaydi.",
+      "confirmButton": "Tasdiqlash",
+      "cancelButton": "Bekor qilish"
     }
   },
   "badgesAdmin": {

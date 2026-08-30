@@ -3,7 +3,7 @@ import { ApplicationInitStatus, provideZonelessChangeDetection } from '@angular/
 import { TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angular/router';
-import type { AdminBadgesResponse, BadgeDefinition, CategoryTreeNode } from '@knowhub/contracts';
+import type { AdminBadgesResponse, AdminCategoryRow, BadgeDefinition } from '@knowhub/contracts';
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -32,7 +32,7 @@ async function setup(options: {
   createBadge?: BadgesApiService['createBadge'];
   patchBadge?: BadgesApiService['patchBadge'];
   deleteBadge?: BadgesApiService['deleteBadge'];
-  getCategoryTree?: TaxonomyApiService['getCategoryTree'];
+  getAdminCategories?: TaxonomyApiService['getAdminCategories'];
 }) {
   await TestBed.configureTestingModule({
     imports: [BadgeFormComponent],
@@ -59,9 +59,9 @@ async function setup(options: {
       {
         provide: TaxonomyApiService,
         useValue: {
-          getCategoryTree:
-            options.getCategoryTree ??
-            vi.fn((): ReturnType<TaxonomyApiService['getCategoryTree']> => of([])),
+          getAdminCategories:
+            options.getAdminCategories ??
+            vi.fn((): ReturnType<TaxonomyApiService['getAdminCategories']> => of([])),
         },
       },
     ],
@@ -118,6 +118,55 @@ describe('BadgeFormComponent', () => {
     await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith(['/badges', BADGE.id]));
   });
 
+  it('submit() is blocked and never calls the API when tests_passed_in_category has no category selected', async () => {
+    const createBadge = vi.fn(() => of(BADGE));
+    const { fixture } = await setup({ createBadge });
+    await vi.waitFor(() => expect(fixture.componentInstance.loading()).toBe(false));
+
+    const form = fixture.componentInstance.form;
+    form.controls.slug.setValue('cat-badge');
+    form.controls.kind.setValue('automatic');
+    form.controls.ruleType.setValue('tests_passed_in_category');
+    form.controls.ruleCount.setValue(1);
+    // ruleCategoryId deliberately left unset.
+    fixture.componentInstance.translationGroup('uz').controls.name.setValue('Nom');
+    fixture.componentInstance.translationGroup('uz').controls.description.setValue('Tavsif');
+
+    expect(form.controls.ruleCategoryId.valid).toBe(false);
+
+    fixture.componentInstance.submit();
+
+    expect(createBadge).not.toHaveBeenCalled();
+    expect(fixture.componentInstance.submitting()).toBe(false);
+    expect(form.controls.ruleCategoryId.touched).toBe(true);
+  });
+
+  it('submit() nulls the rule after kind is switched back to manual, even with a stale automatic rule selection', async () => {
+    const createBadge = vi.fn(() => of(BADGE));
+    const { fixture, router } = await setup({ createBadge });
+    vi.spyOn(router, 'navigate').mockResolvedValue(true);
+    await vi.waitFor(() => expect(fixture.componentInstance.loading()).toBe(false));
+
+    const form = fixture.componentInstance.form;
+    form.controls.slug.setValue('was-automatic');
+    form.controls.kind.setValue('automatic');
+    form.controls.ruleType.setValue('total_points');
+    form.controls.rulePoints.setValue(50);
+    // Switch back to manual — the rule controls above are left exactly as they were,
+    // simulating a UI where the (now-hidden) rule fieldset was never touched again.
+    form.controls.kind.setValue('manual');
+    fixture.componentInstance.translationGroup('uz').controls.name.setValue('Nom');
+    fixture.componentInstance.translationGroup('uz').controls.description.setValue('Tavsif');
+
+    fixture.componentInstance.submit();
+
+    await vi.waitFor(() => expect(createBadge).toHaveBeenCalledTimes(1));
+    expect(createBadge).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'manual', rule: null }),
+      'uz',
+    );
+  });
+
   it('edit mode: walks GET /admin/badges per locale and prefills structural fields plus every locale', async () => {
     const getBadges = vi.fn(
       (_query: unknown, locale: string): ReturnType<BadgesApiService['getBadges']> =>
@@ -144,6 +193,80 @@ describe('BadgeFormComponent', () => {
     );
     expect(fixture.componentInstance.translationGroup('en').controls.name.value).toBe(
       'Birinchi (en)',
+    );
+  });
+
+  it('edit mode: a locale resolved via server-side fallback (translationFallback / mismatched locale) prefills EMPTY, never the borrowed text', async () => {
+    // uz and en genuinely have their own translation; the `ru` request comes back
+    // resolved through the server's OWN locale-fallback onto `uz` content —
+    // `translationFallback: true` and `locale: 'uz'` even though `ru` was requested.
+    const getBadges = vi.fn(
+      (_query: unknown, locale: string): ReturnType<BadgesApiService['getBadges']> => {
+        if (locale === 'ru') {
+          return of({
+            data: [{ ...BADGE, locale: 'uz', translationFallback: true, name: 'Birinchi (uz)' }],
+            meta: { hasMore: false },
+          } satisfies AdminBadgesResponse);
+        }
+        return of({
+          data: [
+            { ...BADGE, locale: locale as BadgeDefinition['locale'], name: `Birinchi (${locale})` },
+          ],
+          meta: { hasMore: false },
+        } satisfies AdminBadgesResponse);
+      },
+    ) as unknown as BadgesApiService['getBadges'];
+    const { fixture } = await setup({ id: BADGE.id, getBadges });
+
+    await vi.waitFor(() => expect(fixture.componentInstance.loading()).toBe(false));
+
+    expect(fixture.componentInstance.translationGroup('uz').controls.name.value).toBe(
+      'Birinchi (uz)',
+    );
+    expect(fixture.componentInstance.translationGroup('en').controls.name.value).toBe(
+      'Birinchi (en)',
+    );
+    expect(fixture.componentInstance.translationGroup('ru').controls.name.value).toBe('');
+    expect(fixture.componentInstance.translationGroup('ru').controls.description.value).toBe('');
+  });
+
+  it('submit() after editing a fallback-prefilled badge omits the fallback locale (ru) from the payload entirely', async () => {
+    const getBadges = vi.fn(
+      (_query: unknown, locale: string): ReturnType<BadgesApiService['getBadges']> => {
+        if (locale === 'ru') {
+          return of({
+            data: [{ ...BADGE, locale: 'uz', translationFallback: true, name: 'Birinchi (uz)' }],
+            meta: { hasMore: false },
+          } satisfies AdminBadgesResponse);
+        }
+        return of({
+          data: [{ ...BADGE, locale: locale as BadgeDefinition['locale'] }],
+          meta: { hasMore: false },
+        } satisfies AdminBadgesResponse);
+      },
+    ) as unknown as BadgesApiService['getBadges'];
+    const patchBadge = vi.fn(() => of(BADGE));
+    const { fixture } = await setup({ id: BADGE.id, getBadges, patchBadge });
+    await vi.waitFor(() => expect(fixture.componentInstance.loading()).toBe(false));
+
+    // Touch an unrelated field only — never re-type any translation.
+    fixture.componentInstance.form.controls.pointsReward.setValue(25);
+
+    fixture.componentInstance.submit();
+
+    // `objectContaining`'s nested `translations` value is still compared exactly (no
+    // partial matching inside a plain nested object), so a stray `ru` key fails this too.
+    await vi.waitFor(() => expect(patchBadge).toHaveBeenCalledTimes(1));
+    expect(patchBadge).toHaveBeenCalledWith(
+      BADGE.id,
+      expect.objectContaining({
+        pointsReward: 25,
+        translations: {
+          uz: { name: 'Birinchi (uz)', description: 'Tavsif (uz)' },
+          en: { name: 'Birinchi (uz)', description: 'Tavsif (uz)' },
+        },
+      }),
+      'uz',
     );
   });
 
@@ -213,26 +336,23 @@ describe('BadgeFormComponent', () => {
     );
   });
 
-  it('offers rule-category select options from GET /categories via TaxonomyApiService', async () => {
-    const category: CategoryTreeNode = {
+  it('offers rule-category select options from GET /admin/categories via TaxonomyApiService, depth-indented', async () => {
+    const category: AdminCategoryRow = {
       id: 'cat-1',
+      parentId: null,
       slug: 'science',
-      depth: 0,
+      depth: 1,
       sortOrder: 0,
       icon: null,
       isActive: true,
-      name: 'Science',
-      description: null,
-      children: [],
+      translations: { uz: { name: 'Fan', description: null } },
     };
-    const getCategoryTree = vi.fn((): ReturnType<TaxonomyApiService['getCategoryTree']> =>
+    const getAdminCategories = vi.fn((): ReturnType<TaxonomyApiService['getAdminCategories']> =>
       of([category]),
-    ) as unknown as TaxonomyApiService['getCategoryTree'];
-    const { fixture } = await setup({ getCategoryTree });
+    ) as unknown as TaxonomyApiService['getAdminCategories'];
+    const { fixture } = await setup({ getAdminCategories });
 
     await vi.waitFor(() => expect(fixture.componentInstance.categoryOptions().length).toBe(1));
-    expect(fixture.componentInstance.categoryOptions()).toEqual([
-      { id: 'cat-1', label: 'Science' },
-    ]);
+    expect(fixture.componentInstance.categoryOptions()).toEqual([{ id: 'cat-1', label: '— Fan' }]);
   });
 });

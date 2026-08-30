@@ -1,15 +1,16 @@
 import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import {
-  categoriesResponseSchema,
+  adminCategoriesResponseSchema,
+  adminTagsResponseSchema,
   categoryTreeNodeSchema,
   createCategoryRequestSchema,
   createTagRequestSchema,
-  LOCALE_CODES,
   patchCategoryRequestSchema,
   patchTagRequestSchema,
   tagSchema,
-  tagsResponseSchema,
+  type AdminCategoryRow,
+  type AdminTagRow,
   type CategoryTreeNode,
   type CreateCategoryRequest,
   type CreateTagRequest,
@@ -18,43 +19,42 @@ import {
   type PatchTagRequest,
   type Tag,
 } from '@knowhub/contracts';
-import { forkJoin, map, Observable } from 'rxjs';
+import { map, Observable } from 'rxjs';
 
 import { KNOWHUB_API_BASE_URL } from '../auth/knowhub-api-url';
 
 const AUTH_HTTP = { withCredentials: true } as const;
 
 /**
- * `GET /categories`, `GET /tags` (public reads — the only list path; there is no
- * `GET /admin/categories`/`GET /admin/tags`, see this task's final report) and
- * `POST`/`PATCH`/`DELETE /admin/{categories,tags}` (docs/05-API.md § Content — public
- * reads, § Moderation (admin panel); `packages/contracts/src/taxonomy.ts`).
+ * `GET /admin/categories`, `GET /admin/tags` (Phase 7 T12 — moderator-only, flat rows,
+ * every locale's translation map) plus `POST`/`PATCH`/`DELETE /admin/{categories,tags}`
+ * (docs/05-API.md § Moderation (admin panel); `packages/contracts/src/taxonomy.ts`).
  *
- * A public read resolves `name`/`description` to ONE locale via `Accept-Language`
- * (`taxonomy.ts`'s own header comment). To prefill an edit form with all three locales'
- * translations at once, `getCategoryTreeAllLocales`/`getTagsAllLocales` fan the same read
- * out over `LOCALE_CODES` in parallel and key the result by locale — there is no
- * dedicated "all locales" read endpoint to call instead.
+ * **Superseded the per-locale `Accept-Language` fan-out this service used before T12
+ * shipped** (Opus review, Phase 7 T11c fix pass): fanning `GET /categories`/`GET /tags`
+ * out over `uz`/`ru`/`en` resolves each call through the SAME locale-fallback logic the
+ * public read uses for display — a locale with no real translation silently borrows
+ * another locale's text instead of coming back empty. Treating that borrowed text as the
+ * locale's own "current value" for an edit form, then saving it, writes the borrowed
+ * string back under the borrowed-into locale's key — from then on `tag_translations`/
+ * `category_translations` carries a fabricated row that looks exactly like a genuine
+ * translation. `adminCategoryRowSchema`/`adminTagRowSchema`'s `translations` map has no
+ * such fallback: a locale with no DB row is simply absent from the map, so an edit form
+ * built from it can tell "no translation yet" apart from "translation says X" and never
+ * resurrects a fallback as if it were real. Also fixes the categories screen's earlier
+ * flagged gap (this task's original report): `GET /admin/categories` — unlike the public,
+ * active-only `GET /categories` this service used for listing before — includes inactive
+ * categories, so a deactivated category is no longer unreachable from this admin app.
  */
 @Injectable({ providedIn: 'root' })
 export class TaxonomyApiService {
   private readonly http = inject(HttpClient);
   private readonly apiBase = inject(KNOWHUB_API_BASE_URL);
 
-  getCategoryTree(locale: LocaleCode): Observable<CategoryTreeNode[]> {
+  getAdminCategories(): Observable<AdminCategoryRow[]> {
     return this.http
-      .get<unknown>(`${this.apiBase}/v1/categories`, {
-        ...AUTH_HTTP,
-        headers: { 'Accept-Language': locale },
-      })
-      .pipe(map((raw) => categoriesResponseSchema.parse(raw).data));
-  }
-
-  getCategoryTreeAllLocales(): Observable<Record<LocaleCode, CategoryTreeNode[]>> {
-    const calls = Object.fromEntries(
-      LOCALE_CODES.map((locale) => [locale, this.getCategoryTree(locale)]),
-    ) as Record<LocaleCode, Observable<CategoryTreeNode[]>>;
-    return forkJoin(calls);
+      .get<unknown>(`${this.apiBase}/v1/admin/categories`, AUTH_HTTP)
+      .pipe(map((raw) => adminCategoriesResponseSchema.parse(raw).data));
   }
 
   createCategory(body: CreateCategoryRequest, locale: LocaleCode): Observable<CategoryTreeNode> {
@@ -84,20 +84,10 @@ export class TaxonomyApiService {
     return this.http.delete<unknown>(url, AUTH_HTTP).pipe(map(() => undefined));
   }
 
-  getTags(locale: LocaleCode): Observable<Tag[]> {
+  getAdminTags(): Observable<AdminTagRow[]> {
     return this.http
-      .get<unknown>(`${this.apiBase}/v1/tags`, {
-        ...AUTH_HTTP,
-        headers: { 'Accept-Language': locale },
-      })
-      .pipe(map((raw) => tagsResponseSchema.parse(raw).data));
-  }
-
-  getTagsAllLocales(): Observable<Record<LocaleCode, Tag[]>> {
-    const calls = Object.fromEntries(
-      LOCALE_CODES.map((locale) => [locale, this.getTags(locale)]),
-    ) as Record<LocaleCode, Observable<Tag[]>>;
-    return forkJoin(calls);
+      .get<unknown>(`${this.apiBase}/v1/admin/tags`, AUTH_HTTP)
+      .pipe(map((raw) => adminTagsResponseSchema.parse(raw).data));
   }
 
   createTag(body: CreateTagRequest, locale: LocaleCode): Observable<Tag> {

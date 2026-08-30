@@ -9,11 +9,12 @@ import { MatInputModule } from '@angular/material/input';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSelectModule } from '@angular/material/select';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
-import { LOCALE_CODES, type CategoryTreeNode, type LocaleCode } from '@knowhub/contracts';
+import { LOCALE_CODES, type AdminCategoryRow, type LocaleCode } from '@knowhub/contracts';
 
 import { knowhubApiErrorCode } from '../api/knowhub-api-error';
 import {
   CategoryTreeNodeAdminComponent,
+  type AdminCategoryNode,
   type CategoryEditEvent,
 } from './category-tree-node-admin.component';
 import { TaxonomyApiService } from './taxonomy-api.service';
@@ -32,10 +33,38 @@ function makeTranslationGroup(): LocaleTranslationGroup {
   });
 }
 
+/** Builds a nested tree, in `sortOrder`/`slug` order (matching `GET /admin/categories`'s
+ * own flat ordering — `TaxonomyRepository.listAllCategories`), from the flat
+ * `AdminCategoryRow[]` the endpoint returns, resolving each node's `displayName` from
+ * `translations[displayLocale]` — falling back to the row's `slug` for DISPLAY ONLY when
+ * that locale has no translation (never fabricating cross-locale text, and never fed back
+ * into an edit form — see `TaxonomyApiService`'s header comment). */
+function buildCategoryTree(
+  rows: readonly AdminCategoryRow[],
+  displayLocale: LocaleCode,
+  parentId: string | null = null,
+): AdminCategoryNode[] {
+  return rows
+    .filter((row) => row.parentId === parentId)
+    .sort((a, b) => a.sortOrder - b.sortOrder || a.slug.localeCompare(b.slug))
+    .map((row) => ({
+      id: row.id,
+      parentId: row.parentId,
+      slug: row.slug,
+      depth: row.depth,
+      sortOrder: row.sortOrder,
+      icon: row.icon,
+      isActive: row.isActive,
+      translations: row.translations,
+      displayName: row.translations[displayLocale]?.name ?? row.slug,
+      children: buildCategoryTree(rows, displayLocale, row.id),
+    }));
+}
+
 function findNodeById(
-  nodes: readonly CategoryTreeNode[],
+  nodes: readonly AdminCategoryNode[],
   id: string,
-): CategoryTreeNode | undefined {
+): AdminCategoryNode | undefined {
   for (const node of nodes) {
     if (node.id === id) {
       return node;
@@ -49,18 +78,18 @@ function findNodeById(
 }
 
 function flattenTree(
-  nodes: readonly CategoryTreeNode[],
+  nodes: readonly AdminCategoryNode[],
   depth = 0,
 ): { id: string; label: string; depth: number }[] {
   const out: { id: string; label: string; depth: number }[] = [];
   for (const node of nodes) {
-    out.push({ id: node.id, label: `${'— '.repeat(depth)}${node.name}`, depth });
+    out.push({ id: node.id, label: `${'— '.repeat(depth)}${node.displayName}`, depth });
     out.push(...flattenTree(node.children, depth + 1));
   }
   return out;
 }
 
-function collectDescendantIds(node: CategoryTreeNode, out: Set<string>): void {
+function collectDescendantIds(node: AdminCategoryNode, out: Set<string>): void {
   for (const child of node.children) {
     out.add(child.id);
     collectDescendantIds(child, out);
@@ -68,21 +97,15 @@ function collectDescendantIds(node: CategoryTreeNode, out: Set<string>): void {
 }
 
 /**
- * Category tree management — `GET /categories` (the only list path; there is no
- * `GET /admin/categories`) plus `POST`/`PATCH`/`DELETE /admin/categories`
- * (docs/05-API.md § Content — public reads, § Moderation (admin panel)).
+ * Category tree management — `GET /admin/categories` (flat rows, every locale's
+ * translation map, includes inactive categories — Phase 7 T12) plus `POST`/`PATCH`/
+ * `DELETE /admin/categories` (docs/05-API.md § Moderation (admin panel)).
  *
- * **Flagged gap, reported per this task's brief**: `GET /categories` filters
- * `WHERE is_active = true` (`taxonomy-public.service.ts`), so a category deactivated
- * through this screen's `isActive` checkbox disappears from every read this admin app
- * can reach — there is no `GET /admin/categories` to find and reactivate it afterwards.
- * The warning next to the checkbox below is a UI safety net for that gap, not a fix for
- * it; a real fix needs a new admin list endpoint (owner/backend decision, out of this
- * task's file scope).
- *
- * Every write's `translations` carries all three locales at once, prefilled by fanning
- * `GET /categories` out over `Accept-Language: uz|ru|en` (`TaxonomyApiService`) since a
- * single read only resolves one locale.
+ * Prefilling the edit form's `translations` reads straight off the selected node's own
+ * `translations` map (`TaxonomyApiService.getAdminCategories`) — a locale absent from
+ * that map means no real translation exists yet, so its fields start EMPTY, never
+ * borrowed from another locale (Phase 7 T11c fix pass; `TaxonomyApiService`'s header
+ * comment has the full "fallback resurrection" writeup this fixes).
  */
 @Component({
   selector: 'app-categories-admin',
@@ -121,12 +144,12 @@ function collectDescendantIds(node: CategoryTreeNode, out: Set<string>): void {
         </button>
       </div>
 
-      @if (displayTree().length === 0) {
+      @if (tree().length === 0) {
         <p class="text-gray-600">{{ 'taxonomyAdmin.categories.empty' | transloco }}</p>
       } @else {
         <mat-card class="p-4">
           <ul class="space-y-2">
-            @for (node of displayTree(); track node.id) {
+            @for (node of tree(); track node.id) {
               <app-category-tree-node-admin
                 [node]="node"
                 (edit)="openEdit($event)"
@@ -225,19 +248,46 @@ function collectDescendantIds(node: CategoryTreeNode, out: Set<string>): void {
               <button mat-button type="button" [disabled]="submitting()" (click)="cancel()">
                 {{ 'taxonomyAdmin.categories.cancel' | transloco }}
               </button>
-              @if (sel.editingId) {
+            </div>
+          </form>
+
+          @if (sel.editingId) {
+            <div class="mt-6 border-t pt-4">
+              @if (deleteArmed()) {
+                <div class="flex items-center gap-3">
+                  <span class="text-sm text-red-900">{{
+                    'taxonomyAdmin.categories.confirmDelete' | transloco
+                  }}</span>
+                  <button
+                    mat-flat-button
+                    color="warn"
+                    type="button"
+                    [disabled]="submitting()"
+                    (click)="confirmDelete(sel.editingId)"
+                  >
+                    {{ 'taxonomyAdmin.categories.confirmButton' | transloco }}
+                  </button>
+                  <button
+                    mat-button
+                    type="button"
+                    [disabled]="submitting()"
+                    (click)="deleteArmed.set(false)"
+                  >
+                    {{ 'taxonomyAdmin.categories.cancelButton' | transloco }}
+                  </button>
+                </div>
+              } @else {
                 <button
-                  mat-button
+                  mat-stroked-button
                   color="warn"
                   type="button"
-                  [disabled]="submitting()"
-                  (click)="delete(sel.editingId)"
+                  (click)="deleteArmed.set(true)"
                 >
                   {{ 'taxonomyAdmin.categories.delete' | transloco }}
                 </button>
               }
             </div>
-          </form>
+          }
         </mat-card>
       }
     }
@@ -250,14 +300,15 @@ export class CategoriesAdminComponent {
 
   readonly locales = LOCALE_CODES;
 
-  readonly trees = signal<Record<LocaleCode, CategoryTreeNode[]> | null>(null);
-  readonly displayLocale = signal<LocaleCode>('uz');
+  readonly rows = signal<AdminCategoryRow[]>([]);
+  readonly tree = signal<AdminCategoryNode[]>([]);
   readonly loading = signal(true);
   readonly loadErrorKey = signal<string | null>(null);
 
   readonly selection = signal<Selection | null>(null);
   readonly submitting = signal(false);
   readonly formErrorKey = signal<string | null>(null);
+  readonly deleteArmed = signal(false);
 
   readonly form = new FormGroup({
     slug: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
@@ -276,21 +327,16 @@ export class CategoriesAdminComponent {
     this.load();
   }
 
-  displayTree(): CategoryTreeNode[] {
-    return this.trees()?.[this.displayLocale()] ?? [];
-  }
-
   translationGroup(locale: LocaleCode): LocaleTranslationGroup {
     return this.form.controls.translations.controls[locale];
   }
 
   parentOptions(sel: Selection): { id: string; label: string }[] {
-    const tree = this.displayTree();
-    const options = flattenTree(tree);
+    const options = flattenTree(this.tree());
     if (!sel.editingId) {
       return options;
     }
-    const editing = findNodeById(tree, sel.editingId);
+    const editing = findNodeById(this.tree(), sel.editingId);
     const excluded = new Set<string>([sel.editingId]);
     if (editing) {
       collectDescendantIds(editing, excluded);
@@ -300,6 +346,7 @@ export class CategoriesAdminComponent {
 
   openCreate(parentId: string | null): void {
     this.formErrorKey.set(null);
+    this.deleteArmed.set(false);
     this.form.reset({
       slug: '',
       parentId,
@@ -315,7 +362,7 @@ export class CategoriesAdminComponent {
 
   openEdit(event: CategoryEditEvent): void {
     this.formErrorKey.set(null);
-    const trees = this.trees();
+    this.deleteArmed.set(false);
     this.form.reset({
       slug: event.node.slug,
       parentId: event.parentId,
@@ -324,10 +371,10 @@ export class CategoriesAdminComponent {
       isActive: event.node.isActive,
     });
     for (const locale of LOCALE_CODES) {
-      const localeNode = trees ? findNodeById(trees[locale], event.node.id) : undefined;
+      const translation = event.node.translations[locale];
       this.translationGroup(locale).reset({
-        name: localeNode?.name ?? '',
-        description: localeNode?.description ?? '',
+        name: translation?.name ?? '',
+        description: translation?.description ?? '',
       });
     }
     this.selection.set({ parentId: event.parentId, editingId: event.node.id });
@@ -336,10 +383,15 @@ export class CategoriesAdminComponent {
   cancel(): void {
     this.selection.set(null);
     this.formErrorKey.set(null);
+    this.deleteArmed.set(false);
   }
 
   submit(sel: Selection): void {
     if (this.submitting()) {
+      return;
+    }
+    if (this.form.invalid) {
+      this.form.markAllAsTouched();
       return;
     }
     const raw = this.form.getRawValue();
@@ -383,7 +435,7 @@ export class CategoriesAdminComponent {
     });
   }
 
-  delete(id: string): void {
+  confirmDelete(id: string): void {
     if (this.submitting()) {
       return;
     }
@@ -395,11 +447,13 @@ export class CategoriesAdminComponent {
       .subscribe({
         next: () => {
           this.submitting.set(false);
+          this.deleteArmed.set(false);
           this.selection.set(null);
           this.load();
         },
         error: (error: unknown) => {
           this.submitting.set(false);
+          this.deleteArmed.set(false);
           this.formErrorKey.set(`errors.${knowhubApiErrorCode(error)}`);
         },
       });
@@ -408,13 +462,14 @@ export class CategoriesAdminComponent {
   private load(): void {
     this.loading.set(true);
     this.loadErrorKey.set(null);
-    this.displayLocale.set(this.transloco.getActiveLang() as LocaleCode);
+    const displayLocale = this.transloco.getActiveLang() as LocaleCode;
     this.api
-      .getCategoryTreeAllLocales()
+      .getAdminCategories()
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
-        next: (trees) => {
-          this.trees.set(trees);
+        next: (rows) => {
+          this.rows.set(rows);
+          this.tree.set(buildCategoryTree(rows, displayLocale));
           this.loading.set(false);
         },
         error: (error: unknown) => {
