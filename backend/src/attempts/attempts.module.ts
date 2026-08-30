@@ -5,6 +5,7 @@ import { AssessmentModule } from '../assessment/assessment.module';
 import { BadgesModule } from '../badges/badges.module';
 import { CertificatesModule } from '../certificates/certificates.module';
 import { DbModule } from '../db/db.module';
+import { PathsModule } from '../paths/paths.module';
 import { ScoringModule } from '../scoring/scoring.module';
 import { AttemptsAnswersController } from './attempts-answers.controller';
 import { AttemptsAnswersRepository } from './attempts-answers.repository';
@@ -106,6 +107,14 @@ import { AttemptsRepository } from './attempts.repository';
  * given module explicitly imports, regardless of what a SIBLING module (`AppModule`)
  * already has. Not exported: nothing outside this module has a legitimate reason to
  * inject it.
+ *
+ * `PathsModule` (P7-T9b) is imported for the SAME reason: `AttemptsPostGradingService`
+ * now injects `PathsRepository` directly (not `PathsService` — the completions write is
+ * pure data access with no business logic of its own, the same narrow-repository shape
+ * `ModerationService` already uses for `LibraryRepository`/`ModerationRepository
+ * #transitionPath`). No cycle: `PathsModule`'s own imports (`ModerationModule` via
+ * `forwardRef`, `AssessmentModule`, `MediaModule`, `AuditModule`, `AuthModule`) do not
+ * reach back to `AttemptsModule`.
  */
 @Module({
   imports: [
@@ -113,6 +122,7 @@ import { AttemptsRepository } from './attempts.repository';
     AssessmentModule,
     BadgesModule,
     CertificatesModule,
+    PathsModule,
     ScoringModule,
     BullModule.registerQueue({
       name: ATTEMPTS_SWEEP_QUEUE,

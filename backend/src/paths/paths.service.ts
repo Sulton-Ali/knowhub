@@ -7,6 +7,7 @@ import {
   type PathAuthoringItem,
   type PathDetailResponse,
   type PathItem,
+  type PathItemCompletion,
   type PathListItem,
   type PathListQuery,
   type PathProgressResponse,
@@ -555,10 +556,10 @@ export class PathsService {
    * is not exposed here, matching how an unpublished item is invisible to every other
    * public GET in this codebase.
    *
-   * `learning_path_completions` has no documented writer anywhere in `05-API.md` or
-   * `03-ARCHITECTURE.md` — flagged in this task's report. This method only reads whatever
-   * rows exist; wiring a producer (presumably a side effect of finishing content or
-   * passing a test) is out of this module's scope.
+   * `learning_path_completions` has two writers (`05-API.md`'s "Completions" note,
+   * P7-T9b): `completeItem` below (`content` items, explicit) and
+   * `AttemptsPostGradingService` (`test` items, automatic on a pass, in the `attempts`
+   * module). This method only reads whatever rows exist.
    */
   async getProgress(userId: string, pathId: string): Promise<PathProgressResponse> {
     const row = await this.repository.findPublishedPathById(pathId);
@@ -593,5 +594,36 @@ export class PathsService {
         completedAt: toIso(completedAtByItemId.get(item.id) ?? null),
       })),
     };
+  }
+
+  /**
+   * `POST /paths/{id}/items/{itemId}/complete` — the explicit `content`-item writer
+   * (`05-API.md`'s "Completions" note). Auth: any authenticated user, no role/ownership
+   * check — same "student+" surface `getProgress` already exposes.
+   *
+   * `404 NOT_FOUND` on either an unpublished path (same `findPublishedPathById` gate
+   * `getProgress` uses) or an `itemId` that does not belong to `pathId`
+   * (`findItemById` scopes on both). `400 VALIDATION_FAILED` when the item resolves but
+   * is a `test` item — those complete automatically on a pass
+   * (`AttemptsPostGradingService`), never through this endpoint.
+   */
+  async completeItem(userId: string, pathId: string, itemId: string): Promise<PathItemCompletion> {
+    const path = await this.repository.findPublishedPathById(pathId);
+    if (path === undefined) {
+      throwPathDomainError(ErrorCode.NOT_FOUND);
+    }
+
+    const item = await this.repository.findItemById(pathId, itemId);
+    if (item === undefined) {
+      throwPathDomainError(ErrorCode.NOT_FOUND);
+    }
+    if (item.itemType !== 'content') {
+      throwPathDomainError(ErrorCode.VALIDATION_FAILED, {
+        fields: [{ path: 'itemId', code: 'NOT_A_CONTENT_ITEM' }],
+      });
+    }
+
+    const completion = await this.repository.completeItem(userId, itemId);
+    return { pathItemId: completion.pathItemId, completedAt: completion.completedAt.toISOString() };
   }
 }

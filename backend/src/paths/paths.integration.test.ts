@@ -3,7 +3,7 @@ import path from 'node:path';
 import { getQueueToken } from '@nestjs/bullmq';
 import { type INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import { eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -31,6 +31,7 @@ import {
   type StartedInfraTestContainers,
 } from '../testing/infra-containers';
 import { IntegrationConfigModule } from '../testing/integration-config.module';
+import { PathsRepository } from './paths.repository';
 
 describe('Learning paths HTTP (Testcontainers)', () => {
   let infra: StartedInfraTestContainers | undefined;
@@ -40,6 +41,7 @@ describe('Learning paths HTTP (Testcontainers)', () => {
   let teacherToken: string;
   let teacherId: string;
   let moderatorToken: string;
+  let studentToken: string;
   let categoryId: string;
 
   beforeAll(async () => {
@@ -126,6 +128,23 @@ describe('Learning paths HTTP (Testcontainers)', () => {
     const db = createDbClient(process.env['DATABASE_URL']!);
     await db.db.insert(user_roles).values({ userId: modUserId, role: 'moderator' });
     await closeDbClient(db);
+
+    // Plain student — no role beyond a session — proving `POST
+    // /paths/{id}/items/{itemId}/complete`'s "auth: any authenticated user" claim for real,
+    // not merely by omission of a role check on `teacherToken`/`moderatorToken`.
+    await auth.api.signUpEmail({
+      body: {
+        name: 'Paths Student',
+        email: 'paths-student@example.com',
+        password: 'ValidPass123!',
+      } as never,
+      headers: new Headers(),
+    });
+    const studentSignIn = await auth.api.signInEmail({
+      body: { email: 'paths-student@example.com', password: 'ValidPass123!' },
+      headers: new Headers(),
+    });
+    studentToken = studentSignIn.token;
   }, 180_000);
 
   afterAll(async () => {
@@ -144,6 +163,34 @@ describe('Learning paths HTTP (Testcontainers)', () => {
       });
     expect(res.status).toBe(201);
     return res.body.id as string;
+  }
+
+  /** P7-T9b: draft -> items -> submit -> approve, in one call — the boilerplate several
+   * completions tests below need just to reach a PUBLISHED path with known item ids. */
+  async function publishPathWithItems(
+    slug: string,
+    items: { itemType: 'content' | 'test'; contentId?: string; testId?: string }[],
+  ): Promise<{ pathId: string; itemIds: string[] }> {
+    const pathId = await createDraftPath(slug);
+    const putItems = await request(app.getHttpServer())
+      .put(`/v1/paths/${pathId}/items`)
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .send({ items: items.map((item) => ({ ...item, isRequired: true })) });
+    expect(putItems.status).toBe(200);
+    const itemIds = putItems.body.items.map((i: { id: string }) => i.id) as string[];
+
+    const submit = await request(app.getHttpServer())
+      .patch(`/v1/paths/${pathId}`)
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .send({ status: 'in_review' });
+    expect(submit.status).toBe(200);
+    const approve = await request(app.getHttpServer())
+      .post(`/v1/moderation/path/${pathId}/approve`)
+      .set('Authorization', `Bearer ${moderatorToken}`)
+      .send({});
+    expect(approve.status).toBe(200);
+
+    return { pathId, itemIds };
   }
 
   async function insertContentRow(): Promise<string> {
@@ -447,10 +494,10 @@ describe('Learning paths HTTP (Testcontainers)', () => {
     expect(beforeCompletion.body.requiredItems).toBe(1);
     expect(beforeCompletion.body.percent).toBe(0);
 
-    // `learning_path_completions` has no documented writer anywhere in 05-API.md /
-    // 03-ARCHITECTURE.md (flagged in the T9 report) — inserted directly here to prove the
-    // READ/computation side of the endpoint against a real row, independent of how a
-    // future writer will produce one.
+    // `learning_path_completions` now has two real writers (P7-T9b, `05-API.md`'s
+    // "Completions" note) — inserted directly here anyway, to keep this test scoped to the
+    // READ/computation side of the endpoint alone, independent of either writer (which get
+    // their own coverage below and in `attempts-submit.service.integration.test.ts`).
     const db = createDbClient(process.env['DATABASE_URL']!);
     await db.db
       .insert(learning_path_completions)
@@ -462,5 +509,164 @@ describe('Learning paths HTTP (Testcontainers)', () => {
       .set('Authorization', `Bearer ${teacherToken}`);
     expect(afterCompletion.status).toBe(200);
     expect(afterCompletion.body.percent).toBe(100);
+  });
+
+  describe('POST /paths/{id}/items/{itemId}/complete (P7-T9b)', () => {
+    it('completes a content item for any authenticated user, is idempotent on replay, rejects a test item, and 404s on an unpublished path or unknown item', async (context) => {
+      if (!dockerAvailable) {
+        context.skip();
+        return;
+      }
+
+      const contentA = await insertContentRow();
+      const testA = await insertTestRow();
+      const { pathId, itemIds } = await publishPathWithItems('complete-endpoint', [
+        { itemType: 'content', contentId: contentA },
+        { itemType: 'test', testId: testA },
+      ]);
+      const [contentItemId, testItemId] = itemIds as [string, string];
+
+      // Plain student — no teacher/moderator role — proves "auth: any authenticated user".
+      const first = await request(app.getHttpServer())
+        .post(`/v1/paths/${pathId}/items/${contentItemId}/complete`)
+        .set('Authorization', `Bearer ${studentToken}`)
+        .send({});
+      expect(first.status).toBe(200);
+      expect(first.body.pathItemId).toBe(contentItemId);
+      expect(typeof first.body.completedAt).toBe('string');
+
+      // Mutation pin: dropping `ON CONFLICT DO NOTHING` would make this replay a 500
+      // (duplicate PK) instead of the same 200 with the SAME `completedAt`.
+      const replay = await request(app.getHttpServer())
+        .post(`/v1/paths/${pathId}/items/${contentItemId}/complete`)
+        .set('Authorization', `Bearer ${studentToken}`)
+        .send({});
+      expect(replay.status).toBe(200);
+      expect(replay.body.completedAt).toBe(first.body.completedAt);
+
+      // Mutation pin: dropping the `itemType !== 'content'` check would let this succeed.
+      const testItemAttempt = await request(app.getHttpServer())
+        .post(`/v1/paths/${pathId}/items/${testItemId}/complete`)
+        .set('Authorization', `Bearer ${studentToken}`)
+        .send({});
+      expect(testItemAttempt.status).toBe(400);
+      const testItemEnvelope = apiErrorEnvelopeSchema.safeParse(testItemAttempt.body);
+      expect(testItemEnvelope.success).toBe(true);
+      expect(testItemEnvelope.data?.error.code).toBe(ErrorCode.VALIDATION_FAILED);
+
+      // Mutation pin: dropping the published-path filter would let a draft path's item
+      // complete too.
+      const draftPathId = await createDraftPath('complete-endpoint-draft');
+      const putDraftItems = await request(app.getHttpServer())
+        .put(`/v1/paths/${draftPathId}/items`)
+        .set('Authorization', `Bearer ${teacherToken}`)
+        .send({ items: [{ itemType: 'content', contentId: contentA, isRequired: true }] });
+      expect(putDraftItems.status).toBe(200);
+      const draftItemId = putDraftItems.body.items[0].id as string;
+      const draftAttempt = await request(app.getHttpServer())
+        .post(`/v1/paths/${draftPathId}/items/${draftItemId}/complete`)
+        .set('Authorization', `Bearer ${studentToken}`)
+        .send({});
+      expect(draftAttempt.status).toBe(404);
+
+      // Unknown item id on the PUBLISHED path.
+      const unknownItemAttempt = await request(app.getHttpServer())
+        .post(`/v1/paths/${pathId}/items/01927e1a-0000-7000-8000-00000000dead/complete`)
+        .set('Authorization', `Bearer ${studentToken}`)
+        .send({});
+      expect(unknownItemAttempt.status).toBe(404);
+    });
+
+    // Cascade-pair pinning test (P7-T9b task brief): a completion must never coexist with
+    // a path `replaceItems` (`PUT /paths/{id}/items`) can still run against — proves the
+    // guard holds even with a REAL completion row on the table, not just in the abstract.
+    it('a published path with an existing completion still rejects PUT /paths/{id}/items, and the completion survives', async (context) => {
+      if (!dockerAvailable) {
+        context.skip();
+        return;
+      }
+
+      const contentA = await insertContentRow();
+      const { pathId, itemIds } = await publishPathWithItems('cascade-pin', [
+        { itemType: 'content', contentId: contentA },
+      ]);
+      const [itemId] = itemIds as [string];
+
+      const complete = await request(app.getHttpServer())
+        .post(`/v1/paths/${pathId}/items/${itemId}/complete`)
+        .set('Authorization', `Bearer ${studentToken}`)
+        .send({});
+      expect(complete.status).toBe(200);
+
+      const contentB = await insertContentRow();
+      const replaceAttempt = await request(app.getHttpServer())
+        .put(`/v1/paths/${pathId}/items`)
+        .set('Authorization', `Bearer ${teacherToken}`)
+        .send({ items: [{ itemType: 'content', contentId: contentB, isRequired: true }] });
+      expect(replaceAttempt.status).toBe(400);
+      const envelope = apiErrorEnvelopeSchema.safeParse(replaceAttempt.body);
+      expect(envelope.success).toBe(true);
+      expect(envelope.data?.error.code).toBe(ErrorCode.VALIDATION_FAILED);
+
+      const db = createDbClient(process.env['DATABASE_URL']!);
+      const survivingRows = await db.db
+        .select()
+        .from(learning_path_completions)
+        .where(eq(learning_path_completions.pathItemId, itemId));
+      await closeDbClient(db);
+      expect(survivingRows).toHaveLength(1);
+    });
+  });
+
+  describe('PathsRepository.completePublishedTestItemsForUser (P7-T9b bulk writer)', () => {
+    it('completes every PUBLISHED path item targeting the test, never a draft one, and a second call does not duplicate', async (context) => {
+      if (!dockerAvailable) {
+        context.skip();
+        return;
+      }
+
+      const testA = await insertTestRow();
+      const publishedOne = await publishPathWithItems('bulk-writer-a', [
+        { itemType: 'test', testId: testA },
+      ]);
+      const publishedTwo = await publishPathWithItems('bulk-writer-b', [
+        { itemType: 'test', testId: testA },
+      ]);
+      const draftPathId = await createDraftPath('bulk-writer-draft');
+      const putDraftItems = await request(app.getHttpServer())
+        .put(`/v1/paths/${draftPathId}/items`)
+        .set('Authorization', `Bearer ${teacherToken}`)
+        .send({ items: [{ itemType: 'test', testId: testA, isRequired: true }] });
+      expect(putDraftItems.status).toBe(200);
+      const draftItemId = putDraftItems.body.items[0].id as string;
+
+      const db = createDbClient(process.env['DATABASE_URL']!);
+      const repository = new PathsRepository(db);
+
+      await repository.completePublishedTestItemsForUser(teacherId, testA);
+      // Mutation pin: dropping `ON CONFLICT DO NOTHING` would make this SECOND call throw
+      // a duplicate-PK error instead of a silent no-op.
+      await repository.completePublishedTestItemsForUser(teacherId, testA);
+
+      // Scoped to THIS test's three candidate item ids, not a blanket `userId = teacherId`
+      // — `teacherId` is shared (and already has an unrelated completion row) across every
+      // test in this file, so an unscoped query here would pick up stray rows.
+      const candidateItemIds = [publishedOne.itemIds[0]!, publishedTwo.itemIds[0]!, draftItemId];
+      const rows = await db.db
+        .select({ pathItemId: learning_path_completions.pathItemId })
+        .from(learning_path_completions)
+        .where(
+          and(
+            eq(learning_path_completions.userId, teacherId),
+            inArray(learning_path_completions.pathItemId, candidateItemIds),
+          ),
+        );
+      await closeDbClient(db);
+
+      const completedIds = rows.map((row) => row.pathItemId).sort();
+      expect(completedIds).toEqual([publishedOne.itemIds[0], publishedTwo.itemIds[0]].sort());
+      // Mutation pin: dropping the `status = 'published'` filter would include this.
+      expect(completedIds).not.toContain(draftItemId);
+    });
   });
 });

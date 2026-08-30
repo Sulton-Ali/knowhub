@@ -23,6 +23,7 @@ function buildService(overrides?: {
   certificateThrows?: boolean;
   rebuildThrows?: boolean;
   leaderboardThrows?: boolean;
+  pathCompletionsThrows?: boolean;
 }) {
   const calls: string[] = [];
 
@@ -78,12 +79,22 @@ function buildService(overrides?: {
     }),
   };
 
+  const pathsRepository = {
+    completePublishedTestItemsForUser: vi.fn(async () => {
+      calls.push('path-completions');
+      if (overrides?.pathCompletionsThrows) {
+        throw new Error('path completions boom');
+      }
+    }),
+  };
+
   const service = new AttemptsPostGradingService(
     reviewRepository as never,
     badgesEvaluationService as never,
     certificatesService as never,
     scoringRebuildQueue as never,
     leaderboardQueue as never,
+    pathsRepository as never,
   );
 
   return {
@@ -94,6 +105,7 @@ function buildService(overrides?: {
     certificatesService,
     scoringRebuildQueue,
     leaderboardQueue,
+    pathsRepository,
   };
 }
 
@@ -119,6 +131,7 @@ describe('AttemptsPostGradingService.runAfterFreshPass', () => {
     expect(calls.indexOf('certificate')).toBeLessThan(calls.indexOf('rebuild-enqueue'));
     expect(calls.indexOf('rebuild-enqueue')).toBeLessThan(calls.indexOf('leaderboard-enqueue'));
     expect(leaderboardQueue.enqueueDebouncedMaterialise).toHaveBeenCalledTimes(1);
+    expect(calls).toContain('path-completions');
   });
 
   it("resolves badge translations against the student's PROFILE locale, not a hardcoded one", async () => {
@@ -255,12 +268,48 @@ describe('AttemptsPostGradingService.runAfterFreshPass', () => {
       certificateThrows: true,
       rebuildThrows: true,
       leaderboardThrows: true,
+      pathCompletionsThrows: true,
     });
 
     await expect(
       service.runAfterFreshPass({ userId: USER_ID, attemptId: ATTEMPT_ID, testId: TEST_ID }),
     ).resolves.toEqual({ newBadges: [], certificateCode: undefined });
-    expect(errorSpy).toHaveBeenCalledTimes(4);
+    expect(errorSpy).toHaveBeenCalledTimes(5);
+    errorSpy.mockRestore();
+  });
+
+  it('completes path items for the passed test with the right (userId, testId) — P7-T9b', async () => {
+    const { service, pathsRepository } = buildService();
+
+    await service.runAfterFreshPass({ userId: USER_ID, attemptId: ATTEMPT_ID, testId: TEST_ID });
+
+    expect(pathsRepository.completePublishedTestItemsForUser).toHaveBeenCalledWith(
+      USER_ID,
+      TEST_ID,
+    );
+  });
+
+  it('path-completions write failing does not throw — logs loudly, and does not undo badges/certificate/enqueues', async () => {
+    const errorSpy = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    const { service, scoringRebuildQueue, leaderboardQueue } = buildService({
+      pathCompletionsThrows: true,
+    });
+
+    const result = await service.runAfterFreshPass({
+      userId: USER_ID,
+      attemptId: ATTEMPT_ID,
+      testId: TEST_ID,
+    });
+
+    expect(result).toEqual({
+      newBadges: [{ slug: 'first-pass', name: 'First Pass' }],
+      certificateCode: 'CERT-CODE-1',
+    });
+    expect(scoringRebuildQueue.enqueueUserRebuild).toHaveBeenCalledTimes(1);
+    expect(leaderboardQueue.enqueueDebouncedMaterialise).toHaveBeenCalledTimes(1);
+    expect(errorSpy).toHaveBeenCalledTimes(1);
+    expect(errorSpy.mock.calls[0]?.[0]).toContain(USER_ID);
+    expect(errorSpy.mock.calls[0]?.[0]).toContain(TEST_ID);
     errorSpy.mockRestore();
   });
 });

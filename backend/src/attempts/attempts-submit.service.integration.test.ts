@@ -15,7 +15,14 @@ import { tests, test_translations } from '../db/schema/assessment.schema';
 import { test_attempts } from '../db/schema/attempts.schema';
 import { user_badges } from '../db/schema/badges.schema';
 import { certificate_templates, certificates } from '../db/schema/certificates.schema';
+import {
+  learning_path_completions,
+  learning_path_items,
+  learning_paths,
+  learning_path_translations,
+} from '../db/schema/paths.schema';
 import { point_events } from '../db/schema/scoring.schema';
+import { categories } from '../db/schema/taxonomy.schema';
 import type { ScoringRebuildQueueService } from '../scoring/scoring-rebuild-queue.service';
 import {
   isContainerRuntimeAvailable,
@@ -138,6 +145,56 @@ describe('AttemptsSubmitService.submit (Testcontainers)', () => {
       title: `T7 certificate fixture title ${suffix}`,
       slug: `t7-certificate-fixture-${suffix}`,
     });
+  }
+
+  /**
+   * P7-T9b fixture: a `learning_paths` row at the given `status` with ONE `test`-type
+   * `learning_path_items` row targeting `testId`. `teacherId` doubles as `author_id` (the
+   * grading fixture's teacher already exists as a real `auth_user` row, so no extra
+   * insert is needed just to satisfy the FK). Returns the item id so a test can assert
+   * `learning_path_completions` against it directly.
+   */
+  async function seedTestPathItem(
+    db: DbClient['db'],
+    params: { teacherId: string; testId: string; suffix: string; status?: 'draft' | 'published' },
+  ): Promise<{ pathId: string; itemId: string }> {
+    const [category] = await db.select({ id: categories.id }).from(categories).limit(1);
+    if (!category) {
+      throw new Error('seed category missing');
+    }
+    const status = params.status ?? 'published';
+    const [pathRow] = await db
+      .insert(learning_paths)
+      .values({
+        authorId: params.teacherId,
+        categoryId: category.id,
+        status,
+        publishedAt: status === 'published' ? new Date() : null,
+      })
+      .returning({ id: learning_paths.id });
+    if (!pathRow) {
+      throw new Error('learning_paths insert returned no row');
+    }
+    await db.insert(learning_path_translations).values({
+      pathId: pathRow.id,
+      locale: 'uz',
+      title: `P7-T9b path ${params.suffix}`,
+      slug: `p7-t9b-path-${params.suffix}`,
+    });
+    const [itemRow] = await db
+      .insert(learning_path_items)
+      .values({
+        pathId: pathRow.id,
+        sortOrder: 0,
+        itemType: 'test',
+        testId: params.testId,
+        isRequired: true,
+      })
+      .returning({ id: learning_path_items.id });
+    if (!itemRow) {
+      throw new Error('learning_path_items insert returned no row');
+    }
+    return { pathId: pathRow.id, itemId: itemRow.id };
   }
 
   function ready(): { db: DbClient['db']; dbClient: DbClient; svc: AttemptsSubmitService } {
@@ -541,6 +598,78 @@ describe('AttemptsSubmitService.submit (Testcontainers)', () => {
     expect(certificateRowsAfterReplay).toHaveLength(1);
   });
 
+  it("P7-T9b: a passing attempt completes the passed test's item on every PUBLISHED path referencing it, never on a draft one, and a submit REPLAY does not re-run the writer at all", async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+    const { db, dbClient, svc } = ready();
+
+    const fixture = await seedGradingFixture(dbClient, {
+      suffix: 'submit-path-completions',
+      passScorePercent: '50.00',
+      questions: [
+        {
+          type: 'single_choice',
+          pointsPossible: 1,
+          options: [true, false],
+          answer: { selectedOptionIndexes: [0] },
+        },
+      ],
+    });
+
+    // TWO published paths reference the SAME passed test — proves "ALL published paths",
+    // not just the first match. A THIRD, draft path also references it — proves the
+    // published-only filter (mutation pin: dropping that filter would complete this one
+    // too).
+    const publishedA = await seedTestPathItem(db, {
+      teacherId: fixture.teacherId,
+      testId: fixture.testId,
+      suffix: 'a',
+    });
+    const publishedB = await seedTestPathItem(db, {
+      teacherId: fixture.teacherId,
+      testId: fixture.testId,
+      suffix: 'b',
+    });
+    const draftPath = await seedTestPathItem(db, {
+      teacherId: fixture.teacherId,
+      testId: fixture.testId,
+      suffix: 'draft',
+      status: 'draft',
+    });
+
+    const first = await svc.submit(fixture.studentId, fixture.attemptId);
+    if (first.outcome !== 'graded') {
+      throw new Error('unreachable');
+    }
+    expect(first.body.passed).toBe(true);
+
+    const completionRows = await db
+      .select({ pathItemId: learning_path_completions.pathItemId })
+      .from(learning_path_completions)
+      .where(eq(learning_path_completions.userId, fixture.studentId));
+    const completedItemIds = completionRows.map((row) => row.pathItemId).sort();
+    expect(completedItemIds).toEqual([publishedA.itemId, publishedB.itemId].sort());
+    expect(completedItemIds).not.toContain(draftPath.itemId);
+
+    // REPLAY — `runAfterFreshPass` (and therefore the path-completions writer) only ever
+    // runs on a FRESH grade (`AttemptsSubmitService`'s own header: a replay's
+    // `isFreshGrade` is `false`, so only `certificateStep` re-runs). No error, same two
+    // rows — the writer's own `ON CONFLICT DO NOTHING` idempotency is proved directly
+    // against `PathsRepository` in `paths.integration.test.ts` (calling the SAME real
+    // write twice, which this submit-level replay structurally cannot exercise).
+    const second = await svc.submit(fixture.studentId, fixture.attemptId);
+    if (second.outcome !== 'graded') {
+      throw new Error('unreachable');
+    }
+    const completionRowsAfterReplay = await db
+      .select({ pathItemId: learning_path_completions.pathItemId })
+      .from(learning_path_completions)
+      .where(eq(learning_path_completions.userId, fixture.studentId));
+    expect(completionRowsAfterReplay).toHaveLength(2);
+  });
+
   it('T7 acceptance 2: a FAILING attempt on a certificate-granting test earns no certificate, no badge, and enqueues nothing', async (context) => {
     if (!dockerAvailable) {
       context.skip();
@@ -563,6 +692,14 @@ describe('AttemptsSubmitService.submit (Testcontainers)', () => {
       ],
     });
     await grantCertificate(db, fixture.testId, 'submit-cert-fail');
+    // P7-T9b: a published path also references this test — mutation pin for "drop the
+    // pass check" on the path-completions writer specifically (badges/certificates above
+    // already pin the same gate for themselves, but neither exercises this writer).
+    const publishedPath = await seedTestPathItem(db, {
+      teacherId: fixture.teacherId,
+      testId: fixture.testId,
+      suffix: 'submit-cert-fail',
+    });
 
     const scoringRebuildQueue: ScoringRebuildQueueService = {
       enqueueUserRebuild: vi.fn(),
@@ -591,6 +728,11 @@ describe('AttemptsSubmitService.submit (Testcontainers)', () => {
       .from(user_badges)
       .where(eq(user_badges.userId, fixture.studentId));
     expect(badgeRows).toHaveLength(0);
+    const completionRows = await db
+      .select({ id: learning_path_completions.pathItemId })
+      .from(learning_path_completions)
+      .where(eq(learning_path_completions.pathItemId, publishedPath.itemId));
+    expect(completionRows).toHaveLength(0);
   });
 
   it('row 4: a submit past the deadline and grace reports deadline_passed, grades the attempt into expired, and — CRITICAL C-1 — still runs the full award chain as a side effect even though the 410 body carries none of it', async (context) => {

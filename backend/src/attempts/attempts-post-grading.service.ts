@@ -4,6 +4,7 @@ import type { AttemptNewBadge } from '@knowhub/contracts';
 
 import { BadgesEvaluationService } from '../badges/badges-evaluation.service';
 import { CertificatesService } from '../certificates/certificates.service';
+import { PathsRepository } from '../paths/paths.repository';
 import { LeaderboardQueueService } from '../scoring/leaderboard-queue.service';
 import { ScoringRebuildQueueService } from '../scoring/scoring-rebuild-queue.service';
 import { AttemptsReviewReadRepository } from './attempts-review-read.repository';
@@ -72,6 +73,14 @@ import { AttemptsReviewReadRepository } from './attempts-review-read.repository'
  * cache-like derived state (the enqueue, and therefore the rebuild/leaderboard refresh) is
  * the thing exposed to the slower nightly heal instead — a deliberate trade, not an
  * oversight.
+ *
+ * **P7-T9b adds `completePathItems`** — the `test`-item half of `learning_path_completions`
+ * (`05-API.md`'s "Completions" note). It reuses the SAME two callers documented above
+ * (`AttemptsSubmitService`, `AttemptsSweepService`) with no extra wiring: both already
+ * call `runAfterFreshPass` only for a genuinely fresh pass, in either the API process or
+ * the worker process (`AttemptsWorkerModule` imports `AttemptsModule` wholesale), which is
+ * exactly the "did the sweep grade this attempt too" question this task's brief asked to
+ * report on — yes, and it was already covered before this task touched anything.
  */
 @Injectable()
 export class AttemptsPostGradingService {
@@ -83,6 +92,7 @@ export class AttemptsPostGradingService {
     private readonly certificatesService: CertificatesService,
     private readonly scoringRebuildQueue: ScoringRebuildQueueService,
     private readonly leaderboardQueue: LeaderboardQueueService,
+    private readonly pathsRepository: PathsRepository,
   ) {}
 
   /**
@@ -101,6 +111,7 @@ export class AttemptsPostGradingService {
     const certificateCode = await this.certificateStep(params.attemptId, params.testId);
     await this.enqueueScoringRebuild(params.userId);
     await this.enqueueLeaderboardMaterialise();
+    await this.completePathItems(params.userId, params.testId);
     return { newBadges, certificateCode };
   }
 
@@ -144,6 +155,27 @@ export class AttemptsPostGradingService {
     } catch (error) {
       this.logger.error(
         `attempts_post_grading_leaderboard_enqueue_failed error=${errorMessage(error)}`,
+      );
+    }
+  }
+
+  /**
+   * Guarded — this class's own header. `05-API.md`'s "Completions" note (P7-T9b): every
+   * `learning_path_items` row, across every PUBLISHED path, that targets the test this
+   * attempt just passed gets completed for `userId` in one idempotent bulk write
+   * (`PathsRepository#completePublishedTestItemsForUser`'s own header has the
+   * idempotency/visibility detail). Independent of badges/certificates/scoring — no
+   * ordering constraint with any step above, unlike the badges-before-certificate-before-
+   * rebuild chain this class's header documents. `GET /paths/{id}/progress` is the
+   * durable recovery path once a failed write here is retried; there is no dedicated
+   * replay endpoint for this side effect, same posture as badge evaluation.
+   */
+  private async completePathItems(userId: string, testId: string): Promise<void> {
+    try {
+      await this.pathsRepository.completePublishedTestItemsForUser(userId, testId);
+    } catch (error) {
+      this.logger.error(
+        `attempts_post_grading_path_completions_failed userId=${userId} testId=${testId} error=${errorMessage(error)}`,
       );
     }
   }
