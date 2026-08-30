@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX "content_revisions_one_pending_idx" ON "content_revisions" USING btree ("content_id") WHERE "content_revisions"."status" = 'in_review';

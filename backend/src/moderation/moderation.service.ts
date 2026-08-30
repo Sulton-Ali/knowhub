@@ -1,11 +1,14 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 
 import {
+  contentDiffResponseSchema,
   ErrorCode,
   MODERATION_TARGET_TYPES,
   moderationQueueItemSchema,
   moderationQueueResponseSchema,
   moderationReviewSchema,
+  type ContentDiffPayload,
+  type ContentDiffResponse,
   type ModerationDecision,
   type ModerationQueueQuery,
   type ModerationQueueResponse,
@@ -14,6 +17,12 @@ import {
 } from '@knowhub/contracts';
 
 import type { DbExecutor } from '../audit/audit.repository';
+import {
+  parseContentRevisionSnapshot,
+  type ContentRevisionSnapshotItem,
+  type ContentRevisionSnapshotTranslation,
+} from '../content/content-revision-snapshot';
+import { ContentRepository, type ContentItemRow } from '../content/content.repository';
 import { ContentService } from '../content/content.service';
 import type { DbClient } from '../db/client';
 import { DRIZZLE } from '../db/db.constants';
@@ -65,6 +74,72 @@ function notificationTypeFor(
   return decision === 'changes_requested' ? 'content.changes_requested' : 'content.rejected';
 }
 
+/**
+ * The `live` side of `GET /moderation/content/{id}/diff`'s editable fields, in the same
+ * shape `content_revisions.snapshot` stores them — lets `buildContentDiffPayload` below
+ * accept either source with no branching of its own.
+ */
+function liveItemFields(row: ContentItemRow): ContentRevisionSnapshotItem {
+  return {
+    categoryId: row.categoryId,
+    coverMediaId: row.coverMediaId,
+    videoProvider: row.videoProvider,
+    videoUrl: row.videoUrl,
+    videoId: row.videoId,
+    // `content_items.access_level` also has `paid` in the DB enum; `AccessLevel`
+    // (`ContentRevisionSnapshotItem`'s field type) deliberately excludes it — same cast
+    // `ContentService`'s own `mapItemRow` uses, since monetisation is modelled, not
+    // implemented (owner decision 2026-08-05).
+    accessLevel: row.accessLevel as ContentRevisionSnapshotItem['accessLevel'],
+    readingTimeMinutes: row.readingTimeMinutes,
+  };
+}
+
+/**
+ * Builds ONE side of the diff (`live` or `pending`) — called twice with different
+ * `itemFields`/`translations` so the two payloads can never derive a shared field
+ * differently by accident. `row` supplies exactly the fields neither a live PATCH nor a
+ * staged revision ever changes (`id`/`type`/`status`/`authorId`/`videoDurationSeconds`/
+ * `originalLocale`/`viewCount`/`publishedAt`/`createdAt`/`updatedAt` — see
+ * `ContentRevisionSnapshotItem`'s own JSDoc for why those are absent from a snapshot).
+ * `bodyHtml` is read straight off `translations`, never re-rendered (ADR-005): `live`
+ * translations carry `content_translations.body_html`, `pending` translations carry the
+ * value already stored in the `content_revisions.snapshot` at staging time.
+ */
+function buildContentDiffPayload(
+  row: ContentItemRow,
+  itemFields: ContentRevisionSnapshotItem,
+  translations: ContentRevisionSnapshotTranslation[],
+): ContentDiffPayload {
+  return {
+    id: row.id,
+    type: row.type,
+    status: row.status,
+    categoryId: itemFields.categoryId,
+    authorId: row.authorId,
+    coverMediaId: itemFields.coverMediaId,
+    videoProvider: itemFields.videoProvider,
+    videoUrl: itemFields.videoUrl,
+    videoId: itemFields.videoId,
+    videoDurationSeconds: row.videoDurationSeconds,
+    accessLevel: itemFields.accessLevel,
+    originalLocale: row.originalLocale,
+    readingTimeMinutes: itemFields.readingTimeMinutes,
+    viewCount: row.viewCount,
+    publishedAt: row.publishedAt === null ? null : row.publishedAt.toISOString(),
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+    translations: translations.map((tr) => ({
+      locale: tr.locale,
+      title: tr.title,
+      slug: tr.slug,
+      summary: tr.summary,
+      bodyJson: tr.bodyJson as ContentDiffPayload['translations'][number]['bodyJson'],
+      bodyHtml: tr.bodyHtml,
+    })),
+  };
+}
+
 @Injectable()
 export class ModerationService {
   private readonly logger = new Logger(ModerationService.name);
@@ -72,11 +147,50 @@ export class ModerationService {
   constructor(
     private readonly repository: ModerationRepository,
     private readonly contentService: ContentService,
+    private readonly contentRepository: ContentRepository,
     private readonly libraryRepository: LibraryRepository,
     private readonly assessmentService: AssessmentService,
     private readonly notifications: NotificationsProducer,
     @Inject(DRIZZLE) private readonly dbClient: DbClient,
   ) {}
+
+  /**
+   * `GET /moderation/content/{id}/diff` (`05-API.md` § Moderation, owner ruling
+   * 2026-08-30). A plain read — NOT part of `decide()`'s transaction, ordinary pool reads
+   * throughout, no `DbExecutor` threading. `404 NOT_FOUND` covers three cases, all using
+   * the catalogue's existing entry rather than a new code: no such content item; the item
+   * is not currently `published` — a first-submission `in_review` item has no PUBLISHED-
+   * EDIT revision to diff against even though it has ITS OWN `content_revisions` row,
+   * which this endpoint deliberately never surfaces (MINOR fix, 2026-08-30 Opus review
+   * round 2, finding 10 — `05-API.md`'s own text already restricted this endpoint to the
+   * published-edit case; the code did not enforce it) — or it is `published` but currently
+   * has no pending `in_review` revision (nothing staged, or the pending revision was
+   * already decided). See the doc section for why `REVISION_PENDING` does not fit any of
+   * these (it names the opposite condition, a pending revision blocking a DIFFERENT
+   * action).
+   */
+  async getContentDiff(contentId: string): Promise<ContentDiffResponse> {
+    const row = await this.contentRepository.findItemById(contentId);
+    if (row === undefined || row.status !== 'published') {
+      throwModerationDomainError(ErrorCode.NOT_FOUND);
+    }
+
+    const pendingRevision = await this.contentRepository.findPendingRevision(contentId);
+    if (pendingRevision === undefined) {
+      throwModerationDomainError(ErrorCode.NOT_FOUND);
+    }
+
+    const liveTranslations = await this.contentRepository.listTranslations(contentId);
+    // Deliberately uncaught: a `content_revisions.snapshot` this codebase itself wrote
+    // failing to parse is an invariant violation (500), not a client-facing 4xx — same
+    // posture as `ContentService`'s own callers of this function.
+    const snapshot = parseContentRevisionSnapshot(pendingRevision.snapshot);
+
+    const live = buildContentDiffPayload(row, liveItemFields(row), liveTranslations);
+    const pending = buildContentDiffPayload(row, snapshot.item, snapshot.translations);
+
+    return contentDiffResponseSchema.parse({ live, pending });
+  }
 
   async getQueue(query: ModerationQueueQuery): Promise<ModerationQueueResponse> {
     const limit = clampCursorLimit(query.limit);

@@ -336,17 +336,37 @@ CREATE TABLE content_revisions (
   id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   content_id   uuid NOT NULL REFERENCES content_items(id) ON DELETE CASCADE,
   revision_no  int NOT NULL,
-  snapshot     jsonb NOT NULL,   -- full item + translations at submit time
+  snapshot     jsonb NOT NULL,   -- shape depends on which flow wrote it — see below
   status       content_status NOT NULL,
   created_by   text NOT NULL REFERENCES auth_user(id),
   created_at   timestamptz NOT NULL DEFAULT now(),
   UNIQUE (content_id, revision_no)
 );
+
+-- at most one pending revision per content item
+CREATE UNIQUE INDEX content_revisions_one_pending_idx
+  ON content_revisions (content_id) WHERE status = 'in_review';
 ```
 
 Gallery captions _are_ JSONB here — deliberately inconsistent with ADR-006, because
 captions are never searched, never slugged and never queried by locale. The rule is
 "translations that need indexes get rows"; captions need none.
+
+`snapshot`'s shape depends on which flow wrote the row (Phase 7 T4b, `03-ARCHITECTURE.md`
+§ 2). A FIRST submission's revision (`draft --> in_review: teacher submits`) is a full
+historical record — the whole item plus every translation as they stood at submit time —
+written once and never read back; nothing re-applies it. A **published-edit** revision
+(`published --> in_review: teacher edits published item`) is narrower — only the fields an
+author can actually edit and a moderator's approve can actually swap in, no `id`/
+`author_id`/`view_count`/timestamps — and it **is** read back: `ContentRepository
+#stagePublishedEdit` merges successive edits onto the SAME row's `snapshot` before a
+decision, and `#applyRevisionSnapshot` swaps it into the live `content_items`/
+`content_translations` rows on approve. `content_revisions_one_pending_idx` (a partial
+unique index, `one_pending_application`'s same pattern above) enforces "at most one
+`in_review` revision per content item" at the DB level — the belt behind
+`stagePublishedEdit`'s own `content_items` row lock, which is the primary defense against
+two concurrent edits ever creating a second one (`ContentRepository#stagePublishedEdit`'s
+JSDoc).
 
 ## 5 — Library
 

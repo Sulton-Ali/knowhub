@@ -513,6 +513,7 @@
     "DUPLICATE_LIBRARY_URL": "Bu havola kutubxonada allaqachon bor.",
     "SLUG_TAKEN": "Bu slug allaqachon ishlatilgan.",
     "ALREADY_DECIDED": "Bu obyekt boʻyicha qaror allaqachon qabul qilingan.",
+    "REVISION_PENDING": "Bu materialda moderator qarorini kutayotgan versiya bor, shuning uchun uni arxivlab boʻlmaydi.",
     "TEACHER_APPLICATION_ALREADY_PENDING": "Sizda koʻrib chiqilayotgan ariza allaqachon mavjud.",
     "TEACHER_ALREADY_VERIFIED": "Siz allaqachon tasdiqlangan oʻqituvchisiz.",
     "TEACHER_APPLICANT_NOT_ACTIVE": "Arizachining hisobi endi faol emas.",

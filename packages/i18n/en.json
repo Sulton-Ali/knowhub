@@ -513,6 +513,7 @@
     "DUPLICATE_LIBRARY_URL": "This link is already in the library.",
     "SLUG_TAKEN": "This slug is already in use.",
     "ALREADY_DECIDED": "This item has already been decided.",
+    "REVISION_PENDING": "This item has a pending revision awaiting a decision and cannot be archived yet.",
     "TEACHER_APPLICATION_ALREADY_PENDING": "You already have a pending teacher application.",
     "TEACHER_ALREADY_VERIFIED": "You are already a verified teacher.",
     "TEACHER_APPLICANT_NOT_ACTIVE": "This applicant's account is no longer active.",

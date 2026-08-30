@@ -116,7 +116,40 @@ export class ModerationRepository {
     }
   }
 
+  /**
+   * `content`'s candidate set is a union of two disjoint cases (a `content_items` row can
+   * only ever match one of them, since `status` is a single column):
+   * `fetchContentInReviewCandidates` (a first-time submission, unchanged) and
+   * `fetchContentPublishedEditCandidates` (`03-ARCHITECTURE.md` § 2 — a published item
+   * with a pending edit revision, `content_items.status` itself never leaves `published`
+   * for that case). Each sub-fetch is asked for the full `limit` (already inflated by 1 by
+   * `ModerationService#getQueue`'s caller) rather than a further-divided share, because
+   * the true top-`limit` merged result could come entirely from either side.
+   */
   private async fetchContentCandidates(
+    limit: number,
+    after?: ModerationCursor,
+  ): Promise<ModerationCandidate[]> {
+    const [inReview, publishedEdits] = await Promise.all([
+      this.fetchContentInReviewCandidates(limit, after),
+      this.fetchContentPublishedEditCandidates(limit, after),
+    ]);
+
+    const merged = [...inReview, ...publishedEdits];
+    merged.sort((a, b) => {
+      const byTime = b.submittedAt.getTime() - a.submittedAt.getTime();
+      if (byTime !== 0) {
+        return byTime;
+      }
+      if (a.targetId === b.targetId) {
+        return 0;
+      }
+      return a.targetId < b.targetId ? 1 : -1;
+    });
+    return merged.slice(0, limit);
+  }
+
+  private async fetchContentInReviewCandidates(
     limit: number,
     after?: ModerationCursor,
   ): Promise<ModerationCandidate[]> {
@@ -158,6 +191,72 @@ export class ModerationRepository {
       locale: row.originalLocale,
       authorId: row.authorId,
       submittedAt: row.updatedAt,
+    }));
+  }
+
+  /**
+   * The other half of `content`'s candidate set: `published` items with a pending
+   * published-edit revision (`03-ARCHITECTURE.md` § 2 — `ContentService#patchContent`/
+   * `upsertTranslation`/`deleteTranslation` stage the edit into `content_revisions`
+   * instead of touching `content_items`, so the live row's own `status` never leaves
+   * `published` for this path). `submittedAt` is the revision's `created_at`, not
+   * `content_items.updated_at` (`fetchContentInReviewCandidates` above uses that) — the
+   * live row is never written by this path, so its `updated_at` would not move when the
+   * edit was staged. The inner join implicitly assumes at most one `in_review` revision
+   * per content item, which `ContentRepository#upsertPendingRevisionSnapshot` maintains by
+   * construction (reuses the existing pending row rather than stacking a second one); a
+   * violation of that (e.g. a lost get-or-create race) would surface as a duplicate
+   * `targetId` here rather than a query error.
+   */
+  private async fetchContentPublishedEditCandidates(
+    limit: number,
+    after?: ModerationCursor,
+  ): Promise<ModerationCandidate[]> {
+    const conditions = [eq(content_items.status, 'published'), isNull(content_items.deletedAt)];
+    if (after !== undefined) {
+      const cursorFilter = or(
+        lt(content_revisions.createdAt, after.updatedAt),
+        and(eq(content_revisions.createdAt, after.updatedAt), lt(content_items.id, after.id)),
+      );
+      if (cursorFilter !== undefined) {
+        conditions.push(cursorFilter);
+      }
+    }
+
+    const rows = await this.dbClient.db
+      .select({
+        id: content_items.id,
+        authorId: content_items.authorId,
+        submittedAt: content_revisions.createdAt,
+        originalLocale: content_items.originalLocale,
+        title: content_translations.title,
+      })
+      .from(content_items)
+      .innerJoin(
+        content_revisions,
+        and(
+          eq(content_revisions.contentId, content_items.id),
+          eq(content_revisions.status, 'in_review'),
+        ),
+      )
+      .leftJoin(
+        content_translations,
+        and(
+          eq(content_translations.contentId, content_items.id),
+          eq(content_translations.locale, content_items.originalLocale),
+        ),
+      )
+      .where(and(...conditions))
+      .orderBy(desc(content_revisions.createdAt), desc(content_items.id))
+      .limit(limit);
+
+    return rows.map((row) => ({
+      targetType: 'content' as const,
+      targetId: row.id,
+      title: row.title ?? '',
+      locale: row.originalLocale,
+      authorId: row.authorId,
+      submittedAt: row.submittedAt,
     }));
   }
 
@@ -332,7 +431,18 @@ export class ModerationRepository {
     });
   }
 
-  /** Current status + author for the pre-decision guard — `undefined` if not found. */
+  /**
+   * Current status + author for the pre-decision guard — `undefined` if not found.
+   *
+   * `content`'s branch reports a VIRTUAL `in_review` when the row is actually `published`
+   * but has a pending published-edit revision (`03-ARCHITECTURE.md` § 2 — `content_items
+   * .status` itself never leaves `published` for that path, `ContentService#publish`/
+   * `reject`'s own `row.status === 'published'` branch is what actually acts on it). This
+   * is purely to satisfy `ModerationService#decide()`'s single generic
+   * `target.status !== 'in_review'` gate — it is a fast-path pre-check only, same caveat
+   * as this method's own class-level callers already document; it is never the real DB
+   * value and nothing else reads this field.
+   */
   async loadTargetMeta(
     targetType: ModerationTargetType,
     targetId: string,
@@ -344,6 +454,24 @@ export class ModerationRepository {
           .from(content_items)
           .where(and(eq(content_items.id, targetId), isNull(content_items.deletedAt)))
           .limit(1);
+        if (row === undefined) {
+          return undefined;
+        }
+        if (row.status === 'published') {
+          const [pending] = await this.dbClient.db
+            .select({ id: content_revisions.id })
+            .from(content_revisions)
+            .where(
+              and(
+                eq(content_revisions.contentId, targetId),
+                eq(content_revisions.status, 'in_review'),
+              ),
+            )
+            .limit(1);
+          if (pending !== undefined) {
+            return { status: 'in_review', authorId: row.authorId };
+          }
+        }
         return row;
       }
       case 'library_item': {

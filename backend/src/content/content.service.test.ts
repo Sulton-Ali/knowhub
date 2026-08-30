@@ -4,6 +4,7 @@ import { ErrorCode } from '@knowhub/contracts';
 
 import { ContentService } from './content.service';
 import type { ContentRepository } from './content.repository';
+import type { ContentRevisionSnapshot } from './content-revision-snapshot';
 import type { DbExecutor } from '../audit/audit.repository';
 import type { MediaRepository } from '../media/media.repository';
 
@@ -67,6 +68,28 @@ describe('ContentService', () => {
       submitForReview: vi.fn(),
       publishItem: vi.fn(),
       rejectItem: vi.fn(),
+      // Default: the locked read-merge-write succeeds (a staged revision) — the specific
+      // lost-race/not-editable tests below override this per-call with
+      // `mockResolvedValueOnce`. `ContentRepository#stagePublishedEdit` now owns the whole
+      // find-baseline/merge/get-or-create flow that used to be three separate mocked
+      // calls (`findPendingRevision`/`listTranslations`/`upsertPendingRevisionSnapshot`) —
+      // see that method's own JSDoc.
+      stagePublishedEdit: vi.fn(async () => ({
+        outcome: 'staged' as const,
+        revision: {
+          id: 'rev_default',
+          contentId: 'unused',
+          revisionNo: 1,
+          snapshot: { item: {}, translations: [] },
+          status: 'in_review' as const,
+          createdBy: 'unused',
+          createdAt: new Date(),
+        },
+      })),
+      claimPendingRevision: vi.fn(async () => undefined),
+      claimAndApplyPendingRevision: vi.fn(async () => undefined),
+      archiveItem: vi.fn(),
+      softDeleteItem: vi.fn(),
       isUniqueViolation: vi.fn(),
     } as unknown as ContentRepository;
 
@@ -220,7 +243,7 @@ describe('ContentService', () => {
       ).resolves.toMatchObject({ status: 'draft' });
     });
 
-    it.each(['in_review', 'published', 'archived'] as const)(
+    it.each(['in_review', 'archived'] as const)(
       'rejects patching a %s item with VALIDATION_FAILED',
       async (status) => {
         const row = { ...draftRow, status };
@@ -232,6 +255,186 @@ describe('ContentService', () => {
         expect(repository.updateItem).not.toHaveBeenCalled();
       },
     );
+  });
+
+  // `03-ARCHITECTURE.md` § 2: "published --> in_review: teacher edits published item" —
+  // editing a `published` item is now allowed, but the write must land in a
+  // `content_revisions` snapshot, never in the live `content_items`/`content_translations`
+  // rows (`assertEditable`'s JSDoc). These are the surgical, mock-level assertions; the
+  // Testcontainers integration suite proves the end-to-end DB behaviour.
+  describe('editing published content stages a revision instead of mutating live rows', () => {
+    const publishedRow = {
+      ...draftRow,
+      status: 'published' as const,
+      publishedAt: new Date('2026-01-02T00:00:00.000Z'),
+    };
+
+    it('patchContent never calls updateItem for a published item, and stages the patch via the buildSnapshot closure', async () => {
+      vi.mocked(repository.findItemById).mockResolvedValue(publishedRow);
+      vi.mocked(repository.listTranslations).mockResolvedValue([]);
+
+      const result = await service.patchContent('teacher_1', publishedRow.id, {
+        categoryId: 'cat-2',
+      });
+
+      expect(repository.updateItem).not.toHaveBeenCalled();
+      expect(repository.stagePublishedEdit).toHaveBeenCalledWith(
+        publishedRow.id,
+        'teacher_1',
+        expect.any(Function),
+      );
+      // `ContentRepository#stagePublishedEdit` now owns baseline resolution (the locked
+      // read of either the pending revision or the live row) — the SERVICE's own
+      // contribution is just this pure merge closure, so this exercises it directly
+      // against a baseline the test controls, rather than asserting on a snapshot shape
+      // the repository builds internally.
+      const buildSnapshot = vi.mocked(repository.stagePublishedEdit).mock.calls[0]?.[2];
+      const baseline: ContentRevisionSnapshot = {
+        item: {
+          categoryId: 'cat-old',
+          coverMediaId: null,
+          videoProvider: null,
+          videoUrl: null,
+          videoId: null,
+          accessLevel: 'public',
+          readingTimeMinutes: null,
+        },
+        translations: [],
+      };
+      expect(buildSnapshot?.(baseline)).toEqual({
+        item: { ...baseline.item, categoryId: 'cat-2' },
+        translations: [],
+      });
+
+      // The response reflects the UNCHANGED live row — `categoryId` stays the original,
+      // not the just-requested `'cat-2'` — because nothing on `content_items` changed.
+      expect(result.categoryId).toBe(publishedRow.categoryId);
+      expect(result.status).toBe('published');
+    });
+
+    it('upsertTranslation never calls repository.upsertTranslation for a published item', async () => {
+      vi.mocked(repository.findItemById).mockResolvedValue(publishedRow);
+      vi.mocked(repository.slugTakenByOtherContent).mockResolvedValue(false);
+      vi.mocked(repository.listTranslations).mockResolvedValue([]);
+
+      const result = await service.upsertTranslation('teacher_1', publishedRow.id, 'uz', {
+        title: 'New title',
+        bodyJson: validBodyJson,
+      });
+
+      expect(repository.upsertTranslation).not.toHaveBeenCalled();
+      expect(repository.stagePublishedEdit).toHaveBeenCalledTimes(1);
+      // Live translations were empty and untouched — the response reflects that, not the
+      // just-submitted title.
+      expect(result.translations).toHaveLength(0);
+    });
+
+    it('deleteTranslation never calls repository.deleteTranslation for a published item', async () => {
+      vi.mocked(repository.findItemById).mockResolvedValue(publishedRow);
+      vi.mocked(repository.listTranslations).mockResolvedValue([]);
+
+      await service.deleteTranslation('teacher_1', publishedRow.id, 'ru');
+
+      expect(repository.deleteTranslation).not.toHaveBeenCalled();
+      expect(repository.stagePublishedEdit).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  // MAJOR/CRITICAL fix, 2026-08-30 Opus review round 2: `ContentRepository
+  // #stagePublishedEdit` now owns the whole locked read-baseline/merge/get-or-create-write
+  // flow (findings 1 and 2), so its outcome is a discriminated union rather than a bare
+  // `ContentRevisionRow | undefined` — `stageRevisionEdit` must react differently to
+  // `race_lost` (retry once, from a fresh lock) than to `not_editable` (give up
+  // immediately, a retry cannot change a row that no longer qualifies). This is the
+  // deterministic, mock-level proof of that branching; the Testcontainers suite proves the
+  // repository's own lock/gate against a real Postgres row (see the "gated update-in-place"
+  // and "sequential edits under lock merge" integration tests).
+  describe("stageRevisionEdit reacts to stagePublishedEdit's outcome (Opus review round 2)", () => {
+    const publishedRow = {
+      ...draftRow,
+      status: 'published' as const,
+      categoryId: 'cat-live-original',
+      accessLevel: 'public' as const,
+      publishedAt: new Date('2026-01-02T00:00:00.000Z'),
+    };
+
+    const stagedRevision = {
+      id: 'rev_R2',
+      contentId: publishedRow.id,
+      revisionNo: 3,
+      snapshot: { item: {}, translations: [] },
+      status: 'in_review' as const,
+      createdBy: 'teacher_1',
+      createdAt: new Date(),
+    };
+
+    it('retries once, calling stagePublishedEdit a second time, when the first attempt reports race_lost', async () => {
+      vi.mocked(repository.findItemById).mockResolvedValue(publishedRow);
+      vi.mocked(repository.listTranslations).mockResolvedValue([]);
+      vi.mocked(repository.stagePublishedEdit)
+        .mockResolvedValueOnce({ outcome: 'race_lost' })
+        .mockResolvedValueOnce({ outcome: 'staged', revision: stagedRevision });
+
+      await service.patchContent('teacher_1', publishedRow.id, { categoryId: 'cat-teacher-edit' });
+
+      expect(repository.stagePublishedEdit).toHaveBeenCalledTimes(2);
+      // Both calls carry the SAME contentId/userId/closure shape — the retry re-invokes
+      // the whole method from scratch rather than resuming mid-flight state, so a fresh
+      // lock and a fresh baseline read happen entirely inside the repository's second call.
+      expect(repository.stagePublishedEdit).toHaveBeenNthCalledWith(
+        1,
+        publishedRow.id,
+        'teacher_1',
+        expect.any(Function),
+      );
+      expect(repository.stagePublishedEdit).toHaveBeenNthCalledWith(
+        2,
+        publishedRow.id,
+        'teacher_1',
+        expect.any(Function),
+      );
+    });
+
+    // Mutation-proof companion: proves the retry gives up after ONE more attempt rather
+    // than looping forever.
+    it('throws ALREADY_DECIDED when the retry also reports race_lost, without a third attempt', async () => {
+      vi.mocked(repository.findItemById).mockResolvedValue(publishedRow);
+      vi.mocked(repository.listTranslations).mockResolvedValue([]);
+      vi.mocked(repository.stagePublishedEdit).mockResolvedValue({ outcome: 'race_lost' });
+
+      await expect(
+        service.patchContent('teacher_1', publishedRow.id, { categoryId: 'cat-teacher-edit' }),
+      ).rejects.toMatchObject({ code: ErrorCode.ALREADY_DECIDED });
+
+      expect(repository.stagePublishedEdit).toHaveBeenCalledTimes(2);
+    });
+
+    it('throws VALIDATION_FAILED/NOT_EDITABLE without retrying when the first attempt reports not_editable', async () => {
+      vi.mocked(repository.findItemById).mockResolvedValue(publishedRow);
+      vi.mocked(repository.listTranslations).mockResolvedValue([]);
+      vi.mocked(repository.stagePublishedEdit).mockResolvedValue({ outcome: 'not_editable' });
+
+      await expect(
+        service.patchContent('teacher_1', publishedRow.id, { categoryId: 'cat-teacher-edit' }),
+      ).rejects.toMatchObject({ code: ErrorCode.VALIDATION_FAILED });
+
+      // A `not_editable` row cannot become editable by trying again — only ONE call.
+      expect(repository.stagePublishedEdit).toHaveBeenCalledTimes(1);
+    });
+
+    it('throws VALIDATION_FAILED/NOT_EDITABLE (not ALREADY_DECIDED) when the RETRY reports not_editable', async () => {
+      vi.mocked(repository.findItemById).mockResolvedValue(publishedRow);
+      vi.mocked(repository.listTranslations).mockResolvedValue([]);
+      vi.mocked(repository.stagePublishedEdit)
+        .mockResolvedValueOnce({ outcome: 'race_lost' })
+        .mockResolvedValueOnce({ outcome: 'not_editable' });
+
+      await expect(
+        service.patchContent('teacher_1', publishedRow.id, { categoryId: 'cat-teacher-edit' }),
+      ).rejects.toMatchObject({ code: ErrorCode.VALIDATION_FAILED });
+
+      expect(repository.stagePublishedEdit).toHaveBeenCalledTimes(2);
+    });
   });
 
   describe('reopenIfRejected', () => {
@@ -380,6 +583,7 @@ describe('ContentService', () => {
         TX,
       );
       expect(repository.publishItem).toHaveBeenCalledWith(inReviewRow.id, expect.any(Date), TX);
+      expect(repository.claimPendingRevision).toHaveBeenCalledWith(inReviewRow.id, 'published', TX);
       expect(repository.listTranslations).toHaveBeenCalledWith(inReviewRow.id, TX);
     });
 
@@ -409,6 +613,49 @@ describe('ContentService', () => {
 
       expect(repository.findItemById).toHaveBeenCalledWith(inReviewRow.id, undefined);
       expect(repository.listTranslations).toHaveBeenCalledWith(inReviewRow.id, undefined);
+    });
+  });
+
+  // Approve-side of `03-ARCHITECTURE.md` § 2's "published --> in_review: teacher edits
+  // published item" — a decision on an already-`published` item is a published-edit
+  // revision, not a first-time submission (`ContentRepository.publishItem` is never
+  // reached for this branch).
+  describe('publish() on an already-published item (published-edit revision approve)', () => {
+    const publishedRow = { ...draftRow, status: 'published' as const };
+
+    it('delegates to claimAndApplyPendingRevision, never touching publishItem', async () => {
+      vi.mocked(repository.findItemById).mockResolvedValue(publishedRow);
+      vi.mocked(repository.claimAndApplyPendingRevision).mockResolvedValue({
+        ...publishedRow,
+        categoryId: 'cat-new',
+      });
+      vi.mocked(repository.listTranslations).mockResolvedValue([]);
+
+      const result = await service.publish('mod-1', publishedRow.id, TX);
+
+      expect(repository.claimAndApplyPendingRevision).toHaveBeenCalledWith(publishedRow.id, TX);
+      expect(repository.publishItem).not.toHaveBeenCalled();
+      expect(result.categoryId).toBe('cat-new');
+    });
+
+    it('throws ALREADY_DECIDED when claimAndApplyPendingRevision finds nothing to apply', async () => {
+      vi.mocked(repository.findItemById).mockResolvedValue(publishedRow);
+      vi.mocked(repository.claimAndApplyPendingRevision).mockResolvedValue(undefined);
+
+      await expect(service.publish('mod-1', publishedRow.id)).rejects.toMatchObject({
+        code: ErrorCode.ALREADY_DECIDED,
+      });
+    });
+
+    it('converts a unique-violation from the swap into SLUG_TAKEN', async () => {
+      vi.mocked(repository.findItemById).mockResolvedValue(publishedRow);
+      const pgUniqueError = Object.assign(new Error('duplicate key'), { code: '23505' });
+      vi.mocked(repository.claimAndApplyPendingRevision).mockRejectedValue(pgUniqueError);
+      vi.mocked(repository.isUniqueViolation).mockReturnValue(true);
+
+      await expect(service.publish('mod-1', publishedRow.id)).rejects.toMatchObject({
+        code: ErrorCode.SLUG_TAKEN,
+      });
     });
   });
 
@@ -490,7 +737,113 @@ describe('ContentService', () => {
 
       expect(repository.findItemById).toHaveBeenCalledWith(inReviewRow.id, TX);
       expect(repository.rejectItem).toHaveBeenCalledWith(inReviewRow.id, TX);
+      expect(repository.claimPendingRevision).toHaveBeenCalledWith(inReviewRow.id, 'rejected', TX);
       expect(repository.listTranslations).toHaveBeenCalledWith(inReviewRow.id, TX);
+    });
+  });
+
+  // Reject-side of the same published-edit path as the `publish()` describe block above.
+  describe('reject() on an already-published item (published-edit revision reject)', () => {
+    const publishedRow = { ...draftRow, status: 'published' as const };
+
+    it('claims the pending revision as rejected and leaves content_items untouched', async () => {
+      vi.mocked(repository.findItemById).mockResolvedValue(publishedRow);
+      vi.mocked(repository.claimPendingRevision).mockResolvedValue({
+        id: 'rev_1',
+        contentId: publishedRow.id,
+        revisionNo: 2,
+        snapshot: { item: {}, translations: [] },
+        status: 'rejected',
+        createdBy: 'teacher_1',
+        createdAt: new Date(),
+      });
+      vi.mocked(repository.listTranslations).mockResolvedValue([]);
+
+      const result = await service.reject('mod-1', publishedRow.id, TX);
+
+      expect(repository.claimPendingRevision).toHaveBeenCalledWith(publishedRow.id, 'rejected', TX);
+      expect(repository.rejectItem).not.toHaveBeenCalled();
+      expect(repository.claimAndApplyPendingRevision).not.toHaveBeenCalled();
+      // The response is the row exactly as passed in — never mutated.
+      expect(result.status).toBe('published');
+      expect(result.categoryId).toBe(publishedRow.categoryId);
+    });
+
+    it('throws ALREADY_DECIDED when claimPendingRevision finds nothing pending', async () => {
+      vi.mocked(repository.findItemById).mockResolvedValue(publishedRow);
+      vi.mocked(repository.claimPendingRevision).mockResolvedValue(undefined);
+
+      await expect(service.reject('mod-1', publishedRow.id)).rejects.toMatchObject({
+        code: ErrorCode.ALREADY_DECIDED,
+      });
+    });
+  });
+
+  // MAJOR-2 fix, owner ruling 2026-08-30: `archiveItem`'s atomic `NOT EXISTS` gate refuses
+  // to archive a `published` item with a pending `in_review` revision — `undefined` back
+  // means the gate blocked it, mapped here to `409 REVISION_PENDING`
+  // (`05-API.md` § Content — authoring). The Testcontainers suite proves the gate itself
+  // against a real Postgres row; this is the mock-level assertion of the service's mapping.
+  describe('archive()', () => {
+    const publishedRow = { ...draftRow, status: 'published' as const };
+
+    it('throws REVISION_PENDING when archiveItem is blocked by a pending revision', async () => {
+      vi.mocked(repository.findItemById).mockResolvedValue(publishedRow);
+      vi.mocked(repository.archiveItem).mockResolvedValue(undefined);
+
+      await expect(service.archive('teacher_1', publishedRow.id)).rejects.toMatchObject({
+        code: ErrorCode.REVISION_PENDING,
+      });
+      expect(repository.listTranslations).not.toHaveBeenCalled();
+    });
+
+    it('archives successfully when archiveItem returns the archived row', async () => {
+      vi.mocked(repository.findItemById).mockResolvedValue(publishedRow);
+      vi.mocked(repository.archiveItem).mockResolvedValue({
+        ...publishedRow,
+        status: 'archived',
+      });
+      vi.mocked(repository.listTranslations).mockResolvedValue([]);
+
+      const result = await service.archive('teacher_1', publishedRow.id);
+
+      expect(result.status).toBe('archived');
+    });
+
+    it('throws VALIDATION_FAILED without calling archiveItem when already archived', async () => {
+      const archivedRow = { ...draftRow, status: 'archived' as const };
+      vi.mocked(repository.findItemById).mockResolvedValue(archivedRow);
+
+      await expect(service.archive('teacher_1', archivedRow.id)).rejects.toMatchObject({
+        code: ErrorCode.VALIDATION_FAILED,
+      });
+      expect(repository.archiveItem).not.toHaveBeenCalled();
+    });
+  });
+
+  // Owner ruling, 2026-08-30, finding 5: `softDelete` gets the SAME "any in_review
+  // revision blocks it" gate `archive()` above uses — `softDeleteItem` returning
+  // `undefined` means the gate refused it, mapped here to the same `409 REVISION_PENDING`.
+  describe('softDelete()', () => {
+    const publishedRow = { ...draftRow, status: 'published' as const };
+
+    it('throws REVISION_PENDING when softDeleteItem is blocked by a pending revision', async () => {
+      vi.mocked(repository.findItemById).mockResolvedValue(publishedRow);
+      vi.mocked(repository.softDeleteItem).mockResolvedValue(undefined);
+
+      await expect(service.softDelete('teacher_1', publishedRow.id)).rejects.toMatchObject({
+        code: ErrorCode.REVISION_PENDING,
+      });
+    });
+
+    it('succeeds when softDeleteItem returns the deleted row', async () => {
+      vi.mocked(repository.findItemById).mockResolvedValue(publishedRow);
+      vi.mocked(repository.softDeleteItem).mockResolvedValue({
+        ...publishedRow,
+        deletedAt: new Date(),
+      });
+
+      await expect(service.softDelete('teacher_1', publishedRow.id)).resolves.toBeUndefined();
     });
   });
 });
