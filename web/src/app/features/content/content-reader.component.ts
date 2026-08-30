@@ -22,6 +22,7 @@ import { localeFromLangQuery } from '../../seo/locale-from-query';
 import { PageSeoService } from '../../seo/page-seo.service';
 import { KNOWHUB_PUBLIC_ORIGIN } from '../../seo/public-origin';
 import { ContentCoverPictureComponent } from './content-cover-picture.component';
+import { ContentGalleryComponent } from './content-gallery.component';
 import { TranslationFallbackBannerComponent } from './translation-fallback-banner.component';
 import { buildPrivacyVideoEmbedUrl } from './video-embed-url';
 import { recoverLoadError } from './load-stream';
@@ -36,6 +37,7 @@ import { recoverLoadError } from './load-stream';
     TranslationFallbackBannerComponent,
     LangQueryParamsPipe,
     ContentCoverPictureComponent,
+    ContentGalleryComponent,
   ],
   template: `
     <nav class="mb-6 text-sm">
@@ -102,7 +104,9 @@ import { recoverLoadError } from './load-stream';
           </div>
         }
 
-        @if (item()!.type === 'photo_gallery' && !item()!.cover) {
+        @if (item()!.gallery.length > 0) {
+          <app-content-gallery [images]="item()!.gallery" [locale]="item()!.locale" />
+        } @else if (item()!.type === 'photo_gallery') {
           <div
             class="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-300 bg-slate-100 px-6 py-16 text-center"
           >

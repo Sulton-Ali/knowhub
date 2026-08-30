@@ -30,6 +30,7 @@ const sampleDetail: ContentDetailResponse = {
   readingTimeMinutes: 2,
   viewCount: 10,
   publishedAt: '2026-08-01T10:00:00.000Z',
+  gallery: [],
 };
 
 describe('buildContentPublicUrl', () => {
