@@ -327,7 +327,21 @@ answer_key_secret_pattern='answer_norm|answerNorm|answer_text|answerText'
 # call does not start with describe/it/test).
 # Each correctness-critical directory is checked independently: earlier phases must not
 # wait for a later module (e.g. attempts) to exist before the check applies to them.
-for dir in backend/src/assessment backend/src/attempts; do
+#
+# `backend/src/moderation` joined this loop in P7-T14's review fix-pass (2026-08-30) —
+# NOT a claim that the whole module is "correctness-critical" in AGENTS.md's two-reviewer
+# sense, that is a separate concept and this loop makes no judgement about it. The reason
+# is narrower: P7-T14 put `backend/src/moderation` on the answer-secrecy scan above
+# (`secret_column_pattern`), and that scan is only as good as the tests that exercise it —
+# `moderation.service.test.ts`'s smuggled-field proof and `moderation.integration.test.ts`'s
+# `GET /moderation/test/{id}` and path-transitive secrecy proofs. A `.skip()`/`.todo()` on
+# any of those would silently remove the only automated check for THIS directory's
+# secrecy hole while `guards: OK` printed anyway — the same failure mode this loop already
+# guards against for assessment/attempts. Confirmed safe against this directory's own
+# Testcontainers self-skip convention: `moderation.integration.test.ts` bails out with
+# `context.skip()`/`return context.skip()` (same runtime call attempts/assessment use, not
+# `it.skip`), which this regex still does not match — see the comment above the loop.
+for dir in backend/src/assessment backend/src/attempts backend/src/moderation; do
   if [ -d "$dir" ]; then
     if grep -rnE '\b(describe|it|test)(\.\w+)*\.(skip|todo)\b' "$dir" 2>/dev/null; then
       echo "guards: skipped/todo test found in correctness-critical module ${dir}." >&2
