@@ -195,6 +195,32 @@ describe('TeacherApplicationDetailComponent', () => {
       expect(fixture.componentInstance.item()).toMatchObject({ id: 'app-1' });
     });
 
+    it('resolves subjects for a row found via the cold-cache walk, not just the store-cache hit', async () => {
+      const rowWithSubjects: TeacherApplication = { ...ROW, subjectIds: ['cat-1'] };
+      const getApplications = vi.fn(() =>
+        of({
+          data: [rowWithSubjects],
+          meta: { hasMore: false },
+        } satisfies TeacherApplicationsResponse),
+      ) as unknown as TeacherApplicationsApiService['getApplications'];
+      const resolveSubjects = vi.fn(() =>
+        of([{ id: 'cat-1', name: 'Matematika' }] satisfies SubjectDisplayItem[]),
+      ) as unknown as TeacherApplicationSubjectsService['resolveSubjects'];
+
+      const { fixture } = await setup({
+        getApplications,
+        resolveSubjects,
+        find: () => undefined,
+      });
+
+      await vi.waitFor(() => expect(fixture.componentInstance.item()).not.toBeNull());
+      fixture.detectChanges();
+
+      expect(resolveSubjects).toHaveBeenCalledWith(['cat-1']);
+      expect(fixture.componentInstance.subjects()).toEqual([{ id: 'cat-1', name: 'Matematika' }]);
+      expect(fixture.nativeElement.textContent as string).toContain('Matematika');
+    });
+
     it('shows the "could not be found" message once the list is exhausted', async () => {
       const getApplications = vi.fn(() =>
         of({ data: [], meta: { hasMore: false } } satisfies TeacherApplicationsResponse),

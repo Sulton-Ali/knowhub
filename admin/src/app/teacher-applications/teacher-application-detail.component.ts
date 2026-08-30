@@ -266,6 +266,7 @@ export class TeacherApplicationDetailComponent {
           if (found) {
             this.item.set(found);
             this.itemLoading.set(false);
+            this.resolveSubjects(found);
             return;
           }
           if (page.meta.hasMore && page.meta.nextCursor) {
