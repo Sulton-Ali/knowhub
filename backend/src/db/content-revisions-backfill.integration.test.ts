@@ -72,15 +72,27 @@ function buildPreBackfillMigrationsDir(): string {
 }
 
 /**
- * Opus review round 3 (2026-08-30), findings 1 (CRITICAL) and 2 (MAJOR). Proves the
- * REAL `0023`/`0024` migration files — not a hand-copied SQL snippet — against a
- * database seeded in the exact pre-branch shape that broke the previous version of
- * `0023`: a reject-then-resubmit item left its FIRST revision still `in_review` forever
- * (pre-branch code never updated `content_revisions.status` on reject) while the item
- * itself sat at `in_review` again from the resubmission, so the old
- * `ci.status <> 'in_review'` predicate skipped BOTH rows — `0024`'s partial unique index
- * then failed to build ("Key (content_id) is duplicated"), aborting a production deploy
- * mid-migration.
+ * Opus review round 3 (2026-08-30), findings 1 (CRITICAL) and 2 (MAJOR), plus round 4
+ * (2026-08-30), the item-aware-fallback MAJOR fix. Proves the REAL `0023`/`0024`
+ * migration files — not a hand-copied SQL snippet — against a database seeded with five
+ * scenarios covering every branch of the backfill:
+ *
+ *   1. Pre-0022 published item — ONE revision, NO `moderation_reviews` row at all
+ *      (`moderation_reviews` was itself created by migration `0022`, so a decision made
+ *      before it existed has no review row). Round 3's version fell through to the
+ *      blanket "rejected" fallback here, falsifying a real publish as a rejection —
+ *      round 4's fix.
+ *   2. Reject -> resubmit — rev 1 stale-`in_review` with a recorded `rejected` decision,
+ *      rev 2 the genuine still-pending resubmission. Round 2's version left BOTH rows
+ *      `in_review` here (the CRITICAL bug `0024`'s index build failure reproduced live).
+ *   3. Multi-revision published, both decisions recorded — rev 1's real `rejected`
+ *      history must survive even though the item is now `published` from rev 2.
+ *   4. Genuinely pending first submission — one revision, no decision, item `in_review`.
+ *      Must stay untouched.
+ *   5. Below-max undecided edge case — item `published` from a LATER, decided revision;
+ *      an EARLIER revision has no decision recorded. Must stay `rejected` — the
+ *      item-aware fallback (case 1's fix) applies ONLY to the item's top revision, never
+ *      to a superseded one.
  */
 describe('content_revisions backfill (0023) + one-pending index (0024) — Testcontainers', () => {
   let infra: StartedInfraTestContainers | undefined;
@@ -108,7 +120,7 @@ describe('content_revisions backfill (0023) + one-pending index (0024) — Testc
     await infra?.stop();
   });
 
-  it('backfills a reject-then-resubmit item and a rejected-then-published item correctly, and the one-pending index then builds', async (context) => {
+  it('backfills all five scenarios correctly, and the one-pending index then builds', async (context) => {
     if (!dockerAvailable) {
       context.skip();
       return;
@@ -128,50 +140,9 @@ describe('content_revisions backfill (0023) + one-pending index (0024) — Testc
       throw new Error('failed to insert category fixture');
     }
 
-    // Scenario A: submit -> reject -> edit -> resubmit. Rev 1 is stale-in_review (never
-    // updated by the pre-branch reject); rev 2 is the genuine, still-pending resubmission.
-    // The item itself is back at `in_review` too — the exact shape the old backfill missed.
-    const [itemA] = await client.db
-      .insert(content_items)
-      .values({
-        type: 'post',
-        authorId,
-        categoryId: category.id,
-        originalLocale: 'uz',
-        status: 'in_review',
-      })
-      .returning({ id: content_items.id });
-    if (!itemA) {
-      throw new Error('failed to insert content_items fixture (A)');
-    }
-    await client.db.insert(content_revisions).values([
-      {
-        contentId: itemA.id,
-        revisionNo: 1,
-        snapshot: {},
-        status: 'in_review',
-        createdBy: authorId,
-      },
-      {
-        contentId: itemA.id,
-        revisionNo: 2,
-        snapshot: {},
-        status: 'in_review',
-        createdBy: authorId,
-      },
-    ]);
-    await client.db.insert(moderation_reviews).values({
-      targetType: 'content',
-      targetId: itemA.id,
-      revisionNo: 1,
-      reviewerId: moderatorId,
-      decision: 'rejected',
-      reason: 'Needs more detail before this can go live',
-    });
-
-    // Scenario B: two revisions, item now published from rev 2 — rev 1's real history
-    // (rejected) must survive, never become 'published' just because the item now is.
-    const [itemB] = await client.db
+    // Scenario 1: pre-0022 published item — ONE revision, NO moderation_reviews row.
+    // Must become 'published', not fall through to the blanket 'rejected' fallback.
+    const [item1] = await client.db
       .insert(content_items)
       .values({
         type: 'post',
@@ -182,19 +153,84 @@ describe('content_revisions backfill (0023) + one-pending index (0024) — Testc
         publishedAt: new Date(),
       })
       .returning({ id: content_items.id });
-    if (!itemB) {
-      throw new Error('failed to insert content_items fixture (B)');
+    if (!item1) {
+      throw new Error('failed to insert content_items fixture (1)');
+    }
+    await client.db.insert(content_revisions).values({
+      contentId: item1.id,
+      revisionNo: 1,
+      snapshot: {},
+      status: 'in_review',
+      createdBy: authorId,
+    });
+
+    // Scenario 2: submit -> reject -> edit -> resubmit. Rev 1 is stale-in_review (never
+    // updated by the pre-branch reject); rev 2 is the genuine, still-pending resubmission.
+    // The item itself is back at `in_review` too — the exact shape the old backfill missed.
+    const [item2] = await client.db
+      .insert(content_items)
+      .values({
+        type: 'post',
+        authorId,
+        categoryId: category.id,
+        originalLocale: 'uz',
+        status: 'in_review',
+      })
+      .returning({ id: content_items.id });
+    if (!item2) {
+      throw new Error('failed to insert content_items fixture (2)');
     }
     await client.db.insert(content_revisions).values([
       {
-        contentId: itemB.id,
+        contentId: item2.id,
         revisionNo: 1,
         snapshot: {},
         status: 'in_review',
         createdBy: authorId,
       },
       {
-        contentId: itemB.id,
+        contentId: item2.id,
+        revisionNo: 2,
+        snapshot: {},
+        status: 'in_review',
+        createdBy: authorId,
+      },
+    ]);
+    await client.db.insert(moderation_reviews).values({
+      targetType: 'content',
+      targetId: item2.id,
+      revisionNo: 1,
+      reviewerId: moderatorId,
+      decision: 'rejected',
+      reason: 'Needs more detail before this can go live',
+    });
+
+    // Scenario 3: two revisions, item now published from rev 2 — rev 1's real history
+    // (rejected) must survive, never become 'published' just because the item now is.
+    const [item3] = await client.db
+      .insert(content_items)
+      .values({
+        type: 'post',
+        authorId,
+        categoryId: category.id,
+        originalLocale: 'uz',
+        status: 'published',
+        publishedAt: new Date(),
+      })
+      .returning({ id: content_items.id });
+    if (!item3) {
+      throw new Error('failed to insert content_items fixture (3)');
+    }
+    await client.db.insert(content_revisions).values([
+      {
+        contentId: item3.id,
+        revisionNo: 1,
+        snapshot: {},
+        status: 'in_review',
+        createdBy: authorId,
+      },
+      {
+        contentId: item3.id,
         revisionNo: 2,
         snapshot: {},
         status: 'in_review',
@@ -204,7 +240,7 @@ describe('content_revisions backfill (0023) + one-pending index (0024) — Testc
     await client.db.insert(moderation_reviews).values([
       {
         targetType: 'content',
-        targetId: itemB.id,
+        targetId: item3.id,
         revisionNo: 1,
         reviewerId: moderatorId,
         decision: 'rejected',
@@ -212,7 +248,7 @@ describe('content_revisions backfill (0023) + one-pending index (0024) — Testc
       },
       {
         targetType: 'content',
-        targetId: itemB.id,
+        targetId: item3.id,
         revisionNo: 2,
         reviewerId: moderatorId,
         decision: 'approved',
@@ -220,25 +256,98 @@ describe('content_revisions backfill (0023) + one-pending index (0024) — Testc
       },
     ]);
 
+    // Scenario 4: genuinely pending first submission — one revision, no decision, item
+    // in_review. Must stay untouched.
+    const [item4] = await client.db
+      .insert(content_items)
+      .values({
+        type: 'post',
+        authorId,
+        categoryId: category.id,
+        originalLocale: 'uz',
+        status: 'in_review',
+      })
+      .returning({ id: content_items.id });
+    if (!item4) {
+      throw new Error('failed to insert content_items fixture (4)');
+    }
+    await client.db.insert(content_revisions).values({
+      contentId: item4.id,
+      revisionNo: 1,
+      snapshot: {},
+      status: 'in_review',
+      createdBy: authorId,
+    });
+
+    // Scenario 5: below-max undecided edge case — item published from a LATER, decided
+    // revision (rev 2); rev 1 has no decision recorded at all (anomaly). Rev 1 must stay
+    // 'rejected' — the item-aware fallback (scenario 1's fix) applies ONLY to the item's
+    // own top revision, never to a superseded one.
+    const [item5] = await client.db
+      .insert(content_items)
+      .values({
+        type: 'post',
+        authorId,
+        categoryId: category.id,
+        originalLocale: 'uz',
+        status: 'published',
+        publishedAt: new Date(),
+      })
+      .returning({ id: content_items.id });
+    if (!item5) {
+      throw new Error('failed to insert content_items fixture (5)');
+    }
+    await client.db.insert(content_revisions).values([
+      {
+        contentId: item5.id,
+        revisionNo: 1,
+        snapshot: {},
+        status: 'in_review',
+        createdBy: authorId,
+      },
+      {
+        contentId: item5.id,
+        revisionNo: 2,
+        snapshot: {},
+        status: 'in_review',
+        createdBy: authorId,
+      },
+    ]);
+    await client.db.insert(moderation_reviews).values({
+      targetType: 'content',
+      targetId: item5.id,
+      revisionNo: 2,
+      reviewerId: moderatorId,
+      decision: 'approved',
+      reason: null,
+    });
+
     // Apply the REAL, full migrations folder — runs 0023 (backfill) then 0024 (the
-    // partial unique index) against the pre-branch data seeded above. If either fix is
-    // still wrong, this throws — the index build fails with a duplicate-key error
+    // partial unique index) against the pre-branch data seeded above. If any fix above
+    // is still wrong, this throws — the index build fails with a duplicate-key error
     // exactly like a real production deploy would.
     await migrate(client.db, { migrationsFolder: REAL_MIGRATIONS_DIR });
 
-    const revisionsA = await client.db
-      .select()
-      .from(content_revisions)
-      .where(eq(content_revisions.contentId, itemA.id));
-    expect(revisionsA.find((row) => row.revisionNo === 1)?.status).toBe('rejected');
-    expect(revisionsA.find((row) => row.revisionNo === 2)?.status).toBe('in_review');
+    const revisionsOf = async (contentId: string) =>
+      client.db.select().from(content_revisions).where(eq(content_revisions.contentId, contentId));
 
-    const revisionsB = await client.db
-      .select()
-      .from(content_revisions)
-      .where(eq(content_revisions.contentId, itemB.id));
-    expect(revisionsB.find((row) => row.revisionNo === 1)?.status).toBe('rejected');
-    expect(revisionsB.find((row) => row.revisionNo === 2)?.status).toBe('published');
+    const revisions1 = await revisionsOf(item1.id);
+    expect(revisions1.find((row) => row.revisionNo === 1)?.status).toBe('published');
+
+    const revisions2 = await revisionsOf(item2.id);
+    expect(revisions2.find((row) => row.revisionNo === 1)?.status).toBe('rejected');
+    expect(revisions2.find((row) => row.revisionNo === 2)?.status).toBe('in_review');
+
+    const revisions3 = await revisionsOf(item3.id);
+    expect(revisions3.find((row) => row.revisionNo === 1)?.status).toBe('rejected');
+    expect(revisions3.find((row) => row.revisionNo === 2)?.status).toBe('published');
+
+    const revisions4 = await revisionsOf(item4.id);
+    expect(revisions4.find((row) => row.revisionNo === 1)?.status).toBe('in_review');
+
+    const revisions5 = await revisionsOf(item5.id);
+    expect(revisions5.find((row) => row.revisionNo === 1)?.status).toBe('rejected');
+    expect(revisions5.find((row) => row.revisionNo === 2)?.status).toBe('published');
 
     const indexResult = await client.db.execute<{ indexname: string }>(sql`
       SELECT indexname FROM pg_indexes WHERE indexname = 'content_revisions_one_pending_idx'

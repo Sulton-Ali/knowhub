@@ -38,12 +38,13 @@
 -- per-revision decisions with `revision_no` for `content` targets on `main` (every
 -- `in_review` -> `published`/`rejected` transition through the unified moderation
 -- `decide()` flow writes one, in the SAME transaction as the target update — "decide()
--- owns ONE transaction", owner ruling 2026-08-29). Three cases per `in_review`
+-- owns ONE transaction", owner ruling 2026-08-29). Four cases per `in_review`
 -- `content_revisions` row, applied in this order:
 --
 --   1. Its `revision_no` has a recorded `moderation_reviews` decision for this
 --      `content_id` — use THAT decision (`approved` -> `published`;
---      `rejected`/`changes_requested` -> `rejected`). This is the historically accurate
+--      `rejected`/`changes_requested` -> `rejected`, latest decision wins if more than
+--      one is ever recorded for the same revision_no). This is the historically accurate
 --      outcome for that SPECIFIC revision, independent of what the item is doing now —
 --      fixes finding 2.
 --   2. No recorded decision, AND it is the item's CURRENT top revision (`MAX(revision_no)`
@@ -51,11 +52,27 @@
 --      pending; left untouched. This is the ONLY case that stays `in_review` — fixes
 --      finding 1 (a stale first revision no longer hides behind the item's `in_review`
 --      status; only the revision that is BOTH the top one AND actually undecided does).
---   3. Everything else with no recorded decision (a superseded lower revision, or —
---      defensively, should not occur given `decide()`'s atomicity — a top revision whose
---      item has moved on with no decision on record) -> `rejected`, the closest
---      "decided, not applied" value, same posture the previous version used for
---      `archived`/`draft` items.
+--   3. No recorded decision, AND it is the item's CURRENT top revision, AND the item is
+--      CURRENTLY `published` — `moderation_reviews` (case 1's source) was created by
+--      migration `0022`, so a decision made BEFORE that migration existed has no review
+--      row at all: a Phase 4/5 item published before Phase 7 T1 has exactly this shape
+--      (one revision, no review row, item published). ROUND 3 review missed this and
+--      fell through to the blanket "rejected" case 4 below, falsifying a real publish as
+--      a rejection. Fixed by making the fallback item-aware for the item's OWN top
+--      revision: the item's current status IS that revision's outcome when nothing else
+--      records it.
+--   4. Everything else with no recorded decision (a superseded lower revision — always
+--      `rejected`, regardless of the item's current status, since it was never the
+--      revision that ended up live; or a top revision whose item is neither `in_review`
+--      nor `published` with no decision on record, e.g. `archived`/`draft`) -> `rejected`,
+--      the closest "decided, not applied" value.
+--
+-- Case 2's "stays in_review" condition is UNCHANGED from the previous version of this
+-- file — the only thing round 3 touched is case 3/4's fallback value, so the
+-- at-most-one-`in_review`-row argument that makes `0024`'s index buildable still holds
+-- exactly as before: every row this statement's `WHERE` matches leaves `status` set to
+-- `published` or `rejected` (never `in_review`), so it can never create a SECOND
+-- `in_review` row for a `content_id` that already has one surviving via case 2.
 --
 -- Ordered before `0024` in the journal — the partial unique index cannot build while
 -- duplicate `in_review` rows exist for the same `content_id`.
@@ -71,9 +88,17 @@ SET "status" = COALESCE(
     WHERE d."target_type" = 'content'
       AND d."target_id" = cr."content_id"
       AND d."revision_no" = cr."revision_no"
+    ORDER BY d."created_at" DESC
     LIMIT 1
   ),
-  'rejected'::content_status
+  CASE
+    WHEN cr."revision_no" = (
+      SELECT MAX("revision_no") FROM "content_revisions" AS cr3 WHERE cr3."content_id" = cr."content_id"
+    )
+    AND ci."status" = 'published'
+    THEN 'published'::content_status
+    ELSE 'rejected'::content_status
+  END
 )
 FROM "content_items" AS ci
 WHERE cr."content_id" = ci."id"
