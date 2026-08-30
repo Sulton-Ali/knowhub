@@ -490,6 +490,125 @@
       }
     }
   },
+  "dashboard": {
+    "navLink": "Dashboard",
+    "title": "Platform dashboard",
+    "subtitle": "Live counts across users, content, attempts and the moderation queue.",
+    "refresh": "Refresh",
+    "users": {
+      "heading": "Users",
+      "students": "{{count}} students",
+      "teachers": "{{count}} teachers"
+    },
+    "content": {
+      "heading": "Content",
+      "inReview": "{{count}} in review"
+    },
+    "attempts": {
+      "heading": "Test attempts",
+      "passed": "{{count}} passed",
+      "passRate": "Pass rate"
+    },
+    "queueDepth": {
+      "heading": "Moderation queue depth"
+    },
+    "computedAt": "Computed at"
+  },
+  "taxonomyAdmin": {
+    "categories": {
+      "navLink": "Categories",
+      "title": "Categories",
+      "subtitle": "Manage the category tree in all three languages.",
+      "addRoot": "Add root category",
+      "empty": "No categories yet.",
+      "edit": "Edit",
+      "addChild": "Add subcategory",
+      "createHeading": "New category",
+      "editHeading": "Edit category",
+      "slug": "Slug",
+      "parent": "Parent category",
+      "parentNone": "None (root category)",
+      "sortOrder": "Sort order",
+      "icon": "Icon",
+      "isActive": "Active",
+      "deactivateWarning": "Deactivating removes this category from every list this app can read. There is no way to find and reactivate it here afterwards.",
+      "translationsHint": "All three languages are required to activate this category.",
+      "name": "Name",
+      "description": "Description",
+      "save": "Save",
+      "cancel": "Cancel",
+      "delete": "Delete"
+    },
+    "tags": {
+      "navLink": "Tags",
+      "title": "Tags",
+      "subtitle": "Manage tags in all three languages.",
+      "addTag": "Add tag",
+      "empty": "No tags yet.",
+      "columnName": "Name",
+      "columnSlug": "Slug",
+      "columnUsage": "Usage",
+      "edit": "Edit",
+      "createHeading": "New tag",
+      "editHeading": "Edit tag",
+      "slug": "Slug",
+      "name": "Name",
+      "save": "Save",
+      "cancel": "Cancel",
+      "delete": "Delete"
+    }
+  },
+  "badgesAdmin": {
+    "navLink": "Badges",
+    "title": "Badges",
+    "subtitle": "Manage the badge catalogue, including inactive badges.",
+    "addBadge": "Add badge",
+    "empty": "No badges yet.",
+    "columnName": "Name",
+    "columnSlug": "Slug",
+    "columnKind": "Kind",
+    "columnPoints": "Points",
+    "columnStatus": "Status",
+    "statusActive": "Active",
+    "statusInactive": "Inactive",
+    "viewLink": "Edit",
+    "loadMore": "Load more",
+    "kind": {
+      "automatic": "Automatic",
+      "manual": "Manual"
+    },
+    "ruleType": {
+      "tests_passed": "Tests passed",
+      "total_points": "Total points",
+      "perfect_score": "Perfect score",
+      "tests_passed_in_category": "Tests passed in category"
+    },
+    "form": {
+      "backToList": "Back to badges",
+      "createHeading": "New badge",
+      "editHeading": "Edit badge",
+      "slug": "Slug",
+      "kind": "Kind",
+      "pointsReward": "Points reward",
+      "iconMediaId": "Icon media ID",
+      "isActive": "Active",
+      "ruleHeading": "Automatic rule",
+      "ruleType": "Rule type",
+      "ruleTypeNone": "No rule",
+      "ruleCount": "Count",
+      "rulePoints": "Points",
+      "ruleCategory": "Category",
+      "name": "Name",
+      "description": "Description",
+      "save": "Save",
+      "saved": "Saved.",
+      "notFound": "This badge could not be found.",
+      "delete": "Delete",
+      "confirmDelete": "Delete this badge? This cannot be undone.",
+      "confirmButton": "Confirm",
+      "cancelButton": "Cancel"
+    }
+  },
   "errors": {
     "VALIDATION_FAILED": "The request data is invalid.",
     "INVALID_RICH_TEXT": "Text format is not allowed.",

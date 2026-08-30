@@ -10,7 +10,15 @@ export const routes: Routes = [
     children: [
       {
         path: '',
-        loadComponent: () => import('./features/home/home.component').then((m) => m.HomeComponent),
+        // The admin landing screen — the platform dashboard (Phase 7 T11c, roadmap
+        // "Platform dashboard"). Guarded like every other area of this moderator/
+        // super_admin-only console; a signed-out visitor is bounced to sign-in instead of
+        // seeing a dead placeholder.
+        canActivate: [moderatorSessionGuard],
+        loadComponent: () =>
+          import('./dashboard/platform-dashboard.component').then(
+            (m) => m.PlatformDashboardComponent,
+          ),
       },
       {
         path: 'auth/sign-in',
@@ -48,6 +56,36 @@ export const routes: Routes = [
           import('./moderation/moderation-detail.component').then(
             (m) => m.ModerationDetailComponent,
           ),
+      },
+      {
+        path: 'taxonomy/categories',
+        canActivate: [moderatorSessionGuard],
+        loadComponent: () =>
+          import('./taxonomy/categories-admin.component').then((m) => m.CategoriesAdminComponent),
+      },
+      {
+        path: 'taxonomy/tags',
+        canActivate: [moderatorSessionGuard],
+        loadComponent: () =>
+          import('./taxonomy/tags-admin.component').then((m) => m.TagsAdminComponent),
+      },
+      {
+        path: 'badges',
+        canActivate: [moderatorSessionGuard],
+        loadComponent: () =>
+          import('./badges/badges-list.component').then((m) => m.BadgesListComponent),
+      },
+      {
+        path: 'badges/new',
+        canActivate: [moderatorSessionGuard],
+        loadComponent: () =>
+          import('./badges/badge-form.component').then((m) => m.BadgeFormComponent),
+      },
+      {
+        path: 'badges/:id',
+        canActivate: [moderatorSessionGuard],
+        loadComponent: () =>
+          import('./badges/badge-form.component').then((m) => m.BadgeFormComponent),
       },
     ],
   },
