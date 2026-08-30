@@ -880,6 +880,117 @@ describe('Assessment authoring HTTP (Testcontainers)', () => {
     await closeDbClient(db);
   });
 
+  /**
+   * P7-T18 scope amendment (owner ruling, 2026-08-30) — closes the gap the first pass of
+   * this task reported rather than worked around: `PUT /tests/{id}/questions` reopens a
+   * `rejected` test to `draft` on the SAME write that returns `latestReview`, so its
+   * response can never show the two together — a teacher could never see WHY a test was
+   * rejected before making an edit. `GET /tests`'s list rows now carry `latestReview` too,
+   * with no such write-coupling, so a still-`rejected` row's reason is visible on cold
+   * open. Seeds THREE different tests with three different histories in one page read —
+   * mutation-proof against a batched read that (a) picks some row other than each test's
+   * OWN latest one, or (b) cross-contaminates between tests (a "just take the single
+   * latest moderation_reviews row on the whole page" bug would make every row here show
+   * the SAME `latestReview`, which they must not).
+   */
+  it("GET /tests's list rows carry latestReview — per-test, latest-wins, still-rejected visible on cold open", async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+    }
+
+    // Test A: rejected, then edited + resubmitted + approved — two decisions, latest
+    // must be the approval, not the earlier rejection.
+    const createA = await createDraftTest(1);
+    const testAId = createA.body.id as string;
+    const qA = await createBankQuestion('list-latestReview A');
+    await request(app.getHttpServer())
+      .put(`/v1/tests/${testAId}/questions`)
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .send({ questionIds: [qA] });
+    await request(app.getHttpServer())
+      .post(`/v1/tests/${testAId}/submit`)
+      .set('Authorization', `Bearer ${teacherToken}`);
+    await request(app.getHttpServer())
+      .post(`/v1/moderation/test/${testAId}/reject`)
+      .set('Authorization', `Bearer ${moderatorToken}`)
+      .send({ reason: 'Test A: first pass needs work' });
+    await request(app.getHttpServer())
+      .put(`/v1/tests/${testAId}/questions`)
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .send({ questionIds: [qA] });
+    await request(app.getHttpServer())
+      .post(`/v1/tests/${testAId}/submit`)
+      .set('Authorization', `Bearer ${teacherToken}`);
+    const publishA = await request(app.getHttpServer())
+      .post(`/v1/tests/${testAId}/publish`)
+      .set('Authorization', `Bearer ${moderatorToken}`);
+    expect(publishA.status).toBe(200);
+
+    // Test B: rejected once, never edited since — still `rejected`, one decision, a
+    // DIFFERENT reason from A's (so a cross-contamination bug is visible either way).
+    const createB = await createDraftTest(1);
+    const testBId = createB.body.id as string;
+    const qB = await createBankQuestion('list-latestReview B');
+    await request(app.getHttpServer())
+      .put(`/v1/tests/${testBId}/questions`)
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .send({ questionIds: [qB] });
+    await request(app.getHttpServer())
+      .post(`/v1/tests/${testBId}/submit`)
+      .set('Authorization', `Bearer ${teacherToken}`);
+    const rejectB = await request(app.getHttpServer())
+      .post(`/v1/moderation/test/${testBId}/reject`)
+      .set('Authorization', `Bearer ${moderatorToken}`)
+      .send({ reason: 'Test B: wrong difficulty' });
+    expect(rejectB.status).toBe(200);
+
+    // Test C: still a fresh draft, never submitted — undecided, latestReview stays null.
+    const createC = await createDraftTest(1);
+    const testCId = createC.body.id as string;
+
+    const listRes = await request(app.getHttpServer())
+      .get('/v1/tests?limit=100')
+      .set('Authorization', `Bearer ${teacherToken}`);
+    expect(listRes.status).toBe(200);
+
+    const rowA = testAuthoringItemSchema.parse(
+      listRes.body.data.find((item: { id: string }) => item.id === testAId),
+    );
+    const rowB = testAuthoringItemSchema.parse(
+      listRes.body.data.find((item: { id: string }) => item.id === testBId),
+    );
+    const rowC = testAuthoringItemSchema.parse(
+      listRes.body.data.find((item: { id: string }) => item.id === testCId),
+    );
+
+    expect(rowA.status).toBe('published');
+    expect(rowA.latestReview).toEqual({
+      decision: 'approved',
+      reason: null,
+      createdAt: expect.any(String),
+    });
+    expect(rowB.status).toBe('rejected');
+    expect(rowB.latestReview).toEqual({
+      decision: 'rejected',
+      reason: 'Test B: wrong difficulty',
+      createdAt: expect.any(String),
+    });
+    expect(rowC.status).toBe('draft');
+    expect(rowC.latestReview).toBeNull();
+
+    const db = createDbClient(process.env['DATABASE_URL']!);
+    const reviewRowsA = await db.db
+      .select()
+      .from(moderation_reviews)
+      .where(
+        and(eq(moderation_reviews.targetType, 'test'), eq(moderation_reviews.targetId, testAId)),
+      );
+    // Test A really did get two decisions — the "latest, not merely the first" assertion
+    // above only proves something because there is more than one row to pick between.
+    expect(reviewRowsA).toHaveLength(2);
+    await closeDbClient(db);
+  });
+
   it('returns NOT_OWNER when a non-owner patches a test', async (context) => {
     if (!dockerAvailable) {
       context.skip();

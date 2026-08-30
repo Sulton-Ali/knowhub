@@ -1,8 +1,9 @@
+import { DatePipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
-import type { TestAuthoringItem } from '@knowhub/contracts';
+import type { TestAuthoringDetailResponse, TestAuthoringItem } from '@knowhub/contracts';
 import { type I18nLocale } from '@knowhub/i18n';
 import { firstValueFrom } from 'rxjs';
 
@@ -20,7 +21,7 @@ const POOL_CACHE_PREFIX = 'knowhub:assessment-pool:';
 @Component({
   selector: 'app-assessment-test-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, ReactiveFormsModule, TranslocoPipe],
+  imports: [RouterLink, ReactiveFormsModule, TranslocoPipe, DatePipe],
   template: `
     <header class="mb-6 flex flex-wrap items-center justify-between gap-3">
       <div>
@@ -50,6 +51,25 @@ const POOL_CACHE_PREFIX = 'knowhub:assessment-pool:';
       <p class="mb-4 rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900">
         {{ errorKey()! | transloco }}
       </p>
+    }
+
+    @if (rejectionBanner(); as review) {
+      <div
+        class="mb-6 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900"
+        data-testid="assessment-test-editor-rejection-banner"
+      >
+        <p class="font-semibold" data-testid="assessment-test-editor-rejection-decision">
+          {{ 'assessmentEditor.latestReview.decision.' + review.decision | transloco }}
+        </p>
+        @if (review.reason) {
+          <p class="mt-1" data-testid="assessment-test-editor-rejection-reason">
+            {{ review.reason }}
+          </p>
+        }
+        <p class="mt-1 text-xs text-red-700" data-testid="assessment-test-editor-rejection-date">
+          {{ review.createdAt | date: 'mediumDate' }}
+        </p>
+      </div>
     }
 
     @if (isCreate()) {
@@ -120,7 +140,7 @@ const POOL_CACHE_PREFIX = 'knowhub:assessment-pool:';
         <button
           type="submit"
           class="rounded border border-slate-300 px-4 py-2 text-sm disabled:opacity-50"
-          [disabled]="configSaving() || test()?.status !== 'draft'"
+          [disabled]="configSaving() || !isEditable()"
         >
           {{ 'assessmentEditor.saveConfig' | transloco }}
         </button>
@@ -163,7 +183,7 @@ const POOL_CACHE_PREFIX = 'knowhub:assessment-pool:';
                   <input
                     type="checkbox"
                     [checked]="selectedPoolIds().includes(q.id)"
-                    [disabled]="test()?.status !== 'draft'"
+                    [disabled]="!isEditable()"
                     (change)="togglePoolQuestion(q.id, $event)"
                   />
                   <span>{{ q.prompt }}</span>
@@ -175,7 +195,7 @@ const POOL_CACHE_PREFIX = 'knowhub:assessment-pool:';
         <button
           type="button"
           class="mt-4 rounded bg-slate-900 px-4 py-2 text-sm text-white disabled:opacity-50"
-          [disabled]="poolSaving() || test()?.status !== 'draft' || !canSavePool()"
+          [disabled]="poolSaving() || !isEditable() || !canSavePool()"
           (click)="savePool()"
         >
           {{ 'assessmentEditor.savePool' | transloco }}
@@ -195,6 +215,47 @@ export class AssessmentTestEditorComponent {
 
   readonly isCreate = signal(false);
   readonly test = signal<TestAuthoringItem | null>(null);
+
+  /**
+   * `draft --> rejected --> draft` (docs/05-API.md § Assessment — authoring): `PATCH
+   * /tests/{id}` and `PUT /tests/{id}/questions` both accept a `rejected` test, and the
+   * first successful write on it reopens it to `draft`, mirroring
+   * `ContentEditorComponent`'s `EDITABLE_STATUSES`. Gates the config form and pool
+   * controls; the top submit button stays `status === 'draft'`-only (§ template) since
+   * `POST /tests/{id}/submit` has no `rejected` acceptance path of its own — a rejected
+   * test must be edited (reopened) before it can be resubmitted.
+   */
+  readonly isEditable = computed(() => {
+    const status = this.test()?.status;
+    return status === 'draft' || status === 'rejected';
+  });
+
+  /**
+   * `latestReview` now populates on cold open too (owner ruling, 2026-08-30, P7-T18
+   * scope amendment, closing the gap the first pass of this task reported rather than
+   * worked around): `GET /tests`'s list rows carry it, same field/shape as `PUT
+   * /tests/{id}/questions`'s detail response, so `bootstrap` sets this straight from the
+   * matched `listTests` row before the teacher makes any edit.
+   *
+   * `PUT /tests/{id}/questions` still ALSO refreshes it after a pool save — worth
+   * keeping, not redundant: that write reopens a `rejected` test to `draft` as part of
+   * its own success (`assessment.service.ts#replaceTestPool` calls `reopenIfRejected`
+   * unconditionally on every accepted write), so its response can show the historical
+   * decision even once `status` has already moved on. Gating the banner on the review
+   * `decision` itself (below), not on `status`, is what makes both sources correct with
+   * the same check: visible while still `rejected` (cold open) AND immediately after the
+   * reopening write (historical context) — either way until the NEXT moderation decision
+   * replaces `latestReview` (e.g. a later `approved` naturally clears the banner).
+   */
+  readonly latestReview = signal<TestAuthoringDetailResponse['latestReview']>(null);
+  readonly rejectionBanner = computed(() => {
+    const review = this.latestReview();
+    if (!review || (review.decision !== 'rejected' && review.decision !== 'changes_requested')) {
+      return null;
+    }
+    return review;
+  });
+
   readonly categories = signal<{ id: string; name: string }[]>([]);
   readonly banks = signal<{ id: string; name: string }[]>([]);
   readonly bankQuestions = signal<{ id: string; prompt: string }[]>([]);
@@ -276,6 +337,7 @@ export class AssessmentTestEditorComponent {
         return;
       }
       this.test.set(found);
+      this.latestReview.set(found.latestReview);
       this.configForm.patchValue({
         questionCount: found.questionCount,
         timeLimitMinutes: found.timeLimitSeconds ? Math.round(found.timeLimitSeconds / 60) : 30,
@@ -349,7 +411,7 @@ export class AssessmentTestEditorComponent {
 
   async saveConfig(): Promise<void> {
     const current = this.test();
-    if (!current || current.status !== 'draft') {
+    if (!current || !this.isEditable()) {
       return;
     }
     this.configSaving.set(true);
@@ -407,7 +469,7 @@ export class AssessmentTestEditorComponent {
 
   async savePool(): Promise<void> {
     const current = this.test();
-    if (!current || current.status !== 'draft' || !this.canSavePool()) {
+    if (!current || !this.isEditable() || !this.canSavePool()) {
       return;
     }
     this.poolSaving.set(true);
@@ -416,6 +478,11 @@ export class AssessmentTestEditorComponent {
       const detail = await firstValueFrom(
         this.api.replaceTestPool(current.id, { questionIds: this.selectedPoolIds() }),
       );
+      // `detail` reopens `rejected` --> `draft` on this same write (see `isEditable`'s and
+      // `latestReview`'s doc comments) — pushing it back into `test` is what surfaces that
+      // reopen in the UI (submit button reappears, editable gates reflect the real status).
+      this.test.set(detail);
+      this.latestReview.set(detail.latestReview);
       const ids = detail.pool.map((entry) => entry.questionId);
       this.selectedPoolIds.set(ids);
       this.poolHydratedKnown.set(true);

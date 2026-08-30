@@ -222,7 +222,15 @@
       "draft": "Qoralama",
       "in_review": "Tekshiruvda",
       "published": "Nashr etilgan",
+      "rejected": "Rad etilgan",
       "archived": "Arxiv"
+    },
+    "latestReview": {
+      "decision": {
+        "approved": "Tasdiqlandi",
+        "rejected": "Rad etildi",
+        "changes_requested": "Tuzatish talab qilindi"
+      }
     },
     "importCodes": {
       "MISSING_TYPE": "Savol turi yo‘q",

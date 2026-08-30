@@ -137,8 +137,21 @@ function mapTestTranslations(translations: TestTranslationRow[]) {
  * can reuse the same public-shape mapping for its moderator-facing read, without that
  * file importing anything secret-adjacent — this function only ever touches the public
  * `tests`/`test_translations` columns, never `question_options`/`short_answer_keys`.
+ *
+ * `latestReview` is a required third argument, not resolved inside this function
+ * (owner ruling, 2026-08-30, P7-T18 scope amendment): it needs its own async
+ * `moderation_reviews` read (a single `findLatestReview` for one test, or the batched
+ * `findLatestReviewsForTestIds` for a `GET /tests` page), and `mapTestItem` itself stays
+ * a plain sync mapper over already-fetched rows, same division of labour `pool`/
+ * `translations` already follow on the detail response. Callers that KNOW a test has
+ * never been reviewed (`createTest`, for a brand-new row) pass `null` directly rather
+ * than issuing a lookup that can only ever come back empty.
  */
-export function mapTestItem(row: TestRow, translations: TestTranslationRow[]): TestAuthoringItem {
+export function mapTestItem(
+  row: TestRow,
+  translations: TestTranslationRow[],
+  latestReview: TestAuthoringItem['latestReview'],
+): TestAuthoringItem {
   return {
     id: row.id,
     authorId: row.authorId,
@@ -162,6 +175,7 @@ export function mapTestItem(row: TestRow, translations: TestTranslationRow[]): T
     createdAt: toIso(row.createdAt),
     updatedAt: toIso(row.updatedAt),
     translations: mapTestTranslations(translations),
+    latestReview,
   };
 }
 
@@ -651,7 +665,10 @@ export class AssessmentService {
     }
 
     const translations = await this.repository.listTestTranslations(row.id);
-    return mapTestItem(row, translations);
+    // A freshly inserted test cannot already have a `moderation_reviews` row — its own
+    // ID did not exist for anything to reference before this call — so `null` needs no
+    // lookup, unlike every other `mapTestItem` call site below.
+    return mapTestItem(row, translations, null);
   }
 
   async listTests(
@@ -670,8 +687,18 @@ export class AssessmentService {
     const testIds = rows.map((row) => row.id);
     const translationRows = await this.repository.listTestTranslationsForTestIds(testIds);
     const translationsByTest = groupByTestId(translationRows);
+    // One batched query for the whole page (P7-T18 scope amendment) — see
+    // `AssessmentRepository#findLatestReviewsForTestIds`'s own doc comment for why this
+    // is not a per-row `findLatestReview` call.
+    const latestReviewsByTest = await this.repository.findLatestReviewsForTestIds(testIds);
 
-    const items = rows.map((row) => mapTestItem(row, translationsByTest.get(row.id) ?? []));
+    const items = rows.map((row) =>
+      mapTestItem(
+        row,
+        translationsByTest.get(row.id) ?? [],
+        mapLatestReview(latestReviewsByTest.get(row.id)),
+      ),
+    );
 
     return buildCursorPage({
       items,
@@ -764,7 +791,8 @@ export class AssessmentService {
       throwAssessmentDomainError(ErrorCode.NOT_FOUND);
     }
     const translations = await this.repository.listTestTranslations(testId);
-    return mapTestItem(refreshed, translations);
+    const latestReview = mapLatestReview(await this.repository.findLatestReview(testId));
+    return mapTestItem(refreshed, translations, latestReview);
   }
 
   async replaceTestPool(
@@ -800,15 +828,14 @@ export class AssessmentService {
 
     const poolRows = await this.repository.listPoolEntries(testId);
     const translations = await this.repository.listTestTranslations(testId);
-    const latestReview = await this.repository.findLatestReview(testId);
+    const latestReview = mapLatestReview(await this.repository.findLatestReview(testId));
     return {
-      ...mapTestItem(reopened, translations),
+      ...mapTestItem(reopened, translations, latestReview),
       pool: poolRows.map((entry) => ({
         questionId: entry.questionId,
         sortOrder: entry.sortOrder,
         pointsOverride: entry.pointsOverride,
       })),
-      latestReview: mapLatestReview(latestReview),
     };
   }
 
@@ -824,20 +851,27 @@ export class AssessmentService {
 
     const updated = await this.repository.submitTestForReview(testId);
     const translations = await this.repository.listTestTranslations(testId);
-    return mapTestItem(updated, translations);
+    // A `draft` test can still carry an OLD decision — e.g. it was `rejected`, then
+    // reopened by an edit and is only now being resubmitted — so this needs a real
+    // lookup, unlike `createTest`'s brand-new row.
+    const latestReview = mapLatestReview(await this.repository.findLatestReview(testId));
+    return mapTestItem(updated, translations, latestReview);
   }
 
   /**
-   * `in_review` → `published`. Called both directly (`POST /tests/{id}/publish`, no
-   * `executor` — opens its own transaction) and by `ModerationService#decide()` (which
-   * passes its own open transaction, joining this into the same atomic unit as the
-   * `moderation_reviews` insert — owner ruling, 2026-08-29, "decide() owns ONE
-   * transaction"). MAJOR-2 fix: no separate `status !== 'in_review'` pre-check any more —
-   * it gave the race loser two different outcomes (`400 INVALID_TRANSITION` here vs
-   * `409 ALREADY_DECIDED` from the atomic gate) depending on timing. `publishTest`'s
-   * `WHERE status = 'in_review'` is the only gate now: wrong status and a lost concurrent
-   * decision both land on the same `409 ALREADY_DECIDED` here — a missing test is still
-   * its own, earlier `404 NOT_FOUND` from `findTestById` above, not folded into this gate.
+   * `in_review` → `published`. Called both directly (`POST /tests/{id}/publish`, which
+   * now delegates to `ModerationService#decide()` too — no separate code path of its
+   * own) and by `decide()` itself, which passes its own open transaction, joining this
+   * into the same atomic unit as the `moderation_reviews` insert — owner ruling,
+   * 2026-08-29, "decide() owns ONE transaction". No transaction is opened HERE either
+   * way; a standalone call (`executor` omitted) just takes its own pool connection for
+   * each read, same as any other unwrapped repository call. MAJOR-2 fix: no separate
+   * `status !== 'in_review'` pre-check any more — it gave the race loser two different
+   * outcomes (`400 INVALID_TRANSITION` here vs `409 ALREADY_DECIDED` from the atomic
+   * gate) depending on timing. `publishTest`'s `WHERE status = 'in_review'` is the only
+   * gate now: wrong status and a lost concurrent decision both land on the same `409
+   * ALREADY_DECIDED` here — a missing test is still its own, earlier `404 NOT_FOUND` from
+   * `findTestById` above, not folded into this gate.
    */
   async publishTest(
     _moderatorUserId: string,
@@ -857,7 +891,18 @@ export class AssessmentService {
       throwAssessmentDomainError(ErrorCode.ALREADY_DECIDED);
     }
     const translations = await this.repository.listTestTranslations(testId, executor);
-    return mapTestItem(updated, translations);
+    // `latestReview: null`, not a `findLatestReview` read (Opus review, 2026-08-30,
+    // P7-T18 post-merge fix) — this return value is never observed by any caller: a
+    // standalone route call now delegates to `decide()`, which returns its own
+    // `mapReviewRow(reviewRow)`, and `decide()`'s internal `applyApprove` call discards
+    // this method's return value outright. Reading `moderation_reviews` here would also
+    // have been semantically wrong for any FUTURE consumer of this return value — inside
+    // `decide()`'s transaction, called before its own `insertReview`, it could only ever
+    // see the review BEFORE this decision, not the one being recorded. Mirrors
+    // `createTest`'s `null` for the same "unobservable value" reason, and drops a
+    // sequential `moderation_reviews` scan that used to run on every moderation decision
+    // while the `tests` row lock was held.
+    return mapTestItem(updated, translations, null);
   }
 
   /**
@@ -882,7 +927,9 @@ export class AssessmentService {
       throwAssessmentDomainError(ErrorCode.ALREADY_DECIDED);
     }
     const translations = await this.repository.listTestTranslations(testId, executor);
-    return mapTestItem(updated, translations);
+    // `latestReview: null` — same "never observed, and would have been the WRONG review
+    // anyway" reasoning as `publishTest` above, not repeated here.
+    return mapTestItem(updated, translations, null);
   }
 
   private mapListItem(

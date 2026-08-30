@@ -308,6 +308,9 @@ describe('authoring response schemas', () => {
     publishedAt: null,
     createdAt: '2026-08-04T10:00:00Z',
     updatedAt: '2026-08-04T10:00:00Z',
+    // P7-T18 scope amendment (owner ruling, 2026-08-30) — `latestReview` moved onto
+    // `testAuthoringCoreFields`, shared by the list item AND the detail response.
+    latestReview: null,
     translations: [
       {
         locale: 'uz',
@@ -329,10 +332,12 @@ describe('authoring response schemas', () => {
     expect(testsListResponseSchema.safeParse({ data: [], meta: { hasMore: false } }).success).toBe(
       true,
     );
+    expect(
+      testsListResponseSchema.safeParse({ data: [testItem], meta: { hasMore: false } }).success,
+    ).toBe(true);
     const detail = testAuthoringDetailResponseSchema.safeParse({
       ...testItem,
       pool: [{ questionId, sortOrder: 0, pointsOverride: null }],
-      latestReview: null,
     });
     expect(detail.success).toBe(true);
   });
@@ -349,6 +354,29 @@ describe('authoring response schemas', () => {
       },
     });
     expect(detail.success).toBe(true);
+  });
+
+  /**
+   * P7-T18 scope amendment positive case — `testsListResponseSchema`'s per-row
+   * `latestReview` (not just the detail response's, which T16 already covered above),
+   * so a `rejected` list row's reason is a valid, parseable shape on its own.
+   */
+  it('parses a list row with a non-null latestReview', () => {
+    const parsed = testsListResponseSchema.safeParse({
+      data: [
+        {
+          ...testItem,
+          status: 'rejected',
+          latestReview: {
+            decision: 'rejected',
+            reason: 'Pool needs a harder question',
+            createdAt: '2026-08-04T10:05:00Z',
+          },
+        },
+      ],
+      meta: { hasMore: false },
+    });
+    expect(parsed.success).toBe(true);
   });
 
   it('accepts empty submit body and returns test item shape', () => {

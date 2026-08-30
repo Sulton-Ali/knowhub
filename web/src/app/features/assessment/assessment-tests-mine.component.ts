@@ -45,7 +45,7 @@ import { knowhubApiErrorCode } from '../../api/knowhub-api-error';
                 {{ 'assessmentEditor.sampleCount' | transloco: { count: test.questionCount } }}
               </p>
             </div>
-            @if (test.status === 'draft') {
+            @if (test.status === 'draft' || test.status === 'rejected') {
               <a
                 [routerLink]="['/author/assessment/tests', test.id, 'edit']"
                 class="text-sm font-medium hover:underline"

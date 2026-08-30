@@ -748,10 +748,16 @@ export class AssessmentRepository {
    * reasoning-for-reasoning — see that method's own JSDoc. `target_type` is part of the
    * lookup predicate for the same reason: `moderation_reviews` is a shared table across
    * four target types and `target_id` alone is not guaranteed unique across them.
-   * `undefined` when this test has never been decided.
+   * `undefined` when this test has never been decided. `executor` defaults to the pool —
+   * `publishTest`/`rejectTest` (P7-T18 scope amendment) pass their own open transaction so
+   * this read joins it rather than racing the pool mid-transaction, the same MAJOR fix
+   * (round 3) their other reads already follow.
    */
-  async findLatestReview(testId: string): Promise<LatestTestReviewRow | undefined> {
-    const [row] = await this.dbClient.db
+  async findLatestReview(
+    testId: string,
+    executor: DbExecutor = this.dbClient.db,
+  ): Promise<LatestTestReviewRow | undefined> {
+    const [row] = await executor
       .select({
         decision: moderation_reviews.decision,
         reason: moderation_reviews.reason,
@@ -764,6 +770,66 @@ export class AssessmentRepository {
       .orderBy(desc(moderation_reviews.createdAt))
       .limit(1);
     return row;
+  }
+
+  /**
+   * Batched `findLatestReview` for a `GET /tests` list page — one `moderation_reviews`
+   * query for every test ID on the page, "latest per test" resolved in application code
+   * (owner ruling, 2026-08-30, P7-T18 scope amendment). Mirrors `ModerationRepository
+   * #findLatestReviewRevisionNos`'s same "one query for the page, reduce to latest per
+   * group in JS" shape — a `DISTINCT ON` would need its own tie-break `ORDER BY` for no
+   * real gain at a page-sized row count. Filtered by `target_type = 'test'` up front
+   * (unlike that method, which is deliberately generic across target types) since this
+   * repository only ever looks up test IDs — same predicate `findLatestReview` above
+   * uses, just batched. A test ID absent from the returned map has never been decided —
+   * same "missing means never decided" contract `findLatestReview` uses. `executor`
+   * defaults to the pool, for parity with `findLatestReview`'s sibling parameter — no
+   * caller passes its own transaction today (`GET /tests` is a plain read), but a future
+   * in-transaction caller would otherwise silently take a second pool connection.
+   * Tie-broken by `id` (Opus review, 2026-08-30, P7-T18 post-merge fix) when two reviews
+   * for the same test share a `created_at` — deterministic, not "whichever the scan
+   * happened to visit last".
+   */
+  async findLatestReviewsForTestIds(
+    testIds: string[],
+    executor: DbExecutor = this.dbClient.db,
+  ): Promise<Map<string, LatestTestReviewRow>> {
+    const result = new Map<string, LatestTestReviewRow>();
+    if (testIds.length === 0) {
+      return result;
+    }
+
+    const rows = await executor
+      .select({
+        testId: moderation_reviews.targetId,
+        id: moderation_reviews.id,
+        decision: moderation_reviews.decision,
+        reason: moderation_reviews.reason,
+        createdAt: moderation_reviews.createdAt,
+      })
+      .from(moderation_reviews)
+      .where(
+        and(
+          eq(moderation_reviews.targetType, 'test'),
+          inArray(moderation_reviews.targetId, testIds),
+        ),
+      );
+
+    const latestByTest = new Map<string, (typeof rows)[number]>();
+    for (const row of rows) {
+      const existing = latestByTest.get(row.testId);
+      if (
+        existing === undefined ||
+        row.createdAt > existing.createdAt ||
+        (row.createdAt.getTime() === existing.createdAt.getTime() && row.id > existing.id)
+      ) {
+        latestByTest.set(row.testId, row);
+      }
+    }
+    for (const [testId, row] of latestByTest) {
+      result.set(testId, { decision: row.decision, reason: row.reason, createdAt: row.createdAt });
+    }
+    return result;
   }
 
   async replaceTestPool(testId: string, questionIds: string[]): Promise<void> {
