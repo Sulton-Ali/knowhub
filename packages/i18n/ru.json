@@ -247,6 +247,57 @@
       "INSERT_FAILED": "Ошибка вставки"
     }
   },
+  "pathBuilder": {
+    "newTitle": "Новый учебный путь",
+    "editTitle": "Конструктор пути",
+    "backToMine": "К моим путям",
+    "createPath": "Создать путь",
+    "fields": {
+      "title": "Название",
+      "slug": "Слаг (необязательно)",
+      "description": "Описание (необязательно)"
+    },
+    "category": "Категория",
+    "detailsHeading": "Данные",
+    "saveDetails": "Сохранить данные",
+    "itemsHeading": "Элементы",
+    "itemsEmpty": "В этом пути пока нет элементов.",
+    "pickerContentType": "Материал",
+    "pickerTestType": "Тест",
+    "pickerLabel": "Добавить из ваших опубликованных работ",
+    "pickerEmpty": "У вас пока нет опубликованных элементов этого типа.",
+    "addItem": "Добавить",
+    "moveUp": "Переместить вверх",
+    "moveDown": "Переместить вниз",
+    "removeItem": "Удалить",
+    "isRequired": "Обязательный",
+    "saveItems": "Сохранить элементы",
+    "submit": "Отправить на модерацию",
+    "status": {
+      "draft": "Черновик",
+      "in_review": "На модерации",
+      "published": "Опубликовано",
+      "rejected": "Отклонено"
+    },
+    "readOnlyNotice": "Этот путь имеет статус «{{status}}» и не может быть изменён здесь.",
+    "mine": {
+      "title": "Мои пути",
+      "subtitle": "Учебные пути, которые вы создали, на любой стадии модерации.",
+      "empty": "Вы ещё не создали ни одного пути.",
+      "newPath": "Новый путь",
+      "editLink": "Изменить"
+    },
+    "latestReview": {
+      "decision": {
+        "approved": "Одобрено",
+        "rejected": "Отклонено",
+        "changes_requested": "Требуются правки"
+      }
+    },
+    "errors": {
+      "notFound": "Этот путь не найден среди ваших путей."
+    }
+  },
   "attempt": {
     "starting": "Запускаем тест…",
     "loading": "Загружаем ваш тест…",
@@ -418,7 +469,8 @@
       "signIn": "Войти",
       "signUp": "Регистрация",
       "authorLink": "Мои черновики",
-      "libraryLink": "Моя библиотека"
+      "libraryLink": "Моя библиотека",
+      "pathsLink": "Мои пути"
     }
   },
   "authErrors": {

@@ -247,6 +247,57 @@
       "INSERT_FAILED": "Insert failed"
     }
   },
+  "pathBuilder": {
+    "newTitle": "New learning path",
+    "editTitle": "Path builder",
+    "backToMine": "Back to my paths",
+    "createPath": "Create path",
+    "fields": {
+      "title": "Title",
+      "slug": "Slug (optional)",
+      "description": "Description (optional)"
+    },
+    "category": "Category",
+    "detailsHeading": "Details",
+    "saveDetails": "Save details",
+    "itemsHeading": "Items",
+    "itemsEmpty": "This path has no items yet.",
+    "pickerContentType": "Content",
+    "pickerTestType": "Test",
+    "pickerLabel": "Add from your published work",
+    "pickerEmpty": "You have no published items of this type yet.",
+    "addItem": "Add",
+    "moveUp": "Move up",
+    "moveDown": "Move down",
+    "removeItem": "Remove",
+    "isRequired": "Required",
+    "saveItems": "Save items",
+    "submit": "Submit for review",
+    "status": {
+      "draft": "Draft",
+      "in_review": "In review",
+      "published": "Published",
+      "rejected": "Rejected"
+    },
+    "readOnlyNotice": "This path is {{status}} and cannot be edited here.",
+    "mine": {
+      "title": "My paths",
+      "subtitle": "Learning paths you've created, at every stage of review.",
+      "empty": "You have not created any paths yet.",
+      "newPath": "New path",
+      "editLink": "Edit"
+    },
+    "latestReview": {
+      "decision": {
+        "approved": "Approved",
+        "rejected": "Rejected",
+        "changes_requested": "Changes requested"
+      }
+    },
+    "errors": {
+      "notFound": "This path could not be found among your own paths."
+    }
+  },
   "attempt": {
     "starting": "Starting the test…",
     "loading": "Loading your test…",
@@ -418,7 +469,8 @@
       "signIn": "Sign in",
       "signUp": "Register",
       "authorLink": "My drafts",
-      "libraryLink": "My library"
+      "libraryLink": "My library",
+      "pathsLink": "My paths"
     }
   },
   "authErrors": {

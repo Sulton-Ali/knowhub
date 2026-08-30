@@ -220,4 +220,26 @@ export const routes: Routes = [
     loadComponent: () =>
       import('./features/library/library-mine.component').then((m) => m.LibraryMineComponent),
   },
+  {
+    // The caller's own paths, every status (docs/05-API.md § Learning paths —
+    // `GET /paths/mine`, P7-T21b).
+    path: 'author/paths',
+    canActivate: [teacherSessionGuard],
+    loadComponent: () =>
+      import('./features/paths/paths-mine.component').then((m) => m.PathsMineComponent),
+  },
+  {
+    path: 'author/paths/new',
+    canActivate: [teacherSessionGuard],
+    loadComponent: () =>
+      import('./features/paths/path-builder-new.component').then((m) => m.PathBuilderNewComponent),
+  },
+  {
+    path: 'author/paths/:id/edit',
+    canActivate: [teacherSessionGuard],
+    loadComponent: () =>
+      import('./features/paths/path-builder-edit.component').then(
+        (m) => m.PathBuilderEditComponent,
+      ),
+  },
 ];
