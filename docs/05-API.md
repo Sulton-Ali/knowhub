@@ -361,13 +361,13 @@ two existing single-item reads, ordered by `sort_order` ascending:
 - `GET /content/mine/{id}` (teacher + owner)
 - `GET /content/{slug}` (public, and therefore only ever a `published` item)
 
-| Field       | Type    | Notes                                                            |
-| ----------- | ------- | ----------------------------------------------------------------- |
-| `mediaId`   | string  | uuid                                                              |
-| `sortOrder` | integer | position, ascending — redundant with array order, kept for parity with `PathItem.sortOrder` |
-| `blurhash`  | string? | `null` when not computed                                         |
+| Field       | Type    | Notes                                                                                                    |
+| ----------- | ------- | -------------------------------------------------------------------------------------------------------- |
+| `mediaId`   | string  | uuid                                                                                                     |
+| `sortOrder` | integer | position, ascending — redundant with array order, kept for parity with `PathItem.sortOrder`              |
+| `blurhash`  | string? | `null` when not computed                                                                                 |
 | `variants`  | array   | `{ label, format, url }` — **sm**/**md**/**lg** only, same rule and same CDN URL shape as public `cover` |
-| `caption`   | object  | the stored per-locale map, verbatim (see above)                  |
+| `caption`   | object  | the stored per-locale map, verbatim (see above)                                                          |
 
 **Omission rule:** an attached row whose asset is not yet `ready`, or has no qualifying
 `sm`/`md`/`lg` variant, is dropped from the array entirely — the same "omitted, not
