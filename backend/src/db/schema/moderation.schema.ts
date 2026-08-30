@@ -38,7 +38,7 @@ export const moderation_reviews = pgTable(
     // `id` is not in the key: `.desc()` composite indexes tie-break fine on `created_at`
     // alone for these reads (a page-sized "reduce to latest per target in JS" loop, not a
     // single-row LIMIT 1 that needs a deterministic tie-break baked into the index scan
-    // order — `findLatestReviewsForTestIds`' own `id` tie-break is a JS `>=` compare on
+    // order — `findLatestReviewsForTestIds`' own `id` tie-break is a JS `>` compare on
     // already-fetched rows, not an ORDER BY clause this index would serve). Adding `id`
     // would only widen the index for no read this table currently runs.
     // `ModerationRepository#findLatestReviewRevisionNos` filters by `target_id` alone

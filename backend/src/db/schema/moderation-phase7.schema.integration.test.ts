@@ -148,6 +148,17 @@ describe('Phase 7 T1 moderation/notifications/paths tables (Testcontainers)', ()
     expect(row).toBeDefined();
   });
 
+  it('has moderation_reviews_target covering (target_type, target_id, created_at DESC) — P7-T19', async (context) => {
+    if (!dockerAvailable || !client) return context.skip();
+
+    const indexResult = await client.db.execute<{ indexdef: string }>(
+      sql`SELECT indexdef FROM pg_indexes WHERE indexname = 'moderation_reviews_target'`,
+    );
+    expect(indexResult.rows[0]?.indexdef).toContain(
+      '(target_type, target_id, created_at DESC NULLS LAST)',
+    );
+  });
+
   it('lets a report survive its reporter being deleted — reporter_id is ON DELETE SET NULL', async (context) => {
     if (!dockerAvailable || !client) return context.skip();
 
