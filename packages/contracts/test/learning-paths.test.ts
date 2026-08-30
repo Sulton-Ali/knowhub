@@ -4,6 +4,9 @@ import {
   createPathRequestSchema,
   pathAuthoringItemSchema,
   pathDetailResponseSchema,
+  pathMineItemSchema,
+  pathMineQuerySchema,
+  pathMineResponseSchema,
   pathProgressResponseSchema,
   patchPathRequestSchema,
   putPathItemsRequestSchema,
@@ -163,6 +166,86 @@ describe('pathDetailResponseSchema', () => {
           title: 'Read this first',
         },
       ],
+    });
+    expect(parsed.success).toBe(true);
+  });
+});
+
+const validMinePathItem = {
+  id: pathId,
+  authorId,
+  categoryId,
+  status: 'draft',
+  coverMediaId: null,
+  accessLevel: 'public',
+  publishedAt: null,
+  createdAt: '2026-08-29T09:00:00Z',
+  translations: [{ locale: 'uz', title: 'Kirish', slug: 'kirish', description: null }],
+  latestReview: null,
+  items: [
+    {
+      id: pathItemId,
+      sortOrder: 0,
+      itemType: 'content',
+      contentId,
+      testId: null,
+      isRequired: true,
+      title: 'Read this first',
+    },
+  ],
+};
+
+describe('pathMineItemSchema', () => {
+  it('parses a row with a null latestReview (never yet decided) and an empty items list', () => {
+    const parsed = pathMineItemSchema.safeParse({ ...validMinePathItem, items: [] });
+    expect(parsed.success).toBe(true);
+  });
+
+  it('parses a row with a non-null latestReview and an embedded item', () => {
+    const parsed = pathMineItemSchema.safeParse({
+      ...validMinePathItem,
+      status: 'rejected',
+      latestReview: {
+        decision: 'rejected',
+        reason: 'Needs more detail in the description',
+        createdAt: '2026-08-29T09:05:00Z',
+      },
+    });
+    expect(parsed.success).toBe(true);
+  });
+
+  it('rejects a row missing latestReview — never optional, only nullable', () => {
+    const withoutLatestReview: Record<string, unknown> = { ...validMinePathItem };
+    delete withoutLatestReview['latestReview'];
+    const parsed = pathMineItemSchema.safeParse(withoutLatestReview);
+    expect(parsed.success).toBe(false);
+  });
+
+  it('rejects a row missing items — public list rows never carry items, mine rows always do', () => {
+    const withoutItems: Record<string, unknown> = { ...validMinePathItem };
+    delete withoutItems['items'];
+    const parsed = pathMineItemSchema.safeParse(withoutItems);
+    expect(parsed.success).toBe(false);
+  });
+});
+
+describe('pathMineQuerySchema', () => {
+  it('accepts cursor and limit', () => {
+    const parsed = pathMineQuerySchema.safeParse({ cursor: 'eyJvIjo0MH0', limit: 20 });
+    expect(parsed.success).toBe(true);
+  });
+
+  it('accepts no query at all', () => {
+    const parsed = pathMineQuerySchema.safeParse({});
+    expect(parsed.success).toBe(true);
+  });
+});
+
+describe('pathMineResponseSchema', () => {
+  it('wraps mine rows with the shared cursor pagination meta', () => {
+    const parsed = pathMineResponseSchema.safeParse({
+      data: [validMinePathItem],
+      meta: { hasMore: false },
     });
     expect(parsed.success).toBe(true);
   });

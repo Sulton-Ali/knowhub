@@ -16,7 +16,12 @@ import type { KnowHubAuth } from '../auth/create-better-auth';
 import { AppConfigModule } from '../config/app-config.module';
 import { validEnvFixture } from '../config/env.schema';
 import { content_items, content_translations } from '../db/schema/content.schema';
-import { learning_path_completions, learning_path_items } from '../db/schema/paths.schema';
+import { moderation_reviews } from '../db/schema/moderation.schema';
+import {
+  learning_path_completions,
+  learning_path_items,
+  learning_paths,
+} from '../db/schema/paths.schema';
 import { teacher_profiles, user_roles } from '../db/schema/identity.schema';
 import { tests as testsTable } from '../db/schema/assessment.schema';
 import { categories } from '../db/schema/taxonomy.schema';
@@ -40,6 +45,7 @@ describe('Learning paths HTTP (Testcontainers)', () => {
   let auth: KnowHubAuth;
   let teacherToken: string;
   let teacherId: string;
+  let teacherBToken: string;
   let moderatorToken: string;
   let studentToken: string;
   let categoryId: string;
@@ -108,6 +114,9 @@ describe('Learning paths HTTP (Testcontainers)', () => {
     teacherToken = teacher.token;
     teacherId = teacher.id;
 
+    const teacherB = await signUpVerifiedTeacher('paths-teacher-b@example.com', 'Paths Teacher B');
+    teacherBToken = teacherB.token;
+
     await auth.api.signUpEmail({
       body: {
         name: 'Paths Mod',
@@ -152,10 +161,10 @@ describe('Learning paths HTTP (Testcontainers)', () => {
     await infra?.stop();
   });
 
-  async function createDraftPath(slug: string): Promise<string> {
+  async function createDraftPath(slug: string, token: string = teacherToken): Promise<string> {
     const res = await request(app.getHttpServer())
       .post('/v1/paths')
-      .set('Authorization', `Bearer ${teacherToken}`)
+      .set('Authorization', `Bearer ${token}`)
       .send({
         categoryId,
         accessLevel: 'public',
@@ -667,6 +676,175 @@ describe('Learning paths HTTP (Testcontainers)', () => {
       expect(completedIds).toEqual([publishedOne.itemIds[0], publishedTwo.itemIds[0]].sort());
       // Mutation pin: dropping the `status = 'published'` filter would include this.
       expect(completedIds).not.toContain(draftItemId);
+    });
+  });
+
+  describe('GET /paths/mine (P7-T21b)', () => {
+    /**
+     * Owner-scoped, every reachable status, embedded `items`, `latestReview` keyed per
+     * row — mirrors `library.integration.test.ts`'s own `GET /library/mine` proof
+     * (P7-T16b) structurally. Also proves the soft-delete exclusion directly against the
+     * DB column — `learning_paths` has no `DELETE /paths/{id}` writer today (unlike
+     * `library`), so the soft-deleted row here is produced by a raw update, the same
+     * technique `insertContentRowWithTitle`/`setContentPublished` above already use to
+     * reach into tables this test file has no dedicated endpoint for.
+     */
+    it("returns only the caller's own paths, every status, latestReview keyed per row, and embedded items", async (context) => {
+      if (!dockerAvailable) {
+        context.skip();
+        return;
+      }
+
+      const draftPathId = await createDraftPath('mine-draft');
+
+      const inReviewPathId = await createDraftPath('mine-in-review');
+      const submitInReview = await request(app.getHttpServer())
+        .patch(`/v1/paths/${inReviewPathId}`)
+        .set('Authorization', `Bearer ${teacherToken}`)
+        .send({ status: 'in_review' });
+      expect(submitInReview.status).toBe(200);
+
+      const contentA = await insertContentRow();
+      const { pathId: publishedPathId, itemIds } = await publishPathWithItems('mine-published', [
+        { itemType: 'content', contentId: contentA },
+      ]);
+
+      const rejectedPathId = await createDraftPath('mine-rejected');
+      const rejectedSubmit = await request(app.getHttpServer())
+        .patch(`/v1/paths/${rejectedPathId}`)
+        .set('Authorization', `Bearer ${teacherToken}`)
+        .send({ status: 'in_review' });
+      expect(rejectedSubmit.status).toBe(200);
+      const rejectRes = await request(app.getHttpServer())
+        .post(`/v1/moderation/path/${rejectedPathId}/reject`)
+        .set('Authorization', `Bearer ${moderatorToken}`)
+        .send({ decision: 'rejected', reason: 'Needs more detail in the description' });
+      expect(rejectRes.status).toBe(200);
+
+      const deletedPathId = await createDraftPath('mine-deleted');
+      const softDeleteDb = createDbClient(process.env['DATABASE_URL']!);
+      await softDeleteDb.db
+        .update(learning_paths)
+        .set({ deletedAt: new Date() })
+        .where(eq(learning_paths.id, deletedPathId));
+      await closeDbClient(softDeleteDb);
+
+      const otherTeacherPathId = await createDraftPath('mine-other-teacher', teacherBToken);
+
+      const mineRes = await request(app.getHttpServer())
+        .get('/v1/paths/mine')
+        .set('Authorization', `Bearer ${teacherToken}`);
+      expect(mineRes.status).toBe(200);
+
+      const byId = new Map<string, (typeof mineRes.body.data)[number]>(
+        mineRes.body.data.map((row: { id: string }) => [row.id, row]),
+      );
+
+      // Every one of this teacher's own paths from THIS test is present, exactly once
+      // each — not an exact `byId.size` check, since `teacherToken` is shared across every
+      // test in this file (one `beforeAll` signs it up once) and earlier tests also create
+      // paths under it that persist for the file's lifetime.
+      expect(byId.has(draftPathId)).toBe(true);
+      expect(byId.has(inReviewPathId)).toBe(true);
+      expect(byId.has(publishedPathId)).toBe(true);
+      expect(byId.has(rejectedPathId)).toBe(true);
+
+      // Neither the soft-deleted path nor the other teacher's path ever appear.
+      expect(byId.has(deletedPathId)).toBe(false);
+      expect(byId.has(otherTeacherPathId)).toBe(false);
+
+      expect(byId.get(draftPathId)).toMatchObject({
+        status: 'draft',
+        latestReview: null,
+        items: [],
+      });
+      expect(byId.get(inReviewPathId)).toMatchObject({ status: 'in_review', latestReview: null });
+      expect(byId.get(rejectedPathId)).toMatchObject({
+        status: 'rejected',
+        latestReview: { decision: 'rejected', reason: 'Needs more detail in the description' },
+      });
+
+      const publishedRow = byId.get(publishedPathId);
+      expect(publishedRow).toMatchObject({
+        status: 'published',
+        latestReview: { decision: 'approved', reason: null },
+      });
+      expect(publishedRow.items.map((item: { id: string }) => item.id)).toEqual(itemIds);
+      expect(publishedRow.items[0]).toMatchObject({
+        contentId: contentA,
+        testId: null,
+        isRequired: true,
+      });
+
+      // The other teacher sees only their own path, never this teacher's four.
+      const mineBRes = await request(app.getHttpServer())
+        .get('/v1/paths/mine')
+        .set('Authorization', `Bearer ${teacherBToken}`);
+      expect(mineBRes.status).toBe(200);
+      expect(mineBRes.body.data.map((row: { id: string }) => row.id)).toEqual([otherTeacherPathId]);
+    });
+
+    /**
+     * `latestReview` must be the LATEST `moderation_reviews` row by `created_at`, not
+     * merely the first one ever written for the path — same "latest-wins" property
+     * `library.integration.test.ts`'s own `latestReview` test proves for library items,
+     * and `assessment.integration.test.ts`'s proves for tests. A path can only ever be
+     * decided once through the live API from `in_review` (no transition puts a
+     * `rejected`/`published` path back at `in_review` here), so this seeds a SECOND
+     * `moderation_reviews` row directly.
+     */
+    it('GET /paths/mine picks the LATEST moderation_reviews row, not the first, when two exist', async (context) => {
+      if (!dockerAvailable) {
+        context.skip();
+        return;
+      }
+
+      const pathId = await createDraftPath('mine-latest-wins');
+      const submit = await request(app.getHttpServer())
+        .patch(`/v1/paths/${pathId}`)
+        .set('Authorization', `Bearer ${teacherToken}`)
+        .send({ status: 'in_review' });
+      expect(submit.status).toBe(200);
+
+      const rejectRes = await request(app.getHttpServer())
+        .post(`/v1/moderation/path/${pathId}/reject`)
+        .set('Authorization', `Bearer ${moderatorToken}`)
+        .send({ decision: 'rejected', reason: 'First pass: missing detail' });
+      expect(rejectRes.status).toBe(200);
+
+      const modSession = await auth.api.getSession({
+        headers: new Headers({ authorization: `Bearer ${moderatorToken}` }),
+      });
+      const reviewerId = modSession!.user!.id;
+
+      const db = createDbClient(process.env['DATABASE_URL']!);
+      await db.db.insert(moderation_reviews).values({
+        targetType: 'path',
+        targetId: pathId,
+        reviewerId,
+        decision: 'approved',
+        reason: null,
+        createdAt: new Date(Date.now() + 60_000),
+      });
+      const reviewRows = await db.db
+        .select()
+        .from(moderation_reviews)
+        .where(eq(moderation_reviews.targetId, pathId));
+      await closeDbClient(db);
+      // Two decisions really exist for this path — the assertion below only proves
+      // anything if picking the wrong one is actually possible.
+      expect(reviewRows).toHaveLength(2);
+
+      const mineRes = await request(app.getHttpServer())
+        .get('/v1/paths/mine')
+        .set('Authorization', `Bearer ${teacherToken}`);
+      expect(mineRes.status).toBe(200);
+      const row = mineRes.body.data.find((r: { id: string }) => r.id === pathId);
+      expect(row?.latestReview).toEqual({
+        decision: 'approved',
+        reason: null,
+        createdAt: expect.any(String),
+      });
     });
   });
 });
