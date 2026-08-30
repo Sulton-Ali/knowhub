@@ -135,6 +135,10 @@ export {
   tagsResponseSchema,
   createTagRequestSchema,
   patchTagRequestSchema,
+  adminTagTranslationSchema,
+  adminTagTranslationsSchema,
+  adminTagRowSchema,
+  adminTagsResponseSchema,
   type CategoryTranslationInput,
   type CategoryTranslationsInput,
   type CategoryTreeNode,
@@ -151,6 +155,10 @@ export {
   type TagsResponse,
   type CreateTagRequest,
   type PatchTagRequest,
+  type AdminTagTranslation,
+  type AdminTagTranslations,
+  type AdminTagRow,
+  type AdminTagsResponse,
 } from './taxonomy.js';
 export {
   LIBRARY_ITEM_TYPES,

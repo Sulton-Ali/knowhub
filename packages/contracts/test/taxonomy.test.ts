@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import {
   adminCategoriesResponseSchema,
   adminCategoryRowSchema,
+  adminTagRowSchema,
+  adminTagsResponseSchema,
   categoriesResponseSchema,
   categoryTreeNodeSchema,
   createCategoryRequestSchema,
@@ -216,5 +218,49 @@ describe('createTagRequestSchema and patchTagRequestSchema', () => {
   it('accepts a patch touching only the slug', () => {
     const parsed = patchTagRequestSchema.safeParse({ slug: 'tax-law' });
     expect(parsed.success).toBe(true);
+  });
+});
+
+describe('adminTagRowSchema and adminTagsResponseSchema', () => {
+  const validAdminTagRow = {
+    id: '01927e1a-0000-7000-8000-000000000020',
+    slug: 'labour-law',
+    usageCount: 42,
+    translations: {
+      uz: { name: 'Mehnat huquqi' },
+      en: { name: 'Labour law' },
+    },
+  };
+
+  it('parses a flat admin row carrying a partial per-locale translation map (no description field)', () => {
+    const parsed = adminTagRowSchema.safeParse(validAdminTagRow);
+    expect(parsed.success).toBe(true);
+  });
+
+  it('accepts a row with no translations at all', () => {
+    const parsed = adminTagRowSchema.safeParse({ ...validAdminTagRow, translations: {} });
+    expect(parsed.success).toBe(true);
+  });
+
+  it('strips a description key on a translation entry — tags have no such column to carry it', () => {
+    const parsed = adminTagRowSchema.safeParse({
+      ...validAdminTagRow,
+      translations: { en: { name: 'Labour law', description: 'not a tag field' } },
+    });
+    expect(parsed.success).toBe(true);
+    expect(parsed.success && parsed.data.translations.en).toEqual({ name: 'Labour law' });
+  });
+
+  it('parses the standard { data, meta } collection envelope, never-paginated', () => {
+    const parsed = adminTagsResponseSchema.safeParse({
+      data: [validAdminTagRow],
+      meta: { hasMore: false },
+    });
+    expect(parsed.success).toBe(true);
+  });
+
+  it('rejects a bare array — every collection uses the same envelope', () => {
+    const parsed = adminTagsResponseSchema.safeParse([validAdminTagRow]);
+    expect(parsed.success).toBe(false);
   });
 });

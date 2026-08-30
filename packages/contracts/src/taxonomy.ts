@@ -195,3 +195,61 @@ export const patchTagRequestSchema = z.strictObject({
   translations: tagTranslationsInputSchema.optional(),
 });
 export type PatchTagRequest = z.infer<typeof patchTagRequestSchema>;
+
+/**
+ * `GET /admin/tags` row translation (Phase 7 T12b — owner ruling 2026-08-30, same unit as
+ * `GET /admin/categories` above). Tags carry no `description` column (`tag_translations`,
+ * `04-DATA-MODEL.md` § 2), so this is just `name` — unlike `adminCategoryTranslationSchema`.
+ */
+export const adminTagTranslationSchema = z.object({
+  name: z.string(),
+});
+export type AdminTagTranslation = z.infer<typeof adminTagTranslationSchema>;
+
+/**
+ * A locale with no `tag_translations` row is simply absent from the map — never
+ * fallback-borrowed from another locale (that borrowing is exactly what `resolveTagTranslation`
+ * does for the PUBLIC single-locale `tagSchema.name`, and exactly what this admin read must
+ * NOT do: the T11c review found that resolving fallbacks into an editable "current value"
+ * corrupts a subsequent save, because a borrowed uz string written back under the ru key on
+ * the next `PATCH` looks to `tag_translations` like a genuine ru translation from then on).
+ */
+export const adminTagTranslationsSchema = z.partialRecord(
+  localeCodeSchema,
+  adminTagTranslationSchema,
+);
+export type AdminTagTranslations = z.infer<typeof adminTagTranslationsSchema>;
+
+/**
+ * `GET /admin/tags` row. Flat (tags have no parent/tree at all, unlike categories) and
+ * carries every locale it has a `tag_translations` row for, the same reasoning
+ * `adminCategoryRowSchema` gives for categories: the admin edit form (`PATCH … {
+ * translations }`) edits every locale in one request.
+ */
+export const adminTagRowSchema = z.object({
+  id: z.uuid(),
+  slug: z.string(),
+  usageCount: z.number().int().nonnegative(),
+  translations: adminTagTranslationsSchema,
+});
+export type AdminTagRow = z.infer<typeof adminTagRowSchema>;
+
+/**
+ * `GET /admin/tags` response (docs/05-API.md § Moderation (admin panel), owner ruling
+ * 2026-08-30, same unit as `GET /admin/categories`). **No pagination** — same
+ * `{ data, meta }`, `meta.hasMore` always `false` envelope `tagsResponseSchema` above
+ * already uses for the public `GET /tags`, which this reuses rather than introducing
+ * `GET /admin/badges`-style cursor pagination. Unlike categories, `tags` carries no
+ * `max_depth` CHECK or any other hard structural cap, so this is a deliberate owner
+ * ruling extending the module's existing never-paginated convention to the admin read,
+ * not a size guarantee this contract itself enforces — if the tag catalogue ever grows
+ * enough to need paging, that is a future revisit. There is also no `isActive` concept
+ * for tags at all (`tags` carries no such column, `04-DATA-MODEL.md` § 2) — every tag is
+ * always in this list, so there is no "includes inactive" question to answer here the way
+ * there is for `GET /admin/categories`/`GET /admin/badges`.
+ */
+export const adminTagsResponseSchema = z.object({
+  data: z.array(adminTagRowSchema),
+  meta: cursorPaginationMetaSchema,
+});
+export type AdminTagsResponse = z.infer<typeof adminTagsResponseSchema>;
