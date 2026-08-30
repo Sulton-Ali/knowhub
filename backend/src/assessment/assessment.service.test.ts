@@ -70,6 +70,7 @@ describe('AssessmentService', () => {
       listPoolEntries: vi.fn(),
       replaceTestPool: vi.fn(),
       filterQuestionIdsOwnedByUser: vi.fn(),
+      findLatestReview: vi.fn(async () => undefined),
       submitTestForReview: vi.fn(),
       publishTest: vi.fn(),
       rejectTest: vi.fn(),
@@ -360,6 +361,40 @@ describe('AssessmentService', () => {
       expect(repository.findTestById).toHaveBeenCalledWith(inReviewTestRow.id, TX);
       expect(repository.rejectTest).toHaveBeenCalledWith(inReviewTestRow.id, TX);
       expect(repository.listTestTranslations).toHaveBeenCalledWith(inReviewTestRow.id, TX);
+    });
+  });
+
+  describe('replaceTestPool — latestReview (P7-T16)', () => {
+    beforeEach(() => {
+      vi.mocked(repository.findTestById).mockResolvedValue(testRow);
+      vi.mocked(repository.filterQuestionIdsOwnedByUser).mockResolvedValue(new Set());
+      vi.mocked(repository.replaceTestPool).mockResolvedValue(undefined);
+      vi.mocked(repository.listPoolEntries).mockResolvedValue([]);
+      vi.mocked(repository.listTestTranslations).mockResolvedValue([]);
+    });
+
+    it('surfaces null when findLatestReview resolves undefined (never decided)', async () => {
+      vi.mocked(repository.findLatestReview).mockResolvedValue(undefined);
+
+      const result = await service.replaceTestPool('teacher_1', testRow.id, { questionIds: [] });
+
+      expect(result.latestReview).toBeNull();
+    });
+
+    it('surfaces the latest moderation_reviews decision as latestReview', async () => {
+      vi.mocked(repository.findLatestReview).mockResolvedValue({
+        decision: 'rejected',
+        reason: 'Needs a primary source',
+        createdAt: new Date('2026-08-29T00:00:00.000Z'),
+      });
+
+      const result = await service.replaceTestPool('teacher_1', testRow.id, { questionIds: [] });
+
+      expect(result.latestReview).toEqual({
+        decision: 'rejected',
+        reason: 'Needs a primary source',
+        createdAt: '2026-08-29T00:00:00.000Z',
+      });
     });
   });
 });

@@ -795,6 +795,91 @@ describe('Assessment authoring HTTP (Testcontainers)', () => {
     expect(poolRes.body.status).toBe('draft');
   });
 
+  /**
+   * P7-T16 (owner ruling, 2026-08-30) — `latestReview` embedded in the test-authoring
+   * detail read: `PUT /tests/{id}/questions`'s response is the only teacher-facing
+   * endpoint returning `testAuthoringDetailResponseSchema` (there is no separate
+   * `GET /tests/{id}`, per `assessment-authoring-api.service.ts` on the web side). Seeds
+   * TWO decisions — reject, then approve — so the assertion at the end can only pass if
+   * the read picks the LATEST one, not merely the first row `moderation_reviews` ever
+   * got for this test. The post-approve read goes through `GET /moderation/test/{id}`
+   * instead of the PUT, because a `published` test is no longer pool-editable
+   * (`AssessmentService#assertDraftTestEditable`) — both routes share the exact same
+   * `testAuthoringDetailResponseSchema`/`latestReview` mapping
+   * (`AssessmentModerationReadService#getTestDetailForModeration`).
+   */
+  it('embeds latestReview in the test-authoring detail read — null undecided, latest of two decisions after', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+    }
+
+    const createRes = await createDraftTest(1);
+    const testId = createRes.body.id as string;
+    const q1 = await createBankQuestion('latestReview q1');
+
+    const freshPoolRes = await request(app.getHttpServer())
+      .put(`/v1/tests/${testId}/questions`)
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .send({ questionIds: [q1] });
+    expect(freshPoolRes.status).toBe(200);
+    expect(freshPoolRes.body.latestReview).toBeNull();
+
+    const submitRes1 = await request(app.getHttpServer())
+      .post(`/v1/tests/${testId}/submit`)
+      .set('Authorization', `Bearer ${teacherToken}`);
+    expect(submitRes1.status).toBe(200);
+
+    const rejectRes = await request(app.getHttpServer())
+      .post(`/v1/moderation/test/${testId}/reject`)
+      .set('Authorization', `Bearer ${moderatorToken}`)
+      .send({ reason: 'Pool needs a harder question' });
+    expect(rejectRes.status).toBe(200);
+
+    const afterRejectRes = await request(app.getHttpServer())
+      .put(`/v1/tests/${testId}/questions`)
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .send({ questionIds: [q1] });
+    expect(afterRejectRes.status).toBe(200);
+    expect(afterRejectRes.body.status).toBe('draft');
+    expect(afterRejectRes.body.latestReview).toEqual({
+      decision: 'rejected',
+      reason: 'Pool needs a harder question',
+      createdAt: expect.any(String),
+    });
+
+    const submitRes2 = await request(app.getHttpServer())
+      .post(`/v1/tests/${testId}/submit`)
+      .set('Authorization', `Bearer ${teacherToken}`);
+    expect(submitRes2.status).toBe(200);
+
+    const publishRes = await request(app.getHttpServer())
+      .post(`/v1/tests/${testId}/publish`)
+      .set('Authorization', `Bearer ${moderatorToken}`);
+    expect(publishRes.status).toBe(200);
+
+    const moderatorDetailRes = await request(app.getHttpServer())
+      .get(`/v1/moderation/test/${testId}`)
+      .set('Authorization', `Bearer ${moderatorToken}`);
+    expect(moderatorDetailRes.status).toBe(200);
+    expect(moderatorDetailRes.body.item.latestReview).toEqual({
+      decision: 'approved',
+      reason: null,
+      createdAt: expect.any(String),
+    });
+
+    const db = createDbClient(process.env['DATABASE_URL']!);
+    const reviewRows = await db.db
+      .select()
+      .from(moderation_reviews)
+      .where(
+        and(eq(moderation_reviews.targetType, 'test'), eq(moderation_reviews.targetId, testId)),
+      );
+    // Two decisions really were seeded — the assertion above only proves something if
+    // there is more than one row for the LATEST-not-only-row distinction to matter.
+    expect(reviewRows).toHaveLength(2);
+    await closeDbClient(db);
+  });
+
   it('returns NOT_OWNER when a non-owner patches a test', async (context) => {
     if (!dockerAvailable) {
       context.skip();

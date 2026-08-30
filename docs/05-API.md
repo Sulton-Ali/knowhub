@@ -540,6 +540,28 @@ completeness (`422 MISSING_TRANSLATION`) are enforced on **submit** and re-check
 reasoning and same response shape (`ModerationReview`, not `TestAuthoringItem`) as
 `/content/{id}/publish`'s alias above (owner ruling, 2026-08-29).
 
+`PUT /tests/{id}/questions`'s response (`testAuthoringDetailResponseSchema`) additionally
+returns `latestReview: { decision, reason, createdAt } | null` — the most recent
+`moderation_reviews` decision for this test, same shape as `GET /content/mine/{id}`'s
+field of the same name (owner ruling, 2026-08-30, P7-T16, mirroring the T4a precedent).
+`null` for a test never yet decided. This is the teacher's only detail read for a test —
+there is no separate `GET /tests/{id}`, so the pool-replace response doubles as it (the
+web assessment editor reads the test's current state from this same call). The same
+field flows through to `GET /moderation/test/{id}` (§ Moderation below) since that route
+reuses `testAuthoringDetailResponseSchema` unchanged.
+
+**Library items have no equivalent owner-scoped detail read** (gap noted, P7-T16,
+2026-08-30): `GET /library/{id}` is public and published-only
+(`LibraryRepository#findPublishedItemById`), so adding `latestReview` there would leak a
+moderation decision to any caller, not just the submitting teacher — the same reason
+`moderationDetailItemSchema` extends `libraryDetailResponseSchema` with `.extend({
+status })` only inside that moderation-only composed schema rather than on the base one
+(§ Moderation below). `POST /library` (create) and `PATCH /library/{id}` both echo
+`libraryDetailResponseSchema` back as part of their write response, but neither is a
+read a teacher can return to later without another mutation. Out of scope for this task
+(no owner-scoped library read exists to extend without inventing one) — flagged for a
+future task, not fixed here.
+
 **Question create and update** — `POST /question-banks/{id}/questions` and
 `PATCH /questions/{id}` carry all locales in one request (Option A): no per-locale
 translation routes. **`translations[]`** holds question copy only — each entry has

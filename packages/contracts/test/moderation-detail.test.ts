@@ -66,6 +66,7 @@ const testItem = {
     { locale: 'uz' as const, title: 'Test', slug: 'test', description: null, instructions: null },
   ],
   pool: [{ questionId, sortOrder: 0, pointsOverride: null }],
+  latestReview: null,
 };
 
 const libraryItemId = '01927e1a-0000-7000-8000-000000000030';
@@ -125,6 +126,28 @@ describe('moderationDetailItemSchema', () => {
     const item = parsed.data?.targetType === 'test' ? parsed.data.item : undefined;
     expect(item).not.toBeUndefined();
     expect(JSON.stringify(item)).not.toMatch(/isCorrect|shortAnswerKey|explanation/i);
+  });
+
+  it('parses a test variant with a non-null latestReview', () => {
+    const parsed = moderationDetailItemSchema.safeParse({
+      targetType: 'test',
+      item: {
+        ...testItem,
+        status: 'rejected',
+        latestReview: {
+          decision: 'rejected',
+          reason: 'Pool needs a harder question',
+          createdAt: '2026-08-04T10:05:00Z',
+        },
+      },
+    });
+    expect(parsed.success).toBe(true);
+    const item = parsed.data?.targetType === 'test' ? parsed.data.item : undefined;
+    expect(item?.latestReview).toEqual({
+      decision: 'rejected',
+      reason: 'Pool needs a harder question',
+      createdAt: '2026-08-04T10:05:00Z',
+    });
   });
 
   it('strips an isCorrect field smuggled onto a pool entry — never part of this shape', () => {

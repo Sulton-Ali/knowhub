@@ -3,7 +3,7 @@ import { Injectable } from '@nestjs/common';
 import type { TestAuthoringDetailResponse } from '@knowhub/contracts';
 
 import { AssessmentRepository } from './assessment.repository';
-import { mapTestItem } from './assessment.service';
+import { mapLatestReview, mapTestItem } from './assessment.service';
 
 /**
  * The moderator-facing read behind `GET /moderation/test/{id}` (Phase 7 T4c) — moved out
@@ -47,6 +47,7 @@ export class AssessmentModerationReadService {
     }
     const translations = await this.repository.listTestTranslations(testId);
     const poolRows = await this.repository.listPoolEntries(testId);
+    const latestReview = await this.repository.findLatestReview(testId);
     return {
       ...mapTestItem(row, translations),
       pool: poolRows.map((entry) => ({
@@ -54,6 +55,7 @@ export class AssessmentModerationReadService {
         sortOrder: entry.sortOrder,
         pointsOverride: entry.pointsOverride,
       })),
+      latestReview: mapLatestReview(latestReview),
     };
   }
 }

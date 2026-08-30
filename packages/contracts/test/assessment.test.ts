@@ -332,6 +332,21 @@ describe('authoring response schemas', () => {
     const detail = testAuthoringDetailResponseSchema.safeParse({
       ...testItem,
       pool: [{ questionId, sortOrder: 0, pointsOverride: null }],
+      latestReview: null,
+    });
+    expect(detail.success).toBe(true);
+  });
+
+  it('parses test detail with a non-null latestReview', () => {
+    const detail = testAuthoringDetailResponseSchema.safeParse({
+      ...testItem,
+      status: 'rejected',
+      pool: [{ questionId, sortOrder: 0, pointsOverride: null }],
+      latestReview: {
+        decision: 'rejected',
+        reason: 'Pool needs a harder question',
+        createdAt: '2026-08-04T10:05:00Z',
+      },
     });
     expect(detail.success).toBe(true);
   });
