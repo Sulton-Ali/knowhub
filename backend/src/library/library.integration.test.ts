@@ -105,7 +105,10 @@ describe('Library HTTP (Testcontainers)', () => {
     }
 
     teacherToken = await signUpVerifiedTeacher('library-teacher@example.com', 'Library Teacher');
-    teacherBToken = await signUpVerifiedTeacher('library-teacher-b@example.com', 'Library Teacher B');
+    teacherBToken = await signUpVerifiedTeacher(
+      'library-teacher-b@example.com',
+      'Library Teacher B',
+    );
 
     await auth.api.signUpEmail({
       body: {
@@ -262,7 +265,7 @@ describe('Library HTTP (Testcontainers)', () => {
    * review leaking onto a sibling row) by giving the `rejected` and `published` rows
    * distinct reasons/decisions and asserting each row against its own.
    */
-  it('GET /library/mine returns only the caller\'s own items, every status, latestReview keyed per item', async (context) => {
+  it("GET /library/mine returns only the caller's own items, every status, latestReview keyed per item", async (context) => {
     if (!dockerAvailable) {
       context.skip();
     }

@@ -377,12 +377,7 @@ describe('LibraryService#listMine', () => {
   } as unknown as LibraryRepository;
 
   const mineAuthz = { satisfiesRoleRequirement: vi.fn() } as unknown as AuthzService;
-  const mineService = new LibraryService(
-    mineRepository,
-    mineAuthz,
-    fakeModeration(),
-    fakeAudit(),
-  );
+  const mineService = new LibraryService(mineRepository, mineAuthz, fakeModeration(), fakeAudit());
 
   beforeEach(() => {
     vi.clearAllMocks();

@@ -64,7 +64,9 @@ import { knowhubApiErrorCode } from '../../api/knowhub-api-error';
                 data-testid="library-mine-rejection-banner"
               >
                 <p class="font-semibold" data-testid="library-mine-rejection-decision">
-                  {{ 'library.mine.latestReview.decision.' + row.latestReview.decision | transloco }}
+                  {{
+                    'library.mine.latestReview.decision.' + row.latestReview.decision | transloco
+                  }}
                 </p>
                 @if (row.latestReview.reason) {
                   <p class="mt-1" data-testid="library-mine-rejection-reason">

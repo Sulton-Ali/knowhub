@@ -498,7 +498,7 @@ API process.
 | -------- | --------------- | ----------------------------------------------------------------------- |
 | `GET`    | `/library`      | public — filter by `itemType`, `categoryId`, `contentLocale`, `q`       |
 | `GET`    | `/library/{id}` | public                                                                  |
-| `GET`    | `/library/mine` | teacher — own submissions, any status, cursor-paginated                |
+| `GET`    | `/library/mine` | teacher — own submissions, any status, cursor-paginated                 |
 | `POST`   | `/library`      | teacher — enters `in_review`; `409 DUPLICATE_LIBRARY_URL` on collision  |
 | `PATCH`  | `/library/{id}` | teacher + owner, or moderator — moderators may set `status` in the body |
 | `DELETE` | `/library/{id}` | teacher + owner, or moderator                                           |
