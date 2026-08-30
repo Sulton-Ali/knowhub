@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  adminCategoriesResponseSchema,
+  adminCategoryRowSchema,
   categoriesResponseSchema,
   categoryTreeNodeSchema,
   createCategoryRequestSchema,
@@ -98,6 +100,61 @@ describe('patchCategoryRequestSchema', () => {
     const parsed = patchCategoryRequestSchema.safeParse({
       translations: { uz: { description: 'no name here' } },
     });
+    expect(parsed.success).toBe(false);
+  });
+});
+
+describe('adminCategoryRowSchema and adminCategoriesResponseSchema', () => {
+  const validAdminRow = {
+    id: '01927e1a-0000-7000-8000-000000000010',
+    parentId: null,
+    slug: 'law',
+    depth: 0,
+    sortOrder: 0,
+    icon: 'scale',
+    isActive: false,
+    translations: {
+      uz: { name: 'Huquq', description: null },
+      ru: { name: 'Право', description: 'Юридические материалы' },
+    },
+  };
+
+  it('parses a flat admin row carrying a partial per-locale translation map', () => {
+    const parsed = adminCategoryRowSchema.safeParse(validAdminRow);
+    expect(parsed.success).toBe(true);
+  });
+
+  it('accepts a row with no translations at all (freshly created, still inactive)', () => {
+    const parsed = adminCategoryRowSchema.safeParse({ ...validAdminRow, translations: {} });
+    expect(parsed.success).toBe(true);
+  });
+
+  it('has no children field — unlike categoryTreeNodeSchema this is flat, not nested', () => {
+    const parsed = adminCategoryRowSchema.safeParse({ ...validAdminRow, children: [] });
+    // `children` is an unknown extra key on a non-strict object — Zod ignores it rather
+    // than rejecting, so this only proves the schema itself never requires or shapes it.
+    expect(parsed.success).toBe(true);
+    expect(parsed.success && (parsed.data as { children?: unknown }).children).toBeUndefined();
+  });
+
+  it('rejects a description that is missing (not even null) for a present locale', () => {
+    const parsed = adminCategoryRowSchema.safeParse({
+      ...validAdminRow,
+      translations: { uz: { name: 'Huquq' } },
+    });
+    expect(parsed.success).toBe(false);
+  });
+
+  it('parses the standard { data, meta } collection envelope, never-paginated', () => {
+    const parsed = adminCategoriesResponseSchema.safeParse({
+      data: [validAdminRow],
+      meta: { hasMore: false },
+    });
+    expect(parsed.success).toBe(true);
+  });
+
+  it('rejects a bare array — every collection uses the same envelope', () => {
+    const parsed = adminCategoriesResponseSchema.safeParse([validAdminRow]);
     expect(parsed.success).toBe(false);
   });
 });
