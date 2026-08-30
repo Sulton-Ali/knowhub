@@ -1,0 +1,1 @@
+CREATE INDEX "moderation_reviews_target" ON "moderation_reviews" USING btree ("target_type","target_id","created_at" DESC NULLS LAST);
