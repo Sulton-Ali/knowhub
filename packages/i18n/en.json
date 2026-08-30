@@ -490,6 +490,121 @@
       }
     }
   },
+  "teacherApplications": {
+    "navLink": "Teacher applications",
+    "title": "Teacher applications",
+    "subtitle": "Review applications to become a teacher.",
+    "filterAll": "All statuses",
+    "status": {
+      "pending": "Pending",
+      "verified": "Approved",
+      "rejected": "Rejected"
+    },
+    "columnApplicant": "Applicant",
+    "columnStatus": "Status",
+    "columnSubmitted": "Submitted",
+    "empty": "No teacher applications match this filter.",
+    "loadMore": "Load more",
+    "viewLink": "Review",
+    "backToList": "Back to applications",
+    "detail": {
+      "heading": "Teacher application",
+      "applicant": "Applicant",
+      "status": "Status",
+      "submittedAt": "Submitted",
+      "motivation": "Motivation",
+      "credentials": "Credentials",
+      "approve": "Approve",
+      "reject": "Reject",
+      "reason": "Reason (at least 10 characters)",
+      "reasonTooShort": "Give a reason of at least 10 characters.",
+      "notFoundInCache": "This application could not be found — it may have been decided, or removed.",
+      "success": {
+        "verified": "Approved.",
+        "rejected": "Rejected."
+      }
+    }
+  },
+  "reports": {
+    "navLink": "Reports",
+    "title": "Reports",
+    "subtitle": "User-filed reports against content, library items, tests and paths.",
+    "filterAll": "All statuses",
+    "status": {
+      "open": "Open",
+      "resolved": "Resolved",
+      "dismissed": "Dismissed"
+    },
+    "columnTargetType": "Type",
+    "columnReason": "Reason",
+    "columnStatus": "Status",
+    "columnFiled": "Filed",
+    "empty": "No reports match this filter.",
+    "loadMore": "Load more",
+    "viewLink": "Review",
+    "backToList": "Back to reports",
+    "detail": {
+      "heading": "Report",
+      "targetType": "Type",
+      "targetId": "Target ID",
+      "reporterId": "Reporter",
+      "reporterIdNone": "Reporter account no longer exists",
+      "filedAt": "Filed",
+      "reason": "Reason",
+      "details": "Details",
+      "detailsNone": "No further details.",
+      "markResolved": "Mark resolved",
+      "dismiss": "Dismiss",
+      "notFoundInCache": "This report could not be found — it may have been resolved, or removed.",
+      "success": {
+        "resolved": "Marked resolved.",
+        "dismissed": "Dismissed."
+      }
+    }
+  },
+  "roles": {
+    "navLink": "Users & roles",
+    "title": "Users & roles",
+    "subtitle": "Grant and revoke roles. Super admin only.",
+    "searchLabel": "Search by name or email",
+    "searchButton": "Search",
+    "filterAll": "All roles",
+    "role": {
+      "student": "Student",
+      "teacher": "Teacher",
+      "moderator": "Moderator",
+      "super_admin": "Super admin"
+    },
+    "columnEmail": "Email",
+    "columnName": "Name",
+    "columnStatus": "Status",
+    "columnRoles": "Roles",
+    "empty": "No users match this filter.",
+    "loadMore": "Load more",
+    "viewLink": "Manage roles",
+    "backToList": "Back to users",
+    "accountStatus": {
+      "active": "Active",
+      "suspended": "Suspended",
+      "deleted": "Deleted"
+    },
+    "detail": {
+      "name": "Name",
+      "status": "Account status",
+      "currentRolesHeading": "Current roles",
+      "noRoles": "This user has no roles.",
+      "confirmRevoke": "Revoke this role?",
+      "confirmButton": "Confirm",
+      "cancelButton": "Cancel",
+      "revoke": "Revoke",
+      "teacherRevokeWarning": "Revoking teacher also un-verifies this user's teacher profile.",
+      "grantHeading": "Grant a role",
+      "grantLabel": "Role",
+      "grantButton": "Grant",
+      "confirmGrant": "Grant this role?",
+      "notFoundInCache": "This user could not be found."
+    }
+  },
   "errors": {
     "VALIDATION_FAILED": "The request data is invalid.",
     "INVALID_RICH_TEXT": "Text format is not allowed.",
