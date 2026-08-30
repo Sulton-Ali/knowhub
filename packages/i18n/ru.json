@@ -68,6 +68,24 @@
       "video": "Видео",
       "course": "Курс",
       "other": "Другое"
+    },
+    "mine": {
+      "title": "Мои материалы библиотеки",
+      "subtitle": "Ссылки, которые вы отправили, на любой стадии модерации.",
+      "empty": "Вы ещё не отправили ни одного элемента библиотеки.",
+      "status": {
+        "in_review": "На модерации",
+        "published": "Опубликовано",
+        "rejected": "Отклонено",
+        "archived": "В архиве"
+      },
+      "latestReview": {
+        "decision": {
+          "approved": "Одобрено",
+          "rejected": "Отклонено",
+          "changes_requested": "Требуются правки"
+        }
+      }
     }
   },
   "content": {
@@ -367,7 +385,8 @@
       "signedInAs": "Вы вошли как {{email}}",
       "signIn": "Войти",
       "signUp": "Регистрация",
-      "authorLink": "Мои черновики"
+      "authorLink": "Мои черновики",
+      "libraryLink": "Моя библиотека"
     }
   },
   "authErrors": {

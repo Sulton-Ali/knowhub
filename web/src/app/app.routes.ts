@@ -200,4 +200,12 @@ export const routes: Routes = [
         (m) => m.AssessmentTestEditorComponent,
       ),
   },
+  {
+    // The caller's own library submissions, every status (docs/05-API.md § Library —
+    // `GET /library/mine`, P7-T16b).
+    path: 'author/library',
+    canActivate: [teacherSessionGuard],
+    loadComponent: () =>
+      import('./features/library/library-mine.component').then((m) => m.LibraryMineComponent),
+  },
 ];

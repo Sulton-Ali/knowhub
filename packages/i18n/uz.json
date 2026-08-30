@@ -68,6 +68,24 @@
       "video": "Video",
       "course": "Kurs",
       "other": "Boshqa"
+    },
+    "mine": {
+      "title": "Mening kutubxona materiallarim",
+      "subtitle": "Siz yuborgan havolalar, ko‘rib chiqishning har bosqichida.",
+      "empty": "Siz hali kutubxonaga hech narsa yubormagansiz.",
+      "status": {
+        "in_review": "Ko‘rib chiqilmoqda",
+        "published": "Nashr etilgan",
+        "rejected": "Rad etilgan",
+        "archived": "Arxivlangan"
+      },
+      "latestReview": {
+        "decision": {
+          "approved": "Tasdiqlangan",
+          "rejected": "Rad etilgan",
+          "changes_requested": "O‘zgartirish talab etiladi"
+        }
+      }
     }
   },
   "content": {
@@ -367,7 +385,8 @@
       "signedInAs": "{{email}} sifatida kirdingiz",
       "signIn": "Kirish",
       "signUp": "Roʻyxatdan oʻtish",
-      "authorLink": "Qoralamalarim"
+      "authorLink": "Qoralamalarim",
+      "libraryLink": "Mening kutubxonam"
     }
   },
   "authErrors": {

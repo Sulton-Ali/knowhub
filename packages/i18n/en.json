@@ -68,6 +68,24 @@
       "video": "Video",
       "course": "Course",
       "other": "Other"
+    },
+    "mine": {
+      "title": "My library submissions",
+      "subtitle": "Links you have submitted, at every stage of review.",
+      "empty": "You have not submitted any library items yet.",
+      "status": {
+        "in_review": "In review",
+        "published": "Published",
+        "rejected": "Rejected",
+        "archived": "Archived"
+      },
+      "latestReview": {
+        "decision": {
+          "approved": "Approved",
+          "rejected": "Rejected",
+          "changes_requested": "Changes requested"
+        }
+      }
     }
   },
   "content": {
@@ -367,7 +385,8 @@
       "signedInAs": "Signed in as {{email}}",
       "signIn": "Sign in",
       "signUp": "Register",
-      "authorLink": "My drafts"
+      "authorLink": "My drafts",
+      "libraryLink": "My library"
     }
   },
   "authErrors": {

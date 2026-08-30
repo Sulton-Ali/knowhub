@@ -18,5 +18,6 @@ describe('app routes', () => {
     expect(paths).toContain('author/content/:id/edit');
     expect(paths).toContain('author/assessment/banks');
     expect(paths).toContain('author/assessment/tests/:id/edit');
+    expect(paths).toContain('author/library');
   });
 });
