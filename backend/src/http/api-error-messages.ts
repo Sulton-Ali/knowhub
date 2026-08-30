@@ -14,6 +14,8 @@ export const API_ERROR_MESSAGES: Record<ErrorCodeType, string> = {
   [ErrorCode.ACCOUNT_NOT_ACTIVE]: 'Account is suspended or deleted.',
   [ErrorCode.ACCESS_DENIED]: 'Access level not satisfied.',
   [ErrorCode.CANNOT_REVOKE_OWN_SUPER_ADMIN]: 'You cannot revoke your own super_admin role.',
+  [ErrorCode.SELF_MODERATION_FORBIDDEN]:
+    'A moderator cannot approve or reject their own submission.',
   [ErrorCode.NOT_FOUND]: 'Resource was not found or is not visible.',
   [ErrorCode.ATTEMPT_ALREADY_ACTIVE]: 'An in-progress attempt already exists.',
   [ErrorCode.ATTEMPT_ALREADY_SUBMITTED]: 'Attempt was already submitted.',
