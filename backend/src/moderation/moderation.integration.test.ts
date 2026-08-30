@@ -2222,6 +2222,163 @@ describe('Moderation queue + decisions HTTP (Testcontainers)', () => {
       expect(otherModeratorRes.status).toBe(200);
     });
 
+    /**
+     * Opus review round 2 (2026-08-30), MINOR — the T4b published-edit case
+     * (`03-ARCHITECTURE.md` § 2's `published --> in_review: teacher edits published
+     * item`). `content_items.status` NEVER actually leaves `published` for this path —
+     * `ModerationRepository#loadTargetMeta`'s content branch reports a VIRTUAL
+     * `in_review` purely to satisfy `decide()`'s generic status gate (that method's own
+     * doc comment). This test proves the self-moderation check fires on THAT branch too,
+     * not just the plain `content_items.status = 'in_review'` case the test above covers
+     * — the check reads `target.authorId`, which is `content_items.author_id` either way,
+     * so there is no reason to expect a difference, but the virtual-status branch is
+     * different enough code (`loadTargetMeta`'s own JSDoc) to earn its own assertion
+     * rather than an inference from the plain case.
+     */
+    it('content — self-approve on a T4b published-edit revision (virtual in_review) is also 403 SELF_MODERATION_FORBIDDEN, revision stays in_review, live item untouched', async (context) => {
+      if (!dockerAvailable) {
+        return context.skip();
+      }
+
+      const createRes = await request(app.getHttpServer())
+        .post('/v1/content')
+        .set('Authorization', `Bearer ${dualToken}`)
+        .send({ type: 'post', categoryId, originalLocale: 'uz' });
+      expect(createRes.status).toBe(201);
+      const contentId = createRes.body.id as string;
+
+      const trRes = await request(app.getHttpServer())
+        .put(`/v1/content/${contentId}/translations/uz`)
+        .set('Authorization', `Bearer ${dualToken}`)
+        .send({ title: 'Self-mod T4b source post', bodyJson: VALID_DOC });
+      expect(trRes.status).toBe(200);
+
+      const submitRes = await request(app.getHttpServer())
+        .post(`/v1/content/${contentId}/submit`)
+        .set('Authorization', `Bearer ${dualToken}`);
+      expect(submitRes.status).toBe(200);
+
+      // The FIRST submission must be approved by a DIFFERENT moderator — dual is the
+      // author regardless of role, so dual could never legally approve this first
+      // submission either. This step only exists to reach `published`.
+      const firstApproveRes = await request(app.getHttpServer())
+        .post(`/v1/moderation/content/${contentId}/approve`)
+        .set('Authorization', `Bearer ${moderatorToken}`)
+        .send({});
+      expect(firstApproveRes.status).toBe(200);
+
+      // Stage a published-edit revision — same two-call pattern the T4b fixture test
+      // above ("editing published content stages a pending revision...") uses.
+      const patchRes = await request(app.getHttpServer())
+        .patch(`/v1/content/${contentId}`)
+        .set('Authorization', `Bearer ${dualToken}`)
+        .send({ accessLevel: 'registered' });
+      expect(patchRes.status).toBe(200);
+      expect(patchRes.body.status).toBe('published');
+
+      const editTrRes = await request(app.getHttpServer())
+        .put(`/v1/content/${contentId}/translations/uz`)
+        .set('Authorization', `Bearer ${dualToken}`)
+        .send({ title: 'Self-mod T4b staged edit title', bodyJson: VALID_DOC });
+      expect(editTrRes.status).toBe(200);
+
+      const setupClient = createDbClient(process.env['DATABASE_URL']!);
+      const [pendingBefore] = await setupClient.db
+        .select()
+        .from(content_revisions)
+        .where(
+          and(
+            eq(content_revisions.contentId, contentId),
+            eq(content_revisions.status, 'in_review'),
+          ),
+        );
+      expect(pendingBefore).toBeDefined();
+      await closeDbClient(setupClient);
+
+      const selfApproveRes = await request(app.getHttpServer())
+        .post(`/v1/moderation/content/${contentId}/approve`)
+        .set('Authorization', `Bearer ${dualToken}`)
+        .send({});
+      expect(selfApproveRes.status).toBe(403);
+      expect(apiErrorEnvelopeSchema.parse(selfApproveRes.body).error.code).toBe(
+        ErrorCode.SELF_MODERATION_FORBIDDEN,
+      );
+
+      const client = createDbClient(process.env['DATABASE_URL']!);
+      const [liveRow] = await client.db
+        .select({ status: content_items.status, accessLevel: content_items.accessLevel })
+        .from(content_items)
+        .where(eq(content_items.id, contentId));
+      // The live item is untouched — the staged edit never merged in.
+      expect(liveRow?.status).toBe('published');
+      expect(liveRow?.accessLevel).toBe('public');
+
+      const [pendingAfter] = await client.db
+        .select()
+        .from(content_revisions)
+        .where(
+          and(
+            eq(content_revisions.contentId, contentId),
+            eq(content_revisions.status, 'in_review'),
+          ),
+        );
+      // The revision stays exactly as it was — same row, still in_review.
+      expect(pendingAfter).toBeDefined();
+      expect(pendingAfter?.id).toBe(pendingBefore?.id);
+
+      const reviewRows = await client.db
+        .select()
+        .from(moderation_reviews)
+        .where(
+          and(
+            eq(moderation_reviews.targetType, 'content'),
+            eq(moderation_reviews.targetId, contentId),
+          ),
+        );
+      // Exactly ONE review row, from the first (legitimate, different-moderator) approve
+      // — the self-approve attempt on the pending edit added none.
+      expect(reviewRows).toHaveLength(1);
+      expect(reviewRows[0]?.decision).toBe('approved');
+
+      await closeDbClient(client);
+    });
+
+    /**
+     * Opus review round 2 (2026-08-30), MINOR — the HTTP-level ordering case: a
+     * self-authored item that is no longer `in_review` (already decided) must still
+     * surface `403 SELF_MODERATION_FORBIDDEN`, not `409 ALREADY_DECIDED` — pinning at the
+     * HTTP layer the same ordering the unit test
+     * ("checked before ALREADY_DECIDED", `moderation.service.test.ts`) already proves at
+     * the service layer, so a real request through the full stack (auth, validation,
+     * `ApiExceptionFilter`) cannot silently reorder the two checks somewhere above
+     * `decide()`.
+     */
+    it('content — self-approve on an ALREADY-DECIDED self-authored item is still 403 SELF_MODERATION_FORBIDDEN, not 409 ALREADY_DECIDED', async (context) => {
+      if (!dockerAvailable) {
+        return context.skip();
+      }
+
+      const contentId = await createSubmittedContentAsDual('Self-mod already-decided post');
+
+      // Decided by a DIFFERENT moderator first — dual is the author regardless of role,
+      // so dual could never legally decide this one either; this step only exists to
+      // move the item off `in_review`.
+      const firstDecisionRes = await request(app.getHttpServer())
+        .post(`/v1/moderation/content/${contentId}/approve`)
+        .set('Authorization', `Bearer ${moderatorToken}`)
+        .send({});
+      expect(firstDecisionRes.status).toBe(200);
+
+      const selfApproveRes = await request(app.getHttpServer())
+        .post(`/v1/moderation/content/${contentId}/approve`)
+        .set('Authorization', `Bearer ${dualToken}`)
+        .send({});
+      expect(selfApproveRes.status).toBe(403);
+      expect(apiErrorEnvelopeSchema.parse(selfApproveRes.body).error.code).toBe(
+        ErrorCode.SELF_MODERATION_FORBIDDEN,
+      );
+    });
+
     it('test — self-approve and self-reject are both 403 SELF_MODERATION_FORBIDDEN, status unchanged, no review/notification/audit rows; a different moderator still succeeds', async (context) => {
       if (!dockerAvailable) {
         return context.skip();
@@ -2526,6 +2683,14 @@ describe('Moderation queue + decisions HTTP (Testcontainers)', () => {
      * decision itself is refused. This is the pre-existing moderator-PATCH bypass, out of
      * this ruling's scope to close — this test exists so that scope boundary is asserted,
      * not just described in a comment.
+     *
+     * EXIT CONDITION — when a future task closes this residual (also gating an ordinary
+     * field edit on a moderator's own submission, per `05-API.md`'s own "follow-up, out
+     * of this ruling's scope" note), this test's assertion at
+     * `expect(libraryRow?.sourceName).toBe(...)` must INVERT to assert the field edit did
+     * NOT commit (or this test is deleted outright if the fixed behaviour is already
+     * covered elsewhere) — leaving it as `toBe('Residual field edit committed')` after
+     * that fix would silently start pinning a regression back in, not the fix.
      */
     it('direct route — PATCH /library/{id} status=published PLUS a field edit: the field edit commits even though the decision is refused (residual, out of scope)', async (context) => {
       if (!dockerAvailable) {
@@ -2553,6 +2718,60 @@ describe('Moderation queue + decisions HTTP (Testcontainers)', () => {
       expect(libraryRow?.status).toBe('in_review');
       // But the field edit DID land — this is the residual, pinned as-is, not fixed here.
       expect(libraryRow?.sourceName).toBe('Residual field edit committed');
+
+      const reviewRows = await client.db
+        .select()
+        .from(moderation_reviews)
+        .where(
+          and(
+            eq(moderation_reviews.targetType, 'library_item'),
+            eq(moderation_reviews.targetId, libraryId),
+          ),
+        );
+      expect(reviewRows).toHaveLength(0);
+      await closeDbClient(client);
+    });
+
+    /**
+     * Owner ruling, 2026-08-30 — the laundering hole itself, exercised end-to-end through
+     * this describe block's actual dual-role fixture, over the real HTTP route. Before
+     * `isLegalDirectStatusTransition` (`library.service.ts`), a self-authoring moderator
+     * could route around `SELF_MODERATION_FORBIDDEN` in two `PATCH` calls:
+     * `{ status: 'archived' }` from `in_review` (skipped `decide()` entirely — no
+     * transition check existed at all), then `{ status: 'published' }` from `archived` (a
+     * LEGAL direct write even after the fix, since `archived --> published` is a real
+     * diagram edge `decide()` never owned) — ending with their own item published, no
+     * `moderation_reviews` row ever written. `library.service.test.ts`'s own unit
+     * coverage proves the whitelist blocks the first step in isolation; this test proves
+     * the same thing end-to-end, on an item this dual-role user actually authored.
+     */
+    it('direct route — the exact two-step laundering attempt (in_review -> archived -> published) is blocked at its first PATCH', async (context) => {
+      if (!dockerAvailable) {
+        return context.skip();
+      }
+      const libraryId = await createSubmittedLibraryItemAsDual('Self-mod laundering attempt item');
+
+      const firstPatchRes = await request(app.getHttpServer())
+        .patch(`/v1/library/${libraryId}`)
+        .set('Authorization', `Bearer ${dualToken}`)
+        .send({ status: 'archived' });
+      expect(firstPatchRes.status).toBe(400);
+      expect(apiErrorEnvelopeSchema.parse(firstPatchRes.body).error.code).toBe(
+        ErrorCode.VALIDATION_FAILED,
+      );
+
+      const client = createDbClient(process.env['DATABASE_URL']!);
+      const [libraryRow] = await client.db
+        .select({ status: library_items.status })
+        .from(library_items)
+        .where(eq(library_items.id, libraryId));
+      // The first step never landed — status is still `in_review`, so the second PATCH
+      // (`{ status: 'published' }` from `archived`) is not even reachable: there is no
+      // `archived` row to attempt it from. (Had the first step somehow landed, the
+      // second would ALSO be blocked — `in_review --> published` is `decide()`'s own
+      // pair, and dual is still the author — but that is a different guard, exercised by
+      // the tests above, not this one.)
+      expect(libraryRow?.status).toBe('in_review');
 
       const reviewRows = await client.db
         .select()
