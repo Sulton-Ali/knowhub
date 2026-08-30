@@ -59,13 +59,91 @@ describe('AdminUsersListComponent', () => {
     ) as unknown as AdminUsersApiService['getUsers'];
     const fixture = await setup(getUsers);
     await vi.waitFor(() => expect(getUsers).toHaveBeenCalledTimes(1));
-    expect(getUsers).toHaveBeenNthCalledWith(1, { role: undefined, q: undefined });
+    expect(getUsers).toHaveBeenNthCalledWith(1, {
+      role: undefined,
+      status: undefined,
+      q: undefined,
+    });
 
     fixture.componentInstance.onRoleFilterChange('teacher');
     fixture.detectChanges();
 
     await vi.waitFor(() => expect(getUsers).toHaveBeenCalledTimes(2));
-    expect(getUsers).toHaveBeenNthCalledWith(2, { role: 'teacher', q: undefined });
+    expect(getUsers).toHaveBeenNthCalledWith(2, {
+      role: 'teacher',
+      status: undefined,
+      q: undefined,
+    });
+  });
+
+  it('re-fetches filtered by account status when the status filter changes, resetting pagination', async () => {
+    const getUsers = vi.fn((): ReturnType<AdminUsersApiService['getUsers']> =>
+      of({ data: [ROW], meta: { hasMore: true, nextCursor: 'c1' } } satisfies AdminUsersResponse),
+    ) as unknown as AdminUsersApiService['getUsers'];
+    const fixture = await setup(getUsers);
+    await vi.waitFor(() => expect(getUsers).toHaveBeenCalledTimes(1));
+    expect(fixture.componentInstance.hasMore()).toBe(true);
+
+    fixture.componentInstance.onStatusFilterChange('suspended');
+    fixture.detectChanges();
+
+    await vi.waitFor(() => expect(getUsers).toHaveBeenCalledTimes(2));
+    expect(getUsers).toHaveBeenNthCalledWith(2, {
+      role: undefined,
+      status: 'suspended',
+      q: undefined,
+    });
+    expect(fixture.componentInstance.items().length).toBe(1);
+  });
+
+  it('combines role, status and q filters in one request', async () => {
+    const getUsers = vi.fn((): ReturnType<AdminUsersApiService['getUsers']> =>
+      of({ data: [ROW], meta: { hasMore: false } } satisfies AdminUsersResponse),
+    ) as unknown as AdminUsersApiService['getUsers'];
+    const fixture = await setup(getUsers);
+    await vi.waitFor(() => expect(getUsers).toHaveBeenCalledTimes(1));
+
+    fixture.componentInstance.onRoleFilterChange('teacher');
+    fixture.componentInstance.onStatusFilterChange('active');
+    fixture.componentInstance.searchForm.controls.q.setValue('teach');
+    fixture.componentInstance.onSearch();
+    fixture.detectChanges();
+
+    await vi.waitFor(() => expect(getUsers).toHaveBeenCalledTimes(4));
+    expect(getUsers).toHaveBeenNthCalledWith(4, {
+      role: 'teacher',
+      status: 'active',
+      q: 'teach',
+    });
+  });
+
+  it('includes the current status filter on loadMore()', async () => {
+    const getUsers = vi.fn((query: { cursor?: string }) => {
+      if (!query.cursor) {
+        return of({
+          data: [ROW],
+          meta: { hasMore: true, nextCursor: 'cursor-2' },
+        } satisfies AdminUsersResponse);
+      }
+      return of({ data: [ROW], meta: { hasMore: false } } satisfies AdminUsersResponse);
+    }) as unknown as AdminUsersApiService['getUsers'];
+    const fixture = await setup(getUsers);
+    await vi.waitFor(() => expect(getUsers).toHaveBeenCalledTimes(1));
+
+    fixture.componentInstance.onStatusFilterChange('deleted');
+    fixture.detectChanges();
+    await vi.waitFor(() => expect(getUsers).toHaveBeenCalledTimes(2));
+
+    fixture.componentInstance.loadMore();
+    fixture.detectChanges();
+
+    await vi.waitFor(() => expect(getUsers).toHaveBeenCalledTimes(3));
+    expect(getUsers).toHaveBeenNthCalledWith(3, {
+      role: undefined,
+      status: 'deleted',
+      q: undefined,
+      cursor: 'cursor-2',
+    });
   });
 
   it('re-fetches with the trimmed search query on search submit', async () => {
@@ -80,7 +158,11 @@ describe('AdminUsersListComponent', () => {
     fixture.detectChanges();
 
     await vi.waitFor(() => expect(getUsers).toHaveBeenCalledTimes(2));
-    expect(getUsers).toHaveBeenNthCalledWith(2, { role: undefined, q: 'teach' });
+    expect(getUsers).toHaveBeenNthCalledWith(2, {
+      role: undefined,
+      status: undefined,
+      q: 'teach',
+    });
   });
 
   it('shows the empty state when there are no users', async () => {

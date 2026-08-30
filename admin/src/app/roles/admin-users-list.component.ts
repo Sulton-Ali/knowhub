@@ -10,7 +10,13 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatTableModule } from '@angular/material/table';
 import { RouterLink } from '@angular/router';
 import { TranslocoPipe } from '@jsverse/transloco';
-import { USER_ROLES, type AdminUser, type UserRole } from '@knowhub/contracts';
+import {
+  ACCOUNT_STATUSES,
+  USER_ROLES,
+  type AccountStatus,
+  type AdminUser,
+  type UserRole,
+} from '@knowhub/contracts';
 
 import { knowhubApiErrorCode } from '../api/knowhub-api-error';
 import { AdminUsersApiService } from './admin-users-api.service';
@@ -66,6 +72,20 @@ const COLUMNS = ['email', 'name', 'status', 'roles', 'view'] as const;
       <mat-button-toggle value="">{{ 'roles.filterAll' | transloco }}</mat-button-toggle>
       @for (role of roles; track role) {
         <mat-button-toggle [value]="role">{{ 'roles.role.' + role | transloco }}</mat-button-toggle>
+      }
+    </mat-button-toggle-group>
+
+    <mat-button-toggle-group
+      class="mb-6"
+      [value]="statusFilter()"
+      (change)="onStatusFilterChange($event.value)"
+      aria-label="account status filter"
+    >
+      <mat-button-toggle value="">{{ 'roles.filterStatusAll' | transloco }}</mat-button-toggle>
+      @for (status of accountStatuses; track status) {
+        <mat-button-toggle [value]="status">
+          {{ 'roles.accountStatus.' + status | transloco }}
+        </mat-button-toggle>
       }
     </mat-button-toggle-group>
 
@@ -138,12 +158,14 @@ export class AdminUsersListComponent {
 
   readonly columns = COLUMNS;
   readonly roles = USER_ROLES;
+  readonly accountStatuses = ACCOUNT_STATUSES;
 
   readonly items = signal<AdminUser[]>([]);
   readonly loading = signal(true);
   readonly loadingMore = signal(false);
   readonly errorKey = signal<string | null>(null);
   readonly roleFilter = signal<UserRole | ''>('');
+  readonly statusFilter = signal<AccountStatus | ''>('');
   readonly hasMore = signal(false);
   private nextCursor: string | undefined;
 
@@ -157,6 +179,11 @@ export class AdminUsersListComponent {
 
   onRoleFilterChange(value: UserRole | ''): void {
     this.roleFilter.set(value);
+    this.fetchFirstPage();
+  }
+
+  onStatusFilterChange(value: AccountStatus | ''): void {
+    this.statusFilter.set(value);
     this.fetchFirstPage();
   }
 
@@ -193,10 +220,11 @@ export class AdminUsersListComponent {
       });
   }
 
-  private currentFilters(): { role?: UserRole; q?: string } {
+  private currentFilters(): { role?: UserRole; status?: AccountStatus; q?: string } {
     const role = this.roleFilter();
+    const status = this.statusFilter();
     const q = this.searchForm.controls.q.value.trim();
-    return { role: role || undefined, q: q || undefined };
+    return { role: role || undefined, status: status || undefined, q: q || undefined };
   }
 
   private fetchFirstPage(): void {

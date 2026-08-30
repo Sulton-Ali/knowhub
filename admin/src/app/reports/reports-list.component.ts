@@ -8,7 +8,13 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatTableModule } from '@angular/material/table';
 import { RouterLink } from '@angular/router';
 import { TranslocoPipe } from '@jsverse/transloco';
-import { REPORT_STATUSES, type Report, type ReportStatus } from '@knowhub/contracts';
+import {
+  REPORT_STATUSES,
+  REPORT_TARGET_TYPES,
+  type ModerationTargetType,
+  type Report,
+  type ReportStatus,
+} from '@knowhub/contracts';
 
 import { knowhubApiErrorCode } from '../api/knowhub-api-error';
 import { ReportsApiService } from './reports-api.service';
@@ -18,8 +24,10 @@ const COLUMNS = ['targetType', 'reason', 'status', 'createdAt', 'view'] as const
 
 /**
  * `GET /moderation/reports` — optional `status` filter (defaults to `open` so the
- * moderator lands on their queue, not the full history), cursor "load more" pagination.
- * Mirrors `ModerationQueueComponent` (`../moderation`).
+ * moderator lands on their queue, not the full history) and `targetType` filter (per
+ * `reportsQuerySchema` — `content`/`library_item`/`test`/`path`, same set
+ * `ModerationQueueComponent` filters on), cursor "load more" pagination. Mirrors
+ * `ModerationQueueComponent` (`../moderation`).
  */
 @Component({
   selector: 'app-reports-list',
@@ -50,6 +58,20 @@ const COLUMNS = ['targetType', 'reason', 'status', 'createdAt', 'view'] as const
       @for (status of statuses; track status) {
         <mat-button-toggle [value]="status">
           {{ 'reports.status.' + status | transloco }}
+        </mat-button-toggle>
+      }
+    </mat-button-toggle-group>
+
+    <mat-button-toggle-group
+      class="mb-6"
+      [value]="targetTypeFilter()"
+      (change)="onTargetTypeFilterChange($event.value)"
+      aria-label="target type filter"
+    >
+      <mat-button-toggle value="">{{ 'moderation.filterAll' | transloco }}</mat-button-toggle>
+      @for (type of targetTypes; track type) {
+        <mat-button-toggle [value]="type">
+          {{ 'moderation.targetType.' + type | transloco }}
         </mat-button-toggle>
       }
     </mat-button-toggle-group>
@@ -121,12 +143,14 @@ export class ReportsListComponent {
 
   readonly columns = COLUMNS;
   readonly statuses = REPORT_STATUSES;
+  readonly targetTypes = REPORT_TARGET_TYPES;
 
   readonly items = signal<Report[]>([]);
   readonly loading = signal(true);
   readonly loadingMore = signal(false);
   readonly errorKey = signal<string | null>(null);
   readonly statusFilter = signal<ReportStatus | ''>('open');
+  readonly targetTypeFilter = signal<ModerationTargetType | ''>('');
   readonly hasMore = signal(false);
   private nextCursor: string | undefined;
 
@@ -139,6 +163,11 @@ export class ReportsListComponent {
     this.fetchFirstPage();
   }
 
+  onTargetTypeFilterChange(value: ModerationTargetType | ''): void {
+    this.targetTypeFilter.set(value);
+    this.fetchFirstPage();
+  }
+
   loadMore(): void {
     const cursor = this.nextCursor;
     if (!cursor || this.loadingMore() || this.loading()) {
@@ -146,9 +175,8 @@ export class ReportsListComponent {
     }
     this.loadingMore.set(true);
     this.errorKey.set(null);
-    const filter = this.statusFilter();
     this.api
-      .getReports({ status: filter || undefined, cursor })
+      .getReports({ ...this.currentFilters(), cursor })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (page) => {
@@ -165,15 +193,20 @@ export class ReportsListComponent {
       });
   }
 
+  private currentFilters(): { status?: ReportStatus; targetType?: ModerationTargetType } {
+    const status = this.statusFilter();
+    const targetType = this.targetTypeFilter();
+    return { status: status || undefined, targetType: targetType || undefined };
+  }
+
   private fetchFirstPage(): void {
     this.loading.set(true);
     this.errorKey.set(null);
     this.items.set([]);
     this.nextCursor = undefined;
     this.hasMore.set(false);
-    const filter = this.statusFilter();
     this.api
-      .getReports({ status: filter || undefined })
+      .getReports(this.currentFilters())
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (page) => {

@@ -569,6 +569,7 @@
     "searchLabel": "Поиск по имени или email",
     "searchButton": "Искать",
     "filterAll": "Все роли",
+    "filterStatusAll": "Все статусы",
     "role": {
       "student": "Студент",
       "teacher": "Учитель",

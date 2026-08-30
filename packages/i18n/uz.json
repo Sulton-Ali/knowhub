@@ -569,6 +569,7 @@
     "searchLabel": "Ism yoki email boʻyicha qidirish",
     "searchButton": "Qidirish",
     "filterAll": "Barcha rollar",
+    "filterStatusAll": "Barcha holatlar",
     "role": {
       "student": "Talaba",
       "teacher": "Oʻqituvchi",

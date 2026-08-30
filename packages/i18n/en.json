@@ -569,6 +569,7 @@
     "searchLabel": "Search by name or email",
     "searchButton": "Search",
     "filterAll": "All roles",
+    "filterStatusAll": "All statuses",
     "role": {
       "student": "Student",
       "teacher": "Teacher",
