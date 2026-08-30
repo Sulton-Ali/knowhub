@@ -22,6 +22,8 @@ import {
   pathItemsResponseSchema,
   pathListQuerySchema,
   pathAuthoringItemSchema,
+  pathMineQuerySchema,
+  pathMineResponseSchema,
   pathProgressResponseSchema,
   pathsResponseSchema,
   patchPathRequestSchema,
@@ -139,6 +141,26 @@ export class PathsController {
     }
     const result = await this.paths.completeItem(req.knowHubUserId!, pathId, itemId);
     return pathItemCompletionSchema.parse(result);
+  }
+
+  /**
+   * `GET /paths/mine` — the caller's own paths, every status, `latestReview`/`items`
+   * included (owner ruling, 2026-08-30, P7-T21b — docs/05-API.md § Learning paths).
+   * Declared BEFORE `@Get(':slug')` below — a static `mine` segment must be routed before
+   * the `:slug` param route or Nest matches `:slug = 'mine'` first, the same ordering
+   * `LibraryController` uses for its own `mine`/`:id` pair.
+   */
+  @Auth('teacher')
+  @Get('mine')
+  async listMine(@Req() req: Request, @Query() queryRaw: Record<string, unknown>) {
+    const parsed = pathMineQuerySchema.safeParse(queryRaw);
+    if (!parsed.success) {
+      throwPathDomainError(ErrorCode.VALIDATION_FAILED, {
+        fields: zodErrorToValidationFields(parsed.error),
+      });
+    }
+    const page = await this.paths.listMine(req.knowHubUserId!, parsed.data, req.locale);
+    return pathMineResponseSchema.parse(page);
   }
 
   @Public()

@@ -18,7 +18,7 @@ import { knowhubApiErrorCode } from '../api/knowhub-api-error';
 import { TeacherApplicationsApiService } from './teacher-applications-api.service';
 import { TeacherApplicationsStore } from './teacher-applications-store.service';
 
-const COLUMNS = ['userId', 'status', 'createdAt', 'view'] as const;
+const COLUMNS = ['userId', 'status', 'subjects', 'createdAt', 'view'] as const;
 
 /**
  * `GET /moderation/applications` — optional `status` filter, cursor "load more"
@@ -87,6 +87,13 @@ const COLUMNS = ['userId', 'status', 'createdAt', 'view'] as const;
             <td mat-cell *matCellDef="let row">
               {{ 'teacherApplications.status.' + row.status | transloco }}
             </td>
+          </ng-container>
+
+          <ng-container matColumnDef="subjects">
+            <th mat-header-cell *matHeaderCellDef>
+              {{ 'teacherApplications.columnSubjects' | transloco }}
+            </th>
+            <td mat-cell *matCellDef="let row">{{ row.subjectIds.length }}</td>
           </ng-container>
 
           <ng-container matColumnDef="createdAt">

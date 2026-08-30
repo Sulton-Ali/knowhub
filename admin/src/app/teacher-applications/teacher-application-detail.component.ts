@@ -13,6 +13,10 @@ import type { TeacherApplication, TeacherApplicationStatus } from '@knowhub/cont
 
 import { knowhubApiErrorCode } from '../api/knowhub-api-error';
 import { trimmedMinLength } from '../moderation/trimmed-min-length.validator';
+import {
+  TeacherApplicationSubjectsService,
+  type SubjectDisplayItem,
+} from './teacher-application-subjects.service';
 import { TeacherApplicationsApiService } from './teacher-applications-api.service';
 import { TeacherApplicationsStore } from './teacher-applications-store.service';
 
@@ -74,6 +78,25 @@ const MAX_LIST_SEARCH_PAGES = 200;
           <dd class="whitespace-pre-wrap">{{ row.motivation }}</dd>
           <dt class="text-gray-500">{{ 'teacherApplications.detail.credentials' | transloco }}</dt>
           <dd class="whitespace-pre-wrap">{{ row.credentials }}</dd>
+          <dt class="text-gray-500">{{ 'teacherApplications.detail.subjects' | transloco }}</dt>
+          <dd>
+            @if (subjects(); as items) {
+              @if (items.length === 0) {
+                <span>&mdash;</span>
+              } @else {
+                @for (item of items; track item.id; let last = $last) {
+                  <span>{{
+                    item.name ?? ('teacherApplications.detail.subjectUnknown' | transloco)
+                  }}</span>
+                  @if (!last) {
+                    <span>, </span>
+                  }
+                }
+              }
+            } @else {
+              <span>&mdash;</span>
+            }
+          </dd>
         </dl>
       </mat-card>
 
@@ -133,6 +156,7 @@ export class TeacherApplicationDetailComponent {
   private readonly route = inject(ActivatedRoute);
   private readonly api = inject(TeacherApplicationsApiService);
   private readonly store = inject(TeacherApplicationsStore);
+  private readonly subjectsApi = inject(TeacherApplicationSubjectsService);
   private readonly destroyRef = inject(DestroyRef);
 
   readonly item = signal<TeacherApplication | null>(null);
@@ -140,6 +164,8 @@ export class TeacherApplicationDetailComponent {
   readonly decided = signal<TeacherApplicationStatus | null>(null);
   readonly deciding = signal(false);
   readonly decisionErrorKey = signal<string | null>(null);
+  /** `null` while the `subjectIds` -> category-name lookup is still in flight. */
+  readonly subjects = signal<SubjectDisplayItem[] | null>(null);
 
   readonly rejectForm = new FormGroup({
     reason: new FormControl('', {
@@ -210,10 +236,18 @@ export class TeacherApplicationDetailComponent {
     if (cached) {
       this.item.set(cached);
       this.itemLoading.set(false);
+      this.resolveSubjects(cached);
       return;
     }
 
     this.searchListPage(id, undefined, 0);
+  }
+
+  private resolveSubjects(row: TeacherApplication): void {
+    this.subjectsApi
+      .resolveSubjects(row.subjectIds)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((items) => this.subjects.set(items));
   }
 
   /** Sequential cursor walk over `GET /moderation/applications` — see `ModerationDetailComponent`. */
@@ -232,6 +266,7 @@ export class TeacherApplicationDetailComponent {
           if (found) {
             this.item.set(found);
             this.itemLoading.set(false);
+            this.resolveSubjects(found);
             return;
           }
           if (page.meta.hasMore && page.meta.nextCursor) {

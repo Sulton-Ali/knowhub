@@ -10,6 +10,8 @@ import {
   type PathItemCompletion,
   type PathListItem,
   type PathListQuery,
+  type PathMineItem,
+  type PathMineQuery,
   type PathProgressResponse,
   type PatchPathRequest,
   type PutPathItemsRequest,
@@ -33,6 +35,7 @@ import {
   type LearningPathItemRow,
   type LearningPathRow,
   type LearningPathTranslationRow,
+  type LatestPathReviewRow,
   type PathTranslationInput,
   type ReplacePathItemInput,
   type UpdatePathPatch,
@@ -72,6 +75,36 @@ function mapAuthoringItem(
       slug: tr.slug,
       description: tr.description,
     })),
+  };
+}
+
+/**
+ * `GET /paths/mine` row — `pathMineItemSchema` composes `pathAuthoringItemSchema` with
+ * `latestReview`/`items`, so this composes `mapAuthoringItem` the same way (owner ruling,
+ * 2026-08-30, P7-T21b). `latestReview` cast mirrors `LibraryService`'s own
+ * `mapMineItem`/`AssessmentService`'s `mapLatestReview` — `LatestPathReviewRow.decision`
+ * reads as a raw DB `string`, validated against the enum only at the controller's
+ * `pathMineResponseSchema.parse`.
+ */
+function mapMineItem(
+  row: LearningPathRow,
+  translations: LearningPathTranslationRow[],
+  latestReview: LatestPathReviewRow | undefined,
+  items: PathItem[],
+): PathMineItem {
+  return {
+    ...mapAuthoringItem(row, translations),
+    latestReview:
+      latestReview === undefined
+        ? null
+        : {
+            decision: latestReview.decision as NonNullable<
+              PathMineItem['latestReview']
+            >['decision'],
+            reason: latestReview.reason,
+            createdAt: latestReview.createdAt.toISOString(),
+          },
+    items,
   };
 }
 
@@ -416,6 +449,110 @@ export class PathsService {
         isRequired: row.isRequired,
         title: resolved?.translation.title ?? '',
       };
+    });
+  }
+
+  /**
+   * Batched item hydration for a `GET /paths/mine` page (owner ruling, 2026-08-30,
+   * P7-T21b) — one `learning_path_items` query for every path id on the page
+   * (`PathsRepository#listItemsForPathIds`), title-hydrated through the SAME
+   * `hydrateItemRows` a single path's items already use, then regrouped by `pathId`. Never
+   * one `listItems`/`hydrateItemRows` call per path.
+   */
+  private async hydrateItemsForPaths(
+    pathIds: string[],
+    requestedLocale: LocaleCode,
+  ): Promise<Map<string, PathItem[]>> {
+    const rows = await this.repository.listItemsForPathIds(pathIds);
+    const hydrated = await this.hydrateItemRows(rows, requestedLocale);
+
+    const byPathId = new Map<string, PathItem[]>();
+    rows.forEach((row, index) => {
+      const item = hydrated[index];
+      if (item === undefined) {
+        return;
+      }
+      const list = byPathId.get(row.pathId) ?? [];
+      list.push(item);
+      byPathId.set(row.pathId, list);
+    });
+    return byPathId;
+  }
+
+  private decodeMineCursor(cursor: string): { createdAt: Date; id: string } {
+    const payload = decodeCursor(cursor);
+    const createdAtRaw = payload['createdAt'];
+    const idRaw = payload['id'];
+    if (typeof createdAtRaw !== 'string' || typeof idRaw !== 'string') {
+      throwPathDomainError(ErrorCode.VALIDATION_FAILED, {
+        fields: [{ path: 'cursor', code: 'INVALID_CURSOR' }],
+      });
+    }
+    const createdAt = new Date(createdAtRaw);
+    if (Number.isNaN(createdAt.getTime())) {
+      throwPathDomainError(ErrorCode.VALIDATION_FAILED, {
+        fields: [{ path: 'cursor', code: 'INVALID_CURSOR' }],
+      });
+    }
+    return { createdAt, id: idRaw };
+  }
+
+  /**
+   * `GET /paths/mine` — the caller's own paths, every status, `latestReview` and `items`
+   * both batched over the page (owner ruling, 2026-08-30, P7-T21b — docs/05-API.md §
+   * Learning paths).
+   */
+  async listMine(
+    ownerId: string,
+    query: PathMineQuery,
+    requestedLocale: LocaleCode,
+  ): Promise<CursorPageResult<PathMineItem>> {
+    const limit = clampCursorLimit(query.limit);
+
+    let after: { createdAt: Date; id: string } | undefined;
+    if (query.cursor !== undefined && query.cursor.trim().length > 0) {
+      after = this.decodeMineCursor(query.cursor);
+    }
+
+    const rows = await this.repository.listPathsByOwnerPaginated({
+      ownerId,
+      limit: limit + 1,
+      after,
+    });
+
+    const pathIds = rows.map((row) => row.id);
+    // One batched query each for the whole page — never one lookup per row.
+    const [translationRows, latestReviews, itemsByPathId] = await Promise.all([
+      this.repository.listTranslationsForPathIds(pathIds),
+      this.repository.findLatestReviewsForPathIds(pathIds),
+      this.hydrateItemsForPaths(pathIds, requestedLocale),
+    ]);
+    const translationsByPathId = new Map<string, LearningPathTranslationRow[]>();
+    for (const tr of translationRows) {
+      const list = translationsByPathId.get(tr.pathId) ?? [];
+      list.push(tr);
+      translationsByPathId.set(tr.pathId, list);
+    }
+
+    const mapped: PathMineItem[] = rows.map((row) =>
+      mapMineItem(
+        row,
+        translationsByPathId.get(row.id) ?? [],
+        latestReviews.get(row.id),
+        itemsByPathId.get(row.id) ?? [],
+      ),
+    );
+
+    return buildCursorPage({
+      items: mapped,
+      limit,
+      toCursorPayload: (item) => {
+        const row = rows.find((r) => r.id === item.id);
+        if (row === undefined) {
+          throw new Error('mine cursor row missing');
+        }
+        return { createdAt: row.createdAt.toISOString(), id: item.id };
+      },
     });
   }
 

@@ -8,6 +8,7 @@ import { test_translations, tests } from '../db/schema/assessment.schema';
 import { content_items, content_translations } from '../db/schema/content.schema';
 import type { DbClient } from '../db/client';
 import { DRIZZLE } from '../db/db.constants';
+import { moderation_reviews } from '../db/schema/moderation.schema';
 import {
   learning_path_completions,
   learning_path_items,
@@ -53,6 +54,24 @@ export type ListPublishedPathsParams = {
 };
 
 export type PublishedPathSlugMatch = { item: LearningPathRow; matchedLocale: LocaleCode };
+
+/** `GET /paths/mine` row's `latestReview` — mirrors `LatestTestReviewRow`
+ * (assessment.repository.ts) field-for-field. */
+export type LatestPathReviewRow = {
+  decision: string;
+  reason: string | null;
+  createdAt: Date;
+};
+
+/** `GET /paths/mine` cursor — same `createdAt`/`id` pair `LibraryRepository`'s
+ * `ListOwnerLibraryCursor` uses for its own owner-scoped list. */
+export type ListOwnerPathsCursor = { createdAt: Date; id: string };
+
+export type ListOwnerPathsParams = {
+  ownerId: string;
+  limit: number;
+  after?: ListOwnerPathsCursor;
+};
 
 export type ReplacePathItemInput =
   | { itemType: 'content'; contentId: string; isRequired: boolean }
@@ -271,6 +290,106 @@ export class PathsRepository {
       .where(and(...filters))
       .orderBy(desc(learning_paths.publishedAt), desc(learning_paths.id))
       .limit(params.limit);
+  }
+
+  /**
+   * `GET /paths/mine` — the caller's own paths, every status (`draft`, `in_review`,
+   * `published`, `rejected`), soft-deleted excluded. Owner-scoped by the `authorId`
+   * predicate, not a separate authorization check — mirrors
+   * `LibraryRepository#listItemsByOwnerPaginated`'s ownership pattern for library's own
+   * `GET /library/mine`.
+   */
+  async listPathsByOwnerPaginated(params: ListOwnerPathsParams): Promise<LearningPathRow[]> {
+    const filters = [eq(learning_paths.authorId, params.ownerId), isNull(learning_paths.deletedAt)];
+
+    if (params.after !== undefined) {
+      const cursorFilter = or(
+        lt(learning_paths.createdAt, params.after.createdAt),
+        and(
+          eq(learning_paths.createdAt, params.after.createdAt),
+          lt(learning_paths.id, params.after.id),
+        ),
+      );
+      if (cursorFilter !== undefined) {
+        filters.push(cursorFilter);
+      }
+    }
+
+    return this.dbClient.db
+      .select()
+      .from(learning_paths)
+      .where(and(...filters))
+      .orderBy(desc(learning_paths.createdAt), desc(learning_paths.id))
+      .limit(params.limit);
+  }
+
+  /**
+   * Batched `moderation_reviews` lookup for a `GET /paths/mine` page — one query for every
+   * path id on the page, "latest per path" resolved in application code and tie-broken by
+   * `id` when two reviews share a `created_at` (owner ruling, 2026-08-30, P7-T21b, the
+   * P7-T18 stricter shape — mirrors `AssessmentRepository#findLatestReviewsForTestIds`
+   * field-for-field, including its `id` tie-break, not P7-T16b's own `LibraryRepository
+   * #findLatestReviews`, which lacked one). `target_type = 'path'` is part of the
+   * predicate — `moderation_reviews` is a shared table across four target types and
+   * `target_id` alone is not guaranteed unique across them. A path id absent from the
+   * returned map has never been decided.
+   */
+  async findLatestReviewsForPathIds(pathIds: string[]): Promise<Map<string, LatestPathReviewRow>> {
+    const result = new Map<string, LatestPathReviewRow>();
+    if (pathIds.length === 0) {
+      return result;
+    }
+
+    const rows = await this.dbClient.db
+      .select({
+        pathId: moderation_reviews.targetId,
+        id: moderation_reviews.id,
+        decision: moderation_reviews.decision,
+        reason: moderation_reviews.reason,
+        createdAt: moderation_reviews.createdAt,
+      })
+      .from(moderation_reviews)
+      .where(
+        and(
+          eq(moderation_reviews.targetType, 'path'),
+          inArray(moderation_reviews.targetId, pathIds),
+        ),
+      );
+
+    const latestByPath = new Map<string, (typeof rows)[number]>();
+    for (const row of rows) {
+      const existing = latestByPath.get(row.pathId);
+      if (
+        existing === undefined ||
+        row.createdAt > existing.createdAt ||
+        (row.createdAt.getTime() === existing.createdAt.getTime() && row.id > existing.id)
+      ) {
+        latestByPath.set(row.pathId, row);
+      }
+    }
+    for (const [pathId, row] of latestByPath) {
+      result.set(pathId, { decision: row.decision, reason: row.reason, createdAt: row.createdAt });
+    }
+    return result;
+  }
+
+  /**
+   * Batched `listItems` for a `GET /paths/mine` page — one `learning_path_items` query for
+   * every path id on the page, ordered so a caller grouping the flat result by `pathId`
+   * gets each path's own items back in `sortOrder` order, same as `listItems(pathId)`
+   * would return one at a time. `PathsService#hydrateItemRows` (title hydration) is
+   * already generic over an arbitrary row list, so this is the only new read the batched
+   * `items` field needs.
+   */
+  async listItemsForPathIds(pathIds: string[]): Promise<LearningPathItemRow[]> {
+    if (pathIds.length === 0) {
+      return [];
+    }
+    return this.dbClient.db
+      .select()
+      .from(learning_path_items)
+      .where(inArray(learning_path_items.pathId, pathIds))
+      .orderBy(asc(learning_path_items.pathId), asc(learning_path_items.sortOrder));
   }
 
   async findPublishedBySlug(

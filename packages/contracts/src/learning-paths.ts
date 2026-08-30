@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { accessLevelSchema, contentStatusSchema } from './content.js';
+import { accessLevelSchema, contentLatestReviewSchema, contentStatusSchema } from './content.js';
 import { cursorPaginationMetaSchema } from './cursor-pagination.js';
 import { localeCodeSchema } from './locale.js';
 
@@ -144,6 +144,39 @@ export const pathAuthoringItemSchema = z.object({
   translations: z.array(pathAuthoringTranslationSchema),
 });
 export type PathAuthoringItem = z.infer<typeof pathAuthoringItemSchema>;
+
+// ——— GET /paths/mine (teacher + owner) ———
+
+/**
+ * `GET /paths/mine` row (docs/05-API.md § Learning paths, owner ruling 2026-08-30,
+ * P7-T21b). Composed from `pathAuthoringItemSchema` — no redeclaration — plus the two
+ * fields no public read may carry: `latestReview` (`contentLatestReviewSchema`, same
+ * shape `GET /library/mine`'s field of the same name already returns) and `items`
+ * (`pathItemSchema`, same shape `GET /paths/{slug}`'s own `items` field already returns)
+ * so the builder can rehydrate a path's contents from this one row without a second call.
+ * `translations` — inherited from `pathAuthoringItemSchema` unchanged — carries every
+ * locale, not one resolved locale, the same "editor edits per-locale directly" posture
+ * `GET /content/mine` uses (see the doc's own paragraph for why this differs from
+ * `GET /library/mine`, which resolves one locale per row instead).
+ */
+export const pathMineItemSchema = pathAuthoringItemSchema.extend({
+  latestReview: contentLatestReviewSchema.nullable(),
+  items: z.array(pathItemSchema),
+});
+export type PathMineItem = z.infer<typeof pathMineItemSchema>;
+
+/** `GET /paths/mine` query — cursor pagination only, no `?locale=` (see `pathMineItemSchema`'s doc comment for why). */
+export const pathMineQuerySchema = z.object({
+  cursor: z.string().optional(),
+  limit: z.coerce.number().int().optional(),
+});
+export type PathMineQuery = z.infer<typeof pathMineQuerySchema>;
+
+export const pathMineResponseSchema = z.object({
+  data: z.array(pathMineItemSchema),
+  meta: cursorPaginationMetaSchema,
+});
+export type PathMineResponse = z.infer<typeof pathMineResponseSchema>;
 
 // ——— GET /paths · GET /paths/{slug} (public) ———
 

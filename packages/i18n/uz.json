@@ -387,6 +387,30 @@
     "publishedContent": "Nashr etilgan kontent",
     "noPublishedContent": "Hozircha nashr etilgan kontent yo‘q."
   },
+  "teacherApplication": {
+    "title": "Oʻqituvchi boʻlish",
+    "subtitle": "Nima uchun oʻqitmoqchi ekaningizni va qaysi fanlarni oʻqita olishingizni yozing.",
+    "form": {
+      "motivationLabel": "Nima uchun oʻqitmoqchisiz?",
+      "credentialsLabel": "Malakangiz",
+      "subjectsLabel": "Fanlar",
+      "subjectsEmpty": "Hozircha fanlar mavjud emas.",
+      "submit": "Arizani yuborish",
+      "submitting": "Yuborilmoqda…"
+    },
+    "success": "Arizangiz yuborildi. Tez orada koʻrib chiqamiz.",
+    "status": {
+      "pending": "Koʻrib chiqilmoqda",
+      "verified": "Tasdiqlandi",
+      "rejected": "Rad etildi"
+    },
+    "submittedAtLabel": "Yuborilgan",
+    "decidedAtLabel": "Hal qilingan",
+    "reasonLabel": "Sabab",
+    "reapplyHint": "Quyida yangi ariza yuborishingiz mumkin.",
+    "alreadyVerified": "Siz allaqachon tasdiqlangan oʻqituvchisiz.",
+    "backToProfile": "Profilga qaytish"
+  },
   "auth": {
     "signIn": {
       "title": "Kirish",
@@ -480,6 +504,14 @@
       "revokedBadge": "Bekor qilingan",
       "downloadButton": "Yuklab olish",
       "downloading": "Yuklanmoqda…"
+    },
+    "becomeTeacher": {
+      "heading": "Oʻqituvchi boʻlish",
+      "description": "KnowHub platformasida dars berish uchun ariza yuboring va bilimingizni ulashing.",
+      "cta": "Ariza yuborish",
+      "statusPending": "Ariza koʻrib chiqilmoqda.",
+      "statusRejected": "Ariza rad etildi — qayta yuborishingiz mumkin.",
+      "viewLink": "Holatni koʻrish"
     }
   },
   "leaderboard": {
@@ -772,6 +804,7 @@
     },
     "columnApplicant": "Ariza beruvchi",
     "columnStatus": "Holati",
+    "columnSubjects": "Fanlar",
     "columnSubmitted": "Yuborilgan",
     "empty": "Bu filtrga mos ariza yoʻq.",
     "loadMore": "Yana yuklash",
@@ -784,6 +817,8 @@
       "submittedAt": "Yuborilgan",
       "motivation": "Motivatsiya",
       "credentials": "Malaka",
+      "subjects": "Fanlar",
+      "subjectUnknown": "Noma'lum fan",
       "approve": "Tasdiqlash",
       "reject": "Rad etish",
       "reason": "Sabab (kamida 10 belgi)",

@@ -142,6 +142,11 @@ never verified OR demoted (a `teacher` role revoke resets a `verified` profile b
 panel), Role management); `'rejected'` there is reserved for an application refusal, which
 demotion is not.
 
+`subject_ids` references `categories.id` — the same taxonomy `content_items.category_id`,
+`tests.category_id` etc. classify content under (owner ruling, 2026-08-30, P7-T20, closing
+the open question `05-API.md` § Moderation's `POST /me/teacher-application` paragraph
+flags). No FK by original design.
+
 ## 2 — Taxonomy
 
 ```sql

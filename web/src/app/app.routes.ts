@@ -3,6 +3,7 @@ import { Routes } from '@angular/router';
 import { teacherSessionGuard } from './features/content-editor/teacher-session.guard';
 import { notificationsSessionGuard } from './features/notifications/notifications-session.guard';
 import { profileSessionGuard } from './features/profile/profile-session.guard';
+import { teacherApplicationSessionGuard } from './features/teacher-application/teacher-application-session.guard';
 
 export const routes: Routes = [
   {
@@ -95,6 +96,17 @@ export const routes: Routes = [
     loadComponent: () =>
       import('./features/notifications/notifications-list.component').then(
         (m) => m.NotificationsListComponent,
+      ),
+  },
+  {
+    // Any signed-in user's own `/me/teacher-application` — apply and check status
+    // (docs/05-API.md § Moderation, P7-T20). Never a shell worth prerendering or SSR-ing,
+    // same reasoning as `profile`/`notifications` above.
+    path: 'apply-to-teach',
+    canActivate: [teacherApplicationSessionGuard],
+    loadComponent: () =>
+      import('./features/teacher-application/teacher-application.component').then(
+        (m) => m.TeacherApplicationComponent,
       ),
   },
   {

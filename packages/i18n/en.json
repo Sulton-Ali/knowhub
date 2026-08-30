@@ -387,6 +387,30 @@
     "publishedContent": "Published content",
     "noPublishedContent": "No published content yet."
   },
+  "teacherApplication": {
+    "title": "Become a teacher",
+    "subtitle": "Tell us why you want to teach and which subjects you can cover.",
+    "form": {
+      "motivationLabel": "Why do you want to teach?",
+      "credentialsLabel": "Your credentials",
+      "subjectsLabel": "Subjects",
+      "subjectsEmpty": "No subjects are available yet.",
+      "submit": "Submit application",
+      "submitting": "Submitting…"
+    },
+    "success": "Your application has been submitted. We will review it soon.",
+    "status": {
+      "pending": "Pending review",
+      "verified": "Approved",
+      "rejected": "Rejected"
+    },
+    "submittedAtLabel": "Submitted",
+    "decidedAtLabel": "Decided",
+    "reasonLabel": "Reason",
+    "reapplyHint": "You can submit a new application below.",
+    "alreadyVerified": "You are already a verified teacher.",
+    "backToProfile": "Back to profile"
+  },
   "auth": {
     "signIn": {
       "title": "Sign in",
@@ -480,6 +504,14 @@
       "revokedBadge": "Revoked",
       "downloadButton": "Download",
       "downloading": "Downloading…"
+    },
+    "becomeTeacher": {
+      "heading": "Become a teacher",
+      "description": "Apply to teach on KnowHub and share your knowledge.",
+      "cta": "Apply now",
+      "statusPending": "Application pending review.",
+      "statusRejected": "Application rejected — you can re-apply.",
+      "viewLink": "View status"
     }
   },
   "leaderboard": {
@@ -772,6 +804,7 @@
     },
     "columnApplicant": "Applicant",
     "columnStatus": "Status",
+    "columnSubjects": "Subjects",
     "columnSubmitted": "Submitted",
     "empty": "No teacher applications match this filter.",
     "loadMore": "Load more",
@@ -784,6 +817,8 @@
       "submittedAt": "Submitted",
       "motivation": "Motivation",
       "credentials": "Credentials",
+      "subjects": "Subjects",
+      "subjectUnknown": "Unknown subject",
       "approve": "Approve",
       "reject": "Reject",
       "reason": "Reason (at least 10 characters)",

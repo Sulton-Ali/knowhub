@@ -6,7 +6,7 @@ import type { AuditService } from '../audit/audit.service';
 import type { AuthzService } from '../auth/guards/authz.service';
 import type { MediaRepository } from '../media/media.repository';
 import type { ModerationService } from '../moderation/moderation.service';
-import type { LearningPathRow } from './paths.repository';
+import type { LearningPathItemRow, LearningPathRow } from './paths.repository';
 import { PathsRepository } from './paths.repository';
 import { PathsService } from './paths.service';
 
@@ -513,6 +513,148 @@ describe('PathsService', () => {
         code: ErrorCode.VALIDATION_FAILED,
       });
       expect(repository.completeItem).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('listMine', () => {
+    const repository = {
+      listPathsByOwnerPaginated: vi.fn(),
+      listTranslationsForPathIds: vi.fn(),
+      findLatestReviewsForPathIds: vi.fn(),
+      listItemsForPathIds: vi.fn(),
+      listContentTitles: vi.fn(),
+      listTestTitles: vi.fn(),
+    } as unknown as PathsRepository;
+
+    const authz = { satisfiesRoleRequirement: vi.fn() } as unknown as AuthzService;
+    const service = new PathsService(repository, authz, fakeMedia(), fakeModeration(), fakeAudit());
+
+    function mineRow(overrides: Partial<LearningPathRow> = {}): LearningPathRow {
+      return { ...baseRow, ...overrides };
+    }
+
+    beforeEach(() => {
+      vi.clearAllMocks();
+      vi.mocked(repository.listContentTitles).mockResolvedValue([]);
+      vi.mocked(repository.listTestTitles).mockResolvedValue([]);
+      vi.mocked(repository.listItemsForPathIds).mockResolvedValue([]);
+    });
+
+    it('embeds status, a null latestReview and an empty items list for a path never yet decided with no items', async () => {
+      const row = mineRow();
+      vi.mocked(repository.listPathsByOwnerPaginated).mockResolvedValue([row]);
+      vi.mocked(repository.listTranslationsForPathIds).mockResolvedValue([
+        { pathId: row.id, locale: 'uz', title: 'Title', slug: 'title', description: null },
+      ]);
+      vi.mocked(repository.findLatestReviewsForPathIds).mockResolvedValue(new Map());
+
+      const page = await service.listMine(ownerId, {}, 'uz');
+
+      expect(page.data).toHaveLength(1);
+      expect(page.data[0]).toMatchObject({
+        id: row.id,
+        status: 'draft',
+        latestReview: null,
+        items: [],
+      });
+    });
+
+    it('embeds a non-null latestReview when the batched map has one for the row', async () => {
+      const row = mineRow({ id: '01927e1a-0000-7000-8000-000000000102', status: 'rejected' });
+      vi.mocked(repository.listPathsByOwnerPaginated).mockResolvedValue([row]);
+      vi.mocked(repository.listTranslationsForPathIds).mockResolvedValue([
+        { pathId: row.id, locale: 'uz', title: 'Title', slug: 'title', description: null },
+      ]);
+      vi.mocked(repository.findLatestReviewsForPathIds).mockResolvedValue(
+        new Map([
+          [
+            row.id,
+            {
+              decision: 'rejected',
+              reason: 'Needs more detail in the description',
+              createdAt: new Date('2026-01-02T00:00:00.000Z'),
+            },
+          ],
+        ]),
+      );
+
+      const page = await service.listMine(ownerId, {}, 'uz');
+
+      expect(page.data[0]?.latestReview).toEqual({
+        decision: 'rejected',
+        reason: 'Needs more detail in the description',
+        createdAt: '2026-01-02T00:00:00.000Z',
+      });
+    });
+
+    it("groups items by their own pathId, never leaking one path's items onto a sibling row", async () => {
+      const rowA = mineRow({ id: '01927e1a-0000-7000-8000-000000000103' });
+      const rowB = mineRow({
+        id: '01927e1a-0000-7000-8000-000000000104',
+        createdAt: new Date('2025-12-31T00:00:00.000Z'),
+      });
+      vi.mocked(repository.listPathsByOwnerPaginated).mockResolvedValue([rowA, rowB]);
+      vi.mocked(repository.listTranslationsForPathIds).mockResolvedValue([
+        { pathId: rowA.id, locale: 'uz', title: 'A', slug: 'a', description: null },
+        { pathId: rowB.id, locale: 'uz', title: 'B', slug: 'b', description: null },
+      ]);
+      vi.mocked(repository.findLatestReviewsForPathIds).mockResolvedValue(new Map());
+      const itemA: LearningPathItemRow = {
+        id: 'item-a',
+        pathId: rowA.id,
+        sortOrder: 0,
+        itemType: 'content',
+        contentId: 'content-a',
+        testId: null,
+        isRequired: true,
+      };
+      const itemB: LearningPathItemRow = {
+        id: 'item-b',
+        pathId: rowB.id,
+        sortOrder: 0,
+        itemType: 'test',
+        contentId: null,
+        testId: 'test-b',
+        isRequired: true,
+      };
+      vi.mocked(repository.listItemsForPathIds).mockResolvedValue([itemA, itemB]);
+
+      const page = await service.listMine(ownerId, {}, 'uz');
+
+      const byId = new Map(page.data.map((row) => [row.id, row]));
+      expect(byId.get(rowA.id)?.items).toEqual([
+        expect.objectContaining({ id: 'item-a', contentId: 'content-a' }),
+      ]);
+      expect(byId.get(rowB.id)?.items).toEqual([
+        expect.objectContaining({ id: 'item-b', testId: 'test-b' }),
+      ]);
+    });
+
+    /**
+     * The batching contract itself (docs/05-API.md § Learning paths, P7-T21b): one
+     * `findLatestReviewsForPathIds` call and one `listItemsForPathIds` call for the whole
+     * page, never one per row. A per-row N+1 regression would call either once per path in
+     * `rows`; this proves both call counts stay 1 regardless of page size.
+     */
+    it('calls findLatestReviewsForPathIds and listItemsForPathIds exactly once for a multi-row page — never N+1', async () => {
+      const rowA = mineRow({ id: '01927e1a-0000-7000-8000-000000000105' });
+      const rowB = mineRow({
+        id: '01927e1a-0000-7000-8000-000000000106',
+        createdAt: new Date('2025-12-30T00:00:00.000Z'),
+      });
+      vi.mocked(repository.listPathsByOwnerPaginated).mockResolvedValue([rowA, rowB]);
+      vi.mocked(repository.listTranslationsForPathIds).mockResolvedValue([
+        { pathId: rowA.id, locale: 'uz', title: 'A', slug: 'a', description: null },
+        { pathId: rowB.id, locale: 'uz', title: 'B', slug: 'b', description: null },
+      ]);
+      vi.mocked(repository.findLatestReviewsForPathIds).mockResolvedValue(new Map());
+
+      await service.listMine(ownerId, {}, 'uz');
+
+      expect(repository.findLatestReviewsForPathIds).toHaveBeenCalledTimes(1);
+      expect(repository.findLatestReviewsForPathIds).toHaveBeenCalledWith([rowA.id, rowB.id]);
+      expect(repository.listItemsForPathIds).toHaveBeenCalledTimes(1);
+      expect(repository.listItemsForPathIds).toHaveBeenCalledWith([rowA.id, rowB.id]);
     });
   });
 });
