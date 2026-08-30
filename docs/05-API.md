@@ -525,7 +525,9 @@ diagram places OUTSIDE `decide()`'s ownership: `published → archived` and
 `archived → published` (restore). Every other `status`/current-status combination —
 `in_review → archived` (the laundering attempt's first step) included — is `400
 VALIDATION_FAILED` with `{ path: 'status', code: 'INVALID_TRANSITION' }`, checked before
-any field on the same PATCH body is written.
+any field on the same PATCH body is written. **Identity transitions are rejected too** —
+`{ status: 'published' }` sent while the item is already `published` is the same `400
+INVALID_TRANSITION`, not a silent no-op that echoes the current status back.
 
 ### Assessment — authoring
 

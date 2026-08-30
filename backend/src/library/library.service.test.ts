@@ -296,6 +296,37 @@ describe('LibraryService', () => {
       expect(patchModeration.reject).not.toHaveBeenCalled();
     });
 
+    /**
+     * Opus review round 3, MINOR — the two "blocks" tests above both send a status-only
+     * body, so `patchItemWithSearchOutbox` not being called there is also explained by
+     * `patch` staying `{}` (nothing else in the body to write) — vacuously true, not
+     * proof the gate runs BEFORE a write that would otherwise have something to do. This
+     * test adds a real field (`sourceName`) to the same illegal transition's body: if the
+     * gate ran AFTER the field write instead of before, `patchItemWithSearchOutbox` WOULD
+     * be called (with `sourceName` in the patch) even though the overall request still
+     * fails on the transition check — pinning the actual "gate before write" ordering
+     * directly, not by an accident of which fields happened to be in play.
+     */
+    it('blocks a status+field body from in_review: the field never writes either — the gate runs before ANY write, not just vacuously when the body has no other field', async () => {
+      vi.mocked(patchAuthz.satisfiesRoleRequirement).mockImplementation(async (_userId, role) => {
+        return role === 'moderator';
+      });
+      vi.mocked(patchRepository.findItemById).mockResolvedValue({
+        ...baseRow,
+        status: 'in_review',
+      });
+
+      await expect(
+        patchService.patchItem('mod-id', itemId, { status: 'archived', sourceName: 'x' }, 'uz'),
+      ).rejects.toMatchObject({
+        code: ErrorCode.VALIDATION_FAILED,
+        details: { fields: [{ path: 'status', code: 'INVALID_TRANSITION' }] },
+      });
+      expect(patchRepository.patchItemWithSearchOutbox).not.toHaveBeenCalled();
+      expect(patchModeration.approve).not.toHaveBeenCalled();
+      expect(patchModeration.reject).not.toHaveBeenCalled();
+    });
+
     it('blocks an unlisted transition (rejected --> published) with the same INVALID_TRANSITION gate', async () => {
       vi.mocked(patchAuthz.satisfiesRoleRequirement).mockImplementation(async (_userId, role) => {
         return role === 'moderator';

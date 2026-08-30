@@ -39,8 +39,13 @@ function toIso(value: Date | null): string | null {
  * The ONLY `status` transitions a moderator's `PATCH /library/{id}` may write directly,
  * bypassing `decide()` — exactly the two edges `03-ARCHITECTURE.md` § 2's state diagram
  * places OUTSIDE decide()'s ownership (`published --> archived: teacher or moderator`,
- * `archived --> published: restore`). `in_review --> published`/`rejected` is the OTHER
- * edge the diagram gives a moderator, and that one is NOT in this list — it is
+ * `archived --> published: restore`). The "teacher" half of `published --> archived`'s
+ * diagram label is unreachable on THIS route specifically — `patchItem`'s own
+ * `!isModerator && body.status !== undefined` guard, above, already rejects a non-
+ * moderator's `status` outright, so only the moderator half of that edge is ever checked
+ * against this whitelist; a teacher reaches `published --> archived` some other way (or
+ * not at all today), not through this PATCH. `in_review --> published`/`rejected` is the
+ * OTHER edge the diagram gives a moderator, and that one is NOT in this list — it is
  * `isModerationDecision`'s pair, always routed through `decide()` instead, never here.
  *
  * Owner ruling, 2026-08-30 — closes a laundering hole two reviewers found: before this
