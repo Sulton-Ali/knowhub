@@ -14,9 +14,11 @@ import {
 import type { Request } from 'express';
 
 import {
+  completePathItemRequestSchema,
   createPathRequestSchema,
   ErrorCode,
   pathDetailResponseSchema,
+  pathItemCompletionSchema,
   pathItemsResponseSchema,
   pathListQuerySchema,
   pathAuthoringItemSchema,
@@ -116,6 +118,27 @@ export class PathsController {
       req.locale,
     );
     return pathItemsResponseSchema.parse({ items });
+  }
+
+  /** `05-API.md`'s "Completions" note — auth: any authenticated user, no `@Auth()` role
+   * needed (same "student+" surface as `progress` above, which also carries no role
+   * decorator). `content` items only; `test` items complete automatically on a pass. */
+  @Post(':id/items/:itemId/complete')
+  @HttpCode(200)
+  async completeItem(
+    @Req() req: Request,
+    @Param('id', ParseUUIDPipe) pathId: string,
+    @Param('itemId', ParseUUIDPipe) itemId: string,
+    @Body() body: unknown,
+  ) {
+    const parsed = completePathItemRequestSchema.safeParse(body);
+    if (!parsed.success) {
+      throwPathDomainError(ErrorCode.VALIDATION_FAILED, {
+        fields: zodErrorToValidationFields(parsed.error),
+      });
+    }
+    const result = await this.paths.completeItem(req.knowHubUserId!, pathId, itemId);
+    return pathItemCompletionSchema.parse(result);
   }
 
   @Public()

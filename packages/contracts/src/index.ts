@@ -470,6 +470,8 @@ export {
   pathDetailResponseSchema,
   pathProgressItemSchema,
   pathProgressResponseSchema,
+  completePathItemRequestSchema,
+  pathItemCompletionSchema,
   type PathItemType,
   type PathTranslationInput,
   type PatchPathTranslation,
@@ -486,4 +488,6 @@ export {
   type PathDetailResponse,
   type PathProgressItem,
   type PathProgressResponse,
+  type CompletePathItemRequest,
+  type PathItemCompletion,
 } from './learning-paths.js';

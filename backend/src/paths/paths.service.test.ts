@@ -426,4 +426,93 @@ describe('PathsService', () => {
       });
     });
   });
+
+  describe('completeItem', () => {
+    const contentItemId = 'item-content-1';
+    const testItemId = 'item-test-1';
+    const contentItemRow = {
+      id: contentItemId,
+      pathId,
+      sortOrder: 0,
+      itemType: 'content' as const,
+      contentId: 'content-1',
+      testId: null,
+      isRequired: true,
+    };
+    const testItemRow = {
+      id: testItemId,
+      pathId,
+      sortOrder: 1,
+      itemType: 'test' as const,
+      contentId: null,
+      testId: 'test-1',
+      isRequired: true,
+    };
+
+    const repository = {
+      findPublishedPathById: vi.fn(),
+      findItemById: vi.fn(),
+      completeItem: vi.fn(),
+    } as unknown as PathsRepository;
+
+    const authz = { satisfiesRoleRequirement: vi.fn() } as unknown as AuthzService;
+    const service = new PathsService(repository, authz, fakeMedia(), fakeModeration(), fakeAudit());
+
+    beforeEach(() => {
+      vi.clearAllMocks();
+      vi.mocked(repository.findPublishedPathById).mockResolvedValue({
+        ...baseRow,
+        status: 'published',
+      });
+    });
+
+    it('completes a content item and returns the repository row', async () => {
+      vi.mocked(repository.findItemById).mockResolvedValue(contentItemRow);
+      vi.mocked(repository.completeItem).mockResolvedValue({
+        userId: 'student-1',
+        pathItemId: contentItemId,
+        completedAt: new Date('2026-02-01T00:00:00.000Z'),
+      });
+
+      const result = await service.completeItem('student-1', pathId, contentItemId);
+
+      expect(repository.completeItem).toHaveBeenCalledWith('student-1', contentItemId);
+      expect(result).toEqual({
+        pathItemId: contentItemId,
+        completedAt: '2026-02-01T00:00:00.000Z',
+      });
+    });
+
+    // Mutation pin: dropping the published-path filter (calling `completeItem` before
+    // checking `findPublishedPathById`) would let this 404 slip through as a 200.
+    it('404s when the path is not published', async () => {
+      vi.mocked(repository.findPublishedPathById).mockResolvedValue(undefined);
+
+      await expect(service.completeItem('student-1', pathId, contentItemId)).rejects.toMatchObject({
+        code: ErrorCode.NOT_FOUND,
+      });
+      expect(repository.findItemById).not.toHaveBeenCalled();
+      expect(repository.completeItem).not.toHaveBeenCalled();
+    });
+
+    it('404s when the item does not belong to the path', async () => {
+      vi.mocked(repository.findItemById).mockResolvedValue(undefined);
+
+      await expect(service.completeItem('student-1', pathId, 'nope')).rejects.toMatchObject({
+        code: ErrorCode.NOT_FOUND,
+      });
+      expect(repository.completeItem).not.toHaveBeenCalled();
+    });
+
+    // Mutation pin: dropping the `itemType !== 'content'` check would let a student
+    // complete a `test` item by hand, bypassing the automatic pass-triggered writer.
+    it('rejects a test item with VALIDATION_FAILED — test items complete automatically on a pass', async () => {
+      vi.mocked(repository.findItemById).mockResolvedValue(testItemRow);
+
+      await expect(service.completeItem('student-1', pathId, testItemId)).rejects.toMatchObject({
+        code: ErrorCode.VALIDATION_FAILED,
+      });
+      expect(repository.completeItem).not.toHaveBeenCalled();
+    });
+  });
 });

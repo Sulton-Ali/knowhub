@@ -324,6 +324,18 @@ export class PathsRepository {
       .orderBy(asc(learning_path_items.sortOrder));
   }
 
+  /** `POST /paths/{id}/items/{itemId}/complete` — scoped to `pathId` so an `itemId` that
+   * exists but belongs to a DIFFERENT path is `undefined` here, same as not existing at
+   * all (`PathsService#completeItem` maps both to `404 NOT_FOUND`). */
+  async findItemById(pathId: string, itemId: string): Promise<LearningPathItemRow | undefined> {
+    const [row] = await this.dbClient.db
+      .select()
+      .from(learning_path_items)
+      .where(and(eq(learning_path_items.id, itemId), eq(learning_path_items.pathId, pathId)))
+      .limit(1);
+    return row;
+  }
+
   /**
    * Full-list replacement (delete + insert in one transaction), never an in-place
    * `sort_order` swap — `learning_path_items` carries a plain IMMEDIATE `UNIQUE
@@ -333,19 +345,21 @@ export class PathsRepository {
    * `AssessmentRepository#replaceTestPool`. `sortOrder` is the array index, never
    * client-supplied (`putPathItemsRequestSchema`'s doc comment).
    *
-   * LATENT CASCADE TRAP — flagged, no behavior change here. The `DELETE` above cascades
-   * to `learning_path_completions.path_item_id` (`ON DELETE CASCADE`,
-   * `04-DATA-MODEL.md` § 9). Today that is harmless: `PathsService#loadOwnedEditablePath`
-   * only allows `replaceItems` while the path is `draft`/`rejected`, and a completion can
-   * only exist against a `published` path's items (`GET /paths/{id}/progress` requires
-   * `findPublishedPathById`), so no completion row can exist yet when this method runs.
-   * That protection disappears the moment a `learning_path_completions` WRITER lands —
-   * this task found none (see `PathsService#getProgress`'s doc comment) — because a
-   * writer could complete an item, the path could later be reopened/re-edited, and this
-   * delete-then-reinsert would silently wipe every learner's progress on the path by
-   * cascading through the deleted item rows, even though the new rows describe the "same"
-   * curriculum with fresh ids. Whoever builds that writer (owner-ruled as a follow-up,
-   * T9b) must account for this before it ships.
+   * CASCADE TRAP — CLOSED (P7-T9b, `05-API.md`'s "Completions" note has the full
+   * argument). The `DELETE` above cascades to `learning_path_completions.path_item_id`
+   * (`ON DELETE CASCADE`, `04-DATA-MODEL.md` § 9), and this method itself is unchanged:
+   * still gated to `draft`/`rejected` by `PathsService#loadOwnedEditablePath`. What closes
+   * the trap is that `published` is now proven a TERMINAL `learning_paths.status` — no
+   * writer anywhere transitions a path back out of it (`PathsService#patchPath`'s
+   * transition guard rejects every PATCH once `status = 'published'`;
+   * `ModerationRepository#transitionPath`'s `WHERE status = 'in_review'` structurally
+   * cannot match an already-published row) — combined with completions only ever being
+   * written against a published path's CURRENT items (`PathsRepository#completeItem`,
+   * `#completePublishedTestItemsForUser`, both below). So a path this method can still run
+   * against (`draft`/`rejected`) can never hold a completion row, and a path holding a
+   * completion row (`published`) can never reach this method again. If a future task adds
+   * an unpublish/archive transition, it must re-open this proof before shipping — see
+   * `05-API.md`'s closing sentence on the same note.
    */
   async replaceItems(pathId: string, items: ReplacePathItemInput[]): Promise<void> {
     await this.dbClient.db.transaction(async (tx) => {
@@ -465,5 +479,83 @@ export class PathsRepository {
           inArray(learning_path_completions.pathItemId, pathItemIds),
         ),
       );
+  }
+
+  /**
+   * `POST /paths/{id}/items/{itemId}/complete` — the explicit `content`-item writer.
+   * Idempotent on `learning_path_completions`' own PK `(user_id, path_item_id)`: an
+   * `INSERT ... ON CONFLICT DO NOTHING` that inserted nothing means the row already
+   * existed, so the caller's replay reads it back rather than getting a second row or an
+   * error. Mirrors `BadgesRepository#awardBadge`'s identical insert-then-read-back shape.
+   */
+  async completeItem(userId: string, pathItemId: string): Promise<LearningPathCompletionRow> {
+    const inserted = await this.dbClient.db
+      .insert(learning_path_completions)
+      .values({ userId, pathItemId })
+      .onConflictDoNothing({
+        target: [learning_path_completions.userId, learning_path_completions.pathItemId],
+      })
+      .returning();
+    const insertedRow = inserted[0];
+    if (insertedRow) {
+      return insertedRow;
+    }
+
+    const [existingRow] = await this.dbClient.db
+      .select()
+      .from(learning_path_completions)
+      .where(
+        and(
+          eq(learning_path_completions.userId, userId),
+          eq(learning_path_completions.pathItemId, pathItemId),
+        ),
+      )
+      .limit(1);
+    if (existingRow === undefined) {
+      // Only reachable under a concurrent DELETE of this exact row — nothing in this
+      // codebase ever deletes a `learning_path_completions` row directly (only the
+      // `learning_path_items`/`learning_paths` cascade does, and the CASCADE TRAP comment
+      // on `replaceItems` above proves that cannot race a live completion). Mirrors
+      // `BadgesRepository#awardBadge`'s identical guard for the identical shape.
+      throw new Error('learning_path_completions: insert conflicted but no row found');
+    }
+    return existingRow;
+  }
+
+  /**
+   * `AttemptsPostGradingService`'s automatic `test`-item writer (`05-API.md`'s
+   * "Completions" note) — called strictly after a grading transaction commits, never from
+   * inside it (same posture as badge evaluation). Finds every `learning_path_items` row,
+   * across every PUBLISHED path, that targets `testId`, and completes each one for
+   * `userId` in a single idempotent bulk insert — `ON CONFLICT DO NOTHING` on the same PK
+   * `completeItem` uses, so a replay (the sweep re-grading an attempt this call already
+   * ran for, or two published paths sharing the same test) never double-inserts or errors.
+   * No return value: the caller (`AttemptsPostGradingService`) does not need the rows,
+   * only that the write happened — same "guarded, collect-never-throw" shape as every
+   * other post-grading step.
+   */
+  async completePublishedTestItemsForUser(userId: string, testId: string): Promise<void> {
+    const items = await this.dbClient.db
+      .select({ id: learning_path_items.id })
+      .from(learning_path_items)
+      .innerJoin(learning_paths, eq(learning_paths.id, learning_path_items.pathId))
+      .where(
+        and(
+          eq(learning_path_items.testId, testId),
+          eq(learning_path_items.itemType, 'test'),
+          eq(learning_paths.status, 'published'),
+          isNull(learning_paths.deletedAt),
+        ),
+      );
+    if (items.length === 0) {
+      return;
+    }
+
+    await this.dbClient.db
+      .insert(learning_path_completions)
+      .values(items.map((item) => ({ userId, pathItemId: item.id })))
+      .onConflictDoNothing({
+        target: [learning_path_completions.userId, learning_path_completions.pathItemId],
+      });
   }
 }

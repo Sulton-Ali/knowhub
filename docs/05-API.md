@@ -1181,11 +1181,12 @@ issue time (`04-DATA-MODEL.md` § 8).
 
 ### Learning paths
 
-| Method | Path                                                     | Auth                          |
-| ------ | -------------------------------------------------------- | ----------------------------- |
-| `GET`  | `/paths` / `/paths/{slug}`                               | public                        |
-| `GET`  | `/paths/{id}/progress`                                   | auth — computed, never stored |
-| `POST` | `/paths` · `PATCH /paths/{id}` · `PUT /paths/{id}/items` | teacher + owner               |
+| Method | Path                                                     | Auth                              |
+| ------ | -------------------------------------------------------- | --------------------------------- |
+| `GET`  | `/paths` / `/paths/{slug}`                               | public                            |
+| `GET`  | `/paths/{id}/progress`                                   | auth — computed, never stored     |
+| `POST` | `/paths` · `PATCH /paths/{id}` · `PUT /paths/{id}/items` | teacher + owner                   |
+| `POST` | `/paths/{id}/items/{itemId}/complete`                    | auth — student marks an item done |
 
 **Published paths are immutable for MVP** (owner ruling, 2026-08-30). Once a path reaches
 `published`, `PATCH /paths/{id}` and `PUT /paths/{id}/items` reject further edits — there
@@ -1199,6 +1200,52 @@ every other public read in this doc applies. A `learning_path_items` row can ref
 target that is no longer published (edits are only blocked once the PATH itself is
 published, not the items it points at) — such an item is still returned, but with
 `title: ''`; its real title never reaches an unauthorized reader.
+
+**Completions — how a `learning_path_items` row gets marked done** (owner ruling,
+2026-08-30, P7-T9b — this task closes the "no documented writer" gap the T9 report
+flagged). `learning_path_completions` (`04-DATA-MODEL.md` § 9) has exactly two writers,
+one per `path_item_type`:
+
+- **`test` items complete automatically.** The instant a student's attempt is graded into
+  a PASS (`AttemptsPostGradingService.runAfterFreshPass`, `docs/03-ARCHITECTURE.md` § 1 —
+  the same post-commit step that evaluates badges and issues a certificate, run strictly
+  after the grading transaction commits, never inside it), every `learning_path_items` row
+  on a **published** path that targets the just-passed test is completed for that student
+  in one idempotent write. There is no student-facing endpoint for this — a `test` item
+  cannot be marked complete through `POST .../complete` (below); it is `400
+VALIDATION_FAILED` if tried.
+- **`content` items complete on explicit student action** — `POST
+/paths/{id}/items/{itemId}/complete`. Auth: any authenticated user (student and up — no
+  role beyond a session). `404 NOT_FOUND` when `{id}` is not a **published** path (same
+  fail-closed rule `GET /paths/{id}/progress` already applies — an unpublished path's
+  items are not a thing a caller can complete) or when `{itemId}` does not identify a
+  `learning_path_items` row belonging to `{id}`. `400 VALIDATION_FAILED` when `{itemId}`
+  resolves but is a `test` item — the two rules above are exclusive, not "either writer,
+  either type". **Idempotent**: replaying against an item the caller already completed is
+  a no-op `200` returning the SAME row (`completedAt` from the FIRST call, unchanged) —
+  same posture as `POST /badges/{id}/award`, since `learning_path_completions` primary-keys
+  on `(user_id, path_item_id)` and the write is a plain `ON CONFLICT DO NOTHING`.
+
+Both writers are idempotent for the same reason: a `point_events`-free feature like this
+one has no ledger to double-post to, but a duplicate `INSERT` racing itself (a retried
+request, or two published paths that happen to share the same test) must still resolve to
+exactly one row per `(user_id, path_item_id)`, never an error.
+
+**Why a published path can never lose a completion to `PUT /paths/{id}/items`'s
+delete-then-reinsert** (closes the cascade risk `PathsRepository#replaceItems`'s own
+comment flagged as latent pending this task): `learning_path_completions.path_item_id`
+cascades on `learning_path_items` delete, and `replaceItems` is exactly a delete-then-
+reinsert. The two rules above only ever write a completion against a path's CURRENT items
+while that path is `published`. `replaceItems` itself only ever runs while the path is
+`draft`/`rejected` (`PathsService#loadOwnedEditablePath`) — and `published` is a terminal
+status for `learning_paths.status`: nothing in this codebase transitions a path OUT of
+`published` (`PathsService#patchPath`'s status-transition guard rejects every PATCH once
+`status = 'published'`, and `ModerationRepository#transitionPath` only fires `WHERE status
+= 'in_review'`, so it can never touch an already-published row either). A path that has
+ever accrued a completion is therefore a path `replaceItems` can never run against again —
+not "unlikely", structurally unreachable. If a future task ever adds a way back from
+`published` to `draft`/`rejected` (an unpublish/archive flow), it must re-open this
+question before shipping.
 
 ### Moderation (admin panel)
 
