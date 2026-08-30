@@ -204,7 +204,15 @@
       "draft": "Draft",
       "in_review": "In review",
       "published": "Published",
+      "rejected": "Rejected",
       "archived": "Archived"
+    },
+    "latestReview": {
+      "decision": {
+        "approved": "Approved",
+        "rejected": "Rejected",
+        "changes_requested": "Changes requested"
+      }
     },
     "importCodes": {
       "MISSING_TYPE": "Missing question type",

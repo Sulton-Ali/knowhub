@@ -204,7 +204,15 @@
       "draft": "Черновик",
       "in_review": "На проверке",
       "published": "Опубликован",
+      "rejected": "Отклонён",
       "archived": "В архиве"
+    },
+    "latestReview": {
+      "decision": {
+        "approved": "Одобрено",
+        "rejected": "Отклонено",
+        "changes_requested": "Запрошены правки"
+      }
     },
     "importCodes": {
       "MISSING_TYPE": "Не указан тип вопроса",
