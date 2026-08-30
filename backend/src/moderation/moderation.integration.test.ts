@@ -1328,12 +1328,105 @@ describe('Moderation queue + decisions HTTP (Testcontainers)', () => {
     expect(liveRu?.title).toBe('Multi-locale post RU');
   });
 
+  /**
+   * MAJOR fix, 2026-08-30 Opus review round 2, finding 7. `applyRevisionSnapshot` deletes
+   * the LIVE `ru` translation row on approve (the snapshot dropped it) but used to enqueue
+   * only the `op: 'upsert', locale: null` re-index — which re-derives documents from the
+   * translations still present AFTER the swap, never touching the vanished `ru` document.
+   * Without a dedicated per-locale delete, that stale `ru` Meilisearch document would never
+   * be removed for a still-`published` item. This proves the fix at the outbox-row level
+   * (unit of what the drain worker actually consumes), not the Meilisearch index itself —
+   * `search-drain.service.ts`'s own suite covers how a `delete` op is applied.
+   */
+  it('approving a revision that drops a locale enqueues a per-locale search_outbox delete for it', async (context) => {
+    if (!dockerAvailable) {
+      return context.skip();
+    }
+
+    const createRes = await request(app.getHttpServer())
+      .post('/v1/content')
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .send({ type: 'post', categoryId, originalLocale: 'uz' });
+    expect(createRes.status).toBe(201);
+    const contentId = createRes.body.id as string;
+
+    await request(app.getHttpServer())
+      .put(`/v1/content/${contentId}/translations/uz`)
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .send({ title: 'Locale drop post', bodyJson: VALID_DOC })
+      .expect(200);
+    await request(app.getHttpServer())
+      .put(`/v1/content/${contentId}/translations/ru`)
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .send({ title: 'Locale drop post RU', bodyJson: VALID_DOC })
+      .expect(200);
+    await request(app.getHttpServer())
+      .post(`/v1/content/${contentId}/submit`)
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .expect(200);
+    await request(app.getHttpServer())
+      .post(`/v1/moderation/content/${contentId}/approve`)
+      .set('Authorization', `Bearer ${moderatorToken}`)
+      .send({})
+      .expect(200);
+
+    // Stage a published-edit revision that drops `ru`.
+    await request(app.getHttpServer())
+      .delete(`/v1/content/${contentId}/translations/ru`)
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .expect(200);
+
+    const client = createDbClient(process.env['DATABASE_URL']!);
+    await client.db
+      .delete(search_outbox)
+      .where(and(eq(search_outbox.entity, 'content'), eq(search_outbox.entityId, contentId)));
+
+    const approveRes = await request(app.getHttpServer())
+      .post(`/v1/moderation/content/${contentId}/approve`)
+      .set('Authorization', `Bearer ${moderatorToken}`)
+      .send({});
+    expect(approveRes.status).toBe(200);
+
+    const outboxRows = await client.db
+      .select()
+      .from(search_outbox)
+      .where(and(eq(search_outbox.entity, 'content'), eq(search_outbox.entityId, contentId)));
+
+    // The whole-item re-index (locale: null) for what is still live, AND a dedicated
+    // per-locale delete for the dropped `ru` — not just the former.
+    const nullLocaleUpsert = outboxRows.find((row) => row.op === 'upsert' && row.locale === null);
+    expect(nullLocaleUpsert).toBeDefined();
+    const ruDelete = outboxRows.find((row) => row.op === 'delete' && row.locale === 'ru');
+    expect(ruDelete).toBeDefined();
+
+    await closeDbClient(client);
+  });
+
   it('no pending revision — 404 NOT_FOUND, the documented "nothing to diff" case', async (context) => {
     if (!dockerAvailable) {
       return context.skip();
     }
 
     const contentId = await createPublishedContent('No pending edit post');
+
+    const diffRes = await request(app.getHttpServer())
+      .get(`/v1/moderation/content/${contentId}/diff`)
+      .set('Authorization', `Bearer ${moderatorToken}`);
+    expect(diffRes.status).toBe(404);
+    expect(apiErrorEnvelopeSchema.parse(diffRes.body).error.code).toBe(ErrorCode.NOT_FOUND);
+  });
+
+  // MINOR fix, 2026-08-30 Opus review round 2, finding 10: the diff endpoint is
+  // documented (`05-API.md` § Content — authoring, "moderator-only") to cover ONLY the
+  // published-edit case — a first-submission `in_review` item has its own
+  // `content_revisions` row (from `submitForReview`) that `findPendingRevision` would
+  // happily return if `getContentDiff` did not first check `row.status === 'published'`.
+  it('first-submission in_review item — 404 NOT_FOUND, not the published-edit diff', async (context) => {
+    if (!dockerAvailable) {
+      return context.skip();
+    }
+
+    const contentId = await createSubmittedContent('First submission, not a published edit');
 
     const diffRes = await request(app.getHttpServer())
       .get(`/v1/moderation/content/${contentId}/diff`)

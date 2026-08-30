@@ -157,14 +157,21 @@ export class ModerationService {
   /**
    * `GET /moderation/content/{id}/diff` (`05-API.md` § Moderation, owner ruling
    * 2026-08-30). A plain read — NOT part of `decide()`'s transaction, ordinary pool reads
-   * throughout, no `DbExecutor` threading. `404 NOT_FOUND` covers both "no such content
-   * item" and "content item exists but has no pending revision to diff against" — see the
-   * doc section for why `REVISION_PENDING` does not fit the second case (it names the
-   * opposite condition, a pending revision blocking something else).
+   * throughout, no `DbExecutor` threading. `404 NOT_FOUND` covers three cases, all using
+   * the catalogue's existing entry rather than a new code: no such content item; the item
+   * is not currently `published` — a first-submission `in_review` item has no PUBLISHED-
+   * EDIT revision to diff against even though it has ITS OWN `content_revisions` row,
+   * which this endpoint deliberately never surfaces (MINOR fix, 2026-08-30 Opus review
+   * round 2, finding 10 — `05-API.md`'s own text already restricted this endpoint to the
+   * published-edit case; the code did not enforce it) — or it is `published` but currently
+   * has no pending `in_review` revision (nothing staged, or the pending revision was
+   * already decided). See the doc section for why `REVISION_PENDING` does not fit any of
+   * these (it names the opposite condition, a pending revision blocking a DIFFERENT
+   * action).
    */
   async getContentDiff(contentId: string): Promise<ContentDiffResponse> {
     const row = await this.contentRepository.findItemById(contentId);
-    if (row === undefined) {
+    if (row === undefined || row.status !== 'published') {
       throwModerationDomainError(ErrorCode.NOT_FOUND);
     }
 
