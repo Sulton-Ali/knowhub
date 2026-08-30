@@ -1,5 +1,6 @@
 export {
   adminCategoriesResponseSchema,
+  adminTagsResponseSchema,
   categoriesResponseSchema,
   categoryTreeNodeSchema,
   createCategoryRequestSchema,
@@ -9,6 +10,7 @@ export {
   tagSchema,
   tagsResponseSchema,
   type AdminCategoriesResponse,
+  type AdminTagsResponse,
   type CategoriesResponse,
   type CategoryTreeNode,
   type CreateCategoryRequest,

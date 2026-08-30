@@ -5,6 +5,8 @@ import {
   LOCALE_CODES,
   type AdminCategoryRow,
   type AdminCategoryTranslations,
+  type AdminTagRow,
+  type AdminTagTranslations,
   type CategoryTreeNode,
   type CreateCategoryRequest,
   type CreateTagRequest,
@@ -26,6 +28,7 @@ import {
   type CategoryRow,
   type CategoryTranslationRow,
   type TagRow,
+  type TagTranslationRow,
 } from './taxonomy.repository';
 
 function translationMapFromRows(
@@ -425,5 +428,42 @@ export class TaxonomyService {
       usageCount: row.usageCount,
       name: resolved?.translation.name ?? row.slug,
     };
+  }
+
+  /**
+   * `GET /admin/tags` (Phase 7 T12b — owner ruling 2026-08-30, same unit as
+   * `listAdminCategories`). Ordered by `usage_count` desc then `slug` — the same order
+   * `listTagsByUsageDesc` already returns for the public `GET /tags`. Each row carries
+   * every locale it has a `tag_translations` row for, built directly from the raw rows —
+   * deliberately NOT via `resolveTagTranslation`, which fallback-borrows another locale's
+   * text for a missing one. That borrowing is correct for the public single-locale
+   * `name`, and wrong here: an admin edit form must see a missing locale as missing, never
+   * pre-filled with a borrowed string that a subsequent `PATCH` would then persist as if it
+   * were a genuine translation for that locale.
+   */
+  async listAdminTags(): Promise<AdminTagRow[]> {
+    const rows = await this.repository.listTagsByUsageDesc();
+    const ids = rows.map((row) => row.id);
+    const translationRows = await this.repository.listTranslationsForTags(ids);
+
+    const translationsByTag = new Map<string, TagTranslationRow[]>();
+    for (const tr of translationRows) {
+      const list = translationsByTag.get(tr.tagId) ?? [];
+      list.push(tr);
+      translationsByTag.set(tr.tagId, list);
+    }
+
+    return rows.map((row) => {
+      const translations: AdminTagTranslations = {};
+      for (const tr of translationsByTag.get(row.id) ?? []) {
+        translations[tr.locale] = { name: tr.name };
+      }
+      return {
+        id: row.id,
+        slug: row.slug,
+        usageCount: row.usageCount,
+        translations,
+      };
+    });
   }
 }
