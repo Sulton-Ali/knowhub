@@ -1324,13 +1324,13 @@ issue time (`04-DATA-MODEL.md` § 8).
 
 ### Learning paths
 
-| Method | Path                                                     | Auth                              |
-| ------ | -------------------------------------------------------- | --------------------------------- |
-| `GET`  | `/paths` / `/paths/{slug}`                               | public                            |
-| `GET`  | `/paths/{id}/progress`                                   | auth — computed, never stored     |
-| `GET`  | `/paths/mine`                                             | teacher — own paths, any status, cursor-paginated |
-| `POST` | `/paths` · `PATCH /paths/{id}` · `PUT /paths/{id}/items` | teacher + owner                   |
-| `POST` | `/paths/{id}/items/{itemId}/complete`                    | auth — student marks an item done |
+| Method | Path                                                     | Auth                                              |
+| ------ | -------------------------------------------------------- | ------------------------------------------------- |
+| `GET`  | `/paths` / `/paths/{slug}`                               | public                                            |
+| `GET`  | `/paths/{id}/progress`                                   | auth — computed, never stored                     |
+| `GET`  | `/paths/mine`                                            | teacher — own paths, any status, cursor-paginated |
+| `POST` | `/paths` · `PATCH /paths/{id}` · `PUT /paths/{id}/items` | teacher + owner                                   |
+| `POST` | `/paths/{id}/items/{itemId}/complete`                    | auth — student marks an item done                 |
 
 **Published paths are immutable for MVP** (owner ruling, 2026-08-30). Once a path reaches
 `published`, `PATCH /paths/{id}` and `PUT /paths/{id}/items` reject further edits — there
