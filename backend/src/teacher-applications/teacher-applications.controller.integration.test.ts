@@ -946,4 +946,48 @@ describe('Teacher applications — apply, list, decide (Testcontainers)', () => 
       .where(and(eq(user_roles.userId, applicantId), eq(user_roles.role, 'teacher')));
     expect(roleRows).toHaveLength(1);
   });
+
+  /** Opus review round 2 (2026-08-30), MINOR — the HTTP-level ordering case: a
+   * self-authored application that is no longer `pending` (already decided BY SOMEONE
+   * ELSE) must still surface `403 SELF_MODERATION_FORBIDDEN`, not `409 ALREADY_DECIDED`
+   * — pinning at the HTTP layer, through the full stack (auth, validation,
+   * `ApiExceptionFilter`), the same "identity check before status check" ordering
+   * `TeacherApplicationsService#decide`'s own comment documents and `05-API.md:179`
+   * (§ Error code catalogue) states — the same pin T13 added for the four moderation
+   * target types. */
+  it('a moderator self-deciding their OWN application that was already decided by someone else is still 403 SELF_MODERATION_FORBIDDEN, not 409 ALREADY_DECIDED', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+
+    const [applicantToken, applicantId] = await signUpStudent(
+      'teacher-apps-self-decide-already-decided@example.com',
+    );
+    await grantModeratorRole(applicantId);
+
+    const applyRes = await apply(applicantToken, applyBody());
+    expect(applyRes.status).toBe(201);
+    const created = teacherApplicationSchema.parse(applyRes.body);
+
+    // Decided by a DIFFERENT moderator first — the applicant is banned from deciding
+    // their own application regardless of its status, so this step only exists to move
+    // the application off `pending`.
+    const firstDecisionRes = await decide(moderatorToken, created.id, {
+      decision: 'rejected',
+      reason: 'Credentials could not be verified against the provided institution.',
+    });
+    expect(firstDecisionRes.status).toBe(200);
+
+    const selfDecideRes = await decide(applicantToken, created.id, { decision: 'approved' });
+    expect(selfDecideRes.status).toBe(403);
+    expect(selfDecideRes.body.error.code).toBe('SELF_MODERATION_FORBIDDEN');
+
+    const rows = await db.db
+      .select()
+      .from(teacher_applications)
+      .where(eq(teacher_applications.id, created.id));
+    expect(rows[0]?.status).toBe('rejected');
+    expect(rows[0]?.reviewedBy).toBe(moderatorId);
+  });
 });
