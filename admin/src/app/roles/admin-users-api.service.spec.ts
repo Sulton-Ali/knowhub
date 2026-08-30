@@ -59,7 +59,9 @@ describe('AdminUsersApiService', () => {
   });
 
   it('grants a role via POST /admin/users/{id}/roles', async () => {
-    const promise = new Promise((resolve) => service.grantRole(USER_ID, 'teacher').subscribe(resolve));
+    const promise = new Promise((resolve) =>
+      service.grantRole(USER_ID, 'teacher').subscribe(resolve),
+    );
 
     const req = httpMock.expectOne(`https://api.test/v1/admin/users/${USER_ID}/roles`);
     expect(req.request.method).toBe('POST');

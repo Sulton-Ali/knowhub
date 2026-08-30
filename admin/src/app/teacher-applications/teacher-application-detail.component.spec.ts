@@ -94,7 +94,11 @@ describe('TeacherApplicationDetailComponent', () => {
 
   it('reject() calls decide() with the reason once the form is valid', async () => {
     const decide = vi.fn(() =>
-      of({ ...ROW, status: 'rejected', reason: 'credentials unverifiable' } satisfies TeacherApplication),
+      of({
+        ...ROW,
+        status: 'rejected',
+        reason: 'credentials unverifiable',
+      } satisfies TeacherApplication),
     ) as unknown as TeacherApplicationsApiService['decide'];
     const { fixture } = await setup({ decide });
 
@@ -124,7 +128,9 @@ describe('TeacherApplicationDetailComponent', () => {
     fixture.componentInstance.approve(ROW);
     fixture.detectChanges();
 
-    expect(fixture.componentInstance.decisionErrorKey()).toBe('errors.TEACHER_APPLICANT_NOT_ACTIVE');
+    expect(fixture.componentInstance.decisionErrorKey()).toBe(
+      'errors.TEACHER_APPLICANT_NOT_ACTIVE',
+    );
     expect(fixture.nativeElement.textContent as string).toContain(
       'Arizachining hisobi endi faol emas.',
     );
@@ -159,7 +165,10 @@ describe('TeacherApplicationDetailComponent', () => {
           } satisfies TeacherApplicationsResponse);
         }
         if (query.cursor === 'cursor-2') {
-          return of({ data: [ROW], meta: { hasMore: false } } satisfies TeacherApplicationsResponse);
+          return of({
+            data: [ROW],
+            meta: { hasMore: false },
+          } satisfies TeacherApplicationsResponse);
         }
         throw new Error(`unexpected cursor ${query.cursor}`);
       }) as unknown as TeacherApplicationsApiService['getApplications'];

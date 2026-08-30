@@ -97,8 +97,7 @@ describe('ReportDetailComponent', () => {
   it('surfaces ALREADY_DECIDED translated on a resolve error', async () => {
     const resolve = vi.fn(() =>
       throwError(
-        () =>
-          new HttpErrorResponse({ status: 409, error: { error: { code: 'ALREADY_DECIDED' } } }),
+        () => new HttpErrorResponse({ status: 409, error: { error: { code: 'ALREADY_DECIDED' } } }),
       ),
     ) as unknown as ReportsApiService['resolve'];
     const { fixture } = await setup({ resolve });

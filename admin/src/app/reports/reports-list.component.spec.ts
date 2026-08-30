@@ -44,9 +44,8 @@ async function setup(getReports: ReportsApiService['getReports']) {
 
 describe('ReportsListComponent', () => {
   it('renders rows returned by GET /moderation/reports, defaulting to status=open', async () => {
-    const getReports = vi.fn(
-      (): ReturnType<ReportsApiService['getReports']> =>
-        of({ data: [ROW], meta: { hasMore: false } } satisfies ReportsResponse),
+    const getReports = vi.fn((): ReturnType<ReportsApiService['getReports']> =>
+      of({ data: [ROW], meta: { hasMore: false } } satisfies ReportsResponse),
     ) as unknown as ReportsApiService['getReports'];
     const fixture = await setup(getReports);
 
@@ -58,9 +57,8 @@ describe('ReportsListComponent', () => {
   });
 
   it('re-fetches filtered by status when the filter changes', async () => {
-    const getReports = vi.fn(
-      (): ReturnType<ReportsApiService['getReports']> =>
-        of({ data: [ROW], meta: { hasMore: false } } satisfies ReportsResponse),
+    const getReports = vi.fn((): ReturnType<ReportsApiService['getReports']> =>
+      of({ data: [ROW], meta: { hasMore: false } } satisfies ReportsResponse),
     ) as unknown as ReportsApiService['getReports'];
     const fixture = await setup(getReports);
     await vi.waitFor(() => expect(getReports).toHaveBeenCalledTimes(1));
@@ -73,17 +71,14 @@ describe('ReportsListComponent', () => {
   });
 
   it('shows the empty state when there are no reports', async () => {
-    const getReports = vi.fn(
-      (): ReturnType<ReportsApiService['getReports']> =>
-        of({ data: [], meta: { hasMore: false } } satisfies ReportsResponse),
+    const getReports = vi.fn((): ReturnType<ReportsApiService['getReports']> =>
+      of({ data: [], meta: { hasMore: false } } satisfies ReportsResponse),
     ) as unknown as ReportsApiService['getReports'];
     const fixture = await setup(getReports);
 
     await vi.waitFor(() => expect(fixture.componentInstance.loading()).toBe(false));
     fixture.detectChanges();
 
-    expect(fixture.nativeElement.textContent as string).toContain(
-      'Bu filtrga mos shikoyat yoʻq.',
-    );
+    expect(fixture.nativeElement.textContent as string).toContain('Bu filtrga mos shikoyat yoʻq.');
   });
 });

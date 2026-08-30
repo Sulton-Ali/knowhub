@@ -45,7 +45,11 @@ const COLUMNS = ['email', 'name', 'status', 'roles', 'view'] as const;
       <p class="text-sm text-gray-600">{{ 'roles.subtitle' | transloco }}</p>
     </header>
 
-    <form class="mb-4 flex flex-wrap items-end gap-4" [formGroup]="searchForm" (ngSubmit)="onSearch()">
+    <form
+      class="mb-4 flex flex-wrap items-end gap-4"
+      [formGroup]="searchForm"
+      (ngSubmit)="onSearch()"
+    >
       <mat-form-field appearance="outline" subscriptSizing="dynamic">
         <mat-label>{{ 'roles.searchLabel' | transloco }}</mat-label>
         <input matInput formControlName="q" />
@@ -91,7 +95,9 @@ const COLUMNS = ['email', 'name', 'status', 'roles', 'view'] as const;
 
           <ng-container matColumnDef="status">
             <th mat-header-cell *matHeaderCellDef>{{ 'roles.columnStatus' | transloco }}</th>
-            <td mat-cell *matCellDef="let row">{{ 'roles.accountStatus.' + row.status | transloco }}</td>
+            <td mat-cell *matCellDef="let row">
+              {{ 'roles.accountStatus.' + row.status | transloco }}
+            </td>
           </ng-container>
 
           <ng-container matColumnDef="roles">

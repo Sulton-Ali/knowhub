@@ -82,8 +82,6 @@ describe('TeacherApplicationsListComponent', () => {
     await vi.waitFor(() => expect(fixture.componentInstance.loading()).toBe(false));
     fixture.detectChanges();
 
-    expect(fixture.nativeElement.textContent as string).toContain(
-      'Bu filtrga mos ariza yoʻq.',
-    );
+    expect(fixture.nativeElement.textContent as string).toContain('Bu filtrga mos ariza yoʻq.');
   });
 });

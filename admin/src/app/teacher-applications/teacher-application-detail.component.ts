@@ -106,7 +106,9 @@ const MAX_LIST_SEARCH_PAGES = 200;
                 <mat-label>{{ 'teacherApplications.detail.reason' | transloco }}</mat-label>
                 <textarea matInput formControlName="reason" rows="3"></textarea>
                 @if (reasonControl.invalid && reasonControl.touched) {
-                  <mat-error>{{ 'teacherApplications.detail.reasonTooShort' | transloco }}</mat-error>
+                  <mat-error>{{
+                    'teacherApplications.detail.reasonTooShort' | transloco
+                  }}</mat-error>
                 }
               </mat-form-field>
 

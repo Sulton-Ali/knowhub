@@ -49,7 +49,9 @@ const COLUMNS = ['userId', 'status', 'createdAt', 'view'] as const;
       (change)="onFilterChange($event.value)"
       aria-label="status filter"
     >
-      <mat-button-toggle value="">{{ 'teacherApplications.filterAll' | transloco }}</mat-button-toggle>
+      <mat-button-toggle value="">{{
+        'teacherApplications.filterAll' | transloco
+      }}</mat-button-toggle>
       @for (status of statuses; track status) {
         <mat-button-toggle [value]="status">
           {{ 'teacherApplications.status.' + status | transloco }}
@@ -104,7 +106,11 @@ const COLUMNS = ['userId', 'status', 'createdAt', 'view'] as const;
           </ng-container>
 
           <tr mat-header-row *matHeaderRowDef="columns"></tr>
-          <tr mat-row *matRowDef="let row; columns: columns" [attr.data-application-id]="row.id"></tr>
+          <tr
+            mat-row
+            *matRowDef="let row; columns: columns"
+            [attr.data-application-id]="row.id"
+          ></tr>
         </table>
       </mat-card>
 

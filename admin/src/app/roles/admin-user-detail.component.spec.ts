@@ -131,7 +131,7 @@ describe('AdminUserDetailComponent', () => {
     expect(fixture.componentInstance.item()?.roles).toContain('moderator');
   });
 
-  it('disables revoking the caller\'s OWN super_admin role client-side', async () => {
+  it("disables revoking the caller's OWN super_admin role client-side", async () => {
     const superAdminRow: AdminUser = { ...ROW, roles: ['super_admin'] };
     const { fixture } = await setup({
       find: () => superAdminRow,
@@ -196,10 +196,10 @@ describe('AdminUserDetailComponent', () => {
     fixture.componentInstance.confirmRevoke(ROW, 'super_admin');
     fixture.detectChanges();
 
-    expect(fixture.componentInstance.actionErrorKey()).toBe('errors.CANNOT_REMOVE_LAST_SUPER_ADMIN');
-    expect(fixture.nativeElement.textContent as string).toContain(
-      'Bu oxirgi super admin',
+    expect(fixture.componentInstance.actionErrorKey()).toBe(
+      'errors.CANNOT_REMOVE_LAST_SUPER_ADMIN',
     );
+    expect(fixture.nativeElement.textContent as string).toContain('Bu oxirgi super admin');
   });
 
   it('shows the teacher revoke warning next to the teacher role', async () => {
@@ -210,7 +210,7 @@ describe('AdminUserDetailComponent', () => {
       'li[data-role="teacher"]',
     ) as HTMLElement;
     expect(teacherItem.textContent).toContain(
-      "Oʻqituvchi rolini bekor qilish uning oʻqituvchi profilini ham tasdiqlanmagan holatga qaytaradi.",
+      'Oʻqituvchi rolini bekor qilish uning oʻqituvchi profilini ham tasdiqlanmagan holatga qaytaradi.',
     );
   });
 

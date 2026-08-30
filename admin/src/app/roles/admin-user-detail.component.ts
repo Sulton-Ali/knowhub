@@ -81,7 +81,9 @@ type PendingAction = { type: 'grant' | 'revoke'; role: UserRole };
       }
 
       <mat-card class="mb-6 p-4">
-        <h2 class="mb-3 text-lg font-medium">{{ 'roles.detail.currentRolesHeading' | transloco }}</h2>
+        <h2 class="mb-3 text-lg font-medium">
+          {{ 'roles.detail.currentRolesHeading' | transloco }}
+        </h2>
         @if (row.roles.length === 0) {
           <p class="text-sm text-gray-600">{{ 'roles.detail.noRoles' | transloco }}</p>
         }
@@ -94,7 +96,9 @@ type PendingAction = { type: 'grant' | 'revoke'; role: UserRole };
               <div class="flex flex-wrap items-center gap-3">
                 <span class="font-medium">{{ 'roles.role.' + role | transloco }}</span>
                 @if (isPendingRevoke(role)) {
-                  <span class="text-sm text-red-900">{{ 'roles.detail.confirmRevoke' | transloco }}</span>
+                  <span class="text-sm text-red-900">{{
+                    'roles.detail.confirmRevoke' | transloco
+                  }}</span>
                   <button
                     mat-flat-button
                     color="warn"
@@ -126,7 +130,9 @@ type PendingAction = { type: 'grant' | 'revoke'; role: UserRole };
                 }
               </div>
               @if (role === 'teacher') {
-                <p class="text-xs text-gray-500">{{ 'roles.detail.teacherRevokeWarning' | transloco }}</p>
+                <p class="text-xs text-gray-500">
+                  {{ 'roles.detail.teacherRevokeWarning' | transloco }}
+                </p>
               }
             </li>
           }
@@ -135,7 +141,11 @@ type PendingAction = { type: 'grant' | 'revoke'; role: UserRole };
 
       <mat-card class="max-w-md p-4">
         <h2 class="mb-3 text-lg font-medium">{{ 'roles.detail.grantHeading' | transloco }}</h2>
-        <form class="flex flex-wrap items-end gap-3" [formGroup]="grantForm" (ngSubmit)="armGrant(row)">
+        <form
+          class="flex flex-wrap items-end gap-3"
+          [formGroup]="grantForm"
+          (ngSubmit)="armGrant(row)"
+        >
           <mat-form-field appearance="outline" subscriptSizing="dynamic">
             <mat-label>{{ 'roles.detail.grantLabel' | transloco }}</mat-label>
             <mat-select formControlName="role">

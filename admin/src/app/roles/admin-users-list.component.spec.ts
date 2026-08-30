@@ -42,9 +42,8 @@ async function setup(getUsers: AdminUsersApiService['getUsers']) {
 
 describe('AdminUsersListComponent', () => {
   it('renders rows returned by GET /admin/users', async () => {
-    const getUsers = vi.fn(
-      (): ReturnType<AdminUsersApiService['getUsers']> =>
-        of({ data: [ROW], meta: { hasMore: false } } satisfies AdminUsersResponse),
+    const getUsers = vi.fn((): ReturnType<AdminUsersApiService['getUsers']> =>
+      of({ data: [ROW], meta: { hasMore: false } } satisfies AdminUsersResponse),
     ) as unknown as AdminUsersApiService['getUsers'];
     const fixture = await setup(getUsers);
 
@@ -55,9 +54,8 @@ describe('AdminUsersListComponent', () => {
   });
 
   it('re-fetches filtered by role when the filter changes', async () => {
-    const getUsers = vi.fn(
-      (): ReturnType<AdminUsersApiService['getUsers']> =>
-        of({ data: [ROW], meta: { hasMore: false } } satisfies AdminUsersResponse),
+    const getUsers = vi.fn((): ReturnType<AdminUsersApiService['getUsers']> =>
+      of({ data: [ROW], meta: { hasMore: false } } satisfies AdminUsersResponse),
     ) as unknown as AdminUsersApiService['getUsers'];
     const fixture = await setup(getUsers);
     await vi.waitFor(() => expect(getUsers).toHaveBeenCalledTimes(1));
@@ -71,9 +69,8 @@ describe('AdminUsersListComponent', () => {
   });
 
   it('re-fetches with the trimmed search query on search submit', async () => {
-    const getUsers = vi.fn(
-      (): ReturnType<AdminUsersApiService['getUsers']> =>
-        of({ data: [ROW], meta: { hasMore: false } } satisfies AdminUsersResponse),
+    const getUsers = vi.fn((): ReturnType<AdminUsersApiService['getUsers']> =>
+      of({ data: [ROW], meta: { hasMore: false } } satisfies AdminUsersResponse),
     ) as unknown as AdminUsersApiService['getUsers'];
     const fixture = await setup(getUsers);
     await vi.waitFor(() => expect(getUsers).toHaveBeenCalledTimes(1));
@@ -87,9 +84,8 @@ describe('AdminUsersListComponent', () => {
   });
 
   it('shows the empty state when there are no users', async () => {
-    const getUsers = vi.fn(
-      (): ReturnType<AdminUsersApiService['getUsers']> =>
-        of({ data: [], meta: { hasMore: false } } satisfies AdminUsersResponse),
+    const getUsers = vi.fn((): ReturnType<AdminUsersApiService['getUsers']> =>
+      of({ data: [], meta: { hasMore: false } } satisfies AdminUsersResponse),
     ) as unknown as AdminUsersApiService['getUsers'];
     const fixture = await setup(getUsers);
 

@@ -53,7 +53,10 @@ describe('TeacherApplicationsApiService', () => {
     );
     expect(req.request.method).toBe('GET');
     expect(req.request.withCredentials).toBe(true);
-    req.flush({ data: [applicationBody], meta: { hasMore: false } } satisfies TeacherApplicationsResponse);
+    req.flush({
+      data: [applicationBody],
+      meta: { hasMore: false },
+    } satisfies TeacherApplicationsResponse);
 
     await expect(promise).resolves.toMatchObject({ data: [{ id: APPLICATION_ID }] });
     httpMock.verify();
@@ -100,7 +103,9 @@ describe('TeacherApplicationsApiService', () => {
   });
 
   it('rejects a client-side reason shorter than 10 characters before sending', () => {
-    expect(() => service.decide(APPLICATION_ID, { decision: 'rejected', reason: 'short' })).toThrow();
+    expect(() =>
+      service.decide(APPLICATION_ID, { decision: 'rejected', reason: 'short' }),
+    ).toThrow();
     httpMock.expectNone(`https://api.test/v1/moderation/applications/${APPLICATION_ID}/decide`);
   });
 });
