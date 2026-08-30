@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Delete,
+  Get,
   HttpCode,
   Param,
   ParseUUIDPipe,
@@ -18,6 +19,7 @@ import { Audited } from '../audit/decorators/audited.decorator';
 import { zodErrorToValidationFields } from '../content/content-validation';
 import { throwTaxonomyDomainError } from './taxonomy-domain.error';
 import {
+  adminTagsResponseSchema,
   createTagRequestSchema,
   patchTagRequestSchema,
   tagSchema,
@@ -34,6 +36,17 @@ export class TagsAdminController {
     private readonly taxonomy: TaxonomyService,
     private readonly repository: TaxonomyRepository,
   ) {}
+
+  /**
+   * `GET /admin/tags` (Phase 7 T12b — owner ruling 2026-08-30, same unit as
+   * `CategoriesAdminController.list`). No query params — never-paginated
+   * (`adminTagsResponseSchema`'s header comment in `packages/contracts`).
+   */
+  @Get()
+  async list() {
+    const data = await this.taxonomy.listAdminTags();
+    return adminTagsResponseSchema.parse({ data, meta: { hasMore: false } });
+  }
 
   private async toAdminTag(tagId: string, req: Request) {
     const row = await this.repository.findTagById(tagId);

@@ -8,7 +8,7 @@ import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
-import { tagsResponseSchema } from '@knowhub/contracts';
+import { adminTagsResponseSchema, tagsResponseSchema } from '@knowhub/contracts';
 
 import { AppModule } from '../app.module';
 import { BETTER_AUTH } from '../auth/auth.constants';
@@ -44,6 +44,7 @@ describe('Tags and usage_count (Testcontainers)', () => {
   let app: INestApplication;
   let auth: KnowHubAuth;
   let moderatorToken: string;
+  let studentToken: string;
   let authorId: string;
   let categoryId: string;
   let contentRepository: ContentRepository;
@@ -118,6 +119,20 @@ describe('Tags and usage_count (Testcontainers)', () => {
     const db = createDbClient(process.env['DATABASE_URL']!);
     await db.db.insert(user_roles).values({ userId: authorId, role: 'moderator' });
     await closeDbClient(db);
+
+    await auth.api.signUpEmail({
+      body: {
+        name: 'Tag Student',
+        email: 'tag-student@example.com',
+        password: 'ValidPass123!',
+      } as never,
+      headers: new Headers(),
+    });
+    const studentSignIn = await auth.api.signInEmail({
+      body: { email: 'tag-student@example.com', password: 'ValidPass123!' },
+      headers: new Headers(),
+    });
+    studentToken = studentSignIn.token;
   }, 180_000);
 
   afterAll(async () => {
@@ -329,5 +344,59 @@ describe('Tags and usage_count (Testcontainers)', () => {
 
     await contentRepository.softDeleteItem(contentId, new Date());
     expect(await usageCount(tagId)).toBe(0);
+  });
+
+  describe('GET /admin/tags', () => {
+    it(
+      'a partially-translated tag shows the missing locale as ABSENT, never fallback-borrowed ' +
+        '(Phase 7 T12b — owner ruling 2026-08-30, closes the T11c fallback-resurrection bug)',
+      async (context) => {
+        if (!dockerAvailable) {
+          context.skip();
+          return;
+        }
+
+        const slug = uniqueSlug('admin-partial');
+        const createRes = await request(app.getHttpServer())
+          .post('/v1/admin/tags')
+          .set('Authorization', `Bearer ${moderatorToken}`)
+          .send({
+            slug,
+            // Deliberately only uz and en — no ru row at all.
+            translations: { uz: { name: 'Uz nom' }, en: { name: 'En name' } },
+          });
+        expect(createRes.status).toBe(201);
+
+        const res = await request(app.getHttpServer())
+          .get('/v1/admin/tags')
+          .set('Authorization', `Bearer ${moderatorToken}`);
+
+        expect(res.status).toBe(200);
+        const page = adminTagsResponseSchema.parse(res.body);
+        expect(page.meta.hasMore).toBe(false); // never paginates
+
+        const found = page.data.find((row) => row.slug === slug);
+        expect(found).toBeDefined();
+        expect(found!.translations.uz).toEqual({ name: 'Uz nom' });
+        expect(found!.translations.en).toEqual({ name: 'En name' });
+        // The deliberate point of this test: ru has no row, so it must be ABSENT from the
+        // map — never filled in with a uz/en fallback the way the public GET /tags read
+        // (resolveTagTranslation) deliberately does for its own single resolved `name`.
+        expect(found!.translations.ru).toBeUndefined();
+      },
+    );
+
+    it('a non-moderator cannot list admin tags', async (context) => {
+      if (!dockerAvailable) {
+        context.skip();
+        return;
+      }
+
+      const res = await request(app.getHttpServer())
+        .get('/v1/admin/tags')
+        .set('Authorization', `Bearer ${studentToken}`);
+
+      expect(res.status).toBe(403);
+    });
   });
 });
