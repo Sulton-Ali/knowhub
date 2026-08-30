@@ -112,9 +112,12 @@ import { AttemptsRepository } from './attempts.repository';
  * now injects `PathsRepository` directly (not `PathsService` — the completions write is
  * pure data access with no business logic of its own, the same narrow-repository shape
  * `ModerationService` already uses for `LibraryRepository`/`ModerationRepository
- * #transitionPath`). No cycle: `PathsModule`'s own imports (`ModerationModule` via
- * `forwardRef`, `AssessmentModule`, `MediaModule`, `AuditModule`, `AuthModule`) do not
- * reach back to `AttemptsModule`.
+ * #transitionPath`). No cycle: `PathsModule`'s own imports (`DbModule`, `AuthModule`,
+ * `MediaModule`, `AuditModule`, `ModerationModule` via `forwardRef`) do not reach back to
+ * `AttemptsModule` or `PathsModule` itself — `ModerationModule` in turn imports
+ * `ContentModule`/`LibraryModule`/`AssessmentModule` (each via its own `forwardRef`) and
+ * `NotificationsInboxModule`, none of which import `AttemptsModule` or `PathsModule`
+ * either.
  */
 @Module({
   imports: [
