@@ -7,6 +7,7 @@ import type { ContentService } from '../content/content.service';
 import type { DbClient } from '../db/client';
 import type { LibraryRepository } from '../library/library.repository';
 import type { PathsRepository } from '../paths/paths.repository';
+import type { AssessmentModerationReadService } from '../assessment/assessment-moderation-read.service';
 import type { AssessmentService } from '../assessment/assessment.service';
 import type { NotificationsProducer } from '../notifications/notifications-producer.service';
 import type { ModerationCandidate, ModerationRepository } from './moderation.repository';
@@ -39,6 +40,7 @@ describe('ModerationService', () => {
   let contentMedia: ContentMediaService;
   let libraryRepository: LibraryRepository;
   let assessmentService: AssessmentService;
+  let assessmentModerationRead: AssessmentModerationReadService;
   let pathsRepository: PathsRepository;
   let notifications: NotificationsProducer;
   let dbClient: DbClient;
@@ -79,8 +81,11 @@ describe('ModerationService', () => {
     assessmentService = {
       publishTest: vi.fn(async () => ({}) as never),
       rejectTest: vi.fn(async () => ({}) as never),
-      getTestDetailForModeration: vi.fn(async () => undefined),
     } as unknown as AssessmentService;
+
+    assessmentModerationRead = {
+      getTestDetailForModeration: vi.fn(async () => undefined),
+    } as unknown as AssessmentModerationReadService;
 
     pathsRepository = {
       findPathById: vi.fn(),
@@ -108,6 +113,7 @@ describe('ModerationService', () => {
       contentMedia,
       libraryRepository,
       assessmentService,
+      assessmentModerationRead,
       pathsRepository,
       notifications,
       dbClient,
@@ -219,7 +225,7 @@ describe('ModerationService', () => {
       });
     });
 
-    it('test — delegates to AssessmentService.getTestDetailForModeration and wraps the result', async () => {
+    it('test — delegates to AssessmentModerationReadService.getTestDetailForModeration and wraps the result', async () => {
       const testId = '55555555-5555-4555-8555-555555555555';
       const detail = {
         id: testId,
@@ -252,27 +258,31 @@ describe('ModerationService', () => {
           },
         ],
       };
-      vi.mocked(assessmentService.getTestDetailForModeration).mockResolvedValue(detail as never);
+      vi.mocked(assessmentModerationRead.getTestDetailForModeration).mockResolvedValue(
+        detail as never,
+      );
 
       const result = await service.getDetail('test', testId);
 
-      expect(vi.mocked(assessmentService.getTestDetailForModeration)).toHaveBeenCalledWith(testId);
+      expect(vi.mocked(assessmentModerationRead.getTestDetailForModeration)).toHaveBeenCalledWith(
+        testId,
+      );
       expect(result).toMatchObject({ targetType: 'test', item: { id: testId } });
     });
 
-    it('test — throws NOT_FOUND when AssessmentService.getTestDetailForModeration returns undefined', async () => {
+    it('test — throws NOT_FOUND when AssessmentModerationReadService.getTestDetailForModeration returns undefined', async () => {
       const testId = '55555555-5555-4555-8555-555555555555';
-      vi.mocked(assessmentService.getTestDetailForModeration).mockResolvedValue(undefined);
+      vi.mocked(assessmentModerationRead.getTestDetailForModeration).mockResolvedValue(undefined);
 
       await expect(service.getDetail('test', testId)).rejects.toMatchObject({ code: 'NOT_FOUND' });
     });
 
     /**
-     * NOT a claim that `AssessmentService.getTestDetailForModeration` can leak a secret
+     * NOT a claim that `AssessmentModerationReadService.getTestDetailForModeration` can leak a secret
      * through `getTestDetail` and this test would catch it that way — it structurally
      * cannot: `TestAuthoringDetailResponse`'s `pool` entries are `{ questionId, sortOrder,
      * pointsOverride }` with no secret-shaped field to leak in the first place (see
-     * `AssessmentService.getTestDetailForModeration`'s own doc comment). A field that
+     * `AssessmentModerationReadService.getTestDetailForModeration`'s own doc comment). A field that
      * doesn't exist on the type can't be "flipped to fail" by adding it to a real caller —
      * the mock below smuggles one in anyway (past the TS type via `as never`) specifically
      * to exercise a DIFFERENT, genuinely provable property: `getDetail` always runs its
@@ -320,7 +330,9 @@ describe('ModerationService', () => {
           },
         ],
       };
-      vi.mocked(assessmentService.getTestDetailForModeration).mockResolvedValue(detail as never);
+      vi.mocked(assessmentModerationRead.getTestDetailForModeration).mockResolvedValue(
+        detail as never,
+      );
 
       const result = await service.getDetail('test', testId);
 

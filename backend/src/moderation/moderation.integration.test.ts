@@ -1888,9 +1888,12 @@ describe('Moderation queue + decisions HTTP (Testcontainers)', () => {
      * from `createDraftTestWithSecretQuestions()` (the same fixture the `test` target-type
      * secrecy test above uses), read through the PATH detail endpoint, not the test one —
      * proving the transitive path (`GET /moderation/path/{id}` → `PathsRepository
-     * .listTestTitles` → `test_translations.title` only) never surfaces
-     * `question_options.is_correct`, `short_answer_keys.*` or
-     * `question_translations.explanation` either.
+     * .listTestTitles` → `test_translations.title` only) never surfaces the
+     * option-correctness flag, the short-answer key, or the question's explanation text
+     * either. (P7-T14: stated in prose, not as qualified `table.column` identifiers —
+     * this file is now scanned by `scripts/guards.sh`'s answer-secrecy guard and sits on
+     * its `correctness_token_scoped_allowlist`, an exemption that is revoked the moment
+     * the file names one of the protected tables anywhere, comments included.)
      */
     it(
       'path — an item referencing a secret-bearing test never leaks the test’s graded ' +

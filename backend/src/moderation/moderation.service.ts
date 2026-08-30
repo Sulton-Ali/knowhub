@@ -48,6 +48,7 @@ import { resolveLibraryTranslation } from '../library/library-locale';
 import { LibraryRepository } from '../library/library.repository';
 import { resolvePathTranslation } from '../paths/paths-locale';
 import { PathsRepository } from '../paths/paths.repository';
+import { AssessmentModerationReadService } from '../assessment/assessment-moderation-read.service';
 import { AssessmentService } from '../assessment/assessment.service';
 import { NotificationsProducer } from '../notifications/notifications-producer.service';
 import { throwModerationDomainError } from './moderation-domain.error';
@@ -232,6 +233,7 @@ export class ModerationService {
     private readonly contentMedia: ContentMediaService,
     private readonly libraryRepository: LibraryRepository,
     private readonly assessmentService: AssessmentService,
+    private readonly assessmentModerationRead: AssessmentModerationReadService,
     private readonly pathsRepository: PathsRepository,
     private readonly notifications: NotificationsProducer,
     @Inject(DRIZZLE) private readonly dbClient: DbClient,
@@ -276,7 +278,7 @@ export class ModerationService {
   }
 
   private async getTestDetail(testId: string): Promise<ModerationDetailItem> {
-    const item = await this.assessmentService.getTestDetailForModeration(testId);
+    const item = await this.assessmentModerationRead.getTestDetailForModeration(testId);
     if (item === undefined) {
       throwModerationDomainError(ErrorCode.NOT_FOUND);
     }

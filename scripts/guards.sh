@@ -79,8 +79,10 @@ fi
 # ADR-007 (docs/03-ARCHITECTURE.md) and AGENTS.md hard rule 3: `is_correct` /
 # `answer_norm` (and their frozen `attempt_question_*` copies) must never be read by
 # code that can serve an in-progress attempt. The grep guard below is a backstop, not
-# a type checker — it fails on any hit under backend/src/attempts or
-# backend/src/assessment unless the file is listed here.
+# a type checker — it fails on any hit under backend/src/attempts,
+# backend/src/assessment or backend/src/moderation (P7-T14) unless the file is listed
+# here. See that scan loop, near the bottom of this file, for the scope decision on why
+# moderation joined and the rest of the tree did not.
 #
 # A file qualifies only if it falls into one of these categories:
 #   - AUTHORING or IMPORT write path (or that path's direct unit/integration test) — it
@@ -250,6 +252,19 @@ correctness_token_scoped_allowlist=(
   "backend/src/attempts/attempts-submit.service.test.ts" # stubbed unit pins for the reveal gate's two layers, which the integration suite cannot separate
   "backend/src/assessment/test-analytics.repository.ts" # T11 ANALYTICS READ: reads attempt_answers.is_correct, the STUDENT'S own mark, over rows already filtered to submitted/expired attempts; holds no answer key and names no protected table
   "backend/src/assessment/test-analytics.integration.test.ts" # T11: seeds attempt_answers.is_correct directly (bypassing real grading) to pin the aggregation, and asserts the resulting timesCorrect/correctRatePercent — same category as the write/assertion above
+  # MODERATOR SECRECY PROOF (P7-T14): backend/src/moderation joined the scanned directory
+  # list below once this task closed the blind spot where it was never scanned at all.
+  # `moderation.service.ts` itself (the file that COMPOSES the moderator-facing test-detail
+  # payload, via AssessmentModerationReadService — see that file's own doc comment) has NO
+  # entry here or on secret_column_allowlist: it references neither is_correct nor isCorrect
+  # anywhere, and stays that way deliberately, fully live under this guard. The two entries
+  # below are unit/integration TESTS whose only hits are the public isCorrect token — the
+  # unit test stubs AssessmentModerationReadService's return value; the integration test
+  # builds real secret-bearing questions through the PUBLIC authoring HTTP API (POST
+  # /question-banks/{id}/questions with real isCorrect values), the same trust boundary as
+  # an AUTHORING write-path fixture, then asserts the moderator response never carries them.
+  "backend/src/moderation/moderation.service.test.ts" # stubs AssessmentModerationReadService.getTestDetailForModeration; the "smuggled secret field" test intentionally sets isCorrect on the mocked return to prove moderationDetailItemSchema.parse() strips it
+  "backend/src/moderation/moderation.integration.test.ts" # createDraftTestWithSecretQuestions() authors real isCorrect values through the public API as fixture setup; the GET /moderation/test/{id} assertions then prove none of it (isCorrect, shortAnswerKeys, explanation, or the literal secret strings) reaches the response
 )
 
 # Exempt only while the file's premise still holds — see protected_table_pattern above.
@@ -312,7 +327,21 @@ answer_key_secret_pattern='answer_norm|answerNorm|answer_text|answerText'
 # call does not start with describe/it/test).
 # Each correctness-critical directory is checked independently: earlier phases must not
 # wait for a later module (e.g. attempts) to exist before the check applies to them.
-for dir in backend/src/assessment backend/src/attempts; do
+#
+# `backend/src/moderation` joined this loop in P7-T14's review fix-pass (2026-08-30) —
+# NOT a claim that the whole module is "correctness-critical" in AGENTS.md's two-reviewer
+# sense, that is a separate concept and this loop makes no judgement about it. The reason
+# is narrower: P7-T14 put `backend/src/moderation` on the answer-secrecy scan above
+# (`secret_column_pattern`), and that scan is only as good as the tests that exercise it —
+# `moderation.service.test.ts`'s smuggled-field proof and `moderation.integration.test.ts`'s
+# `GET /moderation/test/{id}` and path-transitive secrecy proofs. A `.skip()`/`.todo()` on
+# any of those would silently remove the only automated check for THIS directory's
+# secrecy hole while `guards: OK` printed anyway — the same failure mode this loop already
+# guards against for assessment/attempts. Confirmed safe against this directory's own
+# Testcontainers self-skip convention: `moderation.integration.test.ts` bails out with
+# `context.skip()`/`return context.skip()` (same runtime call attempts/assessment use, not
+# `it.skip`), which this regex still does not match — see the comment above the loop.
+for dir in backend/src/assessment backend/src/attempts backend/src/moderation; do
   if [ -d "$dir" ]; then
     if grep -rnE '\b(describe|it|test)(\.\w+)*\.(skip|todo)\b' "$dir" 2>/dev/null; then
       echo "guards: skipped/todo test found in correctness-critical module ${dir}." >&2
@@ -329,8 +358,28 @@ done
 
 # --- Answer secrecy: no raw is_correct / answer_norm / answer_text outside the allow-list
 # ADR-007 / AGENTS.md hard rule 3 — see secret_column_allowlist above.
+#
+# `backend/src/moderation` joined this list in P7-T14 (owner-approved harness task,
+# 2026-08-30, from the T4c Opus review): `ModerationService#getTestDetail` composes a
+# test-content payload for a moderator (`GET /moderation/test/{id}`) and this guard was
+# never watching that directory at all — a later change that started serving
+# `is_correct`/`answer_norm`/`answer_text` through it would have passed silently.
+#
+# Scope decision — moderation only, not all of backend/src: a trial run of the same grep
+# over the whole tree (P7-T14 PR report has the exact command/output) turned up four more
+# files outside attempts/assessment/moderation — `db/schema/assessment.schema.ts`,
+# `db/schema/attempts.schema.ts`, `db/schema/attempts.schema.integration.test.ts`,
+# `db/seed-assessment.ts`. All four are schema DECLARATIONS or seed FIXTURES, not response-
+# serving code: a schema file naming its own column is not a read path that could ever
+# leak the value to a client, and seeding is the same authoring-write trust boundary this
+# guard already exempts elsewhere. Scanning them would cost four more allow-list entries
+# for zero coverage of the hole class this task exists to close (a MODERATOR- or ATTEMPT-
+# facing read path outside the two directories already watched) — pure noise, the exact
+# problem the guard's original attempts/assessment scoping already avoids for the rest of
+# the tree. `backend/src/moderation` earns its place instead because it is a genuine
+# response-composing directory, the same kind of thing attempts/assessment already are.
 secret_column_pattern='is_correct|isCorrect|answer_norm|answerNorm|answer_text|answerText'
-for dir in backend/src/attempts backend/src/assessment; do
+for dir in backend/src/attempts backend/src/assessment backend/src/moderation; do
   [ -d "$dir" ] || continue
   while IFS=: read -r hit_file hit_line hit_content; do
     [ -n "$hit_file" ] || continue
