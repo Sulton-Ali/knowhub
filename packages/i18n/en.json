@@ -133,9 +133,16 @@
       "rejected": "Rejected",
       "archived": "Archived"
     },
+    "latestReview": {
+      "decision": {
+        "approved": "Approved",
+        "rejected": "Rejected",
+        "changes_requested": "Changes requested"
+      }
+    },
     "errors": {
       "notFound": "Content not found.",
-      "notDraft": "Only drafts can be edited here.",
+      "notDraft": "Only drafts and rejected items can be edited here.",
       "imageUploadFailed": "Image upload failed."
     }
   },

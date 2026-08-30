@@ -133,9 +133,16 @@
       "rejected": "Rad etilgan",
       "archived": "Arxiv"
     },
+    "latestReview": {
+      "decision": {
+        "approved": "Tasdiqlandi",
+        "rejected": "Rad etildi",
+        "changes_requested": "Tuzatish talab qilindi"
+      }
+    },
     "errors": {
       "notFound": "Kontent topilmadi.",
-      "notDraft": "Faqat qoralamalar tahrirlanadi.",
+      "notDraft": "Faqat qoralama yoki rad etilgan elementlar tahrirlanadi.",
       "imageUploadFailed": "Rasm yuklanmadi."
     }
   },
