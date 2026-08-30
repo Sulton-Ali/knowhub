@@ -1312,6 +1312,7 @@ question before shipping.
 | `POST`                  | `/me/teacher-application`                                       | auth — apply to become a teacher                          |
 | `GET`                   | `/me/teacher-application`                                       | auth — the caller's latest application                    |
 | `GET`                   | `/moderation/queue`                                             | moderator — unified across content, library, tests, paths |
+| `GET`                   | `/moderation/{targetType}/{id}`                                 | moderator — full detail for one queue target, see below   |
 | `GET`                   | `/moderation/content/{id}/diff`                                 | moderator — `{ live, pending }`, see below                |
 | `POST`                  | `/moderation/{targetType}/{id}/approve`                         | moderator                                                 |
 | `POST`                  | `/moderation/{targetType}/{id}/reject`                          | moderator — `reason` ≥ 10 chars, DB-enforced              |
@@ -1332,6 +1333,43 @@ sort key is the pending revision's `created_at` — when the edit was FIRST stag
 `updated_at` (when it was last touched by a later edit merging into the same revision): a
 teacher's third small edit to an already-staged revision does not bump it back to the top
 of the queue.
+
+**`GET /moderation/{targetType}/{id}`** (Phase 7 T4c — owner ruling, 2026-08-30, fills the
+gap flagged when T11a's admin queue shipped with no detail read behind it: every existing
+authoring/detail read is either owner-scoped — `GET /content/mine/{id}`, and there was no
+single-test read at all — or published-only — `GET /library/{id}`, `GET /paths/{slug}`, so
+a moderator could not see a queue entry's actual content before deciding). One polymorphic
+route, following the same `{targetType}` path-param pattern the two decision endpoints
+below already use, rather than four separately-named routes. `targetType` is one of
+`content | library_item | test | path` (`moderationTargetTypeSchema`). Every status is
+readable through this endpoint, not just `in_review` — a moderator reviewing a `content`
+published-edit candidate, for instance, still needs to see the LIVE item (this route),
+separately from the pending edit (`GET /moderation/content/{id}/diff`, below).
+`404 NOT_FOUND` when the target does not exist, including soft-deleted (every branch reads
+through the same deleted-row exclusion its own module's other reads already use).
+
+Response is `{ targetType, item }`, `item` composed from the SAME schema its own module
+already serves to an authoring/public caller — no redeclared shape, no new projection:
+
+- `content` → `contentMineDetailResponseSchema`, identical to `GET /content/mine/{id}`
+  (translations with `bodyJson`, `latestReview`, `gallery`).
+- `test` → `testAuthoringDetailResponseSchema`, identical to `PUT /tests/{id}/questions`'s
+  response (`translations` plus `pool`, a flat list of `{ questionId, sortOrder,
+  pointsOverride }`). This shape never expanded a question's options or short-answer keys
+  in the first place — `pool` entries are bare question IDs, so `question_options
+  .is_correct`, `short_answer_keys.*` and `question_translations.explanation` (AGENTS.md
+  hard rule 3) are structurally unreachable through it, not filtered out on this read.
+- `library_item` → `libraryDetailResponseSchema`, identical to `GET /library/{id}` minus
+  its `published`-only gate.
+- `path` → `pathDetailResponseSchema`, identical to `GET /paths/{slug}` minus its
+  `published`-only gate.
+
+`library_item`/`path` resolve one translation locale, same as their existing detail reads
+— but "as authored", not by `Accept-Language`: `uz → ru → en` fallback order with no
+viewer-preference step, the same "a moderator reviews content as authored, not as it would
+render for an arbitrary reader" rule `moderationQueueItemSchema`'s own JSDoc already states
+for queue rows. `content`/`test` return every locale's translation, so no resolution choice
+applies to them.
 
 **`GET /moderation/content/{id}/diff`** (Phase 7 T4b — owner ruling, 2026-08-30, fills
 the gap § Content — authoring's "no diff view" note used to flag). Moderator-only.
