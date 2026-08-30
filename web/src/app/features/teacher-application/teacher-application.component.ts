@@ -22,13 +22,12 @@ type SubjectOption = { id: string; name: string };
  * `ContentEditorComponent#rejectionBanner`) followed by the form again, since the API
  * allows re-applying once the caller is no longer `pending` or `verified`.
  *
- * `subjectIds` (`applyTeacherRequestSchema`) is a `uuid[]` with no FK in the schema
- * (`teacher_applications.subject_ids`, `docs/04-DATA-MODEL.md` § 3) — there is no
- * dedicated "subjects" table or listing endpoint. This form sources the picker from the
- * public `GET /categories` tree (top-level nodes only, same as
- * `AssessmentTestEditorComponent`'s `categoryId` picker), on the assumption that the
- * taxonomy teachers already classify content under is what "subjects" means here. Flagged
- * as an assumption, not a confirmed mapping — see the task report.
+ * `subjectIds` (`applyTeacherRequestSchema`) are `categories.id` values — owner ruling,
+ * 2026-08-30, P7-T20 (`docs/04-DATA-MODEL.md` § 1, `docs/05-API.md` § Moderation's
+ * `POST /me/teacher-application` paragraph). `teacher_applications.subject_ids` carries no
+ * FK by original design, so this form sources the picker from the public `GET /categories`
+ * tree (top-level nodes only, same as `AssessmentTestEditorComponent`'s `categoryId`
+ * picker) rather than a dedicated "subjects" endpoint, which does not exist.
  */
 @Component({
   selector: 'app-teacher-application',
