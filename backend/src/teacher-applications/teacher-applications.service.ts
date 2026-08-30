@@ -194,6 +194,20 @@ export class TeacherApplicationsService {
     if (!existing) {
       throwTeacherApplicationsDomainError(ErrorCode.NOT_FOUND);
     }
+    // Self-moderation ban (`05-API.md` § Moderation (admin panel), owner ruling
+    // 2026-08-30) — checked here, right after the application is loaded, before the
+    // `ALREADY_DECIDED` status gate below (same "identity check before state check"
+    // ordering the two `super_admin` revoke rules already use, `05-API.md` § Role
+    // management): an identity-based rule is checked before a state-based one, so this
+    // also fires ahead of `ALREADY_DECIDED` on an already-decided application. It runs
+    // OUTSIDE `decide()`'s transaction: `existing.userId` comes from `teacher_applications
+    // .user_id`, set once at row creation (`apply`'s `insertApplication`) and never
+    // updated by any write path afterwards — `TeacherApplicationsRepository#decide`'s own
+    // `UPDATE` only sets `status`/`reviewed_by`/`reviewed_at`/`reason` — so there is no
+    // concurrent-applicant race this pre-transaction read could miss.
+    if (existing.userId === moderatorId) {
+      throwTeacherApplicationsDomainError(ErrorCode.SELF_MODERATION_FORBIDDEN);
+    }
     if (existing.status !== 'pending') {
       // Fast-fail pre-check, mirroring `BadgesService#awardBadgeManually`'s pattern — the
       // transaction's own guarded `UPDATE` below is the authoritative, race-safe check;

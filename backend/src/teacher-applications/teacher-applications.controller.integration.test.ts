@@ -162,6 +162,13 @@ describe('Teacher applications — apply, list, decide (Testcontainers)', () => 
     await infra?.stop();
   });
 
+  /** Grants `moderator` on top of whatever role `userId` already has — used to set up the
+   * self-moderation ban tests, where the applicant must ALSO be a moderator to reach
+   * `POST /moderation/applications/{id}/decide` on their own application at all. */
+  async function grantModeratorRole(userId: string): Promise<void> {
+    await db.db.insert(user_roles).values({ userId, role: 'moderator' });
+  }
+
   async function signUpStudent(email: string): Promise<[string, string]> {
     await auth.api.signUpEmail({
       body: { name: 'Student', email, password: 'ValidPass123!' } as never,
@@ -807,5 +814,180 @@ describe('Teacher applications — apply, list, decide (Testcontainers)', () => 
     const thirdApplyRes = await apply(studentToken, applyBody());
     expect(thirdApplyRes.status).toBe(409);
     expect(thirdApplyRes.body.error.code).toBe('TEACHER_ALREADY_VERIFIED');
+  });
+
+  it('a moderator approving their OWN application is 403 SELF_MODERATION_FORBIDDEN — application stays pending, no role granted, no teacher_profiles row, no notification, no audit row', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+
+    const [applicantToken, applicantId] = await signUpStudent(
+      'teacher-apps-self-decide-approve@example.com',
+    );
+    await grantModeratorRole(applicantId);
+
+    const applyRes = await apply(applicantToken, applyBody());
+    expect(applyRes.status).toBe(201);
+    const created = teacherApplicationSchema.parse(applyRes.body);
+
+    const res = await decide(applicantToken, created.id, { decision: 'approved' });
+    expect(res.status).toBe(403);
+    expect(res.body.error.code).toBe('SELF_MODERATION_FORBIDDEN');
+
+    const rows = await db.db
+      .select()
+      .from(teacher_applications)
+      .where(eq(teacher_applications.id, created.id));
+    expect(rows[0]?.status).toBe('pending');
+    expect(rows[0]?.reviewedBy).toBeNull();
+    expect(rows[0]?.reviewedAt).toBeNull();
+
+    const roleRows = await db.db
+      .select()
+      .from(user_roles)
+      .where(and(eq(user_roles.userId, applicantId), eq(user_roles.role, 'teacher')));
+    expect(roleRows).toHaveLength(0);
+
+    const profileRows = await db.db
+      .select()
+      .from(teacher_profiles)
+      .where(eq(teacher_profiles.userId, applicantId));
+    expect(profileRows).toHaveLength(0);
+
+    const notificationRows = await db.db
+      .select()
+      .from(notifications)
+      .where(eq(notifications.userId, applicantId));
+    expect(
+      notificationRows.some(
+        (n) => n.type === 'application.approved' || n.type === 'application.rejected',
+      ),
+    ).toBe(false);
+
+    const auditRows = await db.db
+      .select()
+      .from(audit_log)
+      .where(and(eq(audit_log.action, 'teacher.verified'), eq(audit_log.targetId, created.id)));
+    expect(auditRows).toHaveLength(0);
+  });
+
+  it('a moderator rejecting their OWN application is also 403 SELF_MODERATION_FORBIDDEN — application stays pending, no notification, no audit row', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+
+    const [applicantToken, applicantId] = await signUpStudent(
+      'teacher-apps-self-decide-reject@example.com',
+    );
+    await grantModeratorRole(applicantId);
+
+    const applyRes = await apply(applicantToken, applyBody());
+    expect(applyRes.status).toBe(201);
+    const created = teacherApplicationSchema.parse(applyRes.body);
+
+    const res = await decide(applicantToken, created.id, {
+      decision: 'rejected',
+      reason: 'Credentials could not be verified against the provided institution.',
+    });
+    expect(res.status).toBe(403);
+    expect(res.body.error.code).toBe('SELF_MODERATION_FORBIDDEN');
+
+    const rows = await db.db
+      .select()
+      .from(teacher_applications)
+      .where(eq(teacher_applications.id, created.id));
+    expect(rows[0]?.status).toBe('pending');
+    expect(rows[0]?.reviewedBy).toBeNull();
+
+    const notificationRows = await db.db
+      .select()
+      .from(notifications)
+      .where(eq(notifications.userId, applicantId));
+    expect(
+      notificationRows.some(
+        (n) => n.type === 'application.approved' || n.type === 'application.rejected',
+      ),
+    ).toBe(false);
+
+    const auditRows = await db.db
+      .select()
+      .from(audit_log)
+      .where(and(eq(audit_log.action, 'teacher.verified'), eq(audit_log.targetId, created.id)));
+    expect(auditRows).toHaveLength(0);
+  });
+
+  it('a DIFFERENT moderator can still decide an application filed by a moderator — the ban is on the ACTING moderator being the applicant, not on a moderator-authored application in general', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+
+    const [applicantToken, applicantId] = await signUpStudent(
+      'teacher-apps-self-decide-other-moderator@example.com',
+    );
+    await grantModeratorRole(applicantId);
+
+    const applyRes = await apply(applicantToken, applyBody());
+    expect(applyRes.status).toBe(201);
+    const created = teacherApplicationSchema.parse(applyRes.body);
+
+    // `moderatorToken`/`moderatorId` (module-level) are a DIFFERENT user from the applicant.
+    const res = await decide(moderatorToken, created.id, { decision: 'approved' });
+    expect(res.status).toBe(200);
+    const decided = teacherApplicationSchema.parse(res.body);
+    expect(decided.status).toBe('verified');
+    expect(decided.reviewedBy).toBe(moderatorId);
+
+    const roleRows = await db.db
+      .select()
+      .from(user_roles)
+      .where(and(eq(user_roles.userId, applicantId), eq(user_roles.role, 'teacher')));
+    expect(roleRows).toHaveLength(1);
+  });
+
+  /** Opus review round 2 (2026-08-30), MINOR — the HTTP-level ordering case: a
+   * self-authored application that is no longer `pending` (already decided BY SOMEONE
+   * ELSE) must still surface `403 SELF_MODERATION_FORBIDDEN`, not `409 ALREADY_DECIDED`
+   * — pinning at the HTTP layer, through the full stack (auth, validation,
+   * `ApiExceptionFilter`), the same "identity check before status check" ordering
+   * `TeacherApplicationsService#decide`'s own comment documents and `05-API.md:179`
+   * (§ Error code catalogue) states — the same pin T13 added for the four moderation
+   * target types. */
+  it('a moderator self-deciding their OWN application that was already decided by someone else is still 403 SELF_MODERATION_FORBIDDEN, not 409 ALREADY_DECIDED', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+
+    const [applicantToken, applicantId] = await signUpStudent(
+      'teacher-apps-self-decide-already-decided@example.com',
+    );
+    await grantModeratorRole(applicantId);
+
+    const applyRes = await apply(applicantToken, applyBody());
+    expect(applyRes.status).toBe(201);
+    const created = teacherApplicationSchema.parse(applyRes.body);
+
+    // Decided by a DIFFERENT moderator first — the applicant is banned from deciding
+    // their own application regardless of its status, so this step only exists to move
+    // the application off `pending`.
+    const firstDecisionRes = await decide(moderatorToken, created.id, {
+      decision: 'rejected',
+      reason: 'Credentials could not be verified against the provided institution.',
+    });
+    expect(firstDecisionRes.status).toBe(200);
+
+    const selfDecideRes = await decide(applicantToken, created.id, { decision: 'approved' });
+    expect(selfDecideRes.status).toBe(403);
+    expect(selfDecideRes.body.error.code).toBe('SELF_MODERATION_FORBIDDEN');
+
+    const rows = await db.db
+      .select()
+      .from(teacher_applications)
+      .where(eq(teacher_applications.id, created.id));
+    expect(rows[0]?.status).toBe('rejected');
+    expect(rows[0]?.reviewedBy).toBe(moderatorId);
   });
 });
