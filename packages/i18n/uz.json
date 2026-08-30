@@ -490,6 +490,122 @@
       }
     }
   },
+  "teacherApplications": {
+    "navLink": "Oʻqituvchi arizalari",
+    "title": "Oʻqituvchi boʻlish arizalari",
+    "subtitle": "Oʻqituvchi boʻlish uchun arizalarni koʻrib chiqish.",
+    "filterAll": "Barcha holatlar",
+    "status": {
+      "pending": "Kutilmoqda",
+      "verified": "Tasdiqlangan",
+      "rejected": "Rad etilgan"
+    },
+    "columnApplicant": "Ariza beruvchi",
+    "columnStatus": "Holati",
+    "columnSubmitted": "Yuborilgan",
+    "empty": "Bu filtrga mos ariza yoʻq.",
+    "loadMore": "Yana yuklash",
+    "viewLink": "Koʻrib chiqish",
+    "backToList": "Arizalar roʻyxatiga qaytish",
+    "detail": {
+      "heading": "Oʻqituvchi arizasi",
+      "applicant": "Ariza beruvchi",
+      "status": "Holati",
+      "submittedAt": "Yuborilgan",
+      "motivation": "Motivatsiya",
+      "credentials": "Malaka",
+      "approve": "Tasdiqlash",
+      "reject": "Rad etish",
+      "reason": "Sabab (kamida 10 belgi)",
+      "reasonTooShort": "Kamida 10 belgidan iborat sabab kiriting.",
+      "notFoundInCache": "Bu ariza topilmadi — ehtimol, qaror allaqachon qabul qilingan yoki u olib tashlangan.",
+      "success": {
+        "verified": "Tasdiqlandi.",
+        "rejected": "Rad etildi."
+      }
+    }
+  },
+  "reports": {
+    "navLink": "Shikoyatlar",
+    "title": "Shikoyatlar",
+    "subtitle": "Kontent, kutubxona materiallari, testlar va yoʻnalishlarga foydalanuvchilar yuborgan shikoyatlar.",
+    "filterAll": "Barcha holatlar",
+    "status": {
+      "open": "Ochiq",
+      "resolved": "Hal qilingan",
+      "dismissed": "Rad etilgan"
+    },
+    "columnTargetType": "Turi",
+    "columnReason": "Sabab",
+    "columnStatus": "Holati",
+    "columnFiled": "Yuborilgan",
+    "empty": "Bu filtrga mos shikoyat yoʻq.",
+    "loadMore": "Yana yuklash",
+    "viewLink": "Koʻrib chiqish",
+    "backToList": "Shikoyatlar roʻyxatiga qaytish",
+    "detail": {
+      "heading": "Shikoyat",
+      "targetType": "Turi",
+      "targetId": "Obyekt ID",
+      "reporterId": "Shikoyatchi",
+      "reporterIdNone": "Shikoyatchi hisobi endi mavjud emas",
+      "filedAt": "Yuborilgan",
+      "reason": "Sabab",
+      "details": "Tafsilotlar",
+      "detailsNone": "Qoʻshimcha tafsilotlar yoʻq.",
+      "markResolved": "Hal qilindi deb belgilash",
+      "dismiss": "Rad etish",
+      "notFoundInCache": "Bu shikoyat topilmadi — ehtimol, u allaqachon hal qilingan yoki olib tashlangan.",
+      "success": {
+        "resolved": "Hal qilindi deb belgilandi.",
+        "dismissed": "Rad etildi."
+      }
+    }
+  },
+  "roles": {
+    "navLink": "Foydalanuvchilar va rollar",
+    "title": "Foydalanuvchilar va rollar",
+    "subtitle": "Rollarni berish va bekor qilish. Faqat super administrator uchun.",
+    "searchLabel": "Ism yoki email boʻyicha qidirish",
+    "searchButton": "Qidirish",
+    "filterAll": "Barcha rollar",
+    "filterStatusAll": "Barcha holatlar",
+    "role": {
+      "student": "Talaba",
+      "teacher": "Oʻqituvchi",
+      "moderator": "Moderator",
+      "super_admin": "Super administrator"
+    },
+    "columnEmail": "Email",
+    "columnName": "Ism",
+    "columnStatus": "Holati",
+    "columnRoles": "Rollar",
+    "empty": "Bu filtrga mos foydalanuvchi yoʻq.",
+    "loadMore": "Yana yuklash",
+    "viewLink": "Rollarni boshqarish",
+    "backToList": "Foydalanuvchilar roʻyxatiga qaytish",
+    "accountStatus": {
+      "active": "Faol",
+      "suspended": "Toʻxtatilgan",
+      "deleted": "Oʻchirilgan"
+    },
+    "detail": {
+      "name": "Ism",
+      "status": "Hisob holati",
+      "currentRolesHeading": "Joriy rollar",
+      "noRoles": "Bu foydalanuvchida rol yoʻq.",
+      "confirmRevoke": "Bu rol bekor qilinsinmi?",
+      "confirmButton": "Tasdiqlash",
+      "cancelButton": "Bekor qilish",
+      "revoke": "Bekor qilish",
+      "teacherRevokeWarning": "Oʻqituvchi rolini bekor qilish uning oʻqituvchi profilini ham tasdiqlanmagan holatga qaytaradi.",
+      "grantHeading": "Rol berish",
+      "grantLabel": "Rol",
+      "grantButton": "Berish",
+      "confirmGrant": "Bu rol berilsinmi?",
+      "notFoundInCache": "Bu foydalanuvchi topilmadi."
+    }
+  },
   "errors": {
     "VALIDATION_FAILED": "Soʻrov maʼlumotlari notoʻgʻri.",
     "INVALID_RICH_TEXT": "Matn formati ruxsat etilmagan.",
