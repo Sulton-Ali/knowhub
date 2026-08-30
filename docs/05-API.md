@@ -560,11 +560,29 @@ reasoning and same response shape (`ModerationReview`, not `TestAuthoringItem`) 
 returns `latestReview: { decision, reason, createdAt } | null` — the most recent
 `moderation_reviews` decision for this test, same shape as `GET /content/mine/{id}`'s
 field of the same name (owner ruling, 2026-08-30, P7-T16, mirroring the T4a precedent).
-`null` for a test never yet decided. This is the teacher's only detail read for a test —
-there is no separate `GET /tests/{id}`, so the pool-replace response doubles as it (the
-web assessment editor reads the test's current state from this same call). The same
-field flows through to `GET /moderation/test/{id}` (§ Moderation below) since that route
-reuses `testAuthoringDetailResponseSchema` unchanged.
+`null` for a test never yet decided. This is the teacher's only POOL-and-translations
+detail read for a test — there is no separate `GET /tests/{id}`, so the pool-replace
+response doubles as it. The same field flows through to `GET /moderation/test/{id}`
+(§ Moderation below) since that route reuses `testAuthoringDetailResponseSchema`
+unchanged.
+
+`testAuthoringItemSchema` — `GET /tests`'s list rows, and also the shape `POST /tests`,
+`PATCH /tests/{id}` and `POST /tests/{id}/submit` return — carries the same
+`latestReview: { decision, reason, createdAt } | null` field (owner ruling, 2026-08-30,
+P7-T18 scope amendment, reusing `contentLatestReviewSchema` exactly like the T16 embed
+above; `testAuthoringCoreFields` now declares it once for both this schema and
+`testAuthoringDetailResponseSchema` to share). This closes a gap the first pass of
+P7-T18 surfaced and reported rather than worked around: `PUT /tests/{id}/questions` is a
+WRITE that reopens a `rejected` test to `draft` as part of its own success — its
+response can never show `status: 'rejected'` alongside `latestReview` in the same call,
+so a teacher could not see why their test was rejected before making an edit. `GET
+/tests` has no such write-coupling, so a still-`rejected` row's `latestReview` is visible
+on cold open, before the teacher touches anything — the web assessment editor's
+bootstrap now reads it from there. Resolved with one batched `moderation_reviews` query
+per list page (`AssessmentRepository#findLatestReviewsForTestIds`), "latest per test"
+resolved in application code, not a per-row lookup — the same "one query for the page,
+latest-per-target in JS" shape `ModerationRepository#findLatestReviewRevisionNos` already
+uses for the moderation queue's `revisionNo`.
 
 **Library items have no equivalent owner-scoped detail read** (gap noted, P7-T16,
 2026-08-30): `GET /library/{id}` is public and published-only
