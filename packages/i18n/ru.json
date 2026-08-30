@@ -424,6 +424,72 @@
     "pointsHeader": "Баллы",
     "empty": "Пока никто не набрал баллов."
   },
+  "moderation": {
+    "navLink": "Модерация",
+    "title": "Очередь модерации",
+    "subtitle": "Контент, материалы библиотеки, тесты и маршруты, ожидающие проверки.",
+    "filterAll": "Все типы",
+    "targetType": {
+      "content": "Контент",
+      "library_item": "Материал библиотеки",
+      "test": "Тест",
+      "path": "Учебный маршрут"
+    },
+    "columnTitle": "Заголовок",
+    "columnTargetType": "Тип",
+    "columnAuthor": "Автор",
+    "columnSubmitted": "Отправлено",
+    "columnRevision": "Ревизия",
+    "empty": "Очередь пуста.",
+    "loadMore": "Загрузить ещё",
+    "viewLink": "Проверить",
+    "backToQueue": "К очереди",
+    "detail": {
+      "targetType": "Тип",
+      "authorId": "Автор",
+      "submittedAt": "Отправлено",
+      "revisionNo": "Ревизия",
+      "revisionNoNone": "Первая подача",
+      "approve": "Одобрить",
+      "reject": "Отклонить",
+      "reason": "Причина (не менее 10 символов)",
+      "reasonTooShort": "Укажите причину не менее 10 символов.",
+      "decisionRejected": "Отклонить",
+      "decisionChangesRequested": "Запросить доработку",
+      "notFoundInCache": "Этот элемент не найден в очереди — возможно, решение уже принято, либо он был удалён.",
+      "success": {
+        "approved": "Одобрено.",
+        "rejected": "Отклонено.",
+        "changes_requested": "Запрошена доработка."
+      }
+    },
+    "diff": {
+      "unavailable": "Нет черновой ревизии для сравнения — это первая подача.",
+      "fieldsHeading": "Изменённые поля",
+      "fieldHeader": "Поле",
+      "live": "Опубликовано",
+      "pending": "На проверке",
+      "translationsHeading": "Переводы",
+      "notPresent": "Отсутствует",
+      "bodyChanged": "Текст изменён",
+      "bodyUnchanged": "Текст не изменён",
+      "status": {
+        "added": "Добавлен",
+        "removed": "Удалён",
+        "changed": "Изменён",
+        "unchanged": "Без изменений"
+      },
+      "field": {
+        "accessLevel": "Уровень доступа",
+        "categoryId": "Категория",
+        "coverMediaId": "Обложка",
+        "videoUrl": "Ссылка на видео",
+        "videoProvider": "Видеоплатформа",
+        "videoId": "ID видео",
+        "videoDurationSeconds": "Длительность видео (с)"
+      }
+    }
+  },
   "errors": {
     "VALIDATION_FAILED": "Данные запроса неверны.",
     "INVALID_RICH_TEXT": "Формат текста не разрешён.",

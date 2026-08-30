@@ -1,5 +1,6 @@
 import { Routes } from '@angular/router';
 
+import { moderatorSessionGuard } from './moderation/moderator-session.guard';
 import { AdminShellComponent } from './shell/admin-shell.component';
 
 export const routes: Routes = [
@@ -33,6 +34,20 @@ export const routes: Routes = [
         path: 'auth/reset-password',
         loadComponent: () =>
           import('./auth/reset-password.component').then((m) => m.ResetPasswordComponent),
+      },
+      {
+        path: 'moderation',
+        canActivate: [moderatorSessionGuard],
+        loadComponent: () =>
+          import('./moderation/moderation-queue.component').then((m) => m.ModerationQueueComponent),
+      },
+      {
+        path: 'moderation/:targetType/:targetId',
+        canActivate: [moderatorSessionGuard],
+        loadComponent: () =>
+          import('./moderation/moderation-detail.component').then(
+            (m) => m.ModerationDetailComponent,
+          ),
       },
     ],
   },

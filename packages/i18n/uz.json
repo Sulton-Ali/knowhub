@@ -424,6 +424,72 @@
     "pointsHeader": "Ballar",
     "empty": "Hozircha hech kim ball toʻplamagan."
   },
+  "moderation": {
+    "navLink": "Moderatsiya",
+    "title": "Moderatsiya navbati",
+    "subtitle": "Tekshiruvni kutayotgan kontent, kutubxona materiallari, testlar va yoʻnalishlar.",
+    "filterAll": "Barcha turlar",
+    "targetType": {
+      "content": "Kontent",
+      "library_item": "Kutubxona materiali",
+      "test": "Test",
+      "path": "Oʻquv yoʻnalishi"
+    },
+    "columnTitle": "Sarlavha",
+    "columnTargetType": "Turi",
+    "columnAuthor": "Muallif",
+    "columnSubmitted": "Yuborilgan",
+    "columnRevision": "Tahrir",
+    "empty": "Navbat boʻsh.",
+    "loadMore": "Yana yuklash",
+    "viewLink": "Koʻrib chiqish",
+    "backToQueue": "Navbatga qaytish",
+    "detail": {
+      "targetType": "Turi",
+      "authorId": "Muallif",
+      "submittedAt": "Yuborilgan",
+      "revisionNo": "Tahrir",
+      "revisionNoNone": "Birinchi yuborish",
+      "approve": "Tasdiqlash",
+      "reject": "Rad etish",
+      "reason": "Sabab (kamida 10 belgi)",
+      "reasonTooShort": "Kamida 10 belgidan iborat sabab kiriting.",
+      "decisionRejected": "Rad etish",
+      "decisionChangesRequested": "Tuzatish talab qilish",
+      "notFoundInCache": "Bu element navbatda topilmadi — ehtimol, qaror allaqachon qabul qilingan yoki u olib tashlangan.",
+      "success": {
+        "approved": "Tasdiqlandi.",
+        "rejected": "Rad etildi.",
+        "changes_requested": "Tuzatish talab qilindi."
+      }
+    },
+    "diff": {
+      "unavailable": "Solishtirish uchun kutilayotgan tahrir yoʻq — bu birinchi marta yuborilgan.",
+      "fieldsHeading": "Oʻzgargan maydonlar",
+      "fieldHeader": "Maydon",
+      "live": "Nashr etilgan",
+      "pending": "Tekshiruvda",
+      "translationsHeading": "Tarjimalar",
+      "notPresent": "Mavjud emas",
+      "bodyChanged": "Matn oʻzgargan",
+      "bodyUnchanged": "Matn oʻzgarmagan",
+      "status": {
+        "added": "Qoʻshilgan",
+        "removed": "Oʻchirilgan",
+        "changed": "Oʻzgargan",
+        "unchanged": "Oʻzgarmagan"
+      },
+      "field": {
+        "accessLevel": "Kirish darajasi",
+        "categoryId": "Kategoriya",
+        "coverMediaId": "Muqova rasmi",
+        "videoUrl": "Video havolasi",
+        "videoProvider": "Video platformasi",
+        "videoId": "Video ID",
+        "videoDurationSeconds": "Video davomiyligi (soniya)"
+      }
+    }
+  },
   "errors": {
     "VALIDATION_FAILED": "Soʻrov maʼlumotlari notoʻgʻri.",
     "INVALID_RICH_TEXT": "Matn formati ruxsat etilmagan.",

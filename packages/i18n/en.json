@@ -424,6 +424,72 @@
     "pointsHeader": "Points",
     "empty": "No one has scored points yet."
   },
+  "moderation": {
+    "navLink": "Moderation",
+    "title": "Moderation queue",
+    "subtitle": "Content, library items, tests and paths waiting for review.",
+    "filterAll": "All types",
+    "targetType": {
+      "content": "Content",
+      "library_item": "Library item",
+      "test": "Test",
+      "path": "Learning path"
+    },
+    "columnTitle": "Title",
+    "columnTargetType": "Type",
+    "columnAuthor": "Author",
+    "columnSubmitted": "Submitted",
+    "columnRevision": "Revision",
+    "empty": "The queue is empty.",
+    "loadMore": "Load more",
+    "viewLink": "Review",
+    "backToQueue": "Back to queue",
+    "detail": {
+      "targetType": "Type",
+      "authorId": "Author",
+      "submittedAt": "Submitted",
+      "revisionNo": "Revision",
+      "revisionNoNone": "First submission",
+      "approve": "Approve",
+      "reject": "Reject",
+      "reason": "Reason (at least 10 characters)",
+      "reasonTooShort": "Give a reason of at least 10 characters.",
+      "decisionRejected": "Reject",
+      "decisionChangesRequested": "Request changes",
+      "notFoundInCache": "This item could not be found in the queue — it may have been decided, or removed.",
+      "success": {
+        "approved": "Approved.",
+        "rejected": "Rejected.",
+        "changes_requested": "Changes requested."
+      }
+    },
+    "diff": {
+      "unavailable": "No pending revision to compare — this is a first-time submission.",
+      "fieldsHeading": "Changed fields",
+      "fieldHeader": "Field",
+      "live": "Live",
+      "pending": "Pending",
+      "translationsHeading": "Translations",
+      "notPresent": "Not present",
+      "bodyChanged": "Body changed",
+      "bodyUnchanged": "Body unchanged",
+      "status": {
+        "added": "Added",
+        "removed": "Removed",
+        "changed": "Changed",
+        "unchanged": "Unchanged"
+      },
+      "field": {
+        "accessLevel": "Access level",
+        "categoryId": "Category",
+        "coverMediaId": "Cover image",
+        "videoUrl": "Video URL",
+        "videoProvider": "Video provider",
+        "videoId": "Video ID",
+        "videoDurationSeconds": "Video duration (s)"
+      }
+    }
+  },
   "errors": {
     "VALIDATION_FAILED": "The request data is invalid.",
     "INVALID_RICH_TEXT": "Text format is not allowed.",
