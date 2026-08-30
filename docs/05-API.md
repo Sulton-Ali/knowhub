@@ -1328,6 +1328,7 @@ issue time (`04-DATA-MODEL.md` § 8).
 | ------ | -------------------------------------------------------- | --------------------------------- |
 | `GET`  | `/paths` / `/paths/{slug}`                               | public                            |
 | `GET`  | `/paths/{id}/progress`                                   | auth — computed, never stored     |
+| `GET`  | `/paths/mine`                                             | teacher — own paths, any status, cursor-paginated |
 | `POST` | `/paths` · `PATCH /paths/{id}` · `PUT /paths/{id}/items` | teacher + owner                   |
 | `POST` | `/paths/{id}/items/{itemId}/complete`                    | auth — student marks an item done |
 
@@ -1389,6 +1390,50 @@ ever accrued a completion is therefore a path `replaceItems` can never run again
 not "unlikely", structurally unreachable. If a future task ever adds a way back from
 `published` to `draft`/`rejected` (an unpublish/archive flow), it must re-open this
 question before shipping.
+
+**`GET /paths/mine` closes the P7-T21 gap** (owner ruling, 2026-08-30, P7-T21b): a
+teacher who closes the browser tab mid-draft had no way back to an unpublished path —
+`GET /paths` / `GET /paths/{slug}` are published-only, and `POST /paths` /
+`PATCH /paths/{id}` only echo the row back at the moment of that one write. This is the
+authenticated caller's own paths, every status (`draft`, `in_review`, `published`,
+`rejected`), soft-deleted excluded, cursor-paginated on `createdAt`/`id` (`limit`/`cursor`
+query, no `locale` — see below). Each row is `pathAuthoringItemSchema` (the same shape
+`POST /paths`/`PATCH /paths/{id}` already return, full `translations[]` array, every
+locale, not resolved to one) extended with two fields no public read may carry:
+`latestReview: { decision, reason, createdAt } | null` — the most recent
+`moderation_reviews` decision for the path, reusing `contentLatestReviewSchema` unchanged
+(same shape `GET /library/mine`'s field of the same name already returns, P7-T16b) — and
+`items: PathItem[]` — the path's current item list, same shape `GET /paths/{slug}`'s own
+`items` field uses, so the builder can rehydrate a path's contents from one call without a
+second round trip. No `?locale=` override: unlike `GET /library/mine`, which resolves one
+locale per row because a library item's `PATCH` writes a whole-locale
+`translations` record, `GET /paths/mine` returns every locale the same way
+`GET /content/mine` does, because the path builder edits per-locale translations directly
+(same reasoning `GET /library/mine`'s own doc paragraph gives for the opposite choice).
+
+Batched, not per-row, for both added fields — never N+1 across a page: one
+`moderation_reviews` query keyed by `(target_type = 'path', target_id IN (…page path
+ids…))`, latest per `target_id` picked in application code and tie-broken by `id` when two
+reviews share a `created_at` (the P7-T18 stricter shape, not P7-T16b's own version, which
+lacked the tie-break — `AssessmentRepository#findLatestReviewsForTestIds`'s reasoning
+applies unchanged: two reviews for the same target sharing a timestamp must resolve
+deterministically, not "whichever the scan visited last"); and one `learning_path_items`
+query for every path id on the page, title-hydrated through the SAME batched
+content/test-title lookup `hydrateItemRows` already uses for a single path's items.
+
+**`GET /paths/mine`'s embedded items inherit the same fail-closed title rule** documented
+above for `GET /paths` / `GET /paths/{slug}`: a `learning_path_items` row targeting
+content/a test that is not itself `published` renders with `title: ''` here too, even
+though the caller owns the PATH. This is a known rough edge for the builder re-opening a
+draft path built from the teacher's own still-draft content — not fixed by this task
+(fixing it means widening `listContentTitles`/`listTestTitles`'s visibility gate for the
+owner-scoped read specifically, a change to shared title-hydration behaviour outside this
+task's scope) — flagged for whoever wires the builder's cold-open against this endpoint.
+
+**No `GET /paths/mine/{id}` single-item read** — same reasoning `GET /library/mine`'s own
+doc paragraph gives for the identical decision: a `/mine` list row here already carries
+every field `PATCH /paths/{id}` can change, plus `latestReview` and the full `items[]`
+list — there is no richer single-item shape behind it to justify a second endpoint.
 
 ### Moderation (admin panel)
 
