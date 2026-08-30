@@ -74,9 +74,10 @@ export type PathItem = z.infer<typeof pathItemSchema>;
 /**
  * `PUT /paths/{id}/items` — replaces the entire item list. `sortOrder` follows array
  * index, never client-supplied (same precedent as `replaceTestPoolRequestSchema`,
- * `assessment.ts`) — the `UNIQUE (path_id, sort_order) DEFERRABLE INITIALLY DEFERRED`
- * constraint exists so a full-array replace can commit without the API inventing
- * temporary sort values, not so a client can pick its own order numbers.
+ * `assessment.ts`) — `learning_path_items` carries a plain IMMEDIATE `UNIQUE (path_id,
+ * sort_order)` (no `DEFERRABLE`, owner ruling 2026-08-29; `04-DATA-MODEL.md` § 9), so the
+ * server does a full delete-then-reinsert to commit a reorder rather than the API
+ * inventing temporary sort values, not so a client can pick its own order numbers.
  */
 export const putPathItemsRequestSchema = z.strictObject({
   items: z.array(
