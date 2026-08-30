@@ -2413,10 +2413,13 @@ describe('Moderation queue + decisions HTTP (Testcontainers)', () => {
      * `ModerationService#approve` internally (`LibraryService#patchItem`, "direct publish
      * routes DELEGATE"), so the same self-moderation check must fire through this surface
      * too, not just the four `/moderation/{targetType}/{id}/approve`\|`reject` routes.
-     * `{ status: 'published' }` alone triggers NO separate field/translation write before
-     * the delegate call (`patch` stays `{}` — `LibraryService#patchItem`'s own `!
-     * isModerationDecision` guard on `patch.status`), so a clean 403 here proves the ban
-     * fires before ANY write, exactly as it does on the dedicated endpoint.
+     * `{ status: 'published' }` ALONE (no other body field) triggers NO separate
+     * field/translation write before the delegate call (`patch` stays `{}` —
+     * `LibraryService#patchItem`'s own `!isModerationDecision` guard on `patch.status`),
+     * so a clean 403 here proves the ban fires before any write FOR THIS STATUS-ONLY
+     * BODY — it does not generalise to a body that also edits another field; see the
+     * dedicated field+status test below for what actually happens then (a field edit
+     * commits, the decision is still refused).
      */
     it('direct route — PATCH /library/{id} status=published by the item’s own submitter (also a moderator) is 403 SELF_MODERATION_FORBIDDEN, status unchanged', async (context) => {
       if (!dockerAvailable) {
@@ -2441,6 +2444,115 @@ describe('Moderation queue + decisions HTTP (Testcontainers)', () => {
         .from(library_items)
         .where(eq(library_items.id, libraryId));
       expect(libraryRow?.status).toBe('in_review');
+
+      const reviewRows = await client.db
+        .select()
+        .from(moderation_reviews)
+        .where(
+          and(
+            eq(moderation_reviews.targetType, 'library_item'),
+            eq(moderation_reviews.targetId, libraryId),
+          ),
+        );
+      expect(reviewRows).toHaveLength(0);
+      await closeDbClient(client);
+    });
+
+    /**
+     * Direct-route delegation, `path` side — `PATCH /paths/{id} { status: 'published' }`
+     * on an `in_review` path calls `ModerationService#approve` internally
+     * (`PathsService#patchPath`'s `isModerationApprove` branch). Same status-only-body
+     * property as the library test above: no other body field means `patch` stays `{}`
+     * (`body.categoryId`/`coverMediaId`/`accessLevel` all `undefined`, and the
+     * `body.status !== undefined && !isModerationApprove` branch that would otherwise set
+     * `patch.status` is skipped because `isModerationApprove` is true here) — no write
+     * commits before the delegate call, so a clean 403 proves the ban fires on this fifth
+     * surface too, for this body shape.
+     */
+    it('direct route — PATCH /paths/{id} status=published by the path’s own author (also a moderator) is 403 SELF_MODERATION_FORBIDDEN, status unchanged, no review/notification/audit rows', async (context) => {
+      if (!dockerAvailable) {
+        return context.skip();
+      }
+      const pathId = await createInReviewPathAsDual('Self-mod direct-route path');
+
+      const patchRes = await request(app.getHttpServer())
+        .patch(`/v1/paths/${pathId}`)
+        .set('Authorization', `Bearer ${dualToken}`)
+        .send({ status: 'published' });
+      expect(patchRes.status).toBe(403);
+      expect(apiErrorEnvelopeSchema.parse(patchRes.body).error.code).toBe(
+        ErrorCode.SELF_MODERATION_FORBIDDEN,
+      );
+
+      const client = createDbClient(process.env['DATABASE_URL']!);
+      const [pathRow] = await client.db
+        .select({ status: learning_paths.status })
+        .from(learning_paths)
+        .where(eq(learning_paths.id, pathId));
+      expect(pathRow?.status).toBe('in_review');
+
+      const reviewRows = await client.db
+        .select()
+        .from(moderation_reviews)
+        .where(
+          and(eq(moderation_reviews.targetType, 'path'), eq(moderation_reviews.targetId, pathId)),
+        );
+      expect(reviewRows).toHaveLength(0);
+
+      const notifRows = await client.db
+        .select()
+        .from(notifications)
+        .where(eq(notifications.userId, dualId));
+      expect(
+        notifRows.filter((row) => (row.payload as { targetId?: string })?.targetId === pathId),
+      ).toHaveLength(0);
+
+      const auditRows = await client.db
+        .select()
+        .from(audit_log)
+        .where(eq(audit_log.targetId, pathId));
+      expect(auditRows).toHaveLength(0);
+      await closeDbClient(client);
+    });
+
+    /**
+     * The residual, pinned honestly (Sonnet review, 2026-08-30 — the earlier status-only
+     * test's comment overgeneralised: "fires before ANY write" only held for a body with
+     * no OTHER field). `LibraryService#patchItem` runs its own field/translation write
+     * BEFORE calling into `decide()` — unchanged by this task, same "the write that can
+     * fail runs before the step that cannot be undone" ordering `patchItem`'s own comment
+     * already documents. So a self-moderating moderator PATCHing `{ status: 'published',
+     * sourceName: '...' }` on their own item gets the field edit COMMITTED even though the
+     * decision itself is refused. This is the pre-existing moderator-PATCH bypass, out of
+     * this ruling's scope to close — this test exists so that scope boundary is asserted,
+     * not just described in a comment.
+     */
+    it('direct route — PATCH /library/{id} status=published PLUS a field edit: the field edit commits even though the decision is refused (residual, out of scope)', async (context) => {
+      if (!dockerAvailable) {
+        return context.skip();
+      }
+      const libraryId = await createSubmittedLibraryItemAsDual(
+        'Self-mod residual field-edit library item',
+      );
+
+      const patchRes = await request(app.getHttpServer())
+        .patch(`/v1/library/${libraryId}`)
+        .set('Authorization', `Bearer ${dualToken}`)
+        .send({ status: 'published', sourceName: 'Residual field edit committed' });
+      expect(patchRes.status).toBe(403);
+      expect(apiErrorEnvelopeSchema.parse(patchRes.body).error.code).toBe(
+        ErrorCode.SELF_MODERATION_FORBIDDEN,
+      );
+
+      const client = createDbClient(process.env['DATABASE_URL']!);
+      const [libraryRow] = await client.db
+        .select({ status: library_items.status, sourceName: library_items.sourceName })
+        .from(library_items)
+        .where(eq(library_items.id, libraryId));
+      // The decision never landed — status is untouched.
+      expect(libraryRow?.status).toBe('in_review');
+      // But the field edit DID land — this is the residual, pinned as-is, not fixed here.
+      expect(libraryRow?.sourceName).toBe('Residual field edit committed');
 
       const reviewRows = await client.db
         .select()

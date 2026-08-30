@@ -1589,17 +1589,36 @@ author/submitter — `content_items.author_id`, `tests.author_id`,
 respectively. The check runs in `ModerationService#decide()` right after the target is
 loaded, before the `status !== 'in_review'` gate (same ordering precedent as the two
 `super_admin` revoke rules above, § Role management: an identity-based rule is checked
-before a state-based one) — so it fires ahead of `ALREADY_DECIDED` too, and no partial
-write ever happens on a self-moderation attempt. It runs OUTSIDE `decide()`'s transaction:
+before a state-based one) — so it fires ahead of `ALREADY_DECIDED` too, and precedes every
+decision-state write `decide()` itself makes: the target-table transition, the
+`moderation_reviews` insert, the notification, the audit row. No partial DECISION ever
+lands on a self-moderation attempt. It runs OUTSIDE `decide()`'s transaction:
 author/submitter is set once at row creation on all four target tables and no write path
 ever updates it afterwards, so there is no concurrent-author race for the check to miss.
-This also covers the delegated direct-publish routes that call `ModerationService#approve`
-internally — `POST /content/{id}/publish` and `POST /tests/{id}/publish` (§ Content —
-authoring, § Assessment — authoring) — since both route through the SAME `decide()`; a
-teacher who is also a moderator cannot approve their own submission through either surface.
-`library_item`/`path` have no such direct-route alias — both are only ever decided through
-`POST /moderation/{targetType}/{id}/approve`\|`reject` — but the same check applies to them
-identically.
+
+This also covers every caller that reaches `ModerationService#approve`/`reject`
+internally, not just the four `/moderation/{targetType}/{id}/approve`\|`reject` routes
+themselves: `POST /content/{id}/publish`, `POST /tests/{id}/publish` (§ Content —
+authoring, § Assessment — authoring), and the moderator-status branch of `PATCH
+/library/{id}` and `PATCH /paths/{id}` (§ Library, § Learning paths) — both PATCH bodies
+also accept `status: 'published'`\|`'rejected'` from a moderator, which
+`LibraryService#patchItem`/`PathsService#patchPath` route through the same `decide()`
+internally ("direct publish routes DELEGATE", the same precedent the first two routes
+already establish). A teacher who is also a moderator cannot approve or reject their own
+submission through any of these five surfaces.
+
+**Residual — the moderator-PATCH bypass can still commit a field edit.**
+`LibraryService#patchItem`/`PathsService#patchPath` apply any OTHER, non-status body field
+(e.g. `sourceName`, `categoryId`) with their own write BEFORE calling into `decide()` — a
+pre-existing ordering this task did not change (the write that can fail, e.g. a
+duplicate-URL `409`, must run before the step that cannot be undone; see
+`LibraryService#patchItem`'s own comment). So a self-moderating moderator PATCHing `{
+status: 'published', sourceName: 'x' }` on their own `in_review` item gets the field edit
+committed, THEN the `403 SELF_MODERATION_FORBIDDEN` — the decision itself never lands, but
+the field edit does. A status-only body (no other field in the same request) commits
+nothing before the refused decision, same as the four dedicated endpoints. Closing the
+field-edit residual — e.g. also gating an ordinary field edit on a moderator's own
+submission — is a follow-up, out of this ruling's scope.
 
 **`changes_requested` semantics** (owner ruling, 2026-08-29). `moderation_decision` has
 three values — `approved`, `rejected`, `changes_requested` — but the endpoint shape stays

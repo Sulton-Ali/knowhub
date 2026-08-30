@@ -605,9 +605,22 @@ export class ModerationService {
     // `learning_paths.author_id`, all four set once at row creation and never updated by
     // any write path (verified: no `.update(...)` on any of those four tables ever sets
     // that column) — so there is no concurrent-author race this pre-transaction read
-    // could miss. Covers the delegated direct-publish routes too (`POST
-    // /content/{id}/publish`, `POST /tests/{id}/publish`), since both call this same
-    // `decide()` through `approve()`.
+    // could miss. Within `decide()` itself this precedes every decision-state write it
+    // makes — the target-table transition, the `moderation_reviews` insert, the
+    // notification, the audit row — so no partial DECISION ever lands on a self-
+    // moderation attempt.
+    //
+    // Covers every caller that reaches `approve()`/`reject()` internally, not just the
+    // four `/moderation/{targetType}/{id}/approve`\|`reject` routes: `POST
+    // /content/{id}/publish`, `POST /tests/{id}/publish`, and the moderator-status branch
+    // of `PATCH /library/{id}`/`PATCH /paths/{id}`. Those last two PATCH routes can
+    // already have committed OTHER, non-status body fields (e.g. `sourceName`,
+    // `categoryId`) BEFORE this call — `LibraryService#patchItem`/`PathsService
+    // #patchPath` both run their own field/translation write first, unchanged by this
+    // task (`05-API.md` § Moderation has the residual detail). So a self-moderating
+    // moderator's field edit on their own `in_review` item still commits even though the
+    // decision itself gets refused here — a pre-existing property of the moderator-PATCH
+    // bypass, not something this check closes.
     if (target.authorId === moderatorId) {
       throwModerationDomainError(ErrorCode.SELF_MODERATION_FORBIDDEN);
     }
