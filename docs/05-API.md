@@ -258,6 +258,7 @@ bucket, never presigned upload URLs, never `GET /media/{id}` object keys.
 | `PATCH`  | `/content/{id}`                       | teacher + owner                                     |
 | `PUT`    | `/content/{id}/translations/{locale}` | teacher + owner                                     |
 | `DELETE` | `/content/{id}/translations/{locale}` | teacher + owner — blocked for `original_locale`     |
+| `PUT`    | `/content/{id}/media`                 | teacher + owner — replaces the gallery, see below   |
 | `POST`   | `/content/{id}/submit`                | teacher + owner — `draft` → `in_review`             |
 | `POST`   | `/content/{id}/publish`               | moderator — alias of the decide flow, see below     |
 | `POST`   | `/content/{id}/archive`               | teacher + owner                                     |
@@ -289,6 +290,98 @@ item — re-fetch via `GET /content/mine/{id}` for the updated item, which also 
 createdAt } | null` — the most recent `moderation_reviews` decision for this item, so its
 author can read why it was rejected (or that it was approved) without access to the
 moderation queue. `null` for an item never yet decided.
+
+#### Gallery (`content_media`) — deferred from Phase 2, written 2026-08-30
+
+`PUT /content/{id}/media` — teacher + owner, **`draft`/`rejected` only**, same editable
+window `assertEditable` already enforces for every other content mutation
+(`400 VALIDATION_FAILED`, `{ path: 'status', code: 'NOT_EDITABLE' }` otherwise). Same
+reopen rule too: a successful call against a `rejected` item flips it back to `draft`
+first, per the state diagram cited above.
+
+**Published items' galleries are frozen for MVP** (owner ruling, 2026-08-30) — there is
+no revision integration for gallery edits this phase. This mirrors the limitation
+`PUT /paths/{id}/items` already documents for learning paths ("no revision flow for paths
+this phase"): `content` itself has a revision flow for its translations, but a gallery
+attached post-publish would bypass moderation entirely, so it isn't allowed at all yet,
+not silently un-reviewed.
+
+**Replacement-style — one endpoint, one transaction**, not a separate attach / detach /
+reorder trio. The request body is the full desired gallery; the server deletes and
+re-inserts every `content_media` row for this `content_id` inside one transaction, the
+same `PathsRepository#replaceItems` pattern `PUT /paths/{id}/items` already uses for an
+identical reason: `content_media`'s primary key is `(content_id, media_id)`, not
+`(content_id, sort_order)`, so there is no in-place reorder to make atomic — a
+delete-then-reinsert is simplest. **`sortOrder` is never client-supplied** — like
+`putPathItemsRequestSchema`, it is the array's index at write time, not a request field.
+
+```json
+// PUT /content/{id}/media
+{
+  "items": [
+    { "mediaId": "0192b2e0-...-000000000010", "caption": { "uz": "Bino old tomoni" } },
+    { "mediaId": "0192b2e0-...-000000000011" }
+  ]
+}
+```
+
+Each `mediaId` must be a `ready` `media_assets` row **owned by the caller** — the exact
+check `PATCH /content/{id}`'s `coverMediaId` already makes, reusing its field-level
+codes under `400 VALIDATION_FAILED`: `{ code: 'INVALID_MEDIA' }` (asset exists but isn't
+owned by the caller), `{ code: 'MEDIA_NOT_READY' }` (asset is `pending`/`failed`). An
+unknown `mediaId` — no `media_assets` row at all — is `404 NOT_FOUND`, same as an unknown
+`contentId`. One field code is new, minted here because nothing existing fits: `{ path:
+'items', code: 'DUPLICATE_MEDIA_ID' }` when the same `mediaId` appears twice in one
+request — `content_media`'s primary key would otherwise turn that into a raw constraint
+violation instead of a clean `400`. All of these are **field-level** codes inside the
+existing `VALIDATION_FAILED` catalogue entry, not new top-level error codes — no
+catalogue, `error-code.ts`, or i18n changes needed for any of them (`resolveDomainError`
+never translates `details.fields[].code`, only the outer `code`).
+
+`caption` is optional per item and defaults to `{}` — it is `content_media.caption`
+verbatim, the house per-locale JSONB map `04-DATA-MODEL.md` § 4 already documents
+("captions never searched, never slugged, never queried by locale," hence JSONB, not
+translation rows). Allowed keys are the three `locale_code` values (`uz`, `ru`, `en`); any
+other key is `400 VALIDATION_FAILED`. Every key is optional — a caption may name one
+locale, all three, or none. **It is returned to readers exactly as stored, not resolved
+to one locale server-side.** Choosing a display locale and falling back (requested locale
+→ `uz` → `ru` → `en` → no caption shown) is left to the client, spelled out here because
+it deliberately differs from `title`/`summary` on `ContentDetailResponse`, which the
+server does resolve to one locale — those are real per-locale rows with a documented
+fallback chain (`resolveContentTranslation`); a gallery caption is optional decoration on
+an already-resolved item, not a second parallel translation problem worth resolving
+server-side.
+
+Response: `{ "gallery": ContentGalleryItem[] }` — same hydrated shape the two read
+surfaces below use, freshly computed from the write.
+
+**Read surfaces — no separate `GET`.** `gallery: ContentGalleryItem[]` hydrates onto the
+two existing single-item reads, ordered by `sort_order` ascending:
+
+- `GET /content/mine/{id}` (teacher + owner)
+- `GET /content/{slug}` (public, and therefore only ever a `published` item)
+
+| Field       | Type    | Notes                                                            |
+| ----------- | ------- | ----------------------------------------------------------------- |
+| `mediaId`   | string  | uuid                                                              |
+| `sortOrder` | integer | position, ascending — redundant with array order, kept for parity with `PathItem.sortOrder` |
+| `blurhash`  | string? | `null` when not computed                                         |
+| `variants`  | array   | `{ label, format, url }` — **sm**/**md**/**lg** only, same rule and same CDN URL shape as public `cover` |
+| `caption`   | object  | the stored per-locale map, verbatim (see above)                  |
+
+**Omission rule:** an attached row whose asset is not yet `ready`, or has no qualifying
+`sm`/`md`/`lg` variant, is dropped from the array entirely — the same "omitted, not
+half-rendered" rule `cover` already uses (§ Public cover above). This is **deliberately
+identical on both reads**, unlike `cover` (raw `coverMediaId` on authoring, hydrated
+`cover` object only on public): a teacher editing a draft sees the same "what's actually
+servable" picture of their gallery that a visitor will see once it publishes, rather than
+a set of ids they'd have to cross-reference against `GET /media/{id}` one at a time.
+
+No new visibility logic is needed beyond what each endpoint already enforces:
+`GET /content/mine/{id}` already 404s/403s for a non-owner before gallery hydration runs
+at all, and `GET /content/{slug}` already 404s for anything not `published` — an
+unpublished item's `content_media` rows are therefore never reachable through the public
+route, full stop, not because of anything gallery-specific.
 
 ### Search
 
