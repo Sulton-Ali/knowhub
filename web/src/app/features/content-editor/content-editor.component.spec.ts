@@ -54,7 +54,11 @@ function detailFixture(
   };
 }
 
-async function setup(detail: ContentAuthoringDetailResponse, getById = vi.fn(() => of(detail))) {
+async function setup(
+  detail: ContentAuthoringDetailResponse,
+  getById = vi.fn(() => of(detail)),
+  upsertTranslation: ReturnType<typeof vi.fn> = vi.fn(() => of(detail)),
+) {
   const navigate = vi.fn(async () => true);
 
   await TestBed.configureTestingModule({
@@ -67,7 +71,7 @@ async function setup(detail: ContentAuthoringDetailResponse, getById = vi.fn(() 
         useValue: { snapshot: { paramMap: convertToParamMap({ id: CONTENT_ID }) } },
       },
       { provide: Router, useValue: { navigate } },
-      { provide: ContentAuthoringApiService, useValue: { getById } },
+      { provide: ContentAuthoringApiService, useValue: { getById, upsertTranslation } },
       // The rich-text editor injects this to run image uploads, never triggered here.
       { provide: MediaApiService, useValue: {} },
     ],
@@ -77,7 +81,13 @@ async function setup(detail: ContentAuthoringDetailResponse, getById = vi.fn(() 
   fixture.detectChanges();
   await vi.waitFor(() => expect(fixture.componentInstance.detail()).not.toBeNull());
   fixture.detectChanges();
-  return { fixture, host: fixture.nativeElement as HTMLElement, getById, navigate };
+  return {
+    fixture,
+    host: fixture.nativeElement as HTMLElement,
+    getById,
+    upsertTranslation,
+    navigate,
+  };
 }
 
 afterEach(() => {
@@ -139,5 +149,54 @@ describe('ContentEditorComponent — rejection banner', () => {
 
     expect(fixture.componentInstance.loadErrorKey()).toBeNull();
     expect(host.querySelector('input[formcontrolname="title"]')).not.toBeNull();
+  });
+});
+
+describe('ContentEditorComponent — rejected --> draft reopen on write', () => {
+  it('persists a write against a rejected item and drops the banner once the refetch shows draft', async () => {
+    const review: ContentLatestReview = {
+      decision: 'rejected',
+      reason: 'Fix the typo in the first paragraph.',
+      createdAt: '2026-08-20T09:00:00.000Z',
+    };
+    const rejected = detailFixture({ status: 'rejected', latestReview: review });
+    const reopened = detailFixture({
+      status: 'draft',
+      latestReview: review,
+      translations: [
+        {
+          locale: 'uz',
+          title: 'Updated title',
+          slug: 'sarlavha',
+          summary: null,
+          bodyJson: VALID_DOC,
+        },
+      ],
+    });
+
+    const getById = vi.fn().mockReturnValueOnce(of(rejected)).mockReturnValueOnce(of(reopened));
+    const upsertTranslation = vi.fn(() => of(reopened));
+    const { fixture, host } = await setup(rejected, getById, upsertTranslation);
+
+    expect(host.querySelector('[data-testid="content-editor-rejection-banner"]')).not.toBeNull();
+
+    const titleInput = host.querySelector<HTMLInputElement>('input[formcontrolname="title"]');
+    expect(titleInput).not.toBeNull();
+    titleInput!.value = 'Updated title';
+    titleInput!.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    // `switchLocale` awaits `autosave.flush()` first — the same trigger a real locale-tab
+    // click uses, so this drives the WRITE path without waiting out the real debounce.
+    await fixture.componentInstance.switchLocale('ru');
+    fixture.detectChanges();
+
+    expect(upsertTranslation).toHaveBeenCalledWith(
+      CONTENT_ID,
+      'uz',
+      expect.objectContaining({ title: 'Updated title' }),
+    );
+    expect(fixture.componentInstance.detail()?.status).toBe('draft');
+    expect(host.querySelector('[data-testid="content-editor-rejection-banner"]')).toBeNull();
   });
 });

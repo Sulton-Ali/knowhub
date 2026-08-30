@@ -170,6 +170,12 @@ export class ContentEditorComponent {
    * cue has done its job and the banner drops away, even though `latestReview` itself
    * keeps recording the old decision until the next one. `decision` (not `status`)
    * carries the `rejected` vs `changes_requested` label distinction.
+   *
+   * Relies on the server invariant that `status === 'rejected'` implies `latestReview`
+   * is that SAME decision (`rejected` or `changes_requested`) — the status column has no
+   * other way to reach `rejected`, so this never falls back to rendering a stale
+   * `approved` label for a currently-rejected item; the `!current.latestReview` guard is
+   * only for the `null`-before-first-decision case the type still allows.
    */
   readonly rejectionBanner = computed(() => {
     const current = this.detail();
