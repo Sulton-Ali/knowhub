@@ -9,12 +9,18 @@ export {
   libraryListResponseSchema,
   libraryDetailResponseSchema,
   libraryListItemSchema,
+  libraryMineQuerySchema,
+  libraryMineResponseSchema,
+  libraryMineItemSchema,
   type CreateLibraryItemRequest,
   type PatchLibraryItemRequest,
   type LibraryListQuery,
   type LibraryListResponse,
   type LibraryDetailResponse,
   type LibraryListItem,
+  type LibraryMineQuery,
+  type LibraryMineResponse,
+  type LibraryMineItem,
 } from '@knowhub/contracts';
 
 export const libraryPublicListQuerySchema = libraryListQuerySchema.extend({

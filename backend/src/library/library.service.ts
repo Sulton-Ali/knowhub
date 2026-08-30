@@ -7,6 +7,7 @@ import {
   type LibraryDetailResponse,
   type LibraryListItem,
   type LibraryListQuery,
+  type LibraryMineItem,
   type LocaleCode,
   type PatchLibraryItemRequest,
 } from '@knowhub/contracts';
@@ -21,11 +22,12 @@ import {
   type CursorPageResult,
 } from '../http/cursor-pagination';
 import { assertLibraryOwner, throwLibraryDomainError } from './library-domain.error';
-import { resolveLibraryTranslation } from './library-locale';
-import type { LibraryPublicListQuery } from './library.dto';
+import { resolveLibraryTranslation, type ResolvedLibraryTranslation } from './library-locale';
+import type { LibraryMineQuery, LibraryPublicListQuery } from './library.dto';
 import { hashLibraryUrl, normalizeLibraryUrl } from './library-url';
 import {
   LibraryRepository,
+  type LatestLibraryReviewRow,
   type LibraryItemRow,
   type LibraryTranslationRow,
   type UpdateLibraryItemPatch,
@@ -124,6 +126,34 @@ function mapDetail(
   };
 }
 
+/**
+ * `GET /library/mine` row — `libraryMineItemSchema` composes `libraryDetailResponseSchema`
+ * with `status`/`latestReview`, so this composes `mapDetail` the same way (owner ruling,
+ * 2026-08-30, P7-T16b). `latestReview` cast mirrors `ContentService`'s own
+ * `mapAuthoringDetailRow` — `LatestLibraryReviewRow.decision` reads as a raw DB `string`,
+ * validated against the enum only at the controller's `libraryMineResponseSchema.parse`.
+ */
+function mapMineItem(
+  row: LibraryItemRow,
+  resolved: ResolvedLibraryTranslation,
+  latestReview: LatestLibraryReviewRow | undefined,
+): LibraryMineItem {
+  return {
+    ...mapDetail(row, resolved),
+    status: row.status,
+    latestReview:
+      latestReview === undefined
+        ? null
+        : {
+            decision: latestReview.decision as NonNullable<
+              LibraryMineItem['latestReview']
+            >['decision'],
+            reason: latestReview.reason,
+            createdAt: latestReview.createdAt.toISOString(),
+          },
+  };
+}
+
 @Injectable()
 export class LibraryService {
   constructor(
@@ -207,6 +237,67 @@ export class LibraryService {
         const row = rows.find((r) => r.id === item.id);
         if (row === undefined) {
           throw new Error('list cursor row missing');
+        }
+        return { createdAt: row.createdAt.toISOString(), id: item.id };
+      },
+    });
+  }
+
+  /**
+   * `GET /library/mine` — the caller's own submissions, every status, `latestReview`
+   * batched over the page (owner ruling, 2026-08-30, P7-T16b — docs/05-API.md § Library).
+   */
+  async listMine(
+    ownerId: string,
+    query: LibraryMineQuery,
+    requestedLocale: LocaleCode,
+  ): Promise<CursorPageResult<LibraryMineItem>> {
+    const limit = clampCursorLimit(query.limit);
+
+    let after: { createdAt: Date; id: string } | undefined;
+    if (query.cursor !== undefined && query.cursor.trim().length > 0) {
+      after = this.decodeListCursor(query.cursor);
+    }
+
+    const rows = await this.repository.listItemsByOwnerPaginated({
+      ownerId,
+      limit: limit + 1,
+      after,
+    });
+
+    const itemIds = rows.map((row) => row.id);
+    const translationRows = await this.repository.listTranslationsForItemIds(itemIds);
+    const translationsByItemId = new Map<string, LibraryTranslationRow[]>();
+    for (const tr of translationRows) {
+      const list = translationsByItemId.get(tr.libraryItemId) ?? [];
+      list.push(tr);
+      translationsByItemId.set(tr.libraryItemId, list);
+    }
+
+    // One query for the whole page — never one `moderation_reviews` lookup per row.
+    const latestReviews = await this.repository.findLatestReviews(itemIds);
+
+    const mapped: LibraryMineItem[] = [];
+    for (const row of rows) {
+      const translations = translationsByItemId.get(row.id) ?? [];
+      const resolved = resolveLibraryTranslation(translations, requestedLocale, row.contentLocale);
+      // Defensive only — every owned item has >=1 translation from creation onward
+      // (`createSubmission` requires it) and library items have no per-locale delete
+      // route, so this never actually fires; skipping (not throwing) mirrors
+      // `mapRowsToListItems`'s own posture for the same impossible case.
+      if (resolved === undefined) {
+        continue;
+      }
+      mapped.push(mapMineItem(row, resolved, latestReviews.get(row.id)));
+    }
+
+    return buildCursorPage({
+      items: mapped,
+      limit,
+      toCursorPayload: (item) => {
+        const row = rows.find((r) => r.id === item.id);
+        if (row === undefined) {
+          throw new Error('mine cursor row missing');
         }
         return { createdAt: row.createdAt.toISOString(), id: item.id };
       },

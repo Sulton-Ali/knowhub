@@ -6,7 +6,7 @@ import type { AuditService } from '../audit/audit.service';
 import { AuthzService } from '../auth/guards/authz.service';
 import type { ModerationService } from '../moderation/moderation.service';
 import { throwLibraryDomainError } from './library-domain.error';
-import { LibraryRepository } from './library.repository';
+import { LibraryRepository, type LibraryItemRow } from './library.repository';
 import { LibraryService } from './library.service';
 
 function fakeModeration(): ModerationService {
@@ -344,6 +344,115 @@ describe('LibraryService', () => {
       });
       expect(patchRepository.patchItemWithSearchOutbox).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe('LibraryService#listMine', () => {
+  function mineRow(overrides: Partial<LibraryItemRow> = {}): LibraryItemRow {
+    return {
+      id: '01927e1a-0000-7000-8000-000000000101',
+      submittedBy: 'teacher-id',
+      categoryId: '01927e1a-0000-7000-8000-000000000031',
+      itemType: 'law',
+      url: 'https://lex.uz/docs/1',
+      urlHash: 'hash',
+      sourceName: null,
+      authorName: null,
+      publishedYear: null,
+      contentLocale: null,
+      status: 'in_review',
+      lastCheckedAt: null,
+      isReachable: null,
+      createdAt: new Date('2026-01-01T00:00:00.000Z'),
+      updatedAt: new Date('2026-01-01T00:00:00.000Z'),
+      deletedAt: null,
+      ...overrides,
+    };
+  }
+
+  const mineRepository = {
+    listItemsByOwnerPaginated: vi.fn(),
+    listTranslationsForItemIds: vi.fn(),
+    findLatestReviews: vi.fn(),
+  } as unknown as LibraryRepository;
+
+  const mineAuthz = { satisfiesRoleRequirement: vi.fn() } as unknown as AuthzService;
+  const mineService = new LibraryService(
+    mineRepository,
+    mineAuthz,
+    fakeModeration(),
+    fakeAudit(),
+  );
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('embeds status and a null latestReview for an item never yet decided', async () => {
+    const row = mineRow();
+    vi.mocked(mineRepository.listItemsByOwnerPaginated).mockResolvedValue([row]);
+    vi.mocked(mineRepository.listTranslationsForItemIds).mockResolvedValue([
+      { libraryItemId: row.id, locale: 'uz', title: 'Title', description: 'Desc', titleNorm: null },
+    ]);
+    vi.mocked(mineRepository.findLatestReviews).mockResolvedValue(new Map());
+
+    const page = await mineService.listMine('teacher-id', {}, 'uz');
+
+    expect(page.data).toHaveLength(1);
+    expect(page.data[0]).toMatchObject({ id: row.id, status: 'in_review', latestReview: null });
+  });
+
+  it('embeds a non-null latestReview when the batched map has one for the row', async () => {
+    const row = mineRow({ id: '01927e1a-0000-7000-8000-000000000102', status: 'rejected' });
+    vi.mocked(mineRepository.listItemsByOwnerPaginated).mockResolvedValue([row]);
+    vi.mocked(mineRepository.listTranslationsForItemIds).mockResolvedValue([
+      { libraryItemId: row.id, locale: 'uz', title: 'Title', description: 'Desc', titleNorm: null },
+    ]);
+    vi.mocked(mineRepository.findLatestReviews).mockResolvedValue(
+      new Map([
+        [
+          row.id,
+          {
+            decision: 'rejected',
+            reason: 'Broken link',
+            createdAt: new Date('2026-01-02T00:00:00.000Z'),
+          },
+        ],
+      ]),
+    );
+
+    const page = await mineService.listMine('teacher-id', {}, 'uz');
+
+    expect(page.data[0]?.latestReview).toEqual({
+      decision: 'rejected',
+      reason: 'Broken link',
+      createdAt: '2026-01-02T00:00:00.000Z',
+    });
+  });
+
+  /**
+   * The batching contract itself (docs/05-API.md § Library, P7-T16b): one
+   * `findLatestReviews` call for the whole page, never one per row. A per-row N+1
+   * regression would call it once per item in `rows`; this proves the call count stays 1
+   * regardless of how many rows the page has.
+   */
+  it('calls repository.findLatestReviews exactly once for a multi-row page — never N+1', async () => {
+    const rowA = mineRow({ id: '01927e1a-0000-7000-8000-000000000103' });
+    const rowB = mineRow({
+      id: '01927e1a-0000-7000-8000-000000000104',
+      createdAt: new Date('2025-12-31T00:00:00.000Z'),
+    });
+    vi.mocked(mineRepository.listItemsByOwnerPaginated).mockResolvedValue([rowA, rowB]);
+    vi.mocked(mineRepository.listTranslationsForItemIds).mockResolvedValue([
+      { libraryItemId: rowA.id, locale: 'uz', title: 'A', description: 'Desc A', titleNorm: null },
+      { libraryItemId: rowB.id, locale: 'uz', title: 'B', description: 'Desc B', titleNorm: null },
+    ]);
+    vi.mocked(mineRepository.findLatestReviews).mockResolvedValue(new Map());
+
+    await mineService.listMine('teacher-id', {}, 'uz');
+
+    expect(mineRepository.findLatestReviews).toHaveBeenCalledTimes(1);
+    expect(mineRepository.findLatestReviews).toHaveBeenCalledWith([rowA.id, rowB.id]);
   });
 });
 

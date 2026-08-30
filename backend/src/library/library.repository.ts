@@ -7,11 +7,19 @@ import type { DbExecutor } from '../audit/audit.repository';
 import type { DbClient } from '../db/client';
 import { DRIZZLE } from '../db/db.constants';
 import { library_item_translations, library_items } from '../db/schema/library.schema';
+import { moderation_reviews } from '../db/schema/moderation.schema';
 import { SearchOutboxWriter } from '../search/search-outbox.writer';
 import type { DbTransaction } from '../search/search-outbox.types';
 
 export type LibraryItemRow = typeof library_items.$inferSelect;
 export type LibraryTranslationRow = typeof library_item_translations.$inferSelect;
+
+/** `GET /library/mine` row's `latestReview` — mirrors `LatestContentReviewRow` (content.repository.ts). */
+export type LatestLibraryReviewRow = {
+  decision: string;
+  reason: string | null;
+  createdAt: Date;
+};
 
 export type InsertLibraryItemInput = {
   submittedBy: string;
@@ -57,6 +65,15 @@ export type ListPublishedLibraryParams = {
   categoryId?: string;
   contentLocale?: LocaleCode;
   q?: string;
+};
+
+/** `GET /library/mine` cursor — same `createdAt`/`id` pair as the public list's cursor. */
+export type ListOwnerLibraryCursor = ListPublishedLibraryCursor;
+
+export type ListOwnerLibraryParams = {
+  ownerId: string;
+  limit: number;
+  after?: ListOwnerLibraryCursor;
 };
 
 @Injectable()
@@ -218,6 +235,84 @@ export class LibraryRepository {
       .where(and(...whereParts))
       .orderBy(desc(library_items.createdAt), desc(library_items.id))
       .limit(params.limit);
+  }
+
+  /**
+   * `GET /library/mine` — the caller's own submissions, every status (`in_review`,
+   * `published`, `rejected`, `archived`), soft-deleted excluded. Owner-scoped by the
+   * `submittedBy` predicate, not a separate authorization check — mirrors
+   * `ContentRepository.listItemsByAuthorPaginated`'s ownership pattern for content's own
+   * `GET /content/mine`.
+   */
+  async listItemsByOwnerPaginated(params: ListOwnerLibraryParams): Promise<LibraryItemRow[]> {
+    const whereParts = [
+      eq(library_items.submittedBy, params.ownerId),
+      isNull(library_items.deletedAt),
+    ];
+
+    if (params.after !== undefined) {
+      const cursorFilter = or(
+        lt(library_items.createdAt, params.after.createdAt),
+        and(
+          eq(library_items.createdAt, params.after.createdAt),
+          lt(library_items.id, params.after.id),
+        ),
+      );
+      if (cursorFilter !== undefined) {
+        whereParts.push(cursorFilter);
+      }
+    }
+
+    return this.dbClient.db
+      .select()
+      .from(library_items)
+      .where(and(...whereParts))
+      .orderBy(desc(library_items.createdAt), desc(library_items.id))
+      .limit(params.limit);
+  }
+
+  /**
+   * `GET /library/mine`'s `latestReview` — the most recent `moderation_reviews` decision
+   * per `library_item_id`, batched over one page's ids in a single query (never N+1).
+   * Mirrors `ModerationRepository#findLatestReviewRevisionNos`'s in-memory "keep the row
+   * with the latest `createdAt`" reduction — `target_type = 'library_item'` is part of the
+   * predicate for the same reason that method's own doc comment gives: `moderation_reviews`
+   * is one shared table across four target types, and `target_id` alone is not a
+   * guaranteed-unique key across them. Absent entirely from the returned map for an item
+   * never yet decided — the caller maps that to `null`.
+   */
+  async findLatestReviews(libraryItemIds: string[]): Promise<Map<string, LatestLibraryReviewRow>> {
+    const result = new Map<string, LatestLibraryReviewRow>();
+    if (libraryItemIds.length === 0) {
+      return result;
+    }
+
+    const rows = await this.dbClient.db
+      .select({
+        targetId: moderation_reviews.targetId,
+        decision: moderation_reviews.decision,
+        reason: moderation_reviews.reason,
+        createdAt: moderation_reviews.createdAt,
+      })
+      .from(moderation_reviews)
+      .where(
+        and(
+          eq(moderation_reviews.targetType, 'library_item'),
+          inArray(moderation_reviews.targetId, libraryItemIds),
+        ),
+      );
+
+    for (const row of rows) {
+      const existing = result.get(row.targetId);
+      if (existing === undefined || row.createdAt > existing.createdAt) {
+        result.set(row.targetId, {
+          decision: row.decision,
+          reason: row.reason,
+          createdAt: row.createdAt,
+        });
+      }
+    }
+    return result;
   }
 
   private async enqueueLibraryItemSearchChange(
