@@ -1,4 +1,12 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, inject, signal } from '@angular/core';
+import { DatePipe } from '@angular/common';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  DestroyRef,
+  inject,
+  signal,
+} from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
@@ -26,10 +34,25 @@ import {
 
 type SaveState = 'idle' | 'pending' | 'saving' | 'saved' | 'error';
 
+/**
+ * `rejected --> draft: teacher edits` (docs/05-API.md § Content — authoring): `PATCH
+ * /content/{id}` and the translation writers accept a `rejected` item, same as `draft`,
+ * and the first successful write reopens it. `published`/`in_review`/`archived` stay
+ * out of this editor (published edits stage through a revision this surface does not
+ * build; the other two have no direct-write path at all).
+ */
+const EDITABLE_STATUSES = new Set(['draft', 'rejected']);
+
 @Component({
   selector: 'app-content-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, ReactiveFormsModule, TranslocoPipe, KnowhubRichTextEditorComponent],
+  imports: [
+    RouterLink,
+    ReactiveFormsModule,
+    TranslocoPipe,
+    DatePipe,
+    KnowhubRichTextEditorComponent,
+  ],
   template: `
     <header class="mb-6 flex flex-wrap items-center justify-between gap-3">
       <div>
@@ -56,6 +79,22 @@ type SaveState = 'idle' | 'pending' | 'saving' | 'saved' | 'error';
         {{ loadErrorKey()! | transloco }}
       </p>
     } @else if (detail()) {
+      @if (rejectionBanner(); as review) {
+        <div
+          class="mb-6 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900"
+          data-testid="content-editor-rejection-banner"
+        >
+          <p class="font-semibold" data-testid="content-editor-rejection-decision">
+            {{ 'contentEditor.latestReview.decision.' + review.decision | transloco }}
+          </p>
+          @if (review.reason) {
+            <p class="mt-1" data-testid="content-editor-rejection-reason">{{ review.reason }}</p>
+          }
+          <p class="mt-1 text-xs text-red-700" data-testid="content-editor-rejection-date">
+            {{ review.createdAt | date: 'mediumDate' }}
+          </p>
+        </div>
+      }
       <div class="mb-4 flex gap-2 border-b border-slate-200">
         @for (loc of locales; track loc) {
           <button
@@ -124,6 +163,27 @@ export class ContentEditorComponent {
   readonly saveState = signal<SaveState>('idle');
   readonly loadErrorKey = signal<string | null>(null);
   readonly submitting = signal(false);
+
+  /**
+   * Shown only while the item is actually `rejected` — the unaddressed-decision window
+   * (docs/05-API.md § Content — authoring). Once the first edit reopens it to `draft` the
+   * cue has done its job and the banner drops away, even though `latestReview` itself
+   * keeps recording the old decision until the next one. `decision` (not `status`)
+   * carries the `rejected` vs `changes_requested` label distinction.
+   *
+   * Relies on the server invariant that `status === 'rejected'` implies `latestReview`
+   * is that SAME decision (`rejected` or `changes_requested`) — the status column has no
+   * other way to reach `rejected`, so this never falls back to rendering a stale
+   * `approved` label for a currently-rejected item; the `!current.latestReview` guard is
+   * only for the `null`-before-first-decision case the type still allows.
+   */
+  readonly rejectionBanner = computed(() => {
+    const current = this.detail();
+    if (!current || current.status !== 'rejected' || !current.latestReview) {
+      return null;
+    }
+    return current.latestReview;
+  });
 
   readonly form = new FormGroup({
     title: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
@@ -194,7 +254,7 @@ export class ContentEditorComponent {
   }
 
   private markDirty(): void {
-    if (this.detail()?.status !== 'draft' || !this.canPersist()) {
+    if (!this.isEditableStatus() || !this.canPersist()) {
       return;
     }
     this.dirty = true;
@@ -239,8 +299,13 @@ export class ContentEditorComponent {
     this.saveState.set('idle');
   }
 
+  private isEditableStatus(): boolean {
+    const status = this.detail()?.status;
+    return status !== undefined && EDITABLE_STATUSES.has(status);
+  }
+
   private async persistActiveLocale(): Promise<void> {
-    if (!this.dirty || !this.contentId || this.detail()?.status !== 'draft' || !this.canPersist()) {
+    if (!this.dirty || !this.contentId || !this.isEditableStatus() || !this.canPersist()) {
       return;
     }
     const title = this.form.controls.title.value.trim();
@@ -287,7 +352,7 @@ export class ContentEditorComponent {
 
     try {
       const detail = await firstValueFrom(this.api.getById(id));
-      if (detail.status !== 'draft') {
+      if (!EDITABLE_STATUSES.has(detail.status)) {
         this.loadErrorKey.set('contentEditor.errors.notDraft');
         return;
       }

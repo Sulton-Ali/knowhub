@@ -133,9 +133,16 @@
       "rejected": "Rejected",
       "archived": "Archived"
     },
+    "latestReview": {
+      "decision": {
+        "approved": "Approved",
+        "rejected": "Rejected",
+        "changes_requested": "Changes requested"
+      }
+    },
     "errors": {
       "notFound": "Content not found.",
-      "notDraft": "Only drafts can be edited here.",
+      "notDraft": "Only drafts and rejected items can be edited here.",
       "imageUploadFailed": "Image upload failed."
     }
   },
@@ -423,6 +430,30 @@
     "nameHeader": "Name",
     "pointsHeader": "Points",
     "empty": "No one has scored points yet."
+  },
+  "notifications": {
+    "bellLabel": "Notifications",
+    "title": "Notifications",
+    "subtitle": "Recent updates about your content and applications.",
+    "empty": "You have no notifications yet.",
+    "markRead": "Mark as read",
+    "targetType": {
+      "content": "content item",
+      "library_item": "library item",
+      "test": "test",
+      "path": "learning path"
+    },
+    "message": {
+      "content": {
+        "approved": "Your {{targetType}} was approved and published.",
+        "rejected": "Your {{targetType}} was rejected. Open it to see the reason.",
+        "changes_requested": "A moderator requested changes to your {{targetType}}."
+      },
+      "application": {
+        "approved": "Your teacher application was approved.",
+        "rejected": "Your teacher application was rejected."
+      }
+    }
   },
   "moderation": {
     "navLink": "Moderation",

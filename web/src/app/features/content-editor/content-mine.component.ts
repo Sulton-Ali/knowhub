@@ -43,7 +43,7 @@ import { knowhubApiErrorCode } from '../../api/knowhub-api-error';
                 {{ 'contentEditor.status.' + row.status | transloco }} · {{ row.type }}
               </p>
             </div>
-            @if (row.status === 'draft') {
+            @if (row.status === 'draft' || row.status === 'rejected') {
               <a
                 [routerLink]="['/author/content', row.id, 'edit']"
                 class="text-sm font-medium text-slate-900 hover:underline"
