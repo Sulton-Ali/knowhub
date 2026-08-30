@@ -26,6 +26,7 @@ import { ContentGalleryComponent } from './content-gallery.component';
 import { TranslationFallbackBannerComponent } from './translation-fallback-banner.component';
 import { buildPrivacyVideoEmbedUrl } from './video-embed-url';
 import { recoverLoadError } from './load-stream';
+import { ReportButtonComponent } from '../reports/report-button.component';
 
 @Component({
   selector: 'app-content-reader',
@@ -38,6 +39,7 @@ import { recoverLoadError } from './load-stream';
     LangQueryParamsPipe,
     ContentCoverPictureComponent,
     ContentGalleryComponent,
+    ReportButtonComponent,
   ],
   template: `
     <nav class="mb-6 text-sm">
@@ -87,6 +89,7 @@ import { recoverLoadError } from './load-stream';
               {{ 'content.authorLink' | transloco }}
             </a>
           </p>
+          <app-report-button [targetType]="'content'" [targetId]="item()!.id" />
         </header>
 
         @if (item()!.type === 'video' && safeVideoEmbedUrl()) {

@@ -1,14 +1,17 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { ApplicationInitStatus, provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { ActivatedRoute, convertToParamMap } from '@angular/router';
 import type { ContentDetailResponse } from '@knowhub/contracts';
 import { Subject, of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { ContentApiService } from '../../api/content-api.service';
+import { AuthSessionService } from '../../auth/auth-session.service';
 import { provideKnowhubI18n } from '../../i18n/provide-knowhub-i18n';
 import { ContentReaderComponent } from './content-reader.component';
+import { ReportButtonComponent } from '../reports/report-button.component';
 
 const mockDetail: ContentDetailResponse = {
   id: '0192b2e0-0000-7000-8000-000000000001',
@@ -149,5 +152,57 @@ describe('ContentReaderComponent', () => {
 
     expect(fixture.nativeElement.querySelector('app-content-gallery')).toBeNull();
     expect(fixture.nativeElement.textContent).toContain('Bu galereyada hali fotosurat yo‘q');
+  });
+});
+
+describe('ContentReaderComponent — report affordance', () => {
+  const SIGNED_IN = {
+    user: { id: 'u1', email: 'reader@example.com', name: 'Reader', emailVerified: true },
+  };
+
+  async function setupWithSession(session: unknown) {
+    const getBySlug = vi.fn().mockReturnValue(of(mockDetail));
+
+    await TestBed.configureTestingModule({
+      imports: [ContentReaderComponent],
+      providers: [
+        provideZonelessChangeDetection(),
+        ...provideKnowhubI18n(),
+        {
+          provide: ActivatedRoute,
+          useValue: {
+            paramMap: of(convertToParamMap({ slug: 'found' })),
+            queryParamMap: of(convertToParamMap({})),
+          },
+        },
+        { provide: ContentApiService, useValue: { getBySlug } },
+        { provide: AuthSessionService, useValue: { session: () => session } },
+      ],
+    }).compileComponents();
+    await TestBed.inject(ApplicationInitStatus).donePromise;
+
+    const fixture = TestBed.createComponent(ContentReaderComponent);
+    fixture.detectChanges();
+    await vi.waitFor(() => expect(fixture.componentInstance.item()).not.toBeNull());
+    fixture.detectChanges();
+    return fixture;
+  }
+
+  it('passes the content id and target type to the report button when signed in', async () => {
+    const fixture = await setupWithSession(SIGNED_IN);
+
+    const reportButton = fixture.debugElement.query(By.directive(ReportButtonComponent));
+    expect(reportButton).not.toBeNull();
+    expect(reportButton.componentInstance.targetType()).toBe('content');
+    expect(reportButton.componentInstance.targetId()).toBe(mockDetail.id);
+    expect(
+      fixture.nativeElement.querySelector('[data-testid="report-button-trigger"]'),
+    ).not.toBeNull();
+  });
+
+  it('shows no report trigger when signed out', async () => {
+    const fixture = await setupWithSession(null);
+
+    expect(fixture.nativeElement.querySelector('[data-testid="report-button-trigger"]')).toBeNull();
   });
 });

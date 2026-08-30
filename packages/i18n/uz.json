@@ -841,6 +841,15 @@
       }
     }
   },
+  "reportForm": {
+    "trigger": "Shikoyat qilish",
+    "reasonLabel": "Sabab",
+    "detailsLabel": "Qo'shimcha ma'lumot (ixtiyoriy)",
+    "submit": "Shikoyatni yuborish",
+    "submitting": "Yuborilmoqda…",
+    "cancel": "Bekor qilish",
+    "success": "Rahmat — shikoyatingiz moderatorlarga yuborildi."
+  },
   "reports": {
     "navLink": "Shikoyatlar",
     "title": "Shikoyatlar",

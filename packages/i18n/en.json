@@ -841,6 +841,15 @@
       }
     }
   },
+  "reportForm": {
+    "trigger": "Report",
+    "reasonLabel": "Reason",
+    "detailsLabel": "Additional details (optional)",
+    "submit": "Submit report",
+    "submitting": "Submitting…",
+    "cancel": "Cancel",
+    "success": "Thanks — your report has been sent to our moderators."
+  },
   "reports": {
     "navLink": "Reports",
     "title": "Reports",
