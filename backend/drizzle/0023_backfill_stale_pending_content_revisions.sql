@@ -17,31 +17,76 @@
 -- in_review" gate (owner ruling, 2026-08-30, finding 5) would block archiving or
 -- deleting that content forever, since the stale row never resolves on its own.
 --
--- This runs once, as part of this same migration set, BEFORE the application code that
--- introduces `content_revisions.status` bookkeeping goes live (`0024`'s partial unique
--- index depends on it — see that migration's own header). At the moment this statement
--- runs, no genuinely pending PUBLISHED-EDIT revision can yet exist either (the feature
--- that creates one, `ContentRepository#stagePublishedEdit`, does not exist in any
--- deployed code before this release) — so every row this WHERE clause matches is
--- unambiguously stale, never a live in-flight edit this migration must not disturb.
+-- REWRITTEN (Opus review ROUND 3, 2026-08-30, finding 1 CRITICAL / finding 2 MAJOR). The
+-- first version of this file mapped a stale revision's status from the ITEM's CURRENT
+-- status, gated on `ci.status <> 'in_review'`. That is broken two ways:
 --
--- Mapping: the item's CURRENT status tells us how its revision was actually decided.
--- `published`/`rejected` copy straight across. `archived` and `draft` have no revision
--- status of their own (a revision is only ever `in_review`, `published`, or `rejected`)
--- — both mean "this particular revision was not the one that ended up live", so both
--- backfill to `rejected`, the closest available "decided, not applied" value.
+--   1. CRITICAL — it skips every revision of an item that is CURRENTLY `in_review`. A
+--      plain pre-branch submit -> reject -> edit -> resubmit flow leaves the FIRST
+--      (rejected) revision still literally `in_review` too (reject never touched
+--      `content_revisions.status`, per the note above) — and with the item back at
+--      `in_review` from the resubmission, `ci.status <> 'in_review'` is FALSE for BOTH
+--      rows, so neither gets backfilled. `0024`'s partial unique index then fails to
+--      build ("Key (content_id) is duplicated"), aborting a production deploy
+--      mid-migration with `0023` already committed and `0024` failed.
+--   2. MAJOR — even where it did fire, "revision status := item's CURRENT status"
+--      falsifies history for a multi-revision item: a REJECTED first revision would be
+--      backfilled to `published` once the item was later published from a SECOND,
+--      different revision.
 --
--- Idempotent: re-running finds no rows where `cr.status = 'in_review' AND ci.status <>
--- 'in_review'` once the first run has already corrected them.
+-- This version drives off `moderation_reviews` instead, which already records
+-- per-revision decisions with `revision_no` for `content` targets on `main` (every
+-- `in_review` -> `published`/`rejected` transition through the unified moderation
+-- `decide()` flow writes one, in the SAME transaction as the target update — "decide()
+-- owns ONE transaction", owner ruling 2026-08-29). Three cases per `in_review`
+-- `content_revisions` row, applied in this order:
+--
+--   1. Its `revision_no` has a recorded `moderation_reviews` decision for this
+--      `content_id` — use THAT decision (`approved` -> `published`;
+--      `rejected`/`changes_requested` -> `rejected`). This is the historically accurate
+--      outcome for that SPECIFIC revision, independent of what the item is doing now —
+--      fixes finding 2.
+--   2. No recorded decision, AND it is the item's CURRENT top revision (`MAX(revision_no)`
+--      for that `content_id`) AND the item is CURRENTLY `in_review` — genuinely still
+--      pending; left untouched. This is the ONLY case that stays `in_review` — fixes
+--      finding 1 (a stale first revision no longer hides behind the item's `in_review`
+--      status; only the revision that is BOTH the top one AND actually undecided does).
+--   3. Everything else with no recorded decision (a superseded lower revision, or —
+--      defensively, should not occur given `decide()`'s atomicity — a top revision whose
+--      item has moved on with no decision on record) -> `rejected`, the closest
+--      "decided, not applied" value, same posture the previous version used for
+--      `archived`/`draft` items.
+--
+-- Ordered before `0024` in the journal — the partial unique index cannot build while
+-- duplicate `in_review` rows exist for the same `content_id`.
+--
+-- Idempotent: every row this statement touches leaves `status = 'in_review'` (so a
+-- re-run's `WHERE cr.status = 'in_review'` no longer matches it) except case 2, which is
+-- deliberately a no-op both times.
 UPDATE "content_revisions" AS cr
-SET "status" = CASE ci."status"
-  WHEN 'published' THEN 'published'
-  WHEN 'rejected' THEN 'rejected'
-  WHEN 'archived' THEN 'rejected'
-  WHEN 'draft' THEN 'rejected'
-  ELSE cr."status"
-END
+SET "status" = COALESCE(
+  (
+    SELECT CASE WHEN d."decision" = 'approved' THEN 'published' ELSE 'rejected' END::content_status
+    FROM "moderation_reviews" AS d
+    WHERE d."target_type" = 'content'
+      AND d."target_id" = cr."content_id"
+      AND d."revision_no" = cr."revision_no"
+    LIMIT 1
+  ),
+  'rejected'::content_status
+)
 FROM "content_items" AS ci
 WHERE cr."content_id" = ci."id"
   AND cr."status" = 'in_review'
-  AND ci."status" <> 'in_review';
+  AND NOT (
+    NOT EXISTS (
+      SELECT 1 FROM "moderation_reviews" AS d2
+      WHERE d2."target_type" = 'content'
+        AND d2."target_id" = cr."content_id"
+        AND d2."revision_no" = cr."revision_no"
+    )
+    AND cr."revision_no" = (
+      SELECT MAX("revision_no") FROM "content_revisions" AS cr2 WHERE cr2."content_id" = cr."content_id"
+    )
+    AND ci."status" = 'in_review'
+  );
