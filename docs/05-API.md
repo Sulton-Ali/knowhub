@@ -1088,11 +1088,11 @@ issue time (`04-DATA-MODEL.md` § 8).
 
 ### Learning paths
 
-| Method | Path                                                     | Auth                           |
-| ------ | -------------------------------------------------------- | ------------------------------ |
-| `GET`  | `/paths` / `/paths/{slug}`                               | public                         |
-| `GET`  | `/paths/{id}/progress`                                   | auth — computed, never stored  |
-| `POST` | `/paths` · `PATCH /paths/{id}` · `PUT /paths/{id}/items` | teacher + owner                |
+| Method | Path                                                     | Auth                              |
+| ------ | -------------------------------------------------------- | --------------------------------- |
+| `GET`  | `/paths` / `/paths/{slug}`                               | public                            |
+| `GET`  | `/paths/{id}/progress`                                   | auth — computed, never stored     |
+| `POST` | `/paths` · `PATCH /paths/{id}` · `PUT /paths/{id}/items` | teacher + owner                   |
 | `POST` | `/paths/{id}/items/{itemId}/complete`                    | auth — student marks an item done |
 
 **Published paths are immutable for MVP** (owner ruling, 2026-08-30). Once a path reaches
@@ -1120,9 +1120,9 @@ one per `path_item_type`:
   on a **published** path that targets the just-passed test is completed for that student
   in one idempotent write. There is no student-facing endpoint for this — a `test` item
   cannot be marked complete through `POST .../complete` (below); it is `400
-  VALIDATION_FAILED` if tried.
+VALIDATION_FAILED` if tried.
 - **`content` items complete on explicit student action** — `POST
-  /paths/{id}/items/{itemId}/complete`. Auth: any authenticated user (student and up — no
+/paths/{id}/items/{itemId}/complete`. Auth: any authenticated user (student and up — no
   role beyond a session). `404 NOT_FOUND` when `{id}` is not a **published** path (same
   fail-closed rule `GET /paths/{id}/progress` already applies — an unpublished path's
   items are not a thing a caller can complete) or when `{itemId}` does not identify a

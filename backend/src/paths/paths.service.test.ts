@@ -488,9 +488,9 @@ describe('PathsService', () => {
     it('404s when the path is not published', async () => {
       vi.mocked(repository.findPublishedPathById).mockResolvedValue(undefined);
 
-      await expect(service.completeItem('student-1', pathId, contentItemId)).rejects.toMatchObject(
-        { code: ErrorCode.NOT_FOUND },
-      );
+      await expect(service.completeItem('student-1', pathId, contentItemId)).rejects.toMatchObject({
+        code: ErrorCode.NOT_FOUND,
+      });
       expect(repository.findItemById).not.toHaveBeenCalled();
       expect(repository.completeItem).not.toHaveBeenCalled();
     });
