@@ -464,6 +464,14 @@
       }
     },
     "detailView": {
+      "statusLabel": "Holati",
+      "status": {
+        "draft": "Qoralama",
+        "in_review": "Tekshiruvda",
+        "published": "Nashr etilgan",
+        "rejected": "Rad etilgan",
+        "archived": "Arxiv"
+      },
       "content": {
         "heading": "Kontent tafsilotlari",
         "type": "Turi",

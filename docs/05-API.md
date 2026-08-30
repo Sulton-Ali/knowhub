@@ -1344,9 +1344,12 @@ below already use, rather than four separately-named routes. `targetType` is one
 `content | library_item | test | path` (`moderationTargetTypeSchema`). Every status is
 readable through this endpoint, not just `in_review` — a moderator reviewing a `content`
 published-edit candidate, for instance, still needs to see the LIVE item (this route),
-separately from the pending edit (`GET /moderation/content/{id}/diff`, below).
-`404 NOT_FOUND` when the target does not exist, including soft-deleted (every branch reads
-through the same deleted-row exclusion its own module's other reads already use).
+separately from the pending edit (`GET /moderation/content/{id}/diff`, below); and, for
+`library_item`/`path`, this is now also fully true in a second sense (owner ruling below):
+which status the fetched row is IN is visible in the response, not just fetchable
+regardless of it. `404 NOT_FOUND` when the target does not exist, including soft-deleted
+(every branch reads through the same deleted-row exclusion its own module's other reads
+already use).
 
 Response is `{ targetType, item }`, `item` composed from the SAME schema its own module
 already serves to an authoring/public caller — no redeclared shape, no new projection:
@@ -1360,9 +1363,20 @@ already serves to an authoring/public caller — no redeclared shape, no new pro
   `question_translations.explanation` (AGENTS.md hard rule 3) are structurally
   unreachable through it, not filtered out on this read.
 - `library_item` → `libraryDetailResponseSchema`, identical to `GET /library/{id}` minus
-  its `published`-only gate.
+  its `published`-only gate, `.extend({ status })`.
 - `path` → `pathDetailResponseSchema`, identical to `GET /paths/{slug}` minus its
-  `published`-only gate.
+  `published`-only gate, `.extend({ status })`. Item titles inside `items` still resolve
+  only for a `published`, non-soft-deleted target (`PathsRepository#listContentTitles`/
+  `#listTestTitles`'s own fail-closed rule, unchanged by this task) — a path item pointing
+  at a still-draft content item or test renders with `title: ''` on this read too, the
+  same as it would on the public `GET /paths/{slug}` read this mirrors.
+
+`content`/`test` already carry `status` as part of their own reused schema — no `.extend()`
+needed for those two. `library_item`/`path` are `.extend({ status: contentStatusSchema })`,
+**moderation-only** (owner ruling, 2026-08-30): `libraryDetailResponseSchema`/
+`pathDetailResponseSchema` themselves stay unchanged — `GET /library/{id}` and `GET
+/paths/{slug}` are both published-only reads with no reason to expose a status a reader can
+only ever see one value of.
 
 `library_item`/`path` resolve one translation locale, same as their existing detail reads
 — but "as authored", not by `Accept-Language`: `uz → ru → en` fallback order with no

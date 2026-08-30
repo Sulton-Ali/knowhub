@@ -78,6 +78,7 @@ const LIBRARY_DETAIL: ModerationDetailItem = {
     itemType: 'article',
     categoryId: 'category-1',
     submittedBy: 'author-1',
+    status: 'published',
     url: 'https://example.com/a',
     sourceName: 'Example',
     authorName: null,
@@ -100,6 +101,7 @@ const PATH_DETAIL: ModerationDetailItem = {
     id: 'path-1',
     categoryId: 'category-1',
     authorId: 'author-1',
+    status: 'draft',
     coverMediaId: null,
     accessLevel: 'public',
     locale: 'uz',
@@ -132,20 +134,31 @@ async function setup(detail: ModerationDetailItem) {
   const fixture = TestBed.createComponent(ModerationDetailViewComponent);
   fixture.componentRef.setInput('detail', detail);
   fixture.detectChanges();
+  // `TranslocoPipe` resolves through an Observable even when the translation table is
+  // already cached (`provideKnowhubI18n()`'s app initializer calls `setTranslation`
+  // synchronously) — its first emission still lands one microtask after this component's
+  // OWN initial CD pass, so a translated string is not yet in the DOM right after the
+  // call above. One more tick + CD pass picks it up, same fix the tests asserting on
+  // translated text elsewhere in this app already need (`ModerationDetailComponent`'s own
+  // spec calls `detectChanges()` again after an `await`, for the same reason).
+  await Promise.resolve();
+  fixture.detectChanges();
   return fixture;
 }
 
 describe('ModerationDetailViewComponent', () => {
-  it('renders a content detail — translations, gallery count and type', async () => {
+  it('renders a content detail — translations, gallery count, type and status', async () => {
     const fixture = await setup(CONTENT_DETAIL);
     const text = fixture.nativeElement.textContent as string;
 
     expect(text).toContain('A draft post');
     expect(text).toContain('A short summary');
+    // `provideKnowhubI18n()` defaults to `uz` — CONTENT_DETAIL.item.status is 'draft'.
+    expect(text).toContain('Qoralama');
     expect(fixture.componentInstance.testItem()).toBeNull();
   });
 
-  it('renders a test detail — pool size, not expanded question content', async () => {
+  it('renders a test detail — pool size, status, not expanded question content', async () => {
     const fixture = await setup(TEST_DETAIL);
     const text = fixture.nativeElement.textContent as string;
 
@@ -153,10 +166,12 @@ describe('ModerationDetailViewComponent', () => {
     expect(fixture.componentInstance.testItem()?.pool).toHaveLength(1);
     // The pool entry itself carries no options/keys — nothing to accidentally render.
     expect(text).not.toContain('isCorrect');
+    // TEST_DETAIL.item.status is 'in_review'.
+    expect(text).toContain('Tekshiruvda');
     expect(fixture.componentInstance.contentItem()).toBeNull();
   });
 
-  it('renders a library_item detail — title, description and url', async () => {
+  it('renders a library_item detail — title, description, url and status (moderation-only field)', async () => {
     const fixture = await setup(LIBRARY_DETAIL);
     const text = fixture.nativeElement.textContent as string;
 
@@ -164,15 +179,19 @@ describe('ModerationDetailViewComponent', () => {
     expect(text).toContain('A description');
     const link = fixture.nativeElement.querySelector('a') as HTMLAnchorElement;
     expect(link.href).toBe('https://example.com/a');
+    // LIBRARY_DETAIL.item.status is 'published' — not on the public libraryDetailResponseSchema.
+    expect(text).toContain('Nashr etilgan');
     expect(fixture.componentInstance.pathItem()).toBeNull();
   });
 
-  it('renders a path detail — title and its ordered items', async () => {
+  it('renders a path detail — title, its ordered items and status (moderation-only field)', async () => {
     const fixture = await setup(PATH_DETAIL);
     const text = fixture.nativeElement.textContent as string;
 
     expect(text).toContain('A learning path');
     expect(text).toContain('First item');
+    // PATH_DETAIL.item.status is 'draft' — not on the public pathDetailResponseSchema.
+    expect(text).toContain('Qoralama');
     expect(fixture.componentInstance.libraryItem()).toBeNull();
   });
 });

@@ -360,7 +360,9 @@ describe('ModerationService', () => {
 
       expect(result).toMatchObject({
         targetType: 'library_item',
-        item: { title: 'Kodeks', locale: 'uz' },
+        // `status` is moderation-only (owner ruling, 2026-08-30) — the public
+        // `libraryDetailResponseSchema` never carries it.
+        item: { title: 'Kodeks', locale: 'uz', status: 'in_review' },
       });
     });
 
@@ -394,7 +396,9 @@ describe('ModerationService', () => {
 
       expect(result).toMatchObject({
         targetType: 'path',
-        item: { title: 'Kirish' },
+        // `status` is moderation-only (owner ruling, 2026-08-30) — the public
+        // `pathDetailResponseSchema` never carries it.
+        item: { title: 'Kirish', status: 'draft' },
       });
       if (result.targetType !== 'path') {
         throw new Error('expected path variant');

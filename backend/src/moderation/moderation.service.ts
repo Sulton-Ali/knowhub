@@ -12,7 +12,6 @@ import {
   type ContentAuthoringDetailResponse,
   type ContentDiffPayload,
   type ContentDiffResponse,
-  type LibraryDetailResponse,
   type LocaleCode,
   type ModerationDecision,
   type ModerationDetailItem,
@@ -20,7 +19,6 @@ import {
   type ModerationQueueResponse,
   type ModerationReview,
   type ModerationTargetType,
-  type PathDetailResponse,
   type PathItem,
 } from '@knowhub/contracts';
 
@@ -58,6 +56,19 @@ import {
   type ModerationCandidate,
   type ModerationCursor,
 } from './moderation.repository';
+
+/**
+ * `library_item`/`path` variant item shapes — `.extend({ status })` on
+ * `moderationDetailItemSchema` (moderation-only, owner ruling 2026-08-30; the underlying
+ * `libraryDetailResponseSchema`/`pathDetailResponseSchema` stay unchanged). Derived from
+ * the union itself, not redeclared, so a future field addition to either schema cannot
+ * silently drift out of sync with what `getLibraryDetail`/`getPathDetail` below build.
+ */
+type ModerationLibraryItemDetail = Extract<
+  ModerationDetailItem,
+  { targetType: 'library_item' }
+>['item'];
+type ModerationPathItemDetail = Extract<ModerationDetailItem, { targetType: 'path' }>['item'];
 
 function mapReviewRow(row: {
   id: string;
@@ -291,13 +302,21 @@ export class ModerationService {
     const translations = await this.libraryRepository.listTranslations(libraryItemId);
     const resolved = resolveLibraryTranslation(translations, 'uz', row.contentLocale);
     if (resolved === undefined) {
+      // Unreachable today — `library_items` gets at least one translation on create
+      // (`LibraryService#createSubmission`'s own `MISSING_TRANSLATION` guard) — but this
+      // 404 gives no trace of WHY if that invariant is ever violated later. Logged so the
+      // dead end is at least visible if it ever fires.
+      this.logger.warn(
+        `moderation_library_detail_zero_translations libraryItemId=${libraryItemId}`,
+      );
       throwModerationDomainError(ErrorCode.NOT_FOUND);
     }
-    const item: LibraryDetailResponse = {
+    const item: ModerationLibraryItemDetail = {
       id: row.id,
       itemType: row.itemType,
       categoryId: row.categoryId,
       submittedBy: row.submittedBy,
+      status: row.status,
       url: row.url,
       sourceName: row.sourceName,
       authorName: row.authorName,
@@ -323,15 +342,21 @@ export class ModerationService {
     const translations = await this.pathsRepository.listTranslations(pathId);
     const resolved = resolvePathTranslation(translations, 'uz');
     if (resolved === undefined) {
+      // Unreachable today — `learning_paths` gets at least one translation on create
+      // (`createPathRequestSchema.translations.min(1)`) — but this 404 gives no trace of
+      // WHY if that invariant is ever violated later. Logged so the dead end is at least
+      // visible if it ever fires.
+      this.logger.warn(`moderation_path_detail_zero_translations pathId=${pathId}`);
       throwModerationDomainError(ErrorCode.NOT_FOUND);
     }
     const items = await this.hydratePathItems(pathId);
-    const item: PathDetailResponse = {
+    const item: ModerationPathItemDetail = {
       id: row.id,
       categoryId: row.categoryId,
       authorId: row.authorId,
+      status: row.status,
       coverMediaId: row.coverMediaId,
-      accessLevel: row.accessLevel as PathDetailResponse['accessLevel'],
+      accessLevel: row.accessLevel as ModerationPathItemDetail['accessLevel'],
       locale: resolved.locale,
       translationFallback: resolved.translationFallback,
       title: resolved.translation.title,

@@ -395,6 +395,39 @@ describe('Moderation queue + decisions HTTP (Testcontainers)', () => {
     );
   });
 
+  it('returns 400 VALIDATION_FAILED, fields=[{path:"targetType"}], for a targetType outside the four unified tables', async (context) => {
+    if (!dockerAvailable) {
+      return context.skip();
+    }
+
+    // `teacher_application` writes `moderation_reviews.target_type` too (`moderation.ts`'s
+    // own JSDoc) but is deliberately NOT a member of `MODERATION_TARGET_TYPES` — this pins
+    // `ModerationController#parseTargetType` actually rejecting it, not merely happening to
+    // 404 downstream. Deleting that guard would let this fall through to a repository call
+    // with an unrecognised `targetType` instead of a clean 400.
+    const res = await request(app.getHttpServer())
+      .get(`/v1/moderation/teacher_application/${randomUUID()}`)
+      .set('Authorization', `Bearer ${moderatorToken}`);
+    expect(res.status).toBe(400);
+    const envelope = apiErrorEnvelopeSchema.parse(res.body);
+    expect(envelope.error.code).toBe(ErrorCode.VALIDATION_FAILED);
+    expect(envelope.error.details?.fields).toEqual([
+      { path: 'targetType', code: 'INVALID_ENUM_VALUE' },
+    ]);
+  });
+
+  it('returns 400 for a malformed (non-UUID) {id} — ParseUUIDPipe, same house precedent as GET /admin/users/{id}/roles', async (context) => {
+    if (!dockerAvailable) {
+      return context.skip();
+    }
+
+    const res = await request(app.getHttpServer())
+      .get('/v1/moderation/content/not-a-uuid')
+      .set('Authorization', `Bearer ${moderatorToken}`);
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('VALIDATION_FAILED');
+  });
+
   it('queue is moderator-only — 403 for a teacher', async (context) => {
     if (!dockerAvailable) {
       return context.skip();
@@ -1701,6 +1734,9 @@ describe('Moderation queue + decisions HTTP (Testcontainers)', () => {
       expect(detailRes.body.targetType).toBe('library_item');
       expect(detailRes.body.item.id).toBe(libraryId);
       expect(detailRes.body.item.title).toBe('Detail library post');
+      // Moderation-only field (owner ruling, 2026-08-30) — proves the approve above
+      // actually landed in the DB row this read pulls `status` from, not just the fixture.
+      expect(detailRes.body.item.status).toBe('published');
     });
 
     it('library_item — 404 NOT_FOUND for a nonexistent id', async (context) => {
@@ -1766,6 +1802,9 @@ describe('Moderation queue + decisions HTTP (Testcontainers)', () => {
       expect(detailRes.body.item.id).toBe(pathId);
       expect(detailRes.body.item.title).toBe('Detail path');
       expect(detailRes.body.item.items).toEqual([]);
+      // Moderation-only field (owner ruling, 2026-08-30) — a never-submitted path is
+      // `draft`, not the queue's `in_review` (this item was never even queued).
+      expect(detailRes.body.item.status).toBe('draft');
     });
 
     it('path — 404 NOT_FOUND for a nonexistent id', async (context) => {

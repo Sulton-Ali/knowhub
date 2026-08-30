@@ -464,6 +464,14 @@
       }
     },
     "detailView": {
+      "statusLabel": "Status",
+      "status": {
+        "draft": "Draft",
+        "in_review": "In review",
+        "published": "Published",
+        "rejected": "Rejected",
+        "archived": "Archived"
+      },
       "content": {
         "heading": "Content detail",
         "type": "Type",

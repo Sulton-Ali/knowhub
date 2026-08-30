@@ -28,6 +28,8 @@ import type { ModerationDetailItem } from '@knowhub/contracts';
           {{ 'moderation.detailView.content.heading' | transloco }}
         </h2>
         <dl class="mb-4 grid grid-cols-2 gap-2 text-sm sm:grid-cols-3">
+          <dt class="text-gray-500">{{ 'moderation.detailView.statusLabel' | transloco }}</dt>
+          <dd>{{ 'moderation.detailView.status.' + c.status | transloco }}</dd>
           <dt class="text-gray-500">{{ 'moderation.detailView.content.type' | transloco }}</dt>
           <dd>{{ c.type }}</dd>
           <dt class="text-gray-500">
@@ -65,6 +67,8 @@ import type { ModerationDetailItem } from '@knowhub/contracts';
           {{ 'moderation.detailView.test.heading' | transloco }}
         </h2>
         <dl class="mb-4 grid grid-cols-2 gap-2 text-sm sm:grid-cols-3">
+          <dt class="text-gray-500">{{ 'moderation.detailView.statusLabel' | transloco }}</dt>
+          <dd>{{ 'moderation.detailView.status.' + t.status | transloco }}</dd>
           <dt class="text-gray-500">
             {{ 'moderation.detailView.test.questionCount' | transloco }}
           </dt>
@@ -103,6 +107,8 @@ import type { ModerationDetailItem } from '@knowhub/contracts';
         <p class="mb-1 text-sm font-medium">{{ l.title }}</p>
         <p class="mb-3 text-sm text-gray-600">{{ l.description }}</p>
         <dl class="grid grid-cols-2 gap-2 text-sm sm:grid-cols-3">
+          <dt class="text-gray-500">{{ 'moderation.detailView.statusLabel' | transloco }}</dt>
+          <dd>{{ 'moderation.detailView.status.' + l.status | transloco }}</dd>
           <dt class="text-gray-500">
             {{ 'moderation.detailView.libraryItem.itemType' | transloco }}
           </dt>
@@ -144,6 +150,10 @@ import type { ModerationDetailItem } from '@knowhub/contracts';
         <h2 class="mb-3 text-lg font-medium">
           {{ 'moderation.detailView.path.heading' | transloco }}
         </h2>
+        <dl class="mb-3 grid grid-cols-2 gap-2 text-sm sm:grid-cols-3">
+          <dt class="text-gray-500">{{ 'moderation.detailView.statusLabel' | transloco }}</dt>
+          <dd>{{ 'moderation.detailView.status.' + p.status | transloco }}</dd>
+        </dl>
         <p class="mb-1 text-sm font-medium">{{ p.title }}</p>
         <p class="mb-3 text-sm text-gray-600">
           {{ p.description ?? ('moderation.detailView.content.noSummary' | transloco) }}

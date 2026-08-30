@@ -464,6 +464,14 @@
       }
     },
     "detailView": {
+      "statusLabel": "Статус",
+      "status": {
+        "draft": "Черновик",
+        "in_review": "На проверке",
+        "published": "Опубликован",
+        "rejected": "Отклонён",
+        "archived": "В архиве"
+      },
       "content": {
         "heading": "Детали контента",
         "type": "Тип",

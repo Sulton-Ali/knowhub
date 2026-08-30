@@ -75,6 +75,7 @@ const libraryItem = {
   itemType: 'law' as const,
   categoryId,
   submittedBy: authorId,
+  status: 'in_review' as const,
   url: 'https://lex.uz/some-law',
   sourceName: 'lex.uz',
   authorName: null,
@@ -96,6 +97,7 @@ const pathItem = {
   id: pathId,
   categoryId,
   authorId,
+  status: 'draft' as const,
   coverMediaId: null,
   accessLevel: 'public' as const,
   locale: 'uz' as const,
@@ -135,17 +137,41 @@ describe('moderationDetailItemSchema', () => {
     expect(item?.pool[0]).not.toHaveProperty('isCorrect');
   });
 
-  it('parses a library_item variant', () => {
+  it('parses a library_item variant, carrying status — moderation-only, not on the public shape', () => {
     const parsed = moderationDetailItemSchema.safeParse({
       targetType: 'library_item',
       item: libraryItem,
     });
     expect(parsed.success).toBe(true);
+    expect(parsed.data?.targetType === 'library_item' ? parsed.data.item.status : undefined).toBe(
+      'in_review',
+    );
   });
 
-  it('parses a path variant', () => {
+  it('rejects a library_item variant missing status (owner ruling, 2026-08-30)', () => {
+    const withoutStatus = { ...libraryItem } as Record<string, unknown>;
+    delete withoutStatus.status;
+    const parsed = moderationDetailItemSchema.safeParse({
+      targetType: 'library_item',
+      item: withoutStatus,
+    });
+    expect(parsed.success).toBe(false);
+  });
+
+  it('parses a path variant, carrying status — moderation-only, not on the public shape', () => {
     const parsed = moderationDetailItemSchema.safeParse({ targetType: 'path', item: pathItem });
     expect(parsed.success).toBe(true);
+    expect(parsed.data?.targetType === 'path' ? parsed.data.item.status : undefined).toBe('draft');
+  });
+
+  it('rejects a path variant missing status (owner ruling, 2026-08-30)', () => {
+    const withoutStatus = { ...pathItem } as Record<string, unknown>;
+    delete withoutStatus.status;
+    const parsed = moderationDetailItemSchema.safeParse({
+      targetType: 'path',
+      item: withoutStatus,
+    });
+    expect(parsed.success).toBe(false);
   });
 
   it('rejects a targetType outside the four unified tables', () => {

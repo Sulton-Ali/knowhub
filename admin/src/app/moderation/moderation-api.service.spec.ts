@@ -202,6 +202,7 @@ describe('ModerationApiService', () => {
         itemType: 'article',
         categoryId: '0192b2e0-0000-7000-8000-0000000000e1',
         submittedBy: '0192b2e0-0000-7000-8000-0000000000b1',
+        status: 'in_review',
         url: 'https://example.com/a',
         sourceName: null,
         authorName: null,

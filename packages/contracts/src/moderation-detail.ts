@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { testAuthoringDetailResponseSchema } from './assessment.js';
-import { contentMineDetailResponseSchema } from './content.js';
+import { contentMineDetailResponseSchema, contentStatusSchema } from './content.js';
 import { pathDetailResponseSchema } from './learning-paths.js';
 import { libraryDetailResponseSchema } from './library.js';
 
@@ -21,9 +21,17 @@ import { libraryDetailResponseSchema } from './library.js';
  *   `short_answer_keys.*` and `question_translations.explanation` (AGENTS.md hard rule 3)
  *   are structurally unreachable through it, not filtered out on this read.
  * - `library_item` → `libraryDetailResponseSchema` (`library.ts` — `GET /library/{id}`'s
- *   shape, minus that endpoint's `published`-only gate).
+ *   shape, minus that endpoint's `published`-only gate), `.extend({ status })`.
  * - `path` → `pathDetailResponseSchema` (`learning-paths.ts` — `GET /paths/{slug}`'s
- *   shape, minus that endpoint's `published`-only gate).
+ *   shape, minus that endpoint's `published`-only gate), `.extend({ status })`.
+ *
+ * `library_item`/`path` are `.extend({ status: contentStatusSchema })` here, MODERATION
+ * ONLY (owner ruling, 2026-08-30) — `libraryDetailResponseSchema`/`pathDetailResponseSchema`
+ * themselves stay unchanged, since `GET /library/{id}` (published-only) and `GET
+ * /paths/{slug}` (published-only) never need to distinguish a status a reader can only
+ * ever see one value of. `content`/`test` already carry `status` as part of their own
+ * reused schema (`contentAuthoringItemFields`/`testAuthoringCoreFields`), so no `.extend()`
+ * is needed for those two variants.
  *
  * Placed in its own file, not `moderation.ts`: `content.ts` already imports
  * `moderationDecisionSchema` from `./moderation.js`, and `assessment.ts`/`library.ts`/
@@ -38,7 +46,13 @@ import { libraryDetailResponseSchema } from './library.js';
 export const moderationDetailItemSchema = z.discriminatedUnion('targetType', [
   z.object({ targetType: z.literal('content'), item: contentMineDetailResponseSchema }),
   z.object({ targetType: z.literal('test'), item: testAuthoringDetailResponseSchema }),
-  z.object({ targetType: z.literal('library_item'), item: libraryDetailResponseSchema }),
-  z.object({ targetType: z.literal('path'), item: pathDetailResponseSchema }),
+  z.object({
+    targetType: z.literal('library_item'),
+    item: libraryDetailResponseSchema.extend({ status: contentStatusSchema }),
+  }),
+  z.object({
+    targetType: z.literal('path'),
+    item: pathDetailResponseSchema.extend({ status: contentStatusSchema }),
+  }),
 ]);
 export type ModerationDetailItem = z.infer<typeof moderationDetailItemSchema>;

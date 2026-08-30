@@ -48,6 +48,7 @@ const LIBRARY_DETAIL: ModerationDetailItem = {
     itemType: 'article',
     categoryId: 'category-1',
     submittedBy: 'author-1',
+    status: 'in_review',
     url: 'https://example.com/a',
     sourceName: null,
     authorName: null,
