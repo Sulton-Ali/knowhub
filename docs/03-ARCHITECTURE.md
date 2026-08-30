@@ -186,9 +186,15 @@ Editing a published item creates a **new revision in `in_review`** while the liv
 version stays published — so a teacher fixing a typo never takes their post offline, and
 a moderator always reviews the diff rather than the whole document.
 
-`published --> archived` is refused (`409 REVISION_PENDING`) while such a revision is
-still `in_review` (owner ruling, 2026-08-30) — the pending decision must land first, so
-archiving never orphans a revision under content no decide endpoint can reach again.
+`published --> archived` — and the soft-delete `DELETE /content/{id}` (not shown on this
+diagram; it does not change `status`) — are BOTH refused with `409 REVISION_PENDING` while
+ANY `content_revisions` row for the item is `in_review`, first submissions included (owner
+ruling, 2026-08-30, widened 2026-08-30 Opus review round 2): not only a published-edit
+revision, but also the item's OWN first-submission revision if it is archived/deleted while
+still `in_review` awaiting its first decision. The pending decision must land first, so
+neither action ever orphans a revision under content no decide endpoint can reach again.
+The consequence for the teacher: an item mid-review — first submission or published edit —
+cannot be archived or deleted until a moderator decides it one way or the other.
 
 Every **moderation** transition writes a `moderation_reviews` row and an `audit_log` row, except a
 library item's moderator `status` `PATCH` outside the `in_review` → `published`\|`rejected`
