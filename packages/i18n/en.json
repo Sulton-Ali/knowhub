@@ -692,15 +692,22 @@
     },
     "content": {
       "heading": "Content",
+      "published": "published",
       "inReview": "{{count}} in review"
     },
     "attempts": {
       "heading": "Test attempts",
+      "graded": "graded",
       "passed": "{{count}} passed",
       "passRate": "Pass rate"
     },
     "queueDepth": {
-      "heading": "Moderation queue depth"
+      "heading": "Moderation queue",
+      "openQueue": "Open the queue"
+    },
+    "reviewPrompt": {
+      "body": "{{count}} items waiting for review",
+      "action": "Start reviewing"
     },
     "computedAt": "Computed at"
   },

@@ -1,7 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { ApplicationInitStatus, provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { provideRouter } from '@angular/router';
 import type { AdminStatsResponse } from '@knowhub/contracts';
 import { of, throwError } from 'rxjs';
@@ -25,7 +24,6 @@ async function setup(getStats: DashboardApiService['getStats']) {
     providers: [
       provideZonelessChangeDetection(),
       provideRouter([]),
-      provideNoopAnimations(),
       ...provideKnowhubI18n(),
       { provide: DashboardApiService, useValue: { getStats } },
     ],
@@ -53,6 +51,8 @@ describe('PlatformDashboardComponent', () => {
     expect(root.querySelector('[data-stat="attempts-graded"]')?.textContent?.trim()).toBe('100');
     expect(root.querySelector('[data-stat="attempts-pass-rate"]')?.textContent).toContain('60%');
     expect(root.querySelector('[data-stat="queue-depth"]')?.textContent?.trim()).toBe('5');
+    expect(root.querySelector('[data-stat="review-prompt-body"]')?.textContent).toContain('5');
+    expect(root.querySelector('a[routerLink="/moderation"]')).not.toBeNull();
   });
 
   it('renders an em dash, not 0%, for a null passRatePercent', async () => {
