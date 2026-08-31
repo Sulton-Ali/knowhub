@@ -686,5 +686,31 @@ describe('Admin roles, audit log, stats (Testcontainers)', () => {
       // content(1) + library(1) + tests(1) + paths(1) + applications(1) + reports(1) = 6
       expect(stats.moderationQueueDepth).toBe(6);
     });
+
+    // AWAITING RULING (phase-7/t29-admin-stats-user-count) — pins the reconciliation
+    // property under the RECOMMENDED semantics (teachers = holders of the 'teacher'
+    // role; students = total - teachers, so total always equals students + teachers,
+    // matching every other card on this dashboard). Currently fails: `AdminStatsRepository
+    // .countUsers` counts raw `user_roles` rows per role, so a user who holds BOTH
+    // 'student' (granted at signup) and 'teacher' is counted in both buckets — the exact
+    // live defect this task was filed against. Left `.skip`d, not deleted, so flipping it
+    // on is a one-line change once the owner rules on the ambiguity (see task report).
+    it.skip('reconciles total with students + teachers for a dual-role user', async (context) => {
+      if (!dockerAvailable) {
+        context.skip();
+        return;
+      }
+
+      // plainId already holds 'student' from signup provisioning — grant 'teacher' too,
+      // the same additive shape `04-DATA-MODEL.md` line 101 describes ("a teacher is also
+      // a student").
+      await db.db.insert(user_roles).values({ userId: plainId, role: 'teacher' });
+
+      const res = await asModerator(request(app.getHttpServer()).get('/v1/admin/stats'));
+      expect(res.status).toBe(200);
+      const stats = adminStatsResponseSchema.parse(res.body);
+
+      expect(stats.users.total).toBe(stats.users.students + stats.users.teachers);
+    });
   });
 });
