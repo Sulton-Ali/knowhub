@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component } from '@angular/core';
-import { RouterLink, RouterOutlet } from '@angular/router';
+import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { TranslocoPipe } from '@jsverse/transloco';
 
 import { AuthStatusComponent } from './auth/auth-status.component';
@@ -15,6 +15,7 @@ import { LanguageSwitcher } from './language-switcher/language-switcher';
     LanguageSwitcher,
     RouterOutlet,
     RouterLink,
+    RouterLinkActive,
     LangQueryParamsPipe,
     AuthStatusComponent,
     NotificationBellComponent,
