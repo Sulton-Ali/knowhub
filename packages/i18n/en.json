@@ -76,6 +76,11 @@
       "title": "My library submissions",
       "subtitle": "Links you have submitted, at every stage of review.",
       "empty": "You have not submitted any library items yet.",
+      "emptyHint": "Submit a link to share it with the community.",
+      "columns": {
+        "title": "Title",
+        "status": "Status"
+      },
       "status": {
         "in_review": "In review",
         "published": "Published",
@@ -110,6 +115,7 @@
     "mineTitle": "My content",
     "mineSubtitle": "Draft posts and items you are authoring.",
     "mineEmpty": "You have no content yet.",
+    "mineEmptyHint": "Start a new draft to publish your first piece.",
     "newDraft": "New draft",
     "newTitle": "New article draft",
     "editTitle": "Edit draft",
@@ -118,6 +124,10 @@
     "createDraft": "Create draft",
     "submit": "Submit for review",
     "bodyHeading": "Body",
+    "columns": {
+      "title": "Title",
+      "status": "Status"
+    },
     "categoryHint": "Use a category UUID from your environment (categories API is Phase 3).",
     "imageUploading": "Uploading image…",
     "fields": {
@@ -287,6 +297,11 @@
       "title": "My paths",
       "subtitle": "Learning paths you've created, at every stage of review.",
       "empty": "You have not created any paths yet.",
+      "emptyHint": "Build a path to guide learners through your work.",
+      "columns": {
+        "title": "Title",
+        "status": "Status"
+      },
       "newPath": "New path",
       "editLink": "Edit"
     },

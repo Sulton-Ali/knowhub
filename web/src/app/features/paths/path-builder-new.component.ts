@@ -26,50 +26,60 @@ import { knowhubApiErrorCode } from '../../api/knowhub-api-error';
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [ReactiveFormsModule, TranslocoPipe],
   template: `
-    <header class="mb-6">
-      <h1 class="text-2xl font-semibold">{{ 'pathBuilder.newTitle' | transloco }}</h1>
-    </header>
+    <div class="mx-auto flex max-w-lg flex-col gap-6">
+      <header class="flex flex-col gap-1">
+        <h1 class="text-2xl font-semibold tracking-tight text-ink">
+          {{ 'pathBuilder.newTitle' | transloco }}
+        </h1>
+      </header>
 
-    @if (errorKey()) {
-      <p
-        class="mb-4 rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900"
-        data-testid="path-builder-new-error"
-      >
-        {{ errorKey()! | transloco }}
-      </p>
-    }
-
-    <form class="max-w-lg space-y-4" [formGroup]="form" (ngSubmit)="createDraft()">
-      <label class="block space-y-1">
-        <span class="text-sm font-medium">{{ 'pathBuilder.fields.title' | transloco }}</span>
-        <input
-          type="text"
-          class="w-full rounded border border-slate-300 px-3 py-2"
-          formControlName="title"
-          data-testid="path-builder-new-title"
-        />
-      </label>
-      <label class="block space-y-1">
-        <span class="text-sm font-medium">{{ 'pathBuilder.category' | transloco }}</span>
-        <select
-          class="w-full rounded border border-slate-300 px-3 py-2"
-          formControlName="categoryId"
-          data-testid="path-builder-new-category"
+      @if (errorKey()) {
+        <p
+          class="rounded-card border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900"
+          data-testid="path-builder-new-error"
         >
-          @for (cat of categories(); track cat.id) {
-            <option [value]="cat.id">{{ cat.name }}</option>
-          }
-        </select>
-      </label>
-      <button
-        type="submit"
-        class="rounded bg-slate-900 px-4 py-2 text-sm text-white disabled:opacity-50"
-        [disabled]="form.invalid || creating()"
-        data-testid="path-builder-new-submit"
+          {{ errorKey()! | transloco }}
+        </p>
+      }
+
+      <form
+        class="flex flex-col gap-4 rounded-card border border-border bg-surface p-5 shadow-card"
+        [formGroup]="form"
+        (ngSubmit)="createDraft()"
       >
-        {{ 'pathBuilder.createPath' | transloco }}
-      </button>
-    </form>
+        <label class="flex flex-col gap-1.5">
+          <span class="text-sm font-medium text-ink">{{
+            'pathBuilder.fields.title' | transloco
+          }}</span>
+          <input
+            type="text"
+            class="w-full rounded-control border border-border px-3 py-2 text-sm text-ink focus:border-accent focus:outline-none"
+            formControlName="title"
+            data-testid="path-builder-new-title"
+          />
+        </label>
+        <label class="flex flex-col gap-1.5">
+          <span class="text-sm font-medium text-ink">{{ 'pathBuilder.category' | transloco }}</span>
+          <select
+            class="w-full rounded-control border border-border px-3 py-2 text-sm text-ink focus:border-accent focus:outline-none"
+            formControlName="categoryId"
+            data-testid="path-builder-new-category"
+          >
+            @for (cat of categories(); track cat.id) {
+              <option [value]="cat.id">{{ cat.name }}</option>
+            }
+          </select>
+        </label>
+        <button
+          type="submit"
+          class="inline-flex h-9 w-fit items-center rounded-control bg-accent px-4 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
+          [disabled]="form.invalid || creating()"
+          data-testid="path-builder-new-submit"
+        >
+          {{ 'pathBuilder.createPath' | transloco }}
+        </button>
+      </form>
+    </div>
   `,
 })
 export class PathBuilderNewComponent {

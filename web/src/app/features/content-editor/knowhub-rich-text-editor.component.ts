@@ -27,10 +27,10 @@ import { uploadImageAndWaitReady } from './image-upload-orchestrator';
   imports: [TranslocoPipe],
   host: { class: 'block space-y-2' },
   template: `
-    <div class="flex flex-wrap gap-1 rounded-lg border border-slate-200 bg-slate-50 p-2">
+    <div class="flex flex-wrap gap-1 rounded-card border border-border bg-page p-2">
       <button
         type="button"
-        class="rounded border border-slate-300 bg-white px-2 py-1 text-sm text-slate-800 hover:bg-slate-100 disabled:opacity-40"
+        class="rounded-control border border-border bg-surface px-2 py-1 text-sm text-ink hover:bg-subtle disabled:opacity-40"
         (click)="toggleBold()"
         [disabled]="!editorReady()"
       >
@@ -38,7 +38,7 @@ import { uploadImageAndWaitReady } from './image-upload-orchestrator';
       </button>
       <button
         type="button"
-        class="rounded border border-slate-300 bg-white px-2 py-1 text-sm text-slate-800 hover:bg-slate-100 disabled:opacity-40"
+        class="rounded-control border border-border bg-surface px-2 py-1 text-sm text-ink hover:bg-subtle disabled:opacity-40"
         (click)="toggleItalic()"
         [disabled]="!editorReady()"
       >
@@ -46,7 +46,7 @@ import { uploadImageAndWaitReady } from './image-upload-orchestrator';
       </button>
       <button
         type="button"
-        class="rounded border border-slate-300 bg-white px-2 py-1 text-sm text-slate-800 hover:bg-slate-100 disabled:opacity-40"
+        class="rounded-control border border-border bg-surface px-2 py-1 text-sm text-ink hover:bg-subtle disabled:opacity-40"
         (click)="toggleUnderline()"
         [disabled]="!editorReady()"
       >
@@ -54,7 +54,7 @@ import { uploadImageAndWaitReady } from './image-upload-orchestrator';
       </button>
       <button
         type="button"
-        class="rounded border border-slate-300 bg-white px-2 py-1 text-sm text-slate-800 hover:bg-slate-100 disabled:opacity-40"
+        class="rounded-control border border-border bg-surface px-2 py-1 text-sm text-ink hover:bg-subtle disabled:opacity-40"
         (click)="toggleStrike()"
         [disabled]="!editorReady()"
       >
@@ -62,7 +62,7 @@ import { uploadImageAndWaitReady } from './image-upload-orchestrator';
       </button>
       <button
         type="button"
-        class="rounded border border-slate-300 bg-white px-2 py-1 text-sm text-slate-800 hover:bg-slate-100 disabled:opacity-40"
+        class="rounded-control border border-border bg-surface px-2 py-1 text-sm text-ink hover:bg-subtle disabled:opacity-40"
         (click)="toggleCode()"
         [disabled]="!editorReady()"
       >
@@ -70,7 +70,7 @@ import { uploadImageAndWaitReady } from './image-upload-orchestrator';
       </button>
       <button
         type="button"
-        class="rounded border border-slate-300 bg-white px-2 py-1 text-sm text-slate-800 hover:bg-slate-100 disabled:opacity-40"
+        class="rounded-control border border-border bg-surface px-2 py-1 text-sm text-ink hover:bg-subtle disabled:opacity-40"
         (click)="setHeading(2)"
         [disabled]="!editorReady()"
       >
@@ -78,7 +78,7 @@ import { uploadImageAndWaitReady } from './image-upload-orchestrator';
       </button>
       <button
         type="button"
-        class="rounded border border-slate-300 bg-white px-2 py-1 text-sm text-slate-800 hover:bg-slate-100 disabled:opacity-40"
+        class="rounded-control border border-border bg-surface px-2 py-1 text-sm text-ink hover:bg-subtle disabled:opacity-40"
         (click)="setHeading(3)"
         [disabled]="!editorReady()"
       >
@@ -86,7 +86,7 @@ import { uploadImageAndWaitReady } from './image-upload-orchestrator';
       </button>
       <button
         type="button"
-        class="rounded border border-slate-300 bg-white px-2 py-1 text-sm text-slate-800 hover:bg-slate-100 disabled:opacity-40"
+        class="rounded-control border border-border bg-surface px-2 py-1 text-sm text-ink hover:bg-subtle disabled:opacity-40"
         (click)="toggleBulletList()"
         [disabled]="!editorReady()"
       >
@@ -94,7 +94,7 @@ import { uploadImageAndWaitReady } from './image-upload-orchestrator';
       </button>
       <button
         type="button"
-        class="rounded border border-slate-300 bg-white px-2 py-1 text-sm text-slate-800 hover:bg-slate-100 disabled:opacity-40"
+        class="rounded-control border border-border bg-surface px-2 py-1 text-sm text-ink hover:bg-subtle disabled:opacity-40"
         (click)="toggleOrderedList()"
         [disabled]="!editorReady()"
       >
@@ -102,7 +102,7 @@ import { uploadImageAndWaitReady } from './image-upload-orchestrator';
       </button>
       <button
         type="button"
-        class="rounded border border-slate-300 bg-white px-2 py-1 text-sm text-slate-800 hover:bg-slate-100 disabled:opacity-40"
+        class="rounded-control border border-border bg-surface px-2 py-1 text-sm text-ink hover:bg-subtle disabled:opacity-40"
         (click)="toggleBlockquote()"
         [disabled]="!editorReady()"
       >
@@ -110,7 +110,7 @@ import { uploadImageAndWaitReady } from './image-upload-orchestrator';
       </button>
       <button
         type="button"
-        class="rounded border border-slate-300 bg-white px-2 py-1 text-sm text-slate-800 hover:bg-slate-100 disabled:opacity-40"
+        class="rounded-control border border-border bg-surface px-2 py-1 text-sm text-ink hover:bg-subtle disabled:opacity-40"
         (click)="toggleCodeBlock()"
         [disabled]="!editorReady()"
       >
@@ -118,7 +118,7 @@ import { uploadImageAndWaitReady } from './image-upload-orchestrator';
       </button>
       <button
         type="button"
-        class="rounded border border-slate-300 bg-white px-2 py-1 text-sm text-slate-800 hover:bg-slate-100 disabled:opacity-40"
+        class="rounded-control border border-border bg-surface px-2 py-1 text-sm text-ink hover:bg-subtle disabled:opacity-40"
         (click)="setHorizontalRule()"
         [disabled]="!editorReady()"
       >
@@ -126,14 +126,14 @@ import { uploadImageAndWaitReady } from './image-upload-orchestrator';
       </button>
       <button
         type="button"
-        class="rounded border border-slate-300 bg-white px-2 py-1 text-sm text-slate-800 hover:bg-slate-100 disabled:opacity-40"
+        class="rounded-control border border-border bg-surface px-2 py-1 text-sm text-ink hover:bg-subtle disabled:opacity-40"
         (click)="setLink()"
         [disabled]="!editorReady()"
       >
         {{ 'contentEditor.toolbar.link' | transloco }}
       </button>
       <label
-        class="cursor-pointer rounded border border-slate-300 bg-white px-2 py-1 text-sm text-slate-800 hover:bg-slate-100"
+        class="cursor-pointer rounded-control border border-border bg-surface px-2 py-1 text-sm text-ink hover:bg-subtle"
       >
         {{ 'contentEditor.toolbar.image' | transloco }}
         <input
@@ -146,14 +146,14 @@ import { uploadImageAndWaitReady } from './image-upload-orchestrator';
       </label>
     </div>
     @if (imageUploading()) {
-      <p class="text-sm text-slate-600">{{ 'contentEditor.imageUploading' | transloco }}</p>
+      <p class="text-sm text-muted">{{ 'contentEditor.imageUploading' | transloco }}</p>
     }
     @if (imageErrorKey()) {
       <p class="text-sm text-red-700">{{ imageErrorKey()! | transloco }}</p>
     }
     <div
       #host
-      class="prose prose-slate max-w-none min-h-[16rem] rounded-lg border border-slate-300 bg-white px-3 py-2 focus-within:ring-2 focus-within:ring-slate-400"
+      class="prose prose-slate max-w-none min-h-[16rem] rounded-card border border-border bg-surface px-3 py-2 focus-within:border-accent focus-within:outline-none"
     ></div>
   `,
 })
