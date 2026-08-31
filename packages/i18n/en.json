@@ -307,6 +307,13 @@
     "questionCounter": "Question {{current}} of {{total}}",
     "questionPoints": "{{points}} points",
     "questionNavLabel": "Questions",
+    "questionMapTitle": "Questions",
+    "legend": {
+      "answered": "Answered",
+      "current": "Current",
+      "unanswered": "Unanswered"
+    },
+    "answeredSummary": "{{answered}} of {{total}} answered",
     "timeRemaining": "Time remaining",
     "untimed": "No time limit",
     "timeUp": "Time is up. Submit your answers — the server decides the result.",

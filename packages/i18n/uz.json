@@ -307,6 +307,13 @@
     "questionCounter": "{{total}} tadan {{current}}-savol",
     "questionPoints": "{{points}} ball",
     "questionNavLabel": "Savollar",
+    "questionMapTitle": "Savollar",
+    "legend": {
+      "answered": "Javob berilgan",
+      "current": "Joriy",
+      "unanswered": "Javobsiz"
+    },
+    "answeredSummary": "{{total}} tadan {{answered}} taga javob berildi",
     "timeRemaining": "Qolgan vaqt",
     "untimed": "Vaqt cheklovi yoʻq",
     "timeUp": "Vaqt tugadi. Javoblaringizni yuboring — natijani server hal qiladi.",

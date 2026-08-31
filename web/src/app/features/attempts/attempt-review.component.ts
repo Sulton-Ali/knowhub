@@ -55,14 +55,14 @@ const STATUS_LABELS: Readonly<Record<string, string>> = {
   imports: [RouterLink, TranslocoPipe],
   template: `
     @if (loading()) {
-      <p class="text-slate-600">{{ 'attemptReview.loading' | transloco }}</p>
+      <p class="text-muted">{{ 'attemptReview.loading' | transloco }}</p>
     } @else if (errorCode(); as code) {
       <section class="mx-auto max-w-xl space-y-4" data-testid="review-error">
-        <h1 class="text-2xl font-semibold text-slate-900">
+        <h1 class="text-2xl font-semibold text-ink">
           {{ 'attemptReview.errorTitle' | transloco }}
         </h1>
         <p
-          class="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950"
+          class="rounded-card border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950"
           role="alert"
           data-testid="review-error-message"
         >
@@ -70,21 +70,24 @@ const STATUS_LABELS: Readonly<Record<string, string>> = {
         </p>
         <a
           routerLink="/"
-          class="inline-block rounded bg-slate-900 px-4 py-2 text-sm font-medium text-white"
+          class="inline-block rounded-control bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover"
         >
           {{ 'common.backHome' | transloco }}
         </a>
       </section>
     } @else if (result(); as review) {
       <section class="mx-auto max-w-3xl space-y-8">
-        <header class="space-y-3" data-testid="review-summary">
+        <header
+          class="space-y-3 rounded-card border border-border bg-surface p-6 shadow-card"
+          data-testid="review-summary"
+        >
           <div class="flex flex-wrap items-baseline gap-3">
-            <h1 class="text-2xl font-semibold text-slate-900">
+            <h1 class="text-2xl font-semibold text-ink">
               {{ 'attemptReview.title' | transloco }}
             </h1>
             @if (statusLabelKey(); as statusKey) {
               <span
-                class="rounded-full bg-slate-100 px-3 py-1 text-xs font-medium uppercase tracking-wide text-slate-600"
+                class="rounded-full bg-subtle px-3 py-1 text-xs font-medium uppercase tracking-wide text-muted"
                 data-testid="review-status"
               >
                 {{ statusKey | transloco }}
@@ -92,13 +95,13 @@ const STATUS_LABELS: Readonly<Record<string, string>> = {
             }
           </div>
 
-          <p class="text-3xl font-semibold text-slate-900" data-testid="review-score">
+          <p class="font-mono text-3xl font-semibold text-ink" data-testid="review-score">
             {{ 'attemptReview.scoreValue' | transloco: { score: scoreDisplay() } }}
           </p>
 
-          <dl class="flex flex-wrap gap-x-8 gap-y-2 text-sm text-slate-600">
+          <dl class="flex flex-wrap gap-x-8 gap-y-2 text-sm text-muted">
             <div>
-              <dt class="font-medium text-slate-800">
+              <dt class="font-medium text-ink">
                 {{ 'attemptReview.pointsLabel' | transloco }}
               </dt>
               <dd data-testid="review-points">
@@ -109,13 +112,13 @@ const STATUS_LABELS: Readonly<Record<string, string>> = {
               </dd>
             </div>
             <div>
-              <dt class="font-medium text-slate-800">
+              <dt class="font-medium text-ink">
                 {{ 'attemptReview.scoreLabel' | transloco }}
               </dt>
               <dd
                 class="font-semibold"
                 [class.text-emerald-700]="review.passed"
-                [class.text-slate-900]="!review.passed"
+                [class.text-ink]="!review.passed"
                 data-testid="review-passed"
               >
                 {{ (review.passed ? 'attemptReview.passed' : 'attemptReview.failed') | transloco }}
@@ -125,7 +128,7 @@ const STATUS_LABELS: Readonly<Record<string, string>> = {
 
           @if (review.status === 'expired') {
             <p
-              class="rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700"
+              class="rounded-card border border-border bg-subtle px-4 py-3 text-sm text-muted"
               data-testid="review-expired-note"
             >
               {{ 'attemptReview.expiredNote' | transloco }}
@@ -135,7 +138,7 @@ const STATUS_LABELS: Readonly<Record<string, string>> = {
 
         @if (answersWithheld()) {
           <p
-            class="rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700"
+            class="rounded-card border border-border bg-subtle px-4 py-3 text-sm text-muted"
             data-testid="answers-withheld"
           >
             {{ 'attemptReview.answersHidden' | transloco }}
@@ -143,51 +146,51 @@ const STATUS_LABELS: Readonly<Record<string, string>> = {
         }
 
         @if (items().length === 0) {
-          <p class="text-slate-600" data-testid="review-empty">
+          <p class="text-muted" data-testid="review-empty">
             {{ 'attemptReview.empty' | transloco }}
           </p>
         } @else {
           <section class="space-y-4">
-            <h2 class="text-lg font-semibold text-slate-900">
+            <h2 class="text-lg font-semibold text-ink">
               {{ 'attemptReview.questionsTitle' | transloco }}
             </h2>
             <ol class="space-y-4">
               @for (item of items(); track item.attemptQuestionId; let i = $index) {
                 <li
-                  class="rounded-lg border border-slate-200 p-4 space-y-3"
+                  class="space-y-3 rounded-card border border-border bg-surface p-5 shadow-card"
                   [attr.data-outcome]="outcomeOf(item)"
                   data-testid="review-item"
                 >
                   <div class="flex flex-wrap items-baseline justify-between gap-2">
-                    <p class="text-xs font-medium uppercase tracking-wide text-slate-500">
+                    <p class="text-xs font-medium uppercase tracking-wide text-faint">
                       {{ 'attemptReview.questionNumber' | transloco: { number: i + 1 } }}
                     </p>
                     <p
                       class="text-sm font-semibold"
                       [class.text-emerald-700]="outcomeOf(item) === 'correct'"
                       [class.text-red-700]="outcomeOf(item) === 'incorrect'"
-                      [class.text-slate-500]="outcomeOf(item) === 'unanswered'"
+                      [class.text-faint]="outcomeOf(item) === 'unanswered'"
                       data-testid="review-outcome"
                     >
                       {{ 'attemptReview.outcome.' + outcomeOf(item) | transloco }}
                     </p>
                   </div>
 
-                  <p class="font-medium text-slate-900">{{ item.prompt }}</p>
-                  <p class="text-xs text-slate-500" data-testid="review-item-points">
+                  <p class="font-medium text-ink">{{ item.prompt }}</p>
+                  <p class="text-xs text-faint" data-testid="review-item-points">
                     {{ 'attemptReview.questionPoints' | transloco: { points: item.pointsAwarded } }}
                   </p>
 
                   <div class="space-y-1">
-                    <p class="text-sm font-medium text-slate-800">
+                    <p class="text-sm font-medium text-ink">
                       {{ 'attemptReview.yourAnswer' | transloco }}
                     </p>
                     @if (item.yourAnswer.length === 0) {
-                      <p class="text-sm italic text-slate-500" data-testid="your-answer">
+                      <p class="text-sm italic text-faint" data-testid="your-answer">
                         {{ 'attemptReview.notAnswered' | transloco }}
                       </p>
                     } @else {
-                      <ul class="list-disc pl-5 text-sm text-slate-700" data-testid="your-answer">
+                      <ul class="list-disc pl-5 text-sm text-muted" data-testid="your-answer">
                         @for (answer of item.yourAnswer; track $index) {
                           <li>{{ answer }}</li>
                         }
@@ -197,7 +200,7 @@ const STATUS_LABELS: Readonly<Record<string, string>> = {
 
                   @if (item.correctAnswer; as correctAnswer) {
                     <div class="space-y-1">
-                      <p class="text-sm font-medium text-slate-800">
+                      <p class="text-sm font-medium text-ink">
                         {{ 'attemptReview.correctAnswer' | transloco }}
                       </p>
                       <ul
@@ -213,13 +216,10 @@ const STATUS_LABELS: Readonly<Record<string, string>> = {
 
                   @if (item.explanation; as explanation) {
                     <div class="space-y-1">
-                      <p class="text-sm font-medium text-slate-800">
+                      <p class="text-sm font-medium text-ink">
                         {{ 'attemptReview.explanation' | transloco }}
                       </p>
-                      <p
-                        class="whitespace-pre-wrap text-sm text-slate-700"
-                        data-testid="explanation"
-                      >
+                      <p class="whitespace-pre-wrap text-sm text-muted" data-testid="explanation">
                         {{ explanation }}
                       </p>
                     </div>
@@ -230,7 +230,7 @@ const STATUS_LABELS: Readonly<Record<string, string>> = {
           </section>
         }
 
-        <a routerLink="/" class="inline-block text-sm font-medium text-slate-700 hover:underline">
+        <a routerLink="/" class="inline-block text-sm font-medium text-muted hover:underline">
           {{ 'common.backHome' | transloco }}
         </a>
       </section>
