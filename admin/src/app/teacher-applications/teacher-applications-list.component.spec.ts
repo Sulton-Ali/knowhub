@@ -82,7 +82,9 @@ describe('TeacherApplicationsListComponent', () => {
     await vi.waitFor(() => expect(fixture.componentInstance.loading()).toBe(false));
     fixture.detectChanges();
 
-    expect(fixture.nativeElement.textContent as string).toContain('Bu filtrga mos ariza yoʻq.');
+    const text = fixture.nativeElement.textContent as string;
+    expect(text).toContain('Bu filtrga mos ariza yoʻq.');
+    expect(text).toContain('Yangi arizalar oʻqituvchi hisobi soʻralganda shu yerda paydo boʻladi.');
   });
 
   it('shows a subjects column with the count of subjectIds — lighter than the full names', async () => {
@@ -100,7 +102,7 @@ describe('TeacherApplicationsListComponent', () => {
     fixture.detectChanges();
 
     const cells = fixture.nativeElement.querySelectorAll(
-      'tr[data-application-id="app-1"] td',
+      '[data-application-id="app-1"] > div',
     ) as NodeListOf<HTMLElement>;
     expect(cells[2]?.textContent?.trim()).toBe('3');
   });

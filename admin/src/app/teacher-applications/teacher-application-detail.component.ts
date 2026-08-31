@@ -2,11 +2,6 @@ import { DatePipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, DestroyRef, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
-import { MatButtonModule } from '@angular/material/button';
-import { MatCardModule } from '@angular/material/card';
-import { MatFormFieldModule } from '@angular/material/form-field';
-import { MatInputModule } from '@angular/material/input';
-import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { TranslocoPipe } from '@jsverse/transloco';
 import type { TeacherApplication, TeacherApplicationStatus } from '@knowhub/contracts';
@@ -23,6 +18,23 @@ import { TeacherApplicationsStore } from './teacher-applications-store.service';
 /** Safety cap for `searchListPage`'s sequential cursor walk — see `ModerationDetailComponent`. */
 const MAX_LIST_SEARCH_PAGES = 200;
 
+const STATUS_CHIP_TOKENS: Record<TeacherApplicationStatus, string> = {
+  pending:
+    'border-[var(--kh-status-in-review-border)] bg-[var(--kh-status-in-review-bg)] text-[var(--kh-status-in-review-text)]',
+  verified:
+    'border-[var(--kh-status-published-border)] bg-[var(--kh-status-published-bg)] text-[var(--kh-status-published-text)]',
+  rejected:
+    'border-[var(--kh-status-rejected-border)] bg-[var(--kh-status-rejected-bg)] text-[var(--kh-status-rejected-text)]',
+};
+const STATUS_DOT_TOKENS: Record<TeacherApplicationStatus, string> = {
+  pending: 'bg-[var(--kh-status-in-review-dot)]',
+  verified: 'bg-[var(--kh-status-published-dot)]',
+  rejected: 'bg-[var(--kh-status-rejected-dot)]',
+};
+
+const ERROR_BANNER_CLASS =
+  'rounded-[var(--kh-radius-control)] border border-[var(--kh-status-rejected-border)] bg-[var(--kh-status-rejected-bg)] px-3 py-2 text-[var(--kh-text-sm)] text-[var(--kh-status-rejected-text)]';
+
 /**
  * Decision view for one teacher application: `POST /moderation/applications/{id}/decide`
  * with `decision: 'approved' | 'rejected'` (`reason` required, >= 10 trimmed chars, for
@@ -33,122 +45,182 @@ const MAX_LIST_SEARCH_PAGES = 200;
  *
  * Surfaces `ACCOUNT_NOT_ACTIVE` and `TEACHER_APPLICANT_NOT_ACTIVE` translated, same as
  * every other API error here — `errors.<code>` (docs/05-API.md § Errors).
+ *
+ * Restyled to the design system (Phase 7.5 C5, `docs/06-ROADMAP.md`) — breadcrumb, title +
+ * status chip + meta row, a two-column layout (detail on the left, a decision rail on the
+ * right), mirroring `ModerationDetailComponent`'s canonical detail layout. Angular
+ * Material is dropped, same posture as every other C2–C4 restyle. Decision logic,
+ * validation and API calls are unchanged — this is a pure restyle.
  */
 @Component({
   selector: 'app-teacher-application-detail',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [
-    DatePipe,
-    ReactiveFormsModule,
-    RouterLink,
-    TranslocoPipe,
-    MatButtonModule,
-    MatCardModule,
-    MatFormFieldModule,
-    MatInputModule,
-    MatProgressSpinnerModule,
-  ],
+  imports: [DatePipe, ReactiveFormsModule, RouterLink, TranslocoPipe],
   template: `
-    <a
-      routerLink="/people/applications"
-      class="mb-4 inline-block text-sm text-gray-600 hover:underline"
-    >
-      {{ 'teacherApplications.backToList' | transloco }}
-    </a>
+    <nav class="mb-4 flex items-center gap-2 text-[13px] text-[var(--kh-color-text-2)]">
+      <a
+        routerLink="/people/applications"
+        class="inline-flex items-center gap-[6px] font-medium text-[var(--kh-color-accent)] hover:text-[var(--kh-color-accent-hover)]"
+      >
+        <svg
+          width="14"
+          height="14"
+          viewBox="0 0 16 16"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.5"
+          aria-hidden="true"
+        >
+          <path d="M10 3 L5 8 L10 13"></path>
+        </svg>
+        {{ 'teacherApplications.backToList' | transloco }}
+      </a>
+      <span class="text-[var(--kh-color-border-strong)]">/</span>
+      <span>{{ 'teacherApplications.detail.heading' | transloco }}</span>
+    </nav>
 
     @if (itemLoading()) {
-      <mat-spinner diameter="32" />
+      <div class="flex justify-center py-16">
+        <div
+          class="h-8 w-8 animate-spin rounded-full border-2 border-[var(--kh-color-border)] border-t-[var(--kh-color-accent)]"
+          role="status"
+        ></div>
+      </div>
     } @else if (decided(); as status) {
-      <mat-card class="p-4">
+      <div
+        class="rounded-[var(--kh-radius-card)] border border-[var(--kh-color-border)] bg-[var(--kh-color-surface)] p-4 shadow-[var(--kh-shadow-sm)]"
+      >
         <p role="status">{{ 'teacherApplications.detail.success.' + status | transloco }}</p>
-      </mat-card>
+      </div>
     } @else if (item(); as row) {
-      <mat-card class="mb-6 p-4">
-        <h1 class="mb-3 text-xl font-semibold">
-          {{ 'teacherApplications.detail.heading' | transloco }}
-        </h1>
-        <dl class="grid grid-cols-1 gap-2 text-sm sm:grid-cols-2">
-          <dt class="text-gray-500">{{ 'teacherApplications.detail.applicant' | transloco }}</dt>
-          <dd>{{ row.userId }}</dd>
-          <dt class="text-gray-500">{{ 'teacherApplications.detail.status' | transloco }}</dt>
-          <dd>{{ 'teacherApplications.status.' + row.status | transloco }}</dd>
-          <dt class="text-gray-500">{{ 'teacherApplications.detail.submittedAt' | transloco }}</dt>
-          <dd>{{ row.createdAt | date: 'medium' }}</dd>
-          <dt class="text-gray-500">{{ 'teacherApplications.detail.motivation' | transloco }}</dt>
-          <dd class="whitespace-pre-wrap">{{ row.motivation }}</dd>
-          <dt class="text-gray-500">{{ 'teacherApplications.detail.credentials' | transloco }}</dt>
-          <dd class="whitespace-pre-wrap">{{ row.credentials }}</dd>
-          <dt class="text-gray-500">{{ 'teacherApplications.detail.subjects' | transloco }}</dt>
-          <dd>
-            @if (subjects(); as items) {
-              @if (items.length === 0) {
-                <span>&mdash;</span>
-              } @else {
-                @for (item of items; track item.id; let last = $last) {
-                  <span>{{
-                    item.name ?? ('teacherApplications.detail.subjectUnknown' | transloco)
-                  }}</span>
-                  @if (!last) {
-                    <span>, </span>
-                  }
-                }
-              }
-            } @else {
-              <span>&mdash;</span>
-            }
-          </dd>
-        </dl>
-      </mat-card>
+      <div class="mb-5 flex flex-col gap-2">
+        <div class="flex flex-wrap items-center gap-3">
+          <h1 class="text-[var(--kh-text-xl)] font-semibold tracking-[-0.01em]">
+            {{ 'teacherApplications.detail.heading' | transloco }}
+          </h1>
+          <span [class]="statusChipClass(row.status)">
+            <span [class]="'h-[6px] w-[6px] rounded-full ' + statusDotClass(row.status)"></span>
+            {{ 'teacherApplications.status.' + row.status | transloco }}
+          </span>
+        </div>
+        <div class="flex flex-wrap items-center gap-4 text-[13px] text-[var(--kh-color-text-2)]">
+          <span>{{ 'teacherApplications.detail.applicant' | transloco }}: {{ row.userId }}</span>
+          <span style="font-family: var(--kh-font-mono)">
+            {{ 'teacherApplications.detail.submittedAt' | transloco }}:
+            {{ row.createdAt | date: 'MMM d, HH:mm' }}
+          </span>
+        </div>
+      </div>
 
-      @if (decisionErrorKey()) {
-        <p
-          class="mb-4 rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900"
-          role="alert"
+      <div class="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+        <div
+          class="flex min-w-0 flex-col gap-4 rounded-[var(--kh-radius-card)] border border-[var(--kh-color-border)] bg-[var(--kh-color-surface)] p-5 shadow-[var(--kh-shadow-sm)]"
         >
-          {{ decisionErrorKey()! | transloco }}
-        </p>
-      }
-
-      @if (row.status === 'pending') {
-        <div class="flex flex-wrap gap-4">
-          <mat-card class="p-4">
-            <button
-              mat-flat-button
-              color="primary"
-              type="button"
-              [disabled]="deciding()"
-              (click)="approve(row)"
-            >
-              {{ 'teacherApplications.detail.approve' | transloco }}
-            </button>
-          </mat-card>
-
-          <mat-card class="max-w-md p-4">
-            <form class="flex flex-col gap-3" [formGroup]="rejectForm" (ngSubmit)="reject(row)">
-              <mat-form-field appearance="outline">
-                <mat-label>{{ 'teacherApplications.detail.reason' | transloco }}</mat-label>
-                <textarea matInput formControlName="reason" rows="3"></textarea>
-                @if (reasonControl.invalid && reasonControl.touched) {
-                  <mat-error>{{
-                    'teacherApplications.detail.reasonTooShort' | transloco
-                  }}</mat-error>
+          <dl class="grid grid-cols-1 gap-4 text-[14px] sm:grid-cols-2">
+            <div>
+              <dt class="mb-1 text-[12px] text-[var(--kh-color-text-3)]">
+                {{ 'teacherApplications.detail.motivation' | transloco }}
+              </dt>
+              <dd class="whitespace-pre-wrap">{{ row.motivation }}</dd>
+            </div>
+            <div>
+              <dt class="mb-1 text-[12px] text-[var(--kh-color-text-3)]">
+                {{ 'teacherApplications.detail.credentials' | transloco }}
+              </dt>
+              <dd class="whitespace-pre-wrap">{{ row.credentials }}</dd>
+            </div>
+            <div class="sm:col-span-2">
+              <dt class="mb-1 text-[12px] text-[var(--kh-color-text-3)]">
+                {{ 'teacherApplications.detail.subjects' | transloco }}
+              </dt>
+              <dd>
+                @if (subjects(); as items) {
+                  @if (items.length === 0) {
+                    <span>&mdash;</span>
+                  } @else {
+                    @for (item of items; track item.id; let last = $last) {
+                      <span>{{
+                        item.name ?? ('teacherApplications.detail.subjectUnknown' | transloco)
+                      }}</span>
+                      @if (!last) {
+                        <span>, </span>
+                      }
+                    }
+                  }
+                } @else {
+                  <span>&mdash;</span>
                 }
-              </mat-form-field>
+              </dd>
+            </div>
+          </dl>
+        </div>
+
+        <div class="flex flex-col gap-4">
+          @if (decisionErrorKey()) {
+            <p [class]="ERROR_BANNER_CLASS" role="alert">{{ decisionErrorKey()! | transloco }}</p>
+          }
+
+          @if (row.status === 'pending') {
+            <div
+              class="flex flex-col gap-[14px] rounded-[var(--kh-radius-card)] border border-[var(--kh-color-border)] bg-[var(--kh-color-surface)] p-5 shadow-[var(--kh-shadow-sm)]"
+            >
+              <div class="text-[14px] font-semibold">
+                {{ 'teacherApplications.detail.heading' | transloco }}
+              </div>
 
               <button
-                mat-stroked-button
-                color="warn"
-                type="submit"
-                [disabled]="rejectForm.invalid || deciding()"
+                type="button"
+                class="h-10 cursor-pointer rounded-[var(--kh-radius-control)] bg-[var(--kh-color-accent)] text-[14px] font-medium text-white disabled:cursor-not-allowed disabled:opacity-60"
+                [disabled]="deciding()"
+                (click)="approve(row)"
               >
-                {{ 'teacherApplications.detail.reject' | transloco }}
+                {{ 'teacherApplications.detail.approve' | transloco }}
               </button>
-            </form>
-          </mat-card>
+
+              <div class="flex items-center gap-[10px]">
+                <div class="h-px flex-1 bg-[var(--kh-color-border)]"></div>
+                <span class="text-[12px] text-[var(--kh-color-text-3)]">{{
+                  'moderation.detail.or' | transloco
+                }}</span>
+                <div class="h-px flex-1 bg-[var(--kh-color-border)]"></div>
+              </div>
+
+              <form
+                class="flex flex-col gap-[10px]"
+                [formGroup]="rejectForm"
+                (ngSubmit)="reject(row)"
+              >
+                <div class="flex flex-col gap-[6px]">
+                  <textarea
+                    formControlName="reason"
+                    rows="4"
+                    [attr.aria-label]="'teacherApplications.detail.reason' | transloco"
+                    [placeholder]="'teacherApplications.detail.reason' | transloco"
+                    class="min-h-[96px] resize-y rounded-[var(--kh-radius-control)] border border-[var(--kh-color-border-strong)] px-3 py-[10px] text-[14px] text-[var(--kh-color-ink)]"
+                  ></textarea>
+                  @if (reasonControl.invalid && reasonControl.touched) {
+                    <p class="text-[12px] text-[var(--kh-status-rejected-text)]">
+                      {{ 'teacherApplications.detail.reasonTooShort' | transloco }}
+                    </p>
+                  }
+                </div>
+
+                <button
+                  type="submit"
+                  class="h-[38px] cursor-pointer rounded-[var(--kh-radius-control)] border border-[var(--kh-status-rejected-border)] bg-[var(--kh-color-surface)] text-[14px] font-medium text-[var(--kh-status-rejected-text)] disabled:cursor-not-allowed disabled:opacity-60"
+                  [disabled]="rejectForm.invalid || deciding()"
+                >
+                  {{ 'teacherApplications.detail.reject' | transloco }}
+                </button>
+              </form>
+            </div>
+          }
         </div>
-      }
+      </div>
     } @else {
-      <p class="text-gray-600">{{ 'teacherApplications.detail.notFoundInCache' | transloco }}</p>
+      <p class="text-[13px] text-[var(--kh-color-text-2)]">
+        {{ 'teacherApplications.detail.notFoundInCache' | transloco }}
+      </p>
     }
   `,
 })
@@ -158,6 +230,8 @@ export class TeacherApplicationDetailComponent {
   private readonly store = inject(TeacherApplicationsStore);
   private readonly subjectsApi = inject(TeacherApplicationSubjectsService);
   private readonly destroyRef = inject(DestroyRef);
+
+  protected readonly ERROR_BANNER_CLASS = ERROR_BANNER_CLASS;
 
   readonly item = signal<TeacherApplication | null>(null);
   readonly itemLoading = signal(true);
@@ -180,6 +254,14 @@ export class TeacherApplicationDetailComponent {
 
   constructor() {
     this.loadItem();
+  }
+
+  protected statusChipClass(status: TeacherApplicationStatus): string {
+    return `inline-flex items-center gap-[6px] rounded-[var(--kh-radius-chip)] border px-[10px] py-[3px] text-[12px] font-medium ${STATUS_CHIP_TOKENS[status]}`;
+  }
+
+  protected statusDotClass(status: TeacherApplicationStatus): string {
+    return STATUS_DOT_TOKENS[status];
   }
 
   approve(row: TeacherApplication): void {
