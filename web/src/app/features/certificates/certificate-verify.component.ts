@@ -58,7 +58,7 @@ type VerifyOutcome = 'valid' | 'revoked' | 'expired';
           <p class="text-sm font-semibold uppercase tracking-wide text-emerald-800">
             {{ 'certificateVerify.valid.badge' | transloco }}
           </p>
-          <dl class="grid gap-3 text-sm text-[#344054] sm:grid-cols-2">
+          <dl class="grid gap-3 text-sm text-muted sm:grid-cols-2">
             <div>
               <dt class="font-medium text-ink">
                 {{ 'certificateVerify.valid.holderLabel' | transloco }}
