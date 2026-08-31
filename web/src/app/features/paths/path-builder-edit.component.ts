@@ -40,6 +40,25 @@ function primaryContentTitle(row: ContentAuthoringItem): string {
   return original?.title ?? row.translations[0]?.title ?? row.id;
 }
 
+/** Status chip tint — exact hex from `DesignSystem.dc.html` § Status, mirrored per-page
+ * (no shared web util exists across `author/**` feature directories yet — see task report). */
+const CHIP_BASE =
+  'inline-flex w-fit items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium';
+
+const STATUS_CHIP: Record<PathAuthoringItem['status'], string> = {
+  draft: `${CHIP_BASE} border-[#e4e7ec] bg-[#f1f3f6] text-[#475467]`,
+  in_review: `${CHIP_BASE} border-[#fedf89] bg-[#fffaeb] text-[#b54708]`,
+  published: `${CHIP_BASE} border-[#abefc6] bg-[#ecfdf3] text-[#067647]`,
+  rejected: `${CHIP_BASE} border-[#fecdca] bg-[#fef3f2] text-[#b42318]`,
+  archived: `${CHIP_BASE} border-[#e4e7ec] bg-[#f1f3f6] text-[#475467]`,
+};
+const STATUS_DOT: Partial<Record<PathAuthoringItem['status'], string>> = {
+  draft: '#98a2b3',
+  in_review: '#f79009',
+  published: '#17b26a',
+  rejected: '#f04438',
+};
+
 /**
  * `/author/paths/:id/edit` — `docs/05-API.md` § Learning paths. Hydrates from
  * `GET /paths/mine` (P7-T21b closed the read gap this editor used to work around with a
@@ -54,242 +73,266 @@ function primaryContentTitle(row: ContentAuthoringItem): string {
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [ReactiveFormsModule, RouterLink, TranslocoPipe, DatePipe],
   template: `
-    <header class="mb-6">
-      <a routerLink="/author/paths" class="text-sm text-slate-600 hover:underline">
-        {{ 'pathBuilder.backToMine' | transloco }}
-      </a>
-      <h1 class="text-2xl font-semibold">{{ 'pathBuilder.editTitle' | transloco }}</h1>
-    </header>
+    <div class="mx-auto flex max-w-3xl flex-col gap-6">
+      <header class="flex flex-col gap-1">
+        <a
+          routerLink="/author/paths"
+          class="w-fit text-sm font-medium text-accent hover:text-accent-hover"
+        >
+          {{ 'pathBuilder.backToMine' | transloco }}
+        </a>
+        <h1 class="text-2xl font-semibold tracking-tight text-ink">
+          {{ 'pathBuilder.editTitle' | transloco }}
+        </h1>
+      </header>
 
-    @if (loading()) {
-      <p class="text-slate-600">{{ 'content.loading' | transloco }}</p>
-    } @else if (notFound()) {
-      <p
-        class="rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900"
-        data-testid="path-builder-not-found"
-      >
-        {{ 'pathBuilder.errors.notFound' | transloco }}
-      </p>
-    } @else if (path(); as current) {
-      @if (errorKey()) {
+      @if (loading()) {
+        <p class="text-sm text-muted">{{ 'content.loading' | transloco }}</p>
+      } @else if (notFound()) {
         <p
-          class="mb-4 rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900"
-          data-testid="path-builder-edit-error"
+          class="rounded-card border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900"
+          data-testid="path-builder-not-found"
         >
-          {{ errorKey()! | transloco }}
+          {{ 'pathBuilder.errors.notFound' | transloco }}
         </p>
-      }
-
-      <p class="mb-4 text-sm text-slate-600" data-testid="path-builder-status">
-        {{ 'pathBuilder.status.' + current.status | transloco }}
-      </p>
-
-      @if (rejectionBanner(); as review) {
-        <div
-          class="mb-6 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900"
-          data-testid="path-builder-rejection-banner"
-        >
-          <p class="font-semibold" data-testid="path-builder-rejection-decision">
-            {{ 'pathBuilder.latestReview.decision.' + review.decision | transloco }}
+      } @else if (path(); as current) {
+        @if (errorKey()) {
+          <p
+            class="rounded-card border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900"
+            data-testid="path-builder-edit-error"
+          >
+            {{ errorKey()! | transloco }}
           </p>
-          @if (review.reason) {
-            <p class="mt-1" data-testid="path-builder-rejection-reason">{{ review.reason }}</p>
+        }
+
+        <span [class]="STATUS_CHIP[current.status]" data-testid="path-builder-status">
+          @if (STATUS_DOT[current.status]; as dot) {
+            <span class="h-1.5 w-1.5 rounded-full" [style.backgroundColor]="dot"></span>
           }
-          <p class="mt-1 text-xs text-red-700" data-testid="path-builder-rejection-date">
-            {{ review.createdAt | date: 'mediumDate' }}
-          </p>
-        </div>
-      }
+          {{ 'pathBuilder.status.' + current.status | transloco }}
+        </span>
 
-      @if (!isEditable()) {
-        <p
-          class="mb-6 rounded border border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-700"
-          data-testid="path-builder-readonly-notice"
-        >
-          {{ 'pathBuilder.readOnlyNotice' | transloco: { status: statusLabel() } }}
-        </p>
-      }
-
-      <section class="mb-8 rounded-xl border border-slate-200 bg-white p-4">
-        <h2 class="mb-3 text-lg font-medium">{{ 'pathBuilder.detailsHeading' | transloco }}</h2>
-        <div class="mb-4 flex gap-2 border-b border-slate-200">
-          @for (loc of locales; track loc) {
-            <button
-              type="button"
-              class="border-b-2 px-3 py-2 text-sm font-medium"
-              [class.border-slate-900]="activeLocale() === loc"
-              [class.border-transparent]="activeLocale() !== loc"
-              (click)="switchLocale(loc)"
-              [attr.data-testid]="'path-builder-locale-tab-' + loc"
-            >
-              {{ 'common.languageSwitcher.' + loc | transloco }}
-            </button>
-          }
-        </div>
-        <form class="max-w-lg space-y-4" [formGroup]="detailsForm" (ngSubmit)="saveDetails()">
-          <label class="block space-y-1">
-            <span class="text-sm font-medium">{{ 'pathBuilder.fields.title' | transloco }}</span>
-            <input
-              type="text"
-              class="w-full rounded border border-slate-300 px-3 py-2"
-              formControlName="title"
-              data-testid="path-builder-title"
-            />
-          </label>
-          <label class="block space-y-1">
-            <span class="text-sm font-medium">{{ 'pathBuilder.fields.slug' | transloco }}</span>
-            <input
-              type="text"
-              class="w-full rounded border border-slate-300 px-3 py-2"
-              formControlName="slug"
-              data-testid="path-builder-slug"
-            />
-          </label>
-          <label class="block space-y-1">
-            <span class="text-sm font-medium">{{
-              'pathBuilder.fields.description' | transloco
-            }}</span>
-            <textarea
-              rows="2"
-              class="w-full rounded border border-slate-300 px-3 py-2"
-              formControlName="description"
-              data-testid="path-builder-description"
-            ></textarea>
-          </label>
-          @if (isEditable()) {
-            <button
-              type="submit"
-              class="rounded border border-slate-300 px-4 py-2 text-sm disabled:opacity-50"
-              [disabled]="detailsSaving() || !detailsForm.controls.title.value.trim()"
-              data-testid="path-builder-save-details"
-            >
-              {{ 'pathBuilder.saveDetails' | transloco }}
-            </button>
-          }
-        </form>
-      </section>
-
-      <section class="rounded-xl border border-slate-200 bg-white p-4">
-        <h2 class="mb-3 text-lg font-medium">{{ 'pathBuilder.itemsHeading' | transloco }}</h2>
-
-        @if (items().length === 0) {
-          <p class="mb-3 text-sm text-slate-600" data-testid="path-builder-items-empty">
-            {{ 'pathBuilder.itemsEmpty' | transloco }}
-          </p>
-        } @else {
-          <ul class="mb-4 space-y-2">
-            @for (item of items(); track item.clientId; let i = $index) {
-              <li
-                class="flex items-center justify-between gap-3 rounded border border-slate-200 px-3 py-2"
-                data-testid="path-builder-item-row"
-              >
-                <div class="text-sm">
-                  <span class="font-medium">{{ item.title }}</span>
-                  <span class="ml-2 text-xs text-slate-500">{{ item.itemType }}</span>
-                  @if (item.isRequired) {
-                    <span class="ml-2 text-xs text-slate-500">{{
-                      'pathBuilder.isRequired' | transloco
-                    }}</span>
-                  }
-                </div>
-                @if (isEditable()) {
-                  <div class="flex items-center gap-2">
-                    <button
-                      type="button"
-                      class="rounded border border-slate-300 px-2 py-1 text-xs disabled:opacity-30"
-                      [disabled]="i === 0"
-                      (click)="moveItem(i, -1)"
-                      data-testid="path-builder-item-up"
-                    >
-                      {{ 'pathBuilder.moveUp' | transloco }}
-                    </button>
-                    <button
-                      type="button"
-                      class="rounded border border-slate-300 px-2 py-1 text-xs disabled:opacity-30"
-                      [disabled]="i === items().length - 1"
-                      (click)="moveItem(i, 1)"
-                      data-testid="path-builder-item-down"
-                    >
-                      {{ 'pathBuilder.moveDown' | transloco }}
-                    </button>
-                    <button
-                      type="button"
-                      class="rounded border border-red-300 px-2 py-1 text-xs text-red-700"
-                      (click)="removeItem(item.clientId)"
-                      data-testid="path-builder-item-remove"
-                    >
-                      {{ 'pathBuilder.removeItem' | transloco }}
-                    </button>
-                  </div>
-                }
-              </li>
+        @if (rejectionBanner(); as review) {
+          <div
+            class="rounded-card border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900"
+            data-testid="path-builder-rejection-banner"
+          >
+            <p class="font-semibold" data-testid="path-builder-rejection-decision">
+              {{ 'pathBuilder.latestReview.decision.' + review.decision | transloco }}
+            </p>
+            @if (review.reason) {
+              <p class="mt-1" data-testid="path-builder-rejection-reason">{{ review.reason }}</p>
             }
-          </ul>
+            <p class="mt-1 text-xs text-red-700" data-testid="path-builder-rejection-date">
+              {{ review.createdAt | date: 'mediumDate' }}
+            </p>
+          </div>
         }
 
-        @if (isEditable()) {
-          <div class="mb-4 flex flex-wrap items-end gap-3">
-            <label class="space-y-1">
-              <span class="block text-sm font-medium">{{
-                'pathBuilder.pickerLabel' | transloco
-              }}</span>
-              <select
-                class="rounded border border-slate-300 px-3 py-2 text-sm"
-                [value]="pickerType()"
-                (change)="onPickerTypeChange($event)"
-                data-testid="path-builder-picker-type"
+        @if (!isEditable()) {
+          <p
+            class="rounded-card border border-border bg-page px-3 py-2 text-sm text-muted"
+            data-testid="path-builder-readonly-notice"
+          >
+            {{ 'pathBuilder.readOnlyNotice' | transloco: { status: statusLabel() } }}
+          </p>
+        }
+
+        <section
+          class="flex flex-col gap-3 rounded-card border border-border bg-surface p-5 shadow-card"
+        >
+          <h2 class="text-lg font-semibold text-ink">
+            {{ 'pathBuilder.detailsHeading' | transloco }}
+          </h2>
+          <div class="flex gap-1 border-b border-border">
+            @for (loc of locales; track loc) {
+              <button
+                type="button"
+                class="border-b-2 px-3 py-2 text-sm font-medium"
+                [class.border-accent]="activeLocale() === loc"
+                [class.text-ink]="activeLocale() === loc"
+                [class.border-transparent]="activeLocale() !== loc"
+                [class.text-muted]="activeLocale() !== loc"
+                (click)="switchLocale(loc)"
+                [attr.data-testid]="'path-builder-locale-tab-' + loc"
               >
-                <option value="content">{{ 'pathBuilder.pickerContentType' | transloco }}</option>
-                <option value="test">{{ 'pathBuilder.pickerTestType' | transloco }}</option>
-              </select>
-            </label>
-            <select
-              class="min-w-64 rounded border border-slate-300 px-3 py-2 text-sm"
-              [value]="selectedOptionId()"
-              (change)="onOptionChange($event)"
-              data-testid="path-builder-picker-option"
-            >
-              @for (opt of pickerOptions(); track opt.id) {
-                <option [value]="opt.id">{{ opt.title }}</option>
-              }
-            </select>
-            <button
-              type="button"
-              class="rounded bg-slate-900 px-3 py-2 text-sm text-white disabled:opacity-50"
-              [disabled]="!selectedOptionId()"
-              (click)="addItem()"
-              data-testid="path-builder-add-item"
-            >
-              {{ 'pathBuilder.addItem' | transloco }}
-            </button>
+                {{ 'common.languageSwitcher.' + loc | transloco }}
+              </button>
+            }
           </div>
-          @if (pickerOptions().length === 0 && !pickerLoading()) {
-            <p class="mb-4 text-sm text-slate-600">{{ 'pathBuilder.pickerEmpty' | transloco }}</p>
+          <form class="flex flex-col gap-4" [formGroup]="detailsForm" (ngSubmit)="saveDetails()">
+            <label class="flex flex-col gap-1.5">
+              <span class="text-sm font-medium text-ink">{{
+                'pathBuilder.fields.title' | transloco
+              }}</span>
+              <input
+                type="text"
+                class="w-full rounded-control border border-border px-3 py-2 text-sm text-ink focus:border-accent focus:outline-none"
+                formControlName="title"
+                data-testid="path-builder-title"
+              />
+            </label>
+            <label class="flex flex-col gap-1.5">
+              <span class="text-sm font-medium text-ink">{{
+                'pathBuilder.fields.slug' | transloco
+              }}</span>
+              <input
+                type="text"
+                class="w-full rounded-control border border-border px-3 py-2 text-sm text-ink focus:border-accent focus:outline-none"
+                formControlName="slug"
+                data-testid="path-builder-slug"
+              />
+            </label>
+            <label class="flex flex-col gap-1.5">
+              <span class="text-sm font-medium text-ink">{{
+                'pathBuilder.fields.description' | transloco
+              }}</span>
+              <textarea
+                rows="2"
+                class="w-full rounded-control border border-border px-3 py-2 text-sm text-ink focus:border-accent focus:outline-none"
+                formControlName="description"
+                data-testid="path-builder-description"
+              ></textarea>
+            </label>
+            @if (isEditable()) {
+              <button
+                type="submit"
+                class="inline-flex h-9 w-fit items-center rounded-control border border-border bg-surface px-4 text-sm font-medium text-ink shadow-card hover:border-accent disabled:opacity-50"
+                [disabled]="detailsSaving() || !detailsForm.controls.title.value.trim()"
+                data-testid="path-builder-save-details"
+              >
+                {{ 'pathBuilder.saveDetails' | transloco }}
+              </button>
+            }
+          </form>
+        </section>
+
+        <section
+          class="flex flex-col gap-3 rounded-card border border-border bg-surface p-5 shadow-card"
+        >
+          <h2 class="text-lg font-semibold text-ink">
+            {{ 'pathBuilder.itemsHeading' | transloco }}
+          </h2>
+
+          @if (items().length === 0) {
+            <p class="text-sm text-muted" data-testid="path-builder-items-empty">
+              {{ 'pathBuilder.itemsEmpty' | transloco }}
+            </p>
+          } @else {
+            <ul class="flex flex-col gap-2">
+              @for (item of items(); track item.clientId; let i = $index) {
+                <li
+                  class="flex items-center justify-between gap-3 rounded-control border border-border px-3 py-2"
+                  data-testid="path-builder-item-row"
+                >
+                  <div class="text-sm">
+                    <span class="font-medium text-ink">{{ item.title }}</span>
+                    <span class="ml-2 text-xs text-faint">{{ item.itemType }}</span>
+                    @if (item.isRequired) {
+                      <span class="ml-2 text-xs text-faint">{{
+                        'pathBuilder.isRequired' | transloco
+                      }}</span>
+                    }
+                  </div>
+                  @if (isEditable()) {
+                    <div class="flex items-center gap-2">
+                      <button
+                        type="button"
+                        class="rounded-control border border-border px-2 py-1 text-xs text-ink disabled:opacity-30"
+                        [disabled]="i === 0"
+                        (click)="moveItem(i, -1)"
+                        data-testid="path-builder-item-up"
+                      >
+                        {{ 'pathBuilder.moveUp' | transloco }}
+                      </button>
+                      <button
+                        type="button"
+                        class="rounded-control border border-border px-2 py-1 text-xs text-ink disabled:opacity-30"
+                        [disabled]="i === items().length - 1"
+                        (click)="moveItem(i, 1)"
+                        data-testid="path-builder-item-down"
+                      >
+                        {{ 'pathBuilder.moveDown' | transloco }}
+                      </button>
+                      <button
+                        type="button"
+                        class="rounded-control border border-red-300 px-2 py-1 text-xs text-red-700"
+                        (click)="removeItem(item.clientId)"
+                        data-testid="path-builder-item-remove"
+                      >
+                        {{ 'pathBuilder.removeItem' | transloco }}
+                      </button>
+                    </div>
+                  }
+                </li>
+              }
+            </ul>
           }
 
-          <div class="flex flex-wrap items-center gap-3">
-            <button
-              type="button"
-              class="rounded border border-slate-300 px-4 py-2 text-sm disabled:opacity-50"
-              [disabled]="itemsSaving()"
-              (click)="saveItems()"
-              data-testid="path-builder-save-items"
-            >
-              {{ 'pathBuilder.saveItems' | transloco }}
-            </button>
-            <button
-              type="button"
-              class="rounded bg-slate-900 px-4 py-2 text-sm text-white disabled:opacity-50"
-              [disabled]="submitting()"
-              (click)="submitForReview()"
-              data-testid="path-builder-submit"
-            >
-              {{ 'pathBuilder.submit' | transloco }}
-            </button>
-          </div>
-        }
-      </section>
-    }
+          @if (isEditable()) {
+            <div class="flex flex-wrap items-end gap-3">
+              <label class="flex flex-col gap-1.5">
+                <span class="text-sm font-medium text-ink">{{
+                  'pathBuilder.pickerLabel' | transloco
+                }}</span>
+                <select
+                  class="rounded-control border border-border px-3 py-2 text-sm text-ink focus:border-accent focus:outline-none"
+                  [value]="pickerType()"
+                  (change)="onPickerTypeChange($event)"
+                  data-testid="path-builder-picker-type"
+                >
+                  <option value="content">{{ 'pathBuilder.pickerContentType' | transloco }}</option>
+                  <option value="test">{{ 'pathBuilder.pickerTestType' | transloco }}</option>
+                </select>
+              </label>
+              <select
+                class="min-w-64 rounded-control border border-border px-3 py-2 text-sm text-ink focus:border-accent focus:outline-none"
+                [value]="selectedOptionId()"
+                (change)="onOptionChange($event)"
+                data-testid="path-builder-picker-option"
+              >
+                @for (opt of pickerOptions(); track opt.id) {
+                  <option [value]="opt.id">{{ opt.title }}</option>
+                }
+              </select>
+              <button
+                type="button"
+                class="inline-flex h-9 items-center rounded-control bg-accent px-3 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
+                [disabled]="!selectedOptionId()"
+                (click)="addItem()"
+                data-testid="path-builder-add-item"
+              >
+                {{ 'pathBuilder.addItem' | transloco }}
+              </button>
+            </div>
+            @if (pickerOptions().length === 0 && !pickerLoading()) {
+              <p class="text-sm text-muted">{{ 'pathBuilder.pickerEmpty' | transloco }}</p>
+            }
+
+            <div class="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                class="inline-flex h-9 items-center rounded-control border border-border bg-surface px-4 text-sm font-medium text-ink shadow-card hover:border-accent disabled:opacity-50"
+                [disabled]="itemsSaving()"
+                (click)="saveItems()"
+                data-testid="path-builder-save-items"
+              >
+                {{ 'pathBuilder.saveItems' | transloco }}
+              </button>
+              <button
+                type="button"
+                class="inline-flex h-9 items-center rounded-control bg-accent px-4 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
+                [disabled]="submitting()"
+                (click)="submitForReview()"
+                data-testid="path-builder-submit"
+              >
+                {{ 'pathBuilder.submit' | transloco }}
+              </button>
+            </div>
+          }
+        </section>
+      }
+    </div>
   `,
 })
 export class PathBuilderEditComponent {
@@ -299,6 +342,9 @@ export class PathBuilderEditComponent {
   private readonly contentApi = inject(ContentAuthoringApiService);
   private readonly assessmentApi = inject(AssessmentAuthoringApiService);
   private readonly transloco = inject(TranslocoService);
+
+  readonly STATUS_CHIP = STATUS_CHIP;
+  readonly STATUS_DOT = STATUS_DOT;
 
   readonly locales = I18N_LOCALES;
 

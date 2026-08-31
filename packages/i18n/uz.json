@@ -93,6 +93,11 @@
       "title": "Mening kutubxona materiallarim",
       "subtitle": "Siz yuborgan havolalar, ko‘rib chiqishning har bosqichida.",
       "empty": "Siz hali kutubxonaga hech narsa yubormagansiz.",
+      "emptyHint": "Jamoat bilan ulashish uchun havola yuboring.",
+      "columns": {
+        "title": "Sarlavha",
+        "status": "Holat"
+      },
       "status": {
         "in_review": "Ko‘rib chiqilmoqda",
         "published": "Nashr etilgan",
@@ -127,6 +132,7 @@
     "mineTitle": "Mening kontentim",
     "mineSubtitle": "Qoralama maqolalar va materiallar.",
     "mineEmpty": "Hozircha kontent yo‘q.",
+    "mineEmptyHint": "Birinchi ishingizni nashr etish uchun yangi qoralama boshlang.",
     "newDraft": "Yangi qoralama",
     "newTitle": "Yangi maqola qoralamasi",
     "editTitle": "Qoralamani tahrirlash",
@@ -134,6 +140,10 @@
     "backToMine": "Kontentimga qaytish",
     "createDraft": "Qoralama yaratish",
     "submit": "Tekshiruvga yuborish",
+    "columns": {
+      "title": "Sarlavha",
+      "status": "Holat"
+    },
     "bodyHeading": "Matn",
     "categoryHint": "Muhitdagi kategoriya UUID (kategoriyalar API 3-fazada).",
     "imageUploading": "Rasm yuklanmoqda…",
@@ -304,6 +314,11 @@
       "title": "Yo'llarim",
       "subtitle": "Siz yaratgan ta'lim yo'llari, ko'rib chiqishning har bosqichida.",
       "empty": "Siz hali birorta ham yo'l yaratmagansiz.",
+      "emptyHint": "O'quvchilarni ishingiz bo'ylab yo'naltirish uchun yo'l yarating.",
+      "columns": {
+        "title": "Sarlavha",
+        "status": "Holat"
+      },
       "newPath": "Yangi yo'l",
       "editLink": "Tahrirlash"
     },

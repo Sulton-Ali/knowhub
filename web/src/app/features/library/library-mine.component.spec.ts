@@ -127,7 +127,10 @@ describe('LibraryMineComponent — empty state and pagination', () => {
     const listMine = vi.fn(() => of(page([])));
     const { host } = await setup(listMine);
 
-    expect(host.querySelector('[data-testid="library-mine-empty"]')).not.toBeNull();
+    const empty = host.querySelector('[data-testid="library-mine-empty"]');
+    expect(empty).not.toBeNull();
+    expect(empty?.textContent).toContain(t.library.mine.empty);
+    expect(empty?.textContent).toContain(t.library.mine.emptyHint);
   });
 
   it('loads more rows on click, appends them, and passes the returned cursor forward', async () => {

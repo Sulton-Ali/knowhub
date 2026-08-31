@@ -143,7 +143,10 @@ describe('PathsMineComponent — empty state and pagination', () => {
     const listMine = vi.fn(() => of(page([])));
     const { host } = await setup(listMine);
 
-    expect(host.querySelector('[data-testid="path-builder-mine-empty"]')).not.toBeNull();
+    const empty = host.querySelector('[data-testid="path-builder-mine-empty"]');
+    expect(empty).not.toBeNull();
+    expect(empty?.textContent).toContain(t.pathBuilder.mine.empty);
+    expect(empty?.textContent).toContain(t.pathBuilder.mine.emptyHint);
   });
 
   it('loads more rows on click, appends them, and passes the returned cursor forward', async () => {
