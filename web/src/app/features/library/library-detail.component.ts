@@ -38,16 +38,18 @@ import { ReportButtonComponent } from '../reports/report-button.component';
   ],
   template: `
     <div class="mx-auto flex max-w-[45rem] flex-col gap-6">
-      <a
-        routerLink="/library"
-        [queryParams]="null | langQueryParams"
-        class="inline-flex w-fit items-center gap-1.5 text-sm font-medium text-accent hover:text-accent-hover"
-      >
-        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-          <path d="M10 3 L5 8 L10 13" stroke="currentColor" stroke-width="1.5" />
-        </svg>
-        {{ 'library.backToList' | transloco }}
-      </a>
+      <nav>
+        <a
+          routerLink="/library"
+          [queryParams]="null | langQueryParams"
+          class="inline-flex w-fit items-center gap-1.5 text-sm font-medium text-accent hover:text-accent-hover"
+        >
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="M10 3 L5 8 L10 13" stroke="currentColor" stroke-width="1.5" />
+          </svg>
+          {{ 'library.backToList' | transloco }}
+        </a>
+      </nav>
 
       @if (loading()) {
         <p class="text-muted">{{ 'content.loading' | transloco }}</p>
@@ -57,7 +59,12 @@ import { ReportButtonComponent } from '../reports/report-button.component';
         </p>
       } @else if (item()) {
         <article class="flex flex-col gap-6">
-          <app-translation-fallback-banner [translationFallback]="item()!.translationFallback" />
+          <!-- The shared banner keeps its own mb-6 for block-flow consumers (list rows,
+               teacher profile); this flex/gap-6 layout already spaces it, so neutralize
+               the banner's own margin here rather than touching the shared component. -->
+          <div class="[&_p]:mb-0">
+            <app-translation-fallback-banner [translationFallback]="item()!.translationFallback" />
+          </div>
 
           <header class="flex flex-col gap-3.5">
             <p class="text-[11px] font-semibold uppercase tracking-wide text-accent">

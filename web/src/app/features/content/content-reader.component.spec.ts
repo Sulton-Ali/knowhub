@@ -11,6 +11,7 @@ import { ContentApiService } from '../../api/content-api.service';
 import { AuthSessionService } from '../../auth/auth-session.service';
 import { provideKnowhubI18n } from '../../i18n/provide-knowhub-i18n';
 import { ContentReaderComponent } from './content-reader.component';
+import { TranslationFallbackBannerComponent } from './translation-fallback-banner.component';
 import { ReportButtonComponent } from '../reports/report-button.component';
 
 const mockDetail: ContentDetailResponse = {
@@ -204,5 +205,52 @@ describe('ContentReaderComponent — report affordance', () => {
     const fixture = await setupWithSession(null);
 
     expect(fixture.nativeElement.querySelector('[data-testid="report-button-trigger"]')).toBeNull();
+  });
+});
+
+describe('ContentReaderComponent — translation fallback banner', () => {
+  async function setupWithDetail(detail: ContentDetailResponse) {
+    const getBySlug = vi.fn().mockReturnValue(of(detail));
+
+    await TestBed.configureTestingModule({
+      imports: [ContentReaderComponent],
+      providers: [
+        provideZonelessChangeDetection(),
+        ...provideKnowhubI18n(),
+        {
+          provide: ActivatedRoute,
+          useValue: {
+            paramMap: of(convertToParamMap({ slug: 'found' })),
+            queryParamMap: of(convertToParamMap({})),
+          },
+        },
+        { provide: ContentApiService, useValue: { getBySlug } },
+      ],
+    }).compileComponents();
+    await TestBed.inject(ApplicationInitStatus).donePromise;
+
+    const fixture = TestBed.createComponent(ContentReaderComponent);
+    fixture.detectChanges();
+    await vi.waitFor(() => expect(fixture.componentInstance.item()).not.toBeNull());
+    fixture.detectChanges();
+    return fixture;
+  }
+
+  it('wires the item translationFallback flag into the banner and renders it when true', async () => {
+    const fixture = await setupWithDetail({ ...mockDetail, translationFallback: true });
+
+    const banner = fixture.debugElement.query(By.directive(TranslationFallbackBannerComponent));
+    expect(banner).not.toBeNull();
+    expect(banner.componentInstance.translationFallback()).toBe(true);
+    expect(fixture.nativeElement.querySelector('[role="status"]')).not.toBeNull();
+  });
+
+  it('does not render the banner status when translationFallback is false', async () => {
+    const fixture = await setupWithDetail({ ...mockDetail, translationFallback: false });
+
+    const banner = fixture.debugElement.query(By.directive(TranslationFallbackBannerComponent));
+    expect(banner).not.toBeNull();
+    expect(banner.componentInstance.translationFallback()).toBe(false);
+    expect(fixture.nativeElement.querySelector('[role="status"]')).toBeNull();
   });
 });
