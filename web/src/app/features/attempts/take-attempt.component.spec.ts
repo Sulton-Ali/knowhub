@@ -381,6 +381,74 @@ describe('TakeAttemptComponent — autosave', () => {
     const reviewLink = panel!.querySelector<HTMLAnchorElement>('a[href]');
     expect(reviewLink?.getAttribute('href')).toBe(`/attempts/${ATTEMPT_ID}/review`);
   });
+
+  it('redirects to sign-in, not the dead retry loop, when an autosave write 401s', async () => {
+    const saveAnswer = vi.fn(() => httpFailure(apiError(401, 'UNAUTHENTICATED')));
+    const { component, fixture, navigate } = await setup({ saveAnswer });
+
+    component.selectOnlyOption(component.questions()[0]!, OPT_A);
+
+    await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith(['/auth/sign-in']));
+    expect(component.attemptClosedCode()).toBeNull();
+    expect(component.sessionExpired()).toBe(true);
+
+    // The retry button never arms: clicking it would just 401 again, forever.
+    fixture.detectChanges();
+    const host = fixture.nativeElement as HTMLElement;
+    const saveState = host.querySelector('[data-testid="save-state"]');
+    expect(saveState?.querySelector('button')).toBeNull();
+  });
+
+  it('leaves the retry UI alone when an autosave write 500s', async () => {
+    const saveAnswer = vi.fn(() => httpFailure(new HttpErrorResponse({ status: 500 })));
+    const { component, navigate } = await setup({ saveAnswer });
+
+    component.selectOnlyOption(component.questions()[0]!, OPT_A);
+    await vi.waitFor(() => expect(component.saveState()).toBe('retrying'));
+
+    expect(navigate).not.toHaveBeenCalled();
+    expect(component.attemptClosedCode()).toBeNull();
+  });
+
+  it('does not let a submit click after an autosave 401 re-arm the queue or race the redirect', async () => {
+    const saveAnswer = vi.fn(() => httpFailure(apiError(401, 'UNAUTHENTICATED')));
+    const submit = vi.fn(() => of({ attemptId: ATTEMPT_ID }));
+    const { component, navigate } = await setup({ saveAnswer, submit });
+
+    component.selectOnlyOption(component.questions()[0]!, OPT_A);
+    await vi.waitFor(() => expect(component.sessionExpired()).toBe(true));
+    expect(navigate).toHaveBeenCalledTimes(1);
+    const saveCallsBeforeSubmit = saveAnswer.mock.calls.length;
+
+    // A student clicking Submit in the window before the redirect actually lands must not
+    // replay `queue.retryNow()` (which would 401 again and flip the retry button back on)
+    // or fall into the "unsaved answers" banner.
+    await component.submit();
+
+    expect(saveAnswer).toHaveBeenCalledTimes(saveCallsBeforeSubmit);
+    expect(submit).not.toHaveBeenCalled();
+    expect(component.unsavedBlocked()).toBe(false);
+    expect(component.sessionExpired()).toBe(true);
+    expect(navigate).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the session-expired flag set even when a later terminal failure has a different code', async () => {
+    const saveAnswer = vi
+      .fn()
+      .mockReturnValueOnce(httpFailure(apiError(401, 'UNAUTHENTICATED')))
+      .mockReturnValueOnce(httpFailure(apiError(410, 'ATTEMPT_DEADLINE_PASSED')));
+    const { component } = await setup({ saveAnswer });
+
+    component.selectOnlyOption(component.questions()[0]!, OPT_A);
+    await vi.waitFor(() => expect(component.sessionExpired()).toBe(true));
+
+    component.toggleOption(component.questions()[1]!, OPT_B);
+    await vi.waitFor(() => expect(component.attemptClosedCode()).toBe('ATTEMPT_DEADLINE_PASSED'));
+
+    // The flag is component-owned and monotonic, not derived from the queue's shared
+    // `failureCode` — a later, differently-coded terminal failure must not clear it.
+    expect(component.sessionExpired()).toBe(true);
+  });
 });
 
 describe('TakeAttemptComponent — submit', () => {
@@ -439,6 +507,18 @@ describe('TakeAttemptComponent — submit', () => {
     expect(component.submitErrorCode()).toBe('RATE_LIMITED');
     expect(component.attemptClosedCode()).toBeNull();
     expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it('redirects to sign-in, not the error box, when submit comes back 401', async () => {
+    const submit = vi.fn(() => httpFailure(apiError(401, 'UNAUTHENTICATED')));
+    const { component, navigate } = await setup({ submit });
+
+    await component.submit();
+
+    expect(navigate).toHaveBeenCalledWith(['/auth/sign-in']);
+    expect(component.submitErrorCode()).toBeNull();
+    expect(component.attemptClosedCode()).toBeNull();
+    expect(component.submitting()).toBe(false);
   });
 
   it('refuses to submit while an answer has not reached the server', async () => {
