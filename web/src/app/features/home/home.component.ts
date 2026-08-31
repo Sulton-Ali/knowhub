@@ -284,6 +284,7 @@ export class HomeComponent {
             canonicalUrl: buildPublicPathUrl(this.publicOrigin, path, activeLocale),
             hreflangAlternates: buildPathHreflangAlternates(this.publicOrigin, path),
           });
+          this.latestLoading.set(true);
         }),
         switchMap(([uiLocale, langQuery]) => {
           const requestLocale = langQuery ?? uiLocale;

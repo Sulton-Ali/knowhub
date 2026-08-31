@@ -4,7 +4,7 @@ import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/route
 import { Title } from '@angular/platform-browser';
 import { TranslocoService } from '@jsverse/transloco';
 import type { ContentListItem, ContentListResponse } from '@knowhub/contracts';
-import { of } from 'rxjs';
+import { of, Subject } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { ContentApiService } from '../../api/content-api.service';
@@ -96,6 +96,33 @@ describe('HomeComponent', () => {
     const html: HTMLElement = fixture.nativeElement;
     expect(html.textContent).not.toContain('New this week');
     expect(html.querySelector('h3')).toBeNull();
+  });
+
+  it('sets latestLoading true on a locale change and false once the refetch resolves', async () => {
+    const firstResponse: ContentListResponse = {
+      data: [makeItem({ id: 'a', slug: 'a', title: 'A' })],
+      meta: { hasMore: false },
+    };
+    const second$ = new Subject<ContentListResponse>();
+    const list = vi.fn().mockReturnValueOnce(of(firstResponse)).mockReturnValueOnce(second$);
+    const fixture = await setup(list);
+
+    expect(fixture.componentInstance.latestLoading()).toBe(false);
+    expect(fixture.componentInstance.latestItems().map((i) => i.id)).toEqual(['a']);
+
+    TestBed.inject(TranslocoService).setActiveLang('ru');
+
+    expect(fixture.componentInstance.latestLoading()).toBe(true);
+    expect(list).toHaveBeenCalledTimes(2);
+
+    second$.next({
+      data: [makeItem({ id: 'b', slug: 'b', title: 'B' })],
+      meta: { hasMore: false },
+    });
+    second$.complete();
+
+    expect(fixture.componentInstance.latestLoading()).toBe(false);
+    expect(fixture.componentInstance.latestItems().map((i) => i.id)).toEqual(['b']);
   });
 
   it('applies canonical/document-title SEO for the home path', async () => {

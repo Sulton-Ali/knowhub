@@ -1,6 +1,13 @@
 import { RenderMode, ServerRoute } from '@angular/ssr';
 
 export const serverRoutes: ServerRoute[] = [
+  // Home renders a "New this week" band from the live content list — that must not be
+  // baked into the build-time static shell (it would go stale/broken until redeploy).
+  // Server rendered per request, like content/library/search below.
+  {
+    path: '',
+    renderMode: RenderMode.Server,
+  },
   {
     path: 'content/**',
     renderMode: RenderMode.Server,
