@@ -4,11 +4,12 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { TranslocoPipe } from '@jsverse/transloco';
 
 import { resolveAuthErrorTranslocoKey } from './auth-error-code';
 import { AuthSessionService } from './auth-session.service';
+import { RETURN_URL_QUERY_PARAM, sanitizeReturnUrl } from './return-url';
 
 @Component({
   selector: 'app-sign-in',
@@ -69,6 +70,8 @@ import { AuthSessionService } from './auth-session.service';
 })
 export class SignInComponent {
   private readonly auth = inject(AuthSessionService);
+  private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
 
   readonly submitting = signal(false);
   readonly errorKey = signal<string | null>(null);
@@ -92,6 +95,10 @@ export class SignInComponent {
 
     try {
       await this.auth.signInEmail({ email, password });
+      const returnUrl = sanitizeReturnUrl(
+        this.route.snapshot.queryParamMap.get(RETURN_URL_QUERY_PARAM),
+      );
+      await this.router.navigateByUrl(returnUrl);
     } catch (error) {
       this.errorKey.set(resolveAuthErrorTranslocoKey(error));
     } finally {

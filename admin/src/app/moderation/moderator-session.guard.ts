@@ -2,6 +2,7 @@ import { inject } from '@angular/core';
 import { CanActivateFn, Router } from '@angular/router';
 
 import { AuthSessionService } from '../auth/auth-session.service';
+import { RETURN_URL_QUERY_PARAM } from '../auth/return-url';
 
 /**
  * Requires a hydrated session — same shape as `web`'s `teacherSessionGuard` /
@@ -12,7 +13,7 @@ import { AuthSessionService } from '../auth/auth-session.service';
  * `403 ACCESS_DENIED` from the first API call, the same posture every role gate in this
  * repo uses (the client never tries to know the caller's roles itself).
  */
-export const moderatorSessionGuard: CanActivateFn = () => {
+export const moderatorSessionGuard: CanActivateFn = (_route, state) => {
   const auth = inject(AuthSessionService);
   const router = inject(Router);
 
@@ -20,5 +21,7 @@ export const moderatorSessionGuard: CanActivateFn = () => {
     return true;
   }
 
-  return router.createUrlTree(['/auth/sign-in']);
+  return router.createUrlTree(['/auth/sign-in'], {
+    queryParams: { [RETURN_URL_QUERY_PARAM]: state.url },
+  });
 };

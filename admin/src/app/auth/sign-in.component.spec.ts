@@ -1,0 +1,100 @@
+import { ApplicationInitStatus, provideZonelessChangeDetection } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { ActivatedRoute, Router, convertToParamMap } from '@angular/router';
+import { describe, expect, it, vi } from 'vitest';
+
+import { provideKnowhubI18n } from '../i18n/provide-knowhub-i18n';
+import { AuthSessionService } from './auth-session.service';
+import { SignInComponent } from './sign-in.component';
+
+async function setup(options: { returnUrl?: string; signInEmail?: ReturnType<typeof vi.fn> }) {
+  const signInEmail = options.signInEmail ?? vi.fn(async () => undefined);
+  const navigateByUrl = vi.fn(async () => true);
+  await TestBed.configureTestingModule({
+    imports: [SignInComponent],
+    providers: [
+      provideZonelessChangeDetection(),
+      ...provideKnowhubI18n(),
+      { provide: AuthSessionService, useValue: { signInEmail } },
+      { provide: Router, useValue: { navigateByUrl } },
+      {
+        provide: ActivatedRoute,
+        useValue: {
+          snapshot: {
+            queryParamMap: convertToParamMap(
+              options.returnUrl !== undefined ? { returnUrl: options.returnUrl } : {},
+            ),
+          },
+        },
+      },
+    ],
+  }).compileComponents();
+  await TestBed.inject(ApplicationInitStatus).donePromise;
+  const fixture = TestBed.createComponent(SignInComponent);
+  fixture.detectChanges();
+  const component = fixture.componentInstance;
+  component.form.setValue({ email: 'mod@example.com', password: 'correct-horse' });
+  return { fixture, component, signInEmail, navigateByUrl };
+}
+
+describe('SignInComponent', () => {
+  it('navigates to a safe returnUrl after a successful sign-in', async () => {
+    const { component, navigateByUrl } = await setup({ returnUrl: '/moderation' });
+
+    await component.submit();
+
+    expect(navigateByUrl).toHaveBeenCalledWith('/moderation');
+  });
+
+  it('falls back to / when there is no returnUrl', async () => {
+    const { component, navigateByUrl } = await setup({});
+
+    await component.submit();
+
+    expect(navigateByUrl).toHaveBeenCalledWith('/');
+  });
+
+  it('falls back to / for a protocol-relative returnUrl', async () => {
+    const { component, navigateByUrl } = await setup({ returnUrl: '//evil.com' });
+
+    await component.submit();
+
+    expect(navigateByUrl).toHaveBeenCalledWith('/');
+  });
+
+  it('falls back to / for an absolute-URL returnUrl', async () => {
+    const { component, navigateByUrl } = await setup({ returnUrl: 'https://evil.com' });
+
+    await component.submit();
+
+    expect(navigateByUrl).toHaveBeenCalledWith('/');
+  });
+
+  it('falls back to / for a javascript: returnUrl', async () => {
+    const { component, navigateByUrl } = await setup({ returnUrl: 'javascript:alert(1)' });
+
+    await component.submit();
+
+    expect(navigateByUrl).toHaveBeenCalledWith('/');
+  });
+
+  it('falls back to / for a backslash-disguised returnUrl', async () => {
+    const { component, navigateByUrl } = await setup({ returnUrl: '/\\evil' });
+
+    await component.submit();
+
+    expect(navigateByUrl).toHaveBeenCalledWith('/');
+  });
+
+  it('never navigates when sign-in fails', async () => {
+    const signInEmail = vi.fn(async () => {
+      throw new Error('boom');
+    });
+    const { component, navigateByUrl } = await setup({ returnUrl: '/moderation', signInEmail });
+
+    await component.submit();
+
+    expect(navigateByUrl).not.toHaveBeenCalled();
+    expect(component.errorKey()).not.toBeNull();
+  });
+});
