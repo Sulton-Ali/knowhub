@@ -20,6 +20,22 @@
     "leaderboard": "Reyting",
     "profile": "Profil"
   },
+  "home": {
+    "heroBadge": "Bepul va ochiq · uz / ru / en",
+    "heroTitle": "Haqiqiy o‘qituvchilardan o‘rganing. Haqiqiy sertifikat bilan tasdiqlang.",
+    "heroSubtitle": "Tasdiqlangan o‘qituvchilarning darslari, videolari va tanlangan materiallari. Testdan o‘ting, ball va nishonlar to‘plang, hamda har kim tekshira oladigan sertifikat oling.",
+    "ctaPrimary": "Kontentni ko‘rish",
+    "ctaSecondary": "Kutubxonani ko‘rish",
+    "newSectionTitle": "Shu haftaning yangiliklari",
+    "allContentLink": "Barcha kontent",
+    "howItWorksTitle": "Bu qanday ishlaydi",
+    "hiwTestsTitle": "Testdan o‘ting",
+    "hiwTestsBody": "Vaqtli yoki vaqtsiz, avtomatik baholanadi — o‘z tilingizda.",
+    "hiwPointsTitle": "Ball va nishon to‘plang",
+    "hiwPointsBody": "O‘rganar ekansiz, reytingda ko‘tariling.",
+    "hiwCertsTitle": "Tekshiriladigan sertifikat",
+    "hiwCertsBody": "Har bir sertifikatda ochiq tekshirish kodi bor."
+  },
   "search": {
     "title": "Qidiruv",
     "subtitle": "Nashr etilgan kontent va tanlangan kutubxona havolalarini toping.",
@@ -94,7 +110,6 @@
   "content": {
     "feedTitle": "Nashr etilgan kontent",
     "feedSubtitle": "Tasdiqlangan o‘qituvchilardan maqolalar, videolar va galereyalar.",
-    "feedLink": "Nashr etilgan kontentni ko‘rish",
     "feedEmpty": "Hozircha nashr etilgan kontent yo‘q.",
     "backToFeed": "Kontentga qaytish",
     "loading": "Yuklanmoqda…",

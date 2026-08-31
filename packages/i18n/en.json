@@ -20,6 +20,22 @@
     "leaderboard": "Leaderboard",
     "profile": "Profile"
   },
+  "home": {
+    "heroBadge": "Free and open · uz / ru / en",
+    "heroTitle": "Learn from real teachers. Prove it with real certificates.",
+    "heroSubtitle": "Lessons, videos and curated resources from verified teachers. Take tests, earn points and badges, and get certificates anyone can verify.",
+    "ctaPrimary": "Browse content",
+    "ctaSecondary": "Explore the library",
+    "newSectionTitle": "New this week",
+    "allContentLink": "All content",
+    "howItWorksTitle": "How it works",
+    "hiwTestsTitle": "Take tests",
+    "hiwTestsBody": "Timed or untimed, auto-graded, in your language.",
+    "hiwPointsTitle": "Earn points & badges",
+    "hiwPointsBody": "Climb the leaderboard as you learn.",
+    "hiwCertsTitle": "Verifiable certificates",
+    "hiwCertsBody": "Every certificate has a public verify code."
+  },
   "search": {
     "title": "Search",
     "subtitle": "Find published content and curated library links.",
@@ -94,7 +110,6 @@
   "content": {
     "feedTitle": "Published content",
     "feedSubtitle": "Articles, videos, and galleries from verified teachers.",
-    "feedLink": "Browse published content",
     "feedEmpty": "No published content yet.",
     "backToFeed": "Back to content",
     "loading": "Loading…",
