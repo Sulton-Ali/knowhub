@@ -8,7 +8,7 @@ import { TranslocoPipe } from '@jsverse/transloco';
   template: `
     @if (translationFallback()) {
       <p
-        class="mb-6 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950"
+        class="rounded-card border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950"
         role="status"
       >
         {{ 'content.translationFallback' | transloco }}

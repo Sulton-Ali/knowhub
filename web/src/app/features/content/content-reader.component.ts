@@ -42,92 +42,101 @@ import { ReportButtonComponent } from '../reports/report-button.component';
     ReportButtonComponent,
   ],
   template: `
-    <nav class="mb-6 text-sm">
+    <div class="mx-auto flex max-w-[45rem] flex-col gap-6">
       <a
         routerLink="/content"
         [queryParams]="null | langQueryParams"
-        class="font-medium text-slate-600 hover:text-slate-900"
+        class="inline-flex w-fit items-center gap-1.5 text-sm font-medium text-accent hover:text-accent-hover"
       >
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <path d="M10 3 L5 8 L10 13" stroke="currentColor" stroke-width="1.5" />
+        </svg>
         {{ 'content.backToFeed' | transloco }}
       </a>
-    </nav>
 
-    @if (loading()) {
-      <p class="text-slate-600">{{ 'content.loading' | transloco }}</p>
-    } @else if (errorCode()) {
-      <p class="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">
-        {{ errorMessageKey() | transloco }}
-      </p>
-    } @else if (item()) {
-      <article class="space-y-6">
-        <app-translation-fallback-banner [translationFallback]="item()!.translationFallback" />
+      @if (loading()) {
+        <p class="text-muted">{{ 'content.loading' | transloco }}</p>
+      } @else if (errorCode()) {
+        <p class="rounded-card border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">
+          {{ errorMessageKey() | transloco }}
+        </p>
+      } @else if (item()) {
+        <article class="flex flex-col gap-6">
+          <app-translation-fallback-banner [translationFallback]="item()!.translationFallback" />
 
-        @if (item()!.cover) {
-          <div class="aspect-[2/1] max-h-96 w-full shadow-sm">
-            <app-content-cover-picture [cover]="item()!.cover!" [alt]="item()!.title" />
-          </div>
-        }
-
-        <header class="space-y-2">
-          <p class="text-sm font-medium uppercase tracking-wide text-slate-500">
-            {{ typeLabelKey() | transloco }}
-          </p>
-          <h1 class="text-3xl font-semibold tracking-tight text-slate-900">{{ item()!.title }}</h1>
-          @if (item()!.summary) {
-            <p class="text-lg text-slate-700">{{ item()!.summary }}</p>
-          }
-          <p class="text-sm text-slate-500">
-            @if (item()!.publishedAt) {
-              {{ item()!.publishedAt | date: 'mediumDate' }}
-              ·
+          <header class="flex flex-col gap-3.5">
+            <p class="text-[11px] font-semibold uppercase tracking-wide text-accent">
+              {{ typeLabelKey() | transloco }}
+            </p>
+            <h1 class="text-4xl font-semibold tracking-tight text-ink">{{ item()!.title }}</h1>
+            @if (item()!.summary) {
+              <p class="text-base leading-relaxed text-muted">{{ item()!.summary }}</p>
             }
-            <a
-              [routerLink]="['/teachers', item()!.authorId]"
-              [queryParams]="null | langQueryParams"
-              class="font-medium text-slate-700 hover:text-slate-900"
+            <div class="flex items-center justify-between gap-4 border-y border-subtle py-3.5">
+              <p class="text-xs text-faint">
+                @if (item()!.publishedAt) {
+                  {{ 'content.publishedOn' | transloco }}
+                  {{ item()!.publishedAt | date: 'mediumDate' }}
+                  ·
+                }
+                <a
+                  [routerLink]="['/teachers', item()!.authorId]"
+                  [queryParams]="null | langQueryParams"
+                  class="font-medium text-muted hover:text-ink"
+                >
+                  {{ 'content.authorLink' | transloco }}
+                </a>
+              </p>
+              <app-report-button [targetType]="'content'" [targetId]="item()!.id" />
+            </div>
+          </header>
+
+          @if (item()!.cover) {
+            <div class="aspect-[2/1] max-h-96 w-full shadow-card">
+              <app-content-cover-picture [cover]="item()!.cover!" [alt]="item()!.title" />
+            </div>
+          }
+
+          @if (item()!.type === 'video' && safeVideoEmbedUrl()) {
+            <div class="aspect-video overflow-hidden rounded-card bg-black shadow-card">
+              <!-- Privacy-enhanced embed; tracking minimized until user interacts with the player -->
+              <iframe
+                class="h-full w-full border-0"
+                [src]="safeVideoEmbedUrl()"
+                [title]="item()!.title"
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                allowfullscreen
+                loading="lazy"
+                referrerpolicy="strict-origin-when-cross-origin"
+              ></iframe>
+            </div>
+          }
+
+          @if (item()!.gallery.length > 0) {
+            <app-content-gallery [images]="item()!.gallery" [locale]="item()!.locale" />
+          } @else if (item()!.type === 'photo_gallery') {
+            <div
+              class="flex flex-col items-center justify-center rounded-card border border-dashed border-border bg-page px-6 py-16 text-center"
             >
-              {{ 'content.authorLink' | transloco }}
-            </a>
-          </p>
-          <app-report-button [targetType]="'content'" [targetId]="item()!.id" />
-        </header>
+              <p class="text-sm font-medium text-ink">
+                {{ 'content.galleryPlaceholderTitle' | transloco }}
+              </p>
+              <p class="mt-2 max-w-md text-sm text-muted">
+                {{ 'content.galleryPlaceholderBody' | transloco }}
+              </p>
+            </div>
+          }
 
-        @if (item()!.type === 'video' && safeVideoEmbedUrl()) {
-          <div class="aspect-video overflow-hidden rounded-xl bg-black shadow-sm">
-            <!-- Privacy-enhanced embed; tracking minimized until user interacts with the player -->
-            <iframe
-              class="h-full w-full border-0"
-              [src]="safeVideoEmbedUrl()"
-              [title]="item()!.title"
-              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-              allowfullscreen
-              loading="lazy"
-              referrerpolicy="strict-origin-when-cross-origin"
-            ></iframe>
-          </div>
-        }
-
-        @if (item()!.gallery.length > 0) {
-          <app-content-gallery [images]="item()!.gallery" [locale]="item()!.locale" />
-        } @else if (item()!.type === 'photo_gallery') {
-          <div
-            class="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-300 bg-slate-100 px-6 py-16 text-center"
-          >
-            <p class="text-sm font-medium text-slate-700">
-              {{ 'content.galleryPlaceholderTitle' | transloco }}
-            </p>
-            <p class="mt-2 max-w-md text-sm text-slate-600">
-              {{ 'content.galleryPlaceholderBody' | transloco }}
-            </p>
-          </div>
-        }
-
-        @if (item()!.type === 'post' || item()!.bodyHtml) {
-          <!-- bodyHtml is server-rendered from validated ProseMirror; API-owned trusted HTML -->
-          <div class="max-w-none text-slate-800" [innerHTML]="trustedBodyHtml()"></div>
-        }
-      </article>
-    }
+          @if (item()!.type === 'post' || item()!.bodyHtml) {
+            <!-- bodyHtml is server-rendered from validated ProseMirror; API-owned trusted HTML -->
+            <div
+              class="flex flex-col gap-4 text-base leading-[1.75] text-[#344054] [&_a]:text-accent [&_a]:underline [&_h2]:mt-2 [&_h2]:text-[22px] [&_h2]:font-semibold [&_h2]:tracking-tight [&_h2]:text-ink [&_h3]:mt-2 [&_h3]:text-lg [&_h3]:font-semibold [&_h3]:text-ink [&_ol]:list-decimal [&_ol]:pl-5 [&_ul]:list-disc [&_ul]:pl-5"
+              [innerHTML]="trustedBodyHtml()"
+            ></div>
+          }
+        </article>
+      }
+    </div>
   `,
 })
 export class ContentReaderComponent {

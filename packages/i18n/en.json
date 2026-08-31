@@ -59,6 +59,7 @@
     "empty": "No library items match your filters.",
     "backToList": "Back to library",
     "openExternal": "Open original link",
+    "addedOn": "Added",
     "sourceName": "Source",
     "authorName": "Author",
     "publishedYear": "Year",
@@ -103,6 +104,7 @@
     "typeVideo": "Video",
     "typeGallery": "Photo gallery",
     "authorLink": "View teacher",
+    "publishedOn": "Published",
     "galleryPlaceholderTitle": "No photos in this gallery yet",
     "galleryPlaceholderBody": "The teacher hasn't added any photos to this gallery."
   },
