@@ -1,3 +1,5 @@
+import { DefaultUrlSerializer } from '@angular/router';
+
 /**
  * Query param name carrying the pre-sign-in destination. Every session guard
  * (`profileSessionGuard`, `teacherSessionGuard`, `notificationsSessionGuard`,
@@ -15,6 +17,17 @@ export const RETURN_URL_QUERY_PARAM = 'returnUrl';
 // instead of a string the browser never sees.
 const ASCII_TAB_OR_NEWLINE = /[\t\n\r]/g;
 
+// `SignInComponent` hands the sanitized result to `Router.navigateByUrl`, which does not
+// navigate to the string it is given — it navigates to
+// `UrlSerializer.serialize(UrlSerializer.parse(x))`. `DefaultUrlSerializer` treats `(` as
+// an auxiliary-outlet group opener and hoists the group's contents to the tree root, so
+// `/(//evil.com` starts with a single `/` and passes a prefix check run on the raw
+// string, but round-trips to `//evil.com` — protocol-relative, cross-origin. Validating
+// the raw string is therefore not enough; this checks the same normalized form the
+// router itself will actually consume. A single module-level instance is fine:
+// `DefaultUrlSerializer` carries no state of its own between calls.
+const routerUrlSerializer = new DefaultUrlSerializer();
+
 /**
  * Guards the post-sign-in navigation against an open redirect. A `returnUrl` query
  * param is attacker-controllable (it rides in a link the visitor did not write), so only
@@ -22,7 +35,9 @@ const ASCII_TAB_OR_NEWLINE = /[\t\n\r]/g;
  * with `//` or `/\` — both are browser-interpreted as protocol-relative, i.e. a jump to
  * another origin. Anything that fails this (including an absolute URL with a scheme,
  * `https://…` or `javascript:…`, which never starts with `/`) falls back to the app
- * home, `/`.
+ * home, `/`. The same rule is then re-applied to the router-normalized form (see
+ * `routerUrlSerializer` above), because that — not the raw string — is what
+ * `navigateByUrl` actually resolves.
  */
 export function sanitizeReturnUrl(candidate: string | null | undefined): string {
   const FALLBACK = '/';
@@ -31,12 +46,25 @@ export function sanitizeReturnUrl(candidate: string | null | undefined): string 
     return FALLBACK;
   }
 
-  const normalized = candidate.replace(ASCII_TAB_OR_NEWLINE, '');
+  const stripped = candidate.replace(ASCII_TAB_OR_NEWLINE, '');
 
-  if (!normalized.startsWith('/')) {
+  if (!stripped.startsWith('/')) {
     return FALLBACK;
   }
-  if (normalized.startsWith('//') || normalized.startsWith('/\\')) {
+  if (stripped.startsWith('//') || stripped.startsWith('/\\')) {
+    return FALLBACK;
+  }
+
+  let normalized: string;
+  try {
+    normalized = routerUrlSerializer.serialize(routerUrlSerializer.parse(stripped));
+  } catch {
+    // Malformed as far as the router is concerned (e.g. `/%/evil.com`) — never a value
+    // we can safely hand to `navigateByUrl`.
+    return FALLBACK;
+  }
+
+  if (!normalized.startsWith('/') || normalized.startsWith('//') || normalized.startsWith('/\\')) {
     return FALLBACK;
   }
 
