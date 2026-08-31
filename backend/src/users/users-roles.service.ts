@@ -37,6 +37,17 @@ export class UsersRolesService {
     private readonly audit: AuditService,
   ) {}
 
+  /**
+   * `GET /me/roles` — the caller's own role values, read-only, no audit write (reads
+   * never audit in this module; only `grantRole`/`revokeRole` do). Empty array, not an
+   * error, for a user who holds no rows — same posture `revokeRole`'s idempotent no-op
+   * already takes on an absent row.
+   */
+  async listRoles(userId: string): Promise<UserRoleRow['role'][]> {
+    const rows = await this.repository.listRolesByUser(userId);
+    return rows.map((row) => row.role);
+  }
+
   async grantRole(input: GrantRoleInput): Promise<UserRoleRow> {
     return this.dbClient.db.transaction(async (tx) => this.grantRoleInTransaction(input, tx));
   }

@@ -167,3 +167,20 @@ export const adminStatsResponseSchema = z.object({
   computedAt: z.iso.datetime(),
 });
 export type AdminStatsResponse = z.infer<typeof adminStatsResponseSchema>;
+
+/**
+ * `GET /me/roles` (docs/05-API.md § Moderation (admin panel), owner ruling R1,
+ * 2026-08-31) — the caller's own `user_roles` rows, values only. Reuses `userRoleSchema`
+ * above rather than declaring a second copy of the same `user_role` enum: this endpoint
+ * and `POST`/`DELETE /admin/users/{id}/roles` describe the same underlying table, one
+ * self-service and one super_admin-only. `roles: []` (never a `404`) for a user who holds
+ * no rows — the same "row absence is a valid empty state, not an error" posture
+ * `adminUserSchema.roles` already takes for a freshly signed-up student before any grant.
+ * No `grantedBy`/`grantedAt`: this is for role-aware navigation (which sections of the app
+ * to show), not an audit trail — `auditLogEntrySchema` already carries who granted a role
+ * and when for anyone who needs that.
+ */
+export const meRolesResponseSchema = z.object({
+  roles: z.array(userRoleSchema),
+});
+export type MeRolesResponse = z.infer<typeof meRolesResponseSchema>;
