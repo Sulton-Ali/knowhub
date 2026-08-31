@@ -510,7 +510,6 @@
     "INTERNAL_ERROR": "Something went wrong. Please try again."
   },
   "profile": {
-    "title": "My profile",
     "stats": {
       "pointsLabel": "Points",
       "rankLabel": "Rank",
@@ -545,7 +544,6 @@
     },
     "becomeTeacher": {
       "heading": "Become a teacher",
-      "description": "Apply to teach on KnowHub and share your knowledge.",
       "cta": "Apply now",
       "statusPending": "Application pending review.",
       "statusRejected": "Application rejected — you can re-apply.",
@@ -567,13 +565,15 @@
     "rankHeader": "Rank",
     "nameHeader": "Name",
     "pointsHeader": "Points",
-    "empty": "No one has scored points yet."
+    "empty": "No one has scored points yet.",
+    "emptyHint": "Points and ranks appear here once someone starts earning them."
   },
   "notifications": {
     "bellLabel": "Notifications",
     "title": "Notifications",
     "subtitle": "Recent updates about your content and applications.",
     "empty": "You have no notifications yet.",
+    "emptyHint": "Updates about your content and applications will show up here.",
     "markRead": "Mark as read",
     "targetType": {
       "content": "content item",

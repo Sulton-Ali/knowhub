@@ -73,7 +73,11 @@ describe('NotificationsListComponent — empty and error states', () => {
     );
     const { host } = await setup(list);
 
-    expect(host.querySelector('[data-testid="notifications-empty"]')).not.toBeNull();
+    const empty = host.querySelector('[data-testid="notifications-empty"]');
+    expect(empty).not.toBeNull();
+    expect(empty?.querySelector('svg')).not.toBeNull();
+    expect(empty?.textContent).toContain(t.notifications.empty);
+    expect(empty?.textContent).toContain(t.notifications.emptyHint);
   });
 
   it('shows a translated error, never the raw code, when the list request fails', async () => {

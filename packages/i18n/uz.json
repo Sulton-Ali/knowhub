@@ -510,7 +510,6 @@
     "INTERNAL_ERROR": "Xatolik yuz berdi. Qayta urinib koʻring."
   },
   "profile": {
-    "title": "Mening profilim",
     "stats": {
       "pointsLabel": "Ballar",
       "rankLabel": "Oʻrin",
@@ -545,7 +544,6 @@
     },
     "becomeTeacher": {
       "heading": "Oʻqituvchi boʻlish",
-      "description": "KnowHub platformasida dars berish uchun ariza yuboring va bilimingizni ulashing.",
       "cta": "Ariza yuborish",
       "statusPending": "Ariza koʻrib chiqilmoqda.",
       "statusRejected": "Ariza rad etildi — qayta yuborishingiz mumkin.",
@@ -567,13 +565,15 @@
     "rankHeader": "Oʻrin",
     "nameHeader": "Ism",
     "pointsHeader": "Ballar",
-    "empty": "Hozircha hech kim ball toʻplamagan."
+    "empty": "Hozircha hech kim ball toʻplamagan.",
+    "emptyHint": "Kimdir ball toʻplashni boshlashi bilan bu yerda ballar va oʻrinlar koʻrinadi."
   },
   "notifications": {
     "bellLabel": "Bildirishnomalar",
     "title": "Bildirishnomalar",
     "subtitle": "Kontentingiz va arizalaringiz boʻyicha oxirgi yangilanishlar.",
     "empty": "Hozircha bildirishnomalar yoʻq.",
+    "emptyHint": "Kontentingiz va arizalaringiz boʻyicha yangilanishlar shu yerda koʻrinadi.",
     "markRead": "Oʻqilgan deb belgilash",
     "targetType": {
       "content": "kontent",

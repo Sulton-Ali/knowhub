@@ -168,6 +168,15 @@ afterEach(() => {
   TestBed.resetTestingModule();
 });
 
+describe('ProfileComponent — header', () => {
+  it('renders the signed-in caller name and email from the shared session, not a fetch', async () => {
+    const { host } = await setup();
+
+    expect(textOf(host, '[data-testid="profile-header"] h1')).toBe('Teacher');
+    expect(textOf(host, '[data-testid="profile-email"]')).toBe('teacher@example.com');
+  });
+});
+
 describe('ProfileComponent — stats', () => {
   it('renders points total, rank, tests attempted/passed and certificates count', async () => {
     const { host } = await setup();
@@ -333,6 +342,20 @@ describe('ProfileComponent — become a teacher entry point (P7-T20)', () => {
     expect(textOf(host, '[data-testid="profile-become-teacher-link"]')).toBe(
       t.profile.becomeTeacher.cta,
     );
+  });
+
+  it('carries the active-locale lang query param on the CTA link, like every other internal link', async () => {
+    const { fixture, component, host } = await setup();
+    await vi.waitFor(() => expect(component.becomeTeacherState()).not.toBeNull());
+    fixture.detectChanges();
+
+    // Mirrors `app.spec.ts`'s header-nav lang-query-param check — `[queryParams]="null |
+    // langQueryParams"` resolves to `{ lang: 'uz' }` for `provideKnowhubI18n()`'s default
+    // locale, so the rendered anchor's `href` carries it.
+    const link = host.querySelector<HTMLAnchorElement>(
+      '[data-testid="profile-become-teacher-link"]',
+    );
+    expect(link?.getAttribute('href')).toContain('lang=uz');
   });
 
   it('points at the status view, not the CTA, while an application is pending', async () => {

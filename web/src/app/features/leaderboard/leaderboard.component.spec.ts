@@ -122,6 +122,18 @@ describe('LeaderboardComponent — rows', () => {
     expect(host.querySelector('table')).toBeNull();
   });
 
+  it('shows a real empty state, not a blank canvas, when no one has scored yet', async () => {
+    const leaderboard = vi.fn(() => of(page([])));
+    const { host } = await setup({ leaderboard });
+
+    const empty = host.querySelector('[data-testid="leaderboard-empty"]');
+    expect(empty).not.toBeNull();
+    expect(empty?.querySelector('svg')).not.toBeNull();
+    expect(empty?.textContent).toContain(t.leaderboard.empty);
+    expect(empty?.textContent).toContain(t.leaderboard.emptyHint);
+    expect(host.querySelector('table')).toBeNull();
+  });
+
   it('handles a 429 gracefully with a translated message, not a crash', async () => {
     const leaderboard = vi.fn(() =>
       throwError(
