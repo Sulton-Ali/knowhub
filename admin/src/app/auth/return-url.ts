@@ -53,6 +53,15 @@ export function sanitizeReturnUrl(candidate: string | null | undefined): string 
     return FALLBACK;
   }
 
+  // `navigateByUrl` will parse+serialize this return value AGAIN on top of the
+  // parse+serialize done here — the router doesn't know or care this string already
+  // passed through it once. That second pass is safe only because
+  // `serialize(parse(x))` is monotonically danger-REDUCING: it can collapse a leading
+  // `//` toward a single `/`, never the other way, so validating after one
+  // normalization pass already dominates every later pass. If that ever stops being
+  // true — a serializer change that can widen `/` back into `//` — this invariant
+  // breaks silently; the mutation-killing specs in return-url.spec.ts are what would
+  // catch it.
   let normalized: string;
   try {
     normalized = routerUrlSerializer.serialize(routerUrlSerializer.parse(stripped));
