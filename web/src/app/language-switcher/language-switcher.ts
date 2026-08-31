@@ -13,21 +13,31 @@ import { persistLocale } from '../i18n/locale-persistence';
   template: `
     <button
       type="button"
-      class="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-800 shadow-sm hover:bg-slate-50"
+      class="inline-flex items-center gap-1.5 rounded-control px-2 py-1.5 text-sm font-medium text-muted hover:text-ink"
+      [attr.aria-label]="'common.languageSwitcher.label' | transloco"
       [cdkMenuTriggerFor]="menu"
     >
-      {{ 'common.languageSwitcher.label' | transloco }}
+      <svg width="18" height="18" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+        <circle cx="10" cy="10" r="7.5" stroke="currentColor" stroke-width="1.5" />
+        <path d="M2.5 10 H17.5" stroke="currentColor" stroke-width="1.5" />
+        <path
+          d="M10 2.5 C12.5 5 12.5 15 10 17.5 C7.5 15 7.5 5 10 2.5 Z"
+          stroke="currentColor"
+          stroke-width="1.5"
+        />
+      </svg>
+      <span>{{ activeLangCode() }}</span>
     </button>
 
     <ng-template #menu>
       <div
         cdkMenu
-        class="flex min-w-40 flex-col rounded-lg border border-slate-200 bg-white p-1 shadow-lg"
+        class="flex min-w-36 flex-col gap-0.5 rounded-card border border-border bg-surface p-1 shadow-card"
       >
         <button
           cdkMenuItem
           type="button"
-          class="rounded-md px-3 py-2 text-left text-sm text-slate-800 hover:bg-slate-100"
+          class="rounded-control px-3 py-2 text-left text-sm text-ink hover:bg-page"
           (click)="select('uz')"
         >
           {{ 'common.languageSwitcher.uz' | transloco }}
@@ -35,7 +45,7 @@ import { persistLocale } from '../i18n/locale-persistence';
         <button
           cdkMenuItem
           type="button"
-          class="rounded-md px-3 py-2 text-left text-sm text-slate-800 hover:bg-slate-100"
+          class="rounded-control px-3 py-2 text-left text-sm text-ink hover:bg-page"
           (click)="select('ru')"
         >
           {{ 'common.languageSwitcher.ru' | transloco }}
@@ -43,7 +53,7 @@ import { persistLocale } from '../i18n/locale-persistence';
         <button
           cdkMenuItem
           type="button"
-          class="rounded-md px-3 py-2 text-left text-sm text-slate-800 hover:bg-slate-100"
+          class="rounded-control px-3 py-2 text-left text-sm text-ink hover:bg-page"
           (click)="select('en')"
         >
           {{ 'common.languageSwitcher.en' | transloco }}
@@ -56,6 +66,14 @@ export class LanguageSwitcher {
   private readonly transloco = inject(TranslocoService);
   private readonly platformId = inject(PLATFORM_ID);
   private readonly router = inject(Router);
+
+  /** Short uppercase code for the trigger button (e.g. "UZ"). Re-read on every change
+   * detection pass — cheap, and zoneless still runs one after `select()`'s own event and
+   * after locale persistence resolves on bootstrap, so it stays in sync without a new
+   * reactive dependency on `TranslocoService`. */
+  activeLangCode(): string {
+    return this.transloco.getActiveLang().toUpperCase();
+  }
 
   select(locale: I18nLocale): void {
     this.transloco.setActiveLang(locale);

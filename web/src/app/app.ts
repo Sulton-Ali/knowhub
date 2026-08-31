@@ -22,4 +22,8 @@ import { LanguageSwitcher } from './language-switcher/language-switcher';
   templateUrl: './app.html',
   styleUrl: './app.css',
 })
-export class App {}
+export class App {
+  /** Footer copyright year. Computed once per app instance — not reactive, matching
+   * the rest of the shell (no clock ticking in the header/footer). */
+  readonly currentYear = new Date().getFullYear();
+}

@@ -37,6 +37,17 @@ describe('LanguageSwitcher', () => {
     expect(transloco.translate('common.languageSwitcher.label')).toBe('Language');
   });
 
+  it('shows the active locale as an uppercase code (phase-7.5/D1 trigger)', () => {
+    const fixture = TestBed.createComponent(LanguageSwitcher);
+    const transloco = TestBed.inject(TranslocoService);
+
+    transloco.setActiveLang('ru');
+    expect(fixture.componentInstance.activeLangCode()).toBe('RU');
+
+    fixture.componentInstance.select('en');
+    expect(fixture.componentInstance.activeLangCode()).toBe('EN');
+  });
+
   it('merges lang into the router query params on select', () => {
     const fixture = TestBed.createComponent(LanguageSwitcher);
     const router = TestBed.inject(Router);

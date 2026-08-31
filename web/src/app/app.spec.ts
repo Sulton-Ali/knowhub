@@ -36,4 +36,16 @@ describe('App', () => {
     transloco.setActiveLang('en');
     expect(transloco.translate('common.languageSwitcher.label')).toBe('Language');
   });
+
+  it('renders the header search affordance and the footer nav (phase-7.5/D1)', async () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+    const host = fixture.nativeElement as HTMLElement;
+
+    expect(host.querySelector('header a[href^="/search"]')).not.toBeNull();
+    expect(host.querySelector('footer a[href^="/content"]')).not.toBeNull();
+    expect(host.querySelector('footer')?.textContent).toContain('KnowHub');
+  });
 });
