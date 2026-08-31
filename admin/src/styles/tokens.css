@@ -1,0 +1,96 @@
+/**
+ * KnowHub admin design tokens — Phase 7.5 C1 (docs/06-ROADMAP.md).
+ *
+ * Values are taken verbatim from the owner-approved mockups:
+ *   - DesignSystem.dc.html (palette, type scale, controls, status chips)
+ *   - Main.dc.html / AdminDashboard.dc.html (sidebar shell, layout)
+ *
+ * Scope note (C1): this file defines the tokens and loads the fonts globally. It does
+ * NOT restyle individual feature pages — that is C2–C5. Consumers reference these as CSS
+ * custom properties (`var(--kh-*)`) rather than hard-coding hex/px values again.
+ */
+
+:root {
+  /* Color — surfaces & neutrals */
+  --kh-color-page: #f8f9fb;
+  --kh-color-surface: #ffffff;
+  --kh-color-subtle: #f1f3f6;
+  --kh-color-border: #e4e7ec;
+  --kh-color-border-strong: #d0d5dd;
+
+  /* The sidebar shell (Main.dc.html / AdminDashboard.dc.html) uses a distinct near-white
+   * background, not `--kh-color-surface` — kept as its own token since it is the sidebar
+   * shell's value, not one of the § Color palette swatches in DesignSystem.dc.html. */
+  --kh-color-sidebar: #fbfcfd;
+
+  /* Color — text */
+  --kh-color-ink: #101828;
+  --kh-color-text-2: #475467;
+  --kh-color-text-3: #98a2b3;
+
+  /* Color — accent */
+  --kh-color-accent: #4f46e5;
+  --kh-color-accent-hover: #4338ca;
+  --kh-color-accent-subtle: #eef2ff;
+  /* User-chip initials avatar (Main.dc.html) — a slightly deeper accent tint than
+   * `--kh-color-accent-subtle`; text color reuses `--kh-color-accent-hover`. */
+  --kh-color-accent-avatar-bg: #d9e0fb;
+
+  /* Status chips — dot + tinted pill (DesignSystem.dc.html § Status) */
+  --kh-status-in-review-bg: #fffaeb;
+  --kh-status-in-review-border: #fedf89;
+  --kh-status-in-review-text: #b54708;
+  --kh-status-in-review-dot: #f79009;
+
+  --kh-status-published-bg: #ecfdf3;
+  --kh-status-published-border: #abefc6;
+  --kh-status-published-text: #067647;
+  --kh-status-published-dot: #17b26a;
+
+  --kh-status-rejected-bg: #fef3f2;
+  --kh-status-rejected-border: #fecdca;
+  --kh-status-rejected-text: #b42318;
+  --kh-status-rejected-dot: #f04438;
+
+  /* Draft and archived share one tinted-neutral palette in the mockup; draft additionally
+   * shows a dot, archived does not — that is a per-page display choice, not a token. */
+  --kh-status-draft-bg: #f1f3f6;
+  --kh-status-draft-border: #e4e7ec;
+  --kh-status-draft-text: #475467;
+  --kh-status-draft-dot: #98a2b3;
+  --kh-status-archived-bg: #f1f3f6;
+  --kh-status-archived-border: #e4e7ec;
+  --kh-status-archived-text: #475467;
+
+  /* Radii */
+  --kh-radius-control: 8px;
+  --kh-radius-card: 12px;
+  --kh-radius-chip: 999px;
+
+  /* Shadow */
+  --kh-shadow-sm: 0 1px 2px rgba(16, 24, 40, 0.05);
+
+  /* Controls */
+  --kh-control-height: 36px;
+
+  /* Type — Geist for UI, Geist Mono for timestamps/ids/scores. Self-hosted via
+   * @fontsource (see admin/angular.json "styles"); real fallback stacks so text still
+   * renders correctly before the webfont loads or if it fails to. */
+  --kh-font-sans:
+    'Geist', system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  --kh-font-mono:
+    'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, 'Liberation Mono', monospace;
+
+  --kh-font-regular: 400;
+  --kh-font-medium: 500;
+  --kh-font-semibold: 600;
+
+  /* Type scale — 12/13/14/16/20/24/32 */
+  --kh-text-xs: 12px;
+  --kh-text-sm: 13px;
+  --kh-text-base: 14px;
+  --kh-text-md: 16px;
+  --kh-text-lg: 20px;
+  --kh-text-xl: 24px;
+  --kh-text-2xl: 32px;
+}
