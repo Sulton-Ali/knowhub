@@ -11,29 +11,29 @@ import { type I18nLocale } from '@knowhub/i18n';
   template: `
     <li class="space-y-2">
       <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <span class="text-base font-medium text-slate-900">{{ node().name }}</span>
+        <span class="text-base font-medium text-ink">{{ node().name }}</span>
         @if (node().description) {
-          <span class="text-sm text-slate-600">{{ node().description }}</span>
+          <span class="text-sm text-muted">{{ node().description }}</span>
         }
         <span class="flex flex-wrap gap-2 text-sm">
           <a
             [routerLink]="['/library']"
             [queryParams]="linkParams()"
-            class="font-medium text-slate-700 underline decoration-slate-300 underline-offset-2 hover:decoration-slate-600"
+            class="font-medium text-accent underline decoration-border underline-offset-2 hover:text-accent-hover"
           >
             {{ 'categories.browseLibrary' | transloco }}
           </a>
           <a
             [routerLink]="['/search']"
             [queryParams]="linkParams()"
-            class="font-medium text-slate-700 underline decoration-slate-300 underline-offset-2 hover:decoration-slate-600"
+            class="font-medium text-accent underline decoration-border underline-offset-2 hover:text-accent-hover"
           >
             {{ 'categories.searchInCategory' | transloco }}
           </a>
         </span>
       </div>
       @if (node().children.length > 0) {
-        <ul class="ml-4 space-y-3 border-l border-slate-200 pl-4">
+        <ul class="ml-4 space-y-3 border-l border-subtle pl-4">
           @for (child of node().children; track child.id) {
             @if (child.isActive) {
               <app-category-tree-node [node]="child" />

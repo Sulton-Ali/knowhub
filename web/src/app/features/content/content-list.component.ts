@@ -37,48 +37,146 @@ import { recoverLoadError } from './load-stream';
   ],
   template: `
     <header class="mb-8 space-y-2">
-      <h1 class="text-3xl font-semibold tracking-tight">{{ 'content.feedTitle' | transloco }}</h1>
-      <p class="text-slate-600">{{ 'content.feedSubtitle' | transloco }}</p>
+      <h1 class="text-3xl font-semibold tracking-tight text-ink">
+        {{ 'content.feedTitle' | transloco }}
+      </h1>
+      <p class="text-muted">{{ 'content.feedSubtitle' | transloco }}</p>
     </header>
 
     @if (loading()) {
-      <p class="text-slate-600">{{ 'content.loading' | transloco }}</p>
+      <p class="text-sm text-muted">{{ 'content.loading' | transloco }}</p>
     } @else if (errorCode()) {
-      <p class="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">
+      <p
+        class="rounded-card border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900"
+        data-testid="content-list-error"
+      >
         {{ errorMessageKey() | transloco }}
       </p>
     } @else if (items().length === 0) {
-      <p class="text-slate-600">{{ 'content.feedEmpty' | transloco }}</p>
+      <div
+        class="flex flex-col items-center gap-3 rounded-card border border-border bg-surface px-6 py-16 text-center shadow-card"
+        data-testid="content-list-empty"
+      >
+        <div class="flex h-10 w-10 items-center justify-center rounded-full bg-accent-subtle">
+          <svg
+            width="20"
+            height="20"
+            viewBox="0 0 20 20"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+            class="text-accent"
+            aria-hidden="true"
+          >
+            <path
+              d="M4 4.5A1.5 1.5 0 0 1 5.5 3h9A1.5 1.5 0 0 1 16 4.5v11a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 4 15.5Z"
+            />
+            <path d="M7 7.5h6M7 10.5h6M7 13.5h3" />
+          </svg>
+        </div>
+        <p class="text-sm font-semibold text-ink">{{ 'content.feedEmpty' | transloco }}</p>
+        <p class="text-[13px] text-muted">{{ 'content.feedEmptyHint' | transloco }}</p>
+      </div>
     } @else {
-      <ul class="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white">
+      <div class="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3" data-testid="content-list">
         @for (row of items(); track row.id) {
-          <li class="px-4 py-5">
+          <div
+            class="flex flex-col overflow-hidden rounded-card border border-border bg-surface shadow-card"
+            data-testid="content-list-card"
+          >
             @if (row.translationFallback) {
-              <app-translation-fallback-banner [translationFallback]="true" />
+              <div class="px-4 pt-4">
+                <app-translation-fallback-banner [translationFallback]="true" />
+              </div>
             }
             <a
               [routerLink]="['/content', row.slug]"
               [queryParams]="null | langQueryParams"
-              class="group block space-y-2"
+              class="group flex flex-1 flex-col"
             >
               @if (row.cover) {
-                <div class="aspect-[2/1] max-h-48 w-full overflow-hidden rounded-lg">
+                <div class="h-[150px] w-full">
                   <app-content-cover-picture [cover]="row.cover" [alt]="row.title" />
                 </div>
+              } @else {
+                <div
+                  class="flex h-[150px] w-full items-center justify-center bg-gradient-to-br"
+                  [class]="placeholderClass(row.type)"
+                >
+                  @switch (row.type) {
+                    @case ('video') {
+                      <svg
+                        width="40"
+                        height="40"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="1.3"
+                        class="text-accent-hover"
+                        aria-hidden="true"
+                      >
+                        <rect x="3" y="5" width="18" height="14" rx="2"></rect>
+                        <path
+                          d="M10 9.5 L14.5 12 L10 14.5 Z"
+                          fill="currentColor"
+                          stroke="none"
+                        ></path>
+                      </svg>
+                    }
+                    @case ('photo_gallery') {
+                      <svg
+                        width="40"
+                        height="40"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="1.3"
+                        class="text-amber-700"
+                        aria-hidden="true"
+                      >
+                        <rect x="3" y="4" width="18" height="16" rx="2"></rect>
+                        <circle cx="9" cy="10" r="2"></circle>
+                        <path d="M3 17 L8 13 L12 16 L16 12 L21 16"></path>
+                      </svg>
+                    }
+                    @default {
+                      <svg
+                        width="40"
+                        height="40"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="1.3"
+                        class="text-emerald-700"
+                        aria-hidden="true"
+                      >
+                        <path d="M4 19 V6 C4 5 5 4 6 4 H11 V20 H6 C5 20 4 20 4 19 Z"></path>
+                        <path d="M20 19 V6 C20 5 19 4 18 4 H13 V20 H18 C19 20 20 20 20 19 Z"></path>
+                      </svg>
+                    }
+                  }
+                </div>
               }
-              <h2 class="text-lg font-semibold text-slate-900 group-hover:underline">
-                {{ row.title }}
-              </h2>
-              @if (row.summary) {
-                <p class="line-clamp-2 text-sm text-slate-600">{{ row.summary }}</p>
-              }
-              @if (row.publishedAt) {
-                <p class="text-xs text-slate-500">{{ row.publishedAt | date: 'mediumDate' }}</p>
-              }
+              <div class="flex flex-1 flex-col gap-2 p-4">
+                <span class="text-[11px] font-semibold tracking-wider text-faint uppercase">
+                  {{ typeLabelKey(row.type) | transloco }}
+                </span>
+                <h2 class="text-[15px] leading-snug font-semibold text-ink group-hover:text-accent">
+                  {{ row.title }}
+                </h2>
+                @if (row.summary) {
+                  <p class="line-clamp-2 text-[13px] text-muted">{{ row.summary }}</p>
+                }
+                @if (row.publishedAt) {
+                  <p class="mt-auto text-[13px] text-muted">
+                    {{ row.publishedAt | date: 'mediumDate' }}
+                  </p>
+                }
+              </div>
             </a>
-          </li>
+          </div>
         }
-      </ul>
+      </div>
     }
   `,
 })
@@ -136,6 +234,18 @@ export class ContentListComponent {
         }
         this.loading.set(false);
       });
+  }
+
+  typeLabelKey(type: ContentListItem['type']): string {
+    if (type === 'video') return 'content.typeVideo';
+    if (type === 'photo_gallery') return 'content.typeGallery';
+    return 'content.typePost';
+  }
+
+  placeholderClass(type: ContentListItem['type']): string {
+    if (type === 'video') return 'from-indigo-100 to-indigo-200';
+    if (type === 'photo_gallery') return 'from-amber-100 to-amber-200';
+    return 'from-green-100 to-green-200';
   }
 
   private applyFeedSeo(activeLocale: I18nLocale): void {

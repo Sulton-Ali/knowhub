@@ -42,44 +42,44 @@ type VerifyOutcome = 'valid' | 'revoked' | 'expired';
   imports: [TranslocoPipe, DatePipe],
   template: `
     <section class="mx-auto max-w-xl space-y-6">
-      <h1 class="text-2xl font-semibold text-slate-900">
+      <h1 class="text-2xl font-semibold tracking-tight text-ink">
         {{ 'certificateVerify.heading' | transloco }}
       </h1>
 
       @if (loading()) {
-        <p class="text-slate-600" data-testid="verify-loading">
+        <p class="text-sm text-muted" data-testid="verify-loading">
           {{ 'certificateVerify.loading' | transloco }}
         </p>
       } @else if (outcome() === 'valid') {
         <div
-          class="space-y-4 rounded-lg border border-emerald-200 bg-emerald-50 p-5"
+          class="space-y-4 rounded-card border border-emerald-200 bg-emerald-50 p-5 shadow-card"
           data-testid="verify-valid"
         >
           <p class="text-sm font-semibold uppercase tracking-wide text-emerald-800">
             {{ 'certificateVerify.valid.badge' | transloco }}
           </p>
-          <dl class="grid gap-3 text-sm text-slate-700 sm:grid-cols-2">
+          <dl class="grid gap-3 text-sm text-[#344054] sm:grid-cols-2">
             <div>
-              <dt class="font-medium text-slate-900">
+              <dt class="font-medium text-ink">
                 {{ 'certificateVerify.valid.holderLabel' | transloco }}
               </dt>
               <dd data-testid="verify-holder-name">{{ result()!.holderName }}</dd>
             </div>
             <div>
-              <dt class="font-medium text-slate-900">
+              <dt class="font-medium text-ink">
                 {{ 'certificateVerify.valid.titleLabel' | transloco }}
               </dt>
               <dd data-testid="verify-title">{{ result()!.title }}</dd>
             </div>
             <div>
-              <dt class="font-medium text-slate-900">
+              <dt class="font-medium text-ink">
                 {{ 'certificateVerify.valid.issuerLabel' | transloco }}
               </dt>
               <dd data-testid="verify-issuer-name">{{ result()!.issuerName }}</dd>
             </div>
             @if (result()!.scorePercent !== null) {
               <div>
-                <dt class="font-medium text-slate-900">
+                <dt class="font-medium text-ink">
                   {{ 'certificateVerify.valid.scoreLabel' | transloco }}
                 </dt>
                 <dd data-testid="verify-score">
@@ -91,14 +91,14 @@ type VerifyOutcome = 'valid' | 'revoked' | 'expired';
               </div>
             }
             <div>
-              <dt class="font-medium text-slate-900">
+              <dt class="font-medium text-ink">
                 {{ 'certificateVerify.valid.issuedLabel' | transloco }}
               </dt>
               <dd data-testid="verify-issued-at">{{ result()!.issuedAt | date: 'mediumDate' }}</dd>
             </div>
             @if (result()!.expiresAt) {
               <div>
-                <dt class="font-medium text-slate-900">
+                <dt class="font-medium text-ink">
                   {{ 'certificateVerify.valid.expiresLabel' | transloco }}
                 </dt>
                 <dd data-testid="verify-expires-at">
@@ -110,7 +110,7 @@ type VerifyOutcome = 'valid' | 'revoked' | 'expired';
         </div>
       } @else if (outcome() === 'revoked') {
         <div
-          class="space-y-2 rounded-lg border border-red-200 bg-red-50 p-5"
+          class="space-y-2 rounded-card border border-red-200 bg-red-50 p-5 shadow-card"
           data-testid="verify-revoked"
         >
           <p class="text-sm font-semibold uppercase tracking-wide text-red-800">
@@ -126,7 +126,7 @@ type VerifyOutcome = 'valid' | 'revoked' | 'expired';
         </div>
       } @else if (outcome() === 'expired') {
         <div
-          class="space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-5"
+          class="space-y-2 rounded-card border border-amber-200 bg-amber-50 p-5 shadow-card"
           data-testid="verify-expired"
         >
           <p class="text-sm font-semibold uppercase tracking-wide text-amber-800">
@@ -144,37 +144,37 @@ type VerifyOutcome = 'valid' | 'revoked' | 'expired';
         </div>
       } @else if (errorCode() === 'NOT_FOUND') {
         <div
-          class="space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-5"
+          class="space-y-2 rounded-card border border-border bg-surface p-5 shadow-card"
           data-testid="verify-not-found"
         >
-          <p class="text-lg font-semibold text-slate-900">
+          <p class="text-lg font-semibold text-ink">
             {{ 'certificateVerify.notFound.title' | transloco }}
           </p>
-          <p class="text-sm text-slate-700">
+          <p class="text-sm text-muted">
             {{ 'certificateVerify.notFound.message' | transloco }}
           </p>
         </div>
       } @else if (errorCode() === 'RATE_LIMITED') {
         <div
-          class="space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-5"
+          class="space-y-2 rounded-card border border-border bg-surface p-5 shadow-card"
           data-testid="verify-rate-limited"
         >
-          <p class="text-lg font-semibold text-slate-900">
+          <p class="text-lg font-semibold text-ink">
             {{ 'certificateVerify.rateLimited.title' | transloco }}
           </p>
-          <p class="text-sm text-slate-700">
+          <p class="text-sm text-muted">
             {{ 'certificateVerify.rateLimited.message' | transloco }}
           </p>
         </div>
       } @else if (errorCode()) {
         <div
-          class="space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-5"
+          class="space-y-2 rounded-card border border-border bg-surface p-5 shadow-card"
           data-testid="verify-error"
         >
-          <p class="text-lg font-semibold text-slate-900">
+          <p class="text-lg font-semibold text-ink">
             {{ 'certificateVerify.genericErrorTitle' | transloco }}
           </p>
-          <p class="text-sm text-slate-700" data-testid="verify-error-message">
+          <p class="text-sm text-muted" data-testid="verify-error-message">
             {{ 'errors.' + errorCode() | transloco }}
           </p>
         </div>

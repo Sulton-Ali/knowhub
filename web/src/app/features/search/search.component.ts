@@ -58,18 +58,23 @@ import {
   ],
   template: `
     <header class="mb-8 space-y-2">
-      <h1 class="text-3xl font-semibold tracking-tight">{{ 'search.title' | transloco }}</h1>
-      <p class="text-slate-600">{{ 'search.subtitle' | transloco }}</p>
+      <h1 class="text-3xl font-semibold tracking-tight text-ink">
+        {{ 'search.title' | transloco }}
+      </h1>
+      <p class="text-muted">{{ 'search.subtitle' | transloco }}</p>
     </header>
 
-    <form class="mb-8 space-y-4" (ngSubmit)="submitSearch()">
+    <form
+      class="mb-8 space-y-4 rounded-card border border-border bg-surface p-5 shadow-card"
+      (ngSubmit)="submitSearch()"
+    >
       <div>
         <label class="sr-only" for="search-q">{{ 'search.queryLabel' | transloco }}</label>
         <input
           id="search-q"
           name="q"
           type="search"
-          class="w-full rounded-lg border border-slate-300 px-4 py-2.5 text-base"
+          class="w-full rounded-control border border-border px-4 py-2.5 text-base text-ink focus:border-accent focus:outline-none"
           [placeholder]="'search.queryPlaceholder' | transloco"
           [(ngModel)]="draftQuery"
           autocomplete="off"
@@ -79,13 +84,13 @@ import {
       <fieldset class="grid gap-4 sm:grid-cols-3">
         <legend class="sr-only">{{ 'search.facetsLegend' | transloco }}</legend>
         <div>
-          <label class="mb-1 block text-sm font-medium text-slate-700" for="search-type">
+          <label class="mb-1.5 block text-sm font-medium text-ink" for="search-type">
             {{ 'search.facetType' | transloco }}
           </label>
           <select
             id="search-type"
             name="type"
-            class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            class="w-full rounded-control border border-border px-3 py-2 text-sm text-ink focus:border-accent focus:outline-none"
             [(ngModel)]="draftType"
           >
             <option value="">{{ 'search.facetTypeAll' | transloco }}</option>
@@ -95,13 +100,13 @@ import {
           </select>
         </div>
         <div>
-          <label class="mb-1 block text-sm font-medium text-slate-700" for="search-category">
+          <label class="mb-1.5 block text-sm font-medium text-ink" for="search-category">
             {{ 'search.facetCategory' | transloco }}
           </label>
           <select
             id="search-category"
             name="categoryId"
-            class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            class="w-full rounded-control border border-border px-3 py-2 text-sm text-ink focus:border-accent focus:outline-none"
             [(ngModel)]="draftCategoryId"
           >
             <option value="">{{ 'search.facetAny' | transloco }}</option>
@@ -111,13 +116,13 @@ import {
           </select>
         </div>
         <div>
-          <label class="mb-1 block text-sm font-medium text-slate-700" for="search-tag">
+          <label class="mb-1.5 block text-sm font-medium text-ink" for="search-tag">
             {{ 'search.facetTag' | transloco }}
           </label>
           <select
             id="search-tag"
             name="tag"
-            class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            class="w-full rounded-control border border-border px-3 py-2 text-sm text-ink focus:border-accent focus:outline-none"
             [(ngModel)]="draftTag"
           >
             <option value="">{{ 'search.facetAny' | transloco }}</option>
@@ -130,32 +135,59 @@ import {
 
       <button
         type="submit"
-        class="rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-medium text-white hover:bg-slate-800"
+        class="inline-flex h-9 items-center rounded-control bg-accent px-4 text-sm font-medium text-white hover:bg-accent-hover"
       >
         {{ 'search.submit' | transloco }}
       </button>
     </form>
 
     @if (!hasSubmittedQuery()) {
-      <p class="text-slate-600">{{ 'search.prompt' | transloco }}</p>
+      <p class="text-sm text-muted">{{ 'search.prompt' | transloco }}</p>
     } @else if (loading()) {
-      <p class="text-slate-600">{{ 'content.loading' | transloco }}</p>
+      <p class="text-sm text-muted">{{ 'content.loading' | transloco }}</p>
     } @else if (errorCode()) {
-      <p class="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">
+      <p
+        class="rounded-card border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900"
+        data-testid="search-error"
+      >
         {{ errorMessageKey() | transloco }}
       </p>
     } @else {
       <app-search-degraded-banner [degraded]="degraded()" />
 
       @if (results().length === 0) {
-        <p class="text-slate-600">{{ 'search.empty' | transloco }}</p>
+        <div
+          class="flex flex-col items-center gap-3 rounded-card border border-border bg-surface px-6 py-16 text-center shadow-card"
+          data-testid="search-empty"
+        >
+          <div class="flex h-10 w-10 items-center justify-center rounded-full bg-accent-subtle">
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 20 20"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.5"
+              class="text-accent"
+              aria-hidden="true"
+            >
+              <circle cx="8.5" cy="8.5" r="5"></circle>
+              <path d="M16 16 L12.5 12.5"></path>
+            </svg>
+          </div>
+          <p class="text-sm font-semibold text-ink">{{ 'search.empty' | transloco }}</p>
+          <p class="text-[13px] text-muted">{{ 'search.emptyHint' | transloco }}</p>
+        </div>
       } @else {
         @if (totalHits() !== null) {
-          <p class="mb-4 text-sm text-slate-600">
+          <p class="mb-4 text-sm text-muted">
             {{ 'search.resultCount' | transloco: { count: totalHits() } }}
           </p>
         }
-        <ul class="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white">
+        <ul
+          class="divide-y divide-subtle rounded-card border border-border bg-surface shadow-card"
+          data-testid="search-results"
+        >
           @for (row of results(); track trackResult(row)) {
             <li class="px-4 py-5">
               @if (row.kind === 'content') {
@@ -164,10 +196,10 @@ import {
                   [queryParams]="null | langQueryParams"
                   class="group block space-y-1"
                 >
-                  <p class="text-xs font-medium uppercase tracking-wide text-slate-500">
+                  <p class="text-[11px] font-semibold tracking-wider text-faint uppercase">
                     {{ contentTypeLabelKey(row.type) | transloco }}
                   </p>
-                  <h2 class="text-lg font-semibold text-slate-900 group-hover:underline">
+                  <h2 class="text-lg font-semibold text-ink group-hover:text-accent">
                     @if (row.highlight && !degraded()) {
                       <span [innerHTML]="row.highlight"></span>
                     } @else {
@@ -175,7 +207,7 @@ import {
                     }
                   </h2>
                   @if (row.summary) {
-                    <p class="line-clamp-2 text-sm text-slate-600">{{ row.summary }}</p>
+                    <p class="line-clamp-2 text-sm text-muted">{{ row.summary }}</p>
                   }
                 </a>
               } @else {
@@ -185,18 +217,18 @@ import {
                   rel="noopener noreferrer"
                   class="group block space-y-1"
                 >
-                  <p class="text-xs font-medium uppercase tracking-wide text-slate-500">
+                  <p class="text-[11px] font-semibold tracking-wider text-faint uppercase">
                     {{ 'search.libraryResult' | transloco }} ·
                     {{ libraryTypeLabelKey(row.itemType) | transloco }}
                   </p>
-                  <h2 class="text-lg font-semibold text-slate-900 group-hover:underline">
+                  <h2 class="text-lg font-semibold text-ink group-hover:text-accent">
                     @if (row.highlight && !degraded()) {
                       <span [innerHTML]="row.highlight"></span>
                     } @else {
                       {{ row.title }}
                     }
                   </h2>
-                  <p class="truncate text-sm text-slate-600">{{ row.url }}</p>
+                  <p class="truncate text-sm text-muted">{{ row.url }}</p>
                 </a>
               }
             </li>
@@ -204,10 +236,10 @@ import {
         </ul>
 
         @if (hasMore()) {
-          <div class="mt-6">
+          <div class="mt-6 flex justify-center">
             <button
               type="button"
-              class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-800 hover:bg-slate-50"
+              class="inline-flex h-9 items-center rounded-control border border-border bg-surface px-4 text-sm font-medium text-ink shadow-card hover:border-accent disabled:opacity-50"
               [disabled]="loadingMore()"
               (click)="loadMore()"
             >
