@@ -686,5 +686,32 @@ describe('Admin roles, audit log, stats (Testcontainers)', () => {
       // content(1) + library(1) + tests(1) + paths(1) + applications(1) + reports(1) = 6
       expect(stats.moderationQueueDepth).toBe(6);
     });
+
+    // Owner-ruled 2026-08-31 (phase-7/t29-admin-stats-user-count): `users` is a
+    // PARTITION — `teachers` counts holders of the 'teacher' role, `students` is
+    // everyone else (`total - teachers`), so `total` always equals `students +
+    // teachers`. This pins that against a genuinely dual-role user (the exact shape of
+    // the live defect this task was filed against: a teacher keeps their 'student' row
+    // from signup, `04-DATA-MODEL.md` § 1).
+    it('reconciles total with students + teachers for a dual-role user', async (context) => {
+      if (!dockerAvailable) {
+        context.skip();
+        return;
+      }
+
+      // plainId already holds 'student' from signup provisioning — grant 'teacher' too,
+      // the same additive shape `04-DATA-MODEL.md` line 101 describes ("a teacher is also
+      // a student").
+      await db.db.insert(user_roles).values({ userId: plainId, role: 'teacher' });
+
+      const res = await asModerator(request(app.getHttpServer()).get('/v1/admin/stats'));
+      expect(res.status).toBe(200);
+      const stats = adminStatsResponseSchema.parse(res.body);
+
+      // Still 4 distinct users total; plainId is now the one teacher, so the other 3
+      // (superAdminId, moderatorId, targetId) are 'students' under the partition.
+      expect(stats.users).toEqual({ total: 4, students: 3, teachers: 1 });
+      expect(stats.users.total).toBe(stats.users.students + stats.users.teachers);
+    });
   });
 });
