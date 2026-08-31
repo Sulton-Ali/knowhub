@@ -40,25 +40,27 @@ export class AdminStatsRepository {
   constructor(@Inject(DRIZZLE) private readonly dbClient: DbClient) {}
 
   /** `total` — every `user_profiles` row (one per `auth_user`, `04-DATA-MODEL.md` § 1).
-   * `students`/`teachers` — `user_roles` rows for that role; additive, so a teacher who
-   * is also counted as a student is expected, not a bug (`04-DATA-MODEL.md` § 1: "a
-   * teacher is also a student"). */
+   * Partition (owner-ruled 2026-08-31): `teachers` — distinct users holding the
+   * `teacher` role (`user_roles` primary-keys on `(user_id, role)`, so `COUNT(*)` here
+   * is already per-user distinct, no dedupe needed); `students` — everyone else,
+   * `total - teachers`. Roles stay additive in storage (a verified teacher keeps their
+   * `student` row, `04-DATA-MODEL.md` § 1), but this dashboard breakdown is deliberately
+   * a partition so `total` always equals `students + teachers`, matching the `content`/
+   * `attempts` cards on the same screen. */
   async countUsers(): Promise<AdminUserCountsRow> {
-    const [[totalRow], [studentsRow], [teachersRow]] = await Promise.all([
+    const [[totalRow], [teachersRow]] = await Promise.all([
       this.dbClient.db.select({ count: sql<number>`count(*)::int` }).from(user_profiles),
-      this.dbClient.db
-        .select({ count: sql<number>`count(*)::int` })
-        .from(user_roles)
-        .where(eq(user_roles.role, 'student')),
       this.dbClient.db
         .select({ count: sql<number>`count(*)::int` })
         .from(user_roles)
         .where(eq(user_roles.role, 'teacher')),
     ]);
+    const total = totalRow?.count ?? 0;
+    const teachers = teachersRow?.count ?? 0;
     return {
-      total: totalRow?.count ?? 0,
-      students: studentsRow?.count ?? 0,
-      teachers: teachersRow?.count ?? 0,
+      total,
+      students: total - teachers,
+      teachers,
     };
   }
 

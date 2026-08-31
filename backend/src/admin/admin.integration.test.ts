@@ -687,15 +687,13 @@ describe('Admin roles, audit log, stats (Testcontainers)', () => {
       expect(stats.moderationQueueDepth).toBe(6);
     });
 
-    // AWAITING RULING (phase-7/t29-admin-stats-user-count) — pins the reconciliation
-    // property under the RECOMMENDED semantics (teachers = holders of the 'teacher'
-    // role; students = total - teachers, so total always equals students + teachers,
-    // matching every other card on this dashboard). Currently fails: `AdminStatsRepository
-    // .countUsers` counts raw `user_roles` rows per role, so a user who holds BOTH
-    // 'student' (granted at signup) and 'teacher' is counted in both buckets — the exact
-    // live defect this task was filed against. Left `.skip`d, not deleted, so flipping it
-    // on is a one-line change once the owner rules on the ambiguity (see task report).
-    it.skip('reconciles total with students + teachers for a dual-role user', async (context) => {
+    // Owner-ruled 2026-08-31 (phase-7/t29-admin-stats-user-count): `users` is a
+    // PARTITION — `teachers` counts holders of the 'teacher' role, `students` is
+    // everyone else (`total - teachers`), so `total` always equals `students +
+    // teachers`. This pins that against a genuinely dual-role user (the exact shape of
+    // the live defect this task was filed against: a teacher keeps their 'student' row
+    // from signup, `04-DATA-MODEL.md` § 1).
+    it('reconciles total with students + teachers for a dual-role user', async (context) => {
       if (!dockerAvailable) {
         context.skip();
         return;
@@ -710,6 +708,9 @@ describe('Admin roles, audit log, stats (Testcontainers)', () => {
       expect(res.status).toBe(200);
       const stats = adminStatsResponseSchema.parse(res.body);
 
+      // Still 4 distinct users total; plainId is now the one teacher, so the other 3
+      // (superAdminId, moderatorId, targetId) are 'students' under the partition.
+      expect(stats.users).toEqual({ total: 4, students: 3, teachers: 1 });
       expect(stats.users.total).toBe(stats.users.students + stats.users.teachers);
     });
   });

@@ -1664,7 +1664,12 @@ stored/cached value (`AGENTS.md` hard rule 7) — see `packages/contracts/src/ad
 settled on, including the null-not-zero-on-empty-denominator pass rate (same rule
 `GET /tests/{testId}/analytics`'s `passRatePercent` already uses) and the
 `moderationQueueDepth` composition across the moderation queue's four `in_review` target
-tables plus pending `teacher_applications` and open `reports`.
+tables plus pending `teacher_applications` and open `reports`. **`users` is a partition**
+(owner ruling 2026-08-31, phase-7/t29): `teachers` counts users holding the `teacher`
+role, `students` is everyone else, and `total` always equals `students + teachers` — even
+though `user_roles` rows stay additive in storage (a verified teacher keeps their
+`student` row, `04-DATA-MODEL.md` § 1), this dashboard breakdown does not double-count
+them.
 
 **`POST /me/teacher-application`** (Phase 7 T2 — delegated placement, owner ruling
 2026-08-29: this row did not exist before this task; `teacher_applications`,

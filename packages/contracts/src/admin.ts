@@ -123,7 +123,15 @@ export type AuditLogResponse = z.infer<typeof auditLogResponseSchema>;
  * below is this task's minimal reading of the task text against the tables that already
  * exist, flagged in full rather than invented silently:
  *
- * - `users` — `COUNT(*)` from `user_profiles`/`user_roles`, split by role.
+ * - `users` — PARTITION, settled by owner ruling 2026-08-31 (phase-7/t29, closing the
+ *   "total 6 vs. 5 students + 2 teachers" dev-stack defect): `total` is `COUNT(*)` from
+ *   `user_profiles`; `teachers` is the count of distinct users holding the `teacher`
+ *   `user_roles` row; `students` is everyone else, `total - teachers`. `user_roles` rows
+ *   stay additive in storage — a verified teacher keeps their `student` row too
+ *   (`04-DATA-MODEL.md` § 1: "a teacher is also a student") — but this dashboard
+ *   breakdown is deliberately a partition, so `total` always equals
+ *   `users.students + users.teachers`, the same reconciling shape the `content` and
+ *   `attempts` cards below already have.
  * - `content` — `COUNT(*)` from `content_items` (published vs. in_review), the same
  *   `content_status` values `content.ts` already models.
  * - `attempts` — `COUNT(*)`/pass rate from `test_attempts`, same "graded" scope
