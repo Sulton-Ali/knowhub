@@ -324,6 +324,13 @@
     "questionCounter": "Вопрос {{current}} из {{total}}",
     "questionPoints": "{{points}} баллов",
     "questionNavLabel": "Вопросы",
+    "questionMapTitle": "Вопросы",
+    "legend": {
+      "answered": "Отвечено",
+      "current": "Текущий",
+      "unanswered": "Без ответа"
+    },
+    "answeredSummary": "Отвечено {{answered}} из {{total}}",
     "timeRemaining": "Осталось времени",
     "untimed": "Без ограничения по времени",
     "timeUp": "Время вышло. Отправьте ответы — результат определяет сервер.",

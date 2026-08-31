@@ -33,15 +33,15 @@ import { redirectToSignIn } from './redirect-to-sign-in';
   template: `
     @if (errorCode()) {
       <div class="mx-auto max-w-xl space-y-4">
-        <p class="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">
+        <p class="rounded-card border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">
           {{ errorMessageKey() | transloco }}
         </p>
-        <a routerLink="/" class="text-sm font-medium text-slate-700 hover:underline">
+        <a routerLink="/" class="text-sm font-medium text-muted hover:underline">
           {{ 'common.backHome' | transloco }}
         </a>
       </div>
     } @else {
-      <p class="text-slate-600">{{ 'attempt.starting' | transloco }}</p>
+      <p class="text-muted">{{ 'attempt.starting' | transloco }}</p>
     }
   `,
 })

@@ -69,216 +69,300 @@ const ATTEMPT_CLOSED_CODES: readonly string[] = [
   imports: [RouterLink, TranslocoPipe, TranslationFallbackBannerComponent],
   template: `
     @if (loading()) {
-      <p class="text-slate-600">{{ 'attempt.loading' | transloco }}</p>
+      <p class="text-muted">{{ 'attempt.loading' | transloco }}</p>
     } @else if (attemptClosedCode(); as closedCode) {
       <section class="mx-auto max-w-xl space-y-4" data-testid="attempt-closed">
-        <h1 class="text-2xl font-semibold text-slate-900">
-          {{ 'attempt.closedTitle' | transloco }}
-        </h1>
-        <p class="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+        <h1 class="text-2xl font-semibold text-ink">{{ 'attempt.closedTitle' | transloco }}</h1>
+        <p
+          class="rounded-card border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950"
+        >
           {{ 'errors.' + closedCode | transloco }}
         </p>
         <div class="flex flex-wrap gap-4">
           <a
             [routerLink]="['/attempts', attemptId(), 'review']"
-            class="rounded bg-slate-900 px-4 py-2 text-sm font-medium text-white"
+            class="rounded-control bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover"
           >
             {{ 'attempt.viewResult' | transloco }}
           </a>
-          <a routerLink="/" class="px-4 py-2 text-sm font-medium text-slate-700 hover:underline">
+          <a routerLink="/" class="px-4 py-2 text-sm font-medium text-muted hover:underline">
             {{ 'common.backHome' | transloco }}
           </a>
         </div>
       </section>
     } @else if (errorCode(); as code) {
       <div class="mx-auto max-w-xl space-y-4">
-        <p class="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">
+        <p class="rounded-card border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">
           {{ 'errors.' + code | transloco }}
         </p>
-        <a routerLink="/" class="text-sm font-medium text-slate-700 hover:underline">
+        <a routerLink="/" class="text-sm font-medium text-muted hover:underline">
           {{ 'common.backHome' | transloco }}
         </a>
       </div>
     } @else if (currentQuestion(); as question) {
-      <header class="mb-6 flex flex-wrap items-baseline justify-between gap-3">
-        <p class="text-sm font-medium text-slate-600" data-testid="question-counter">
-          {{
-            'attempt.questionCounter'
-              | transloco: { current: currentIndex() + 1, total: questions().length }
-          }}
-        </p>
-        <p class="text-sm font-semibold text-slate-900" data-testid="countdown">
-          @if (remainingLabel(); as label) {
-            {{ 'attempt.timeRemaining' | transloco }}: {{ label }}
-          } @else {
-            {{ 'attempt.untimed' | transloco }}
-          }
-        </p>
-      </header>
-
-      @if (timeUp()) {
-        <p
-          class="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950"
-          role="status"
-          data-testid="time-up"
+      <div class="flex flex-col gap-6">
+        <header
+          class="flex flex-wrap items-center justify-between gap-3 rounded-card border border-border bg-surface px-5 py-3.5 shadow-card"
         >
-          {{ 'attempt.timeUp' | transloco }}
-        </p>
-      }
+          <p class="text-sm font-medium text-muted" data-testid="question-counter">
+            {{
+              'attempt.questionCounter'
+                | transloco: { current: currentIndex() + 1, total: questions().length }
+            }}
+          </p>
+          <div class="flex items-center gap-4">
+            <p
+              class="flex items-center gap-2 rounded-control border border-amber-200 bg-amber-50 px-3 py-1.5 text-sm font-medium text-amber-800"
+              data-testid="countdown"
+            >
+              @if (remainingLabel(); as label) {
+                <svg width="15" height="15" viewBox="0 0 18 18" fill="none" aria-hidden="true">
+                  <circle cx="9" cy="9" r="6.5" stroke="currentColor" stroke-width="1.5" />
+                  <path d="M9 5.5 V9.5 L11.5 11" stroke="currentColor" stroke-width="1.5" />
+                </svg>
+                <span class="sr-only">{{ 'attempt.timeRemaining' | transloco }}</span>
+                <span class="font-mono">{{ label }}</span>
+              } @else {
+                <span>{{ 'attempt.untimed' | transloco }}</span>
+              }
+            </p>
+            <p class="flex items-center gap-2 text-sm" data-testid="save-state">
+              <span
+                class="h-2 w-2 shrink-0 rounded-full"
+                [class.bg-emerald-500]="saveState() === 'saved'"
+                [class.bg-red-500]="saveState() === 'failed'"
+                [class.bg-amber-500]="saveState() === 'retrying'"
+                [class.bg-faint]="saveState() === 'idle' || saveState() === 'saving'"
+                aria-hidden="true"
+              ></span>
+              <span
+                [class.text-red-700]="saveState() === 'failed'"
+                [class.text-muted]="saveState() !== 'failed'"
+              >
+                {{ 'attempt.saveState.' + saveState() | transloco }}
+              </span>
+              @if ((saveState() === 'failed' || saveState() === 'retrying') && !sessionExpired()) {
+                <button
+                  type="button"
+                  class="font-medium text-accent underline hover:text-accent-hover"
+                  (click)="retrySaves()"
+                >
+                  {{ 'attempt.retrySave' | transloco }}
+                </button>
+              }
+            </p>
+          </div>
+        </header>
 
-      <nav class="mb-6" [attr.aria-label]="'attempt.questionNavLabel' | transloco">
-        <ol class="flex flex-wrap gap-2">
-          @for (q of questions(); track q.attemptQuestionId; let i = $index) {
-            <li>
+        @if (timeUp()) {
+          <p
+            class="rounded-card border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950"
+            role="status"
+            data-testid="time-up"
+          >
+            {{ 'attempt.timeUp' | transloco }}
+          </p>
+        }
+
+        <div class="flex flex-col gap-8 lg:flex-row lg:items-start">
+          <div class="flex w-full flex-col gap-5 lg:max-w-[45rem]">
+            <app-translation-fallback-banner [translationFallback]="question.translationFallback" />
+
+            <article
+              class="flex flex-col gap-5 rounded-card border border-border bg-surface p-8 shadow-card"
+            >
+              <div class="flex items-start justify-between gap-4">
+                <h1 class="text-lg font-semibold leading-snug text-ink">{{ question.prompt }}</h1>
+                <span class="shrink-0 font-mono text-xs text-faint">
+                  {{ 'attempt.questionPoints' | transloco: { points: question.pointsPossible } }}
+                </span>
+              </div>
+
+              @switch (question.type) {
+                @case ('multi_choice') {
+                  <fieldset class="flex flex-col gap-2.5">
+                    <legend class="mb-1 text-sm text-muted">
+                      {{ 'attempt.chooseMany' | transloco }}
+                    </legend>
+                    @for (option of question.options ?? []; track option.id) {
+                      <label
+                        class="flex items-center gap-3 rounded-control border border-border px-4 py-3.5 text-sm text-ink has-[:checked]:border-accent has-[:checked]:bg-accent-subtle has-[:checked]:font-medium"
+                      >
+                        <input
+                          type="checkbox"
+                          class="h-4 w-4 shrink-0 accent-accent"
+                          [checked]="isSelected(question, option.id)"
+                          (change)="toggleOption(question, option.id)"
+                        />
+                        <span>{{ option.text }}</span>
+                      </label>
+                    }
+                  </fieldset>
+                }
+                @case ('short_answer') {
+                  <label class="flex flex-col gap-1.5">
+                    <span class="text-sm text-muted">
+                      {{ 'attempt.textAnswerLabel' | transloco }}
+                    </span>
+                    <textarea
+                      rows="4"
+                      class="w-full rounded-control border border-border px-3 py-2 text-sm text-ink focus:border-accent focus:outline-none"
+                      [attr.maxlength]="textAnswerMaxLength"
+                      [value]="draftFor(question).textAnswer ?? ''"
+                      (input)="onTextInput(question, $any($event.target).value)"
+                      (blur)="flushText()"
+                    ></textarea>
+                    <span class="text-xs text-faint">
+                      {{
+                        'attempt.charactersLeft' | transloco: { count: charactersLeft(question) }
+                      }}
+                    </span>
+                  </label>
+                }
+                @default {
+                  <fieldset class="flex flex-col gap-2.5">
+                    <legend class="mb-1 text-sm text-muted">
+                      {{ 'attempt.chooseOne' | transloco }}
+                    </legend>
+                    @for (option of question.options ?? []; track option.id) {
+                      <label
+                        class="flex items-center gap-3 rounded-control border border-border px-4 py-3.5 text-sm text-ink has-[:checked]:border-accent has-[:checked]:bg-accent-subtle has-[:checked]:font-medium"
+                      >
+                        <input
+                          type="radio"
+                          class="h-4 w-4 shrink-0 accent-accent"
+                          [name]="question.attemptQuestionId"
+                          [checked]="isSelected(question, option.id)"
+                          (change)="selectOnlyOption(question, option.id)"
+                        />
+                        <span>{{ option.text }}</span>
+                      </label>
+                    }
+                  </fieldset>
+                }
+              }
+            </article>
+
+            <div class="flex items-center justify-between">
               <button
                 type="button"
-                class="h-9 w-9 rounded border text-sm font-medium"
-                [class.border-slate-900]="i === currentIndex()"
-                [class.bg-slate-900]="i === currentIndex()"
-                [class.text-white]="i === currentIndex()"
-                [class.border-slate-300]="i !== currentIndex()"
-                [class.bg-emerald-50]="i !== currentIndex() && isAnswered(q)"
-                [attr.aria-current]="i === currentIndex() ? 'true' : null"
-                (click)="goTo(i)"
+                class="inline-flex items-center gap-2 rounded-control border border-border bg-surface px-4 py-2 text-sm font-medium text-ink shadow-card disabled:opacity-50"
+                [disabled]="currentIndex() === 0"
+                (click)="previous()"
               >
-                {{ i + 1 }}
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <path d="M10 3 L5 8 L10 13" stroke="currentColor" stroke-width="1.5" />
+                </svg>
+                {{ 'attempt.previous' | transloco }}
               </button>
-            </li>
-          }
-        </ol>
-      </nav>
+              <button
+                type="button"
+                class="inline-flex items-center gap-2 rounded-control bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
+                [disabled]="currentIndex() >= questions().length - 1"
+                (click)="next()"
+              >
+                {{ 'attempt.next' | transloco }}
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <path d="M6 3 L11 8 L6 13" stroke="currentColor" stroke-width="1.5" />
+                </svg>
+              </button>
+            </div>
+          </div>
 
-      <app-translation-fallback-banner [translationFallback]="question.translationFallback" />
+          <div class="flex w-full flex-col gap-4 lg:w-72 lg:shrink-0">
+            <div
+              class="flex flex-col gap-3.5 rounded-card border border-border bg-surface p-5 shadow-card"
+            >
+              <p class="text-sm font-semibold text-ink">
+                {{ 'attempt.questionMapTitle' | transloco }}
+              </p>
+              <nav [attr.aria-label]="'attempt.questionNavLabel' | transloco">
+                <ol class="grid grid-cols-6 gap-2">
+                  @for (q of questions(); track q.attemptQuestionId; let i = $index) {
+                    <li>
+                      <button
+                        type="button"
+                        class="flex h-9 w-9 items-center justify-center rounded-control text-sm font-medium"
+                        [class.bg-accent]="i === currentIndex()"
+                        [class.text-white]="i === currentIndex()"
+                        [class.border]="i !== currentIndex()"
+                        [class.border-emerald-200]="i !== currentIndex() && isAnswered(q)"
+                        [class.bg-emerald-50]="i !== currentIndex() && isAnswered(q)"
+                        [class.text-emerald-700]="i !== currentIndex() && isAnswered(q)"
+                        [class.border-border]="i !== currentIndex() && !isAnswered(q)"
+                        [class.text-muted]="i !== currentIndex() && !isAnswered(q)"
+                        [attr.aria-current]="i === currentIndex() ? 'true' : null"
+                        (click)="goTo(i)"
+                      >
+                        {{ i + 1 }}
+                      </button>
+                    </li>
+                  }
+                </ol>
+              </nav>
+              <div class="flex flex-wrap gap-3 text-xs text-muted">
+                <span class="flex items-center gap-1.5">
+                  <span
+                    class="h-2.5 w-2.5 rounded-[3px] border border-emerald-200 bg-emerald-50"
+                  ></span>
+                  {{ 'attempt.legend.answered' | transloco }}
+                </span>
+                <span class="flex items-center gap-1.5">
+                  <span class="h-2.5 w-2.5 rounded-[3px] bg-accent"></span>
+                  {{ 'attempt.legend.current' | transloco }}
+                </span>
+                <span class="flex items-center gap-1.5">
+                  <span class="h-2.5 w-2.5 rounded-[3px] border border-border"></span>
+                  {{ 'attempt.legend.unanswered' | transloco }}
+                </span>
+              </div>
+            </div>
 
-      <article class="mb-6 space-y-4">
-        <h1 class="text-xl font-semibold text-slate-900">{{ question.prompt }}</h1>
-        <p class="text-xs uppercase tracking-wide text-slate-500">
-          {{ 'attempt.questionPoints' | transloco: { points: question.pointsPossible } }}
-        </p>
+            <div
+              class="flex flex-col gap-3 rounded-card border border-border bg-surface p-5 shadow-card"
+            >
+              <p class="text-sm text-muted" data-testid="answered-summary">
+                {{
+                  'attempt.answeredSummary'
+                    | transloco: { answered: answeredCount(), total: questions().length }
+                }}
+              </p>
 
-        @switch (question.type) {
-          @case ('multi_choice') {
-            <fieldset class="space-y-2">
-              <legend class="mb-2 text-sm text-slate-600">
-                {{ 'attempt.chooseMany' | transloco }}
-              </legend>
-              @for (option of question.options ?? []; track option.id) {
-                <label class="flex items-start gap-2 text-slate-800">
-                  <input
-                    type="checkbox"
-                    class="mt-1"
-                    [checked]="isSelected(question, option.id)"
-                    (change)="toggleOption(question, option.id)"
-                  />
-                  <span>{{ option.text }}</span>
-                </label>
+              @if (unsavedBlocked()) {
+                <p
+                  class="rounded-card border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950"
+                  role="alert"
+                  data-testid="unsaved-blocked"
+                >
+                  {{ 'attempt.unsavedBlocked' | transloco }}
+                </p>
               }
-            </fieldset>
-          }
-          @case ('short_answer') {
-            <label class="block space-y-1">
-              <span class="text-sm text-slate-600">
-                {{ 'attempt.textAnswerLabel' | transloco }}
-              </span>
-              <textarea
-                rows="4"
-                class="w-full rounded border border-slate-300 px-3 py-2"
-                [attr.maxlength]="textAnswerMaxLength"
-                [value]="draftFor(question).textAnswer ?? ''"
-                (input)="onTextInput(question, $any($event.target).value)"
-                (blur)="flushText()"
-              ></textarea>
-              <span class="text-xs text-slate-500">
-                {{ 'attempt.charactersLeft' | transloco: { count: charactersLeft(question) } }}
-              </span>
-            </label>
-          }
-          @default {
-            <fieldset class="space-y-2">
-              <legend class="mb-2 text-sm text-slate-600">
-                {{ 'attempt.chooseOne' | transloco }}
-              </legend>
-              @for (option of question.options ?? []; track option.id) {
-                <label class="flex items-start gap-2 text-slate-800">
-                  <input
-                    type="radio"
-                    class="mt-1"
-                    [name]="question.attemptQuestionId"
-                    [checked]="isSelected(question, option.id)"
-                    (change)="selectOnlyOption(question, option.id)"
-                  />
-                  <span>{{ option.text }}</span>
-                </label>
+
+              @if (submitErrorCode(); as code) {
+                <p
+                  class="rounded-card border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900"
+                  role="alert"
+                  data-testid="submit-error"
+                >
+                  {{ 'errors.' + code | transloco }}
+                </p>
               }
-            </fieldset>
-          }
-        }
-      </article>
 
-      <p class="mb-4 text-sm" data-testid="save-state">
-        <span [class.text-red-700]="saveState() === 'failed'" [class.text-slate-600]="true">
-          {{ 'attempt.saveState.' + saveState() | transloco }}
-        </span>
-        @if ((saveState() === 'failed' || saveState() === 'retrying') && !sessionExpired()) {
-          <button
-            type="button"
-            class="ml-2 font-medium text-slate-900 underline"
-            (click)="retrySaves()"
-          >
-            {{ 'attempt.retrySave' | transloco }}
-          </button>
-        }
-      </p>
-
-      @if (unsavedBlocked()) {
-        <p
-          class="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950"
-          role="alert"
-          data-testid="unsaved-blocked"
-        >
-          {{ 'attempt.unsavedBlocked' | transloco }}
-        </p>
-      }
-
-      @if (submitErrorCode(); as code) {
-        <p
-          class="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900"
-          role="alert"
-          data-testid="submit-error"
-        >
-          {{ 'errors.' + code | transloco }}
-        </p>
-      }
-
-      <div class="flex flex-wrap items-center gap-3">
-        <button
-          type="button"
-          class="rounded border border-slate-300 px-4 py-2 text-sm font-medium disabled:opacity-50"
-          [disabled]="currentIndex() === 0"
-          (click)="previous()"
-        >
-          {{ 'attempt.previous' | transloco }}
-        </button>
-        <button
-          type="button"
-          class="rounded border border-slate-300 px-4 py-2 text-sm font-medium disabled:opacity-50"
-          [disabled]="currentIndex() >= questions().length - 1"
-          (click)="next()"
-        >
-          {{ 'attempt.next' | transloco }}
-        </button>
-        <button
-          type="button"
-          class="ml-auto rounded bg-slate-900 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
-          [disabled]="submitting() || sessionExpired()"
-          (click)="submit()"
-          data-testid="submit"
-        >
-          {{ (submitting() ? 'attempt.submitting' : 'attempt.submit') | transloco }}
-        </button>
+              <button
+                type="button"
+                class="rounded-control border border-border bg-surface px-4 py-2 text-sm font-medium text-ink shadow-card disabled:opacity-50"
+                [disabled]="submitting() || sessionExpired()"
+                (click)="submit()"
+                data-testid="submit"
+              >
+                {{ (submitting() ? 'attempt.submitting' : 'attempt.submit') | transloco }}
+              </button>
+            </div>
+          </div>
+        </div>
       </div>
     } @else {
-      <p class="text-slate-600">{{ 'attempt.emptyPaper' | transloco }}</p>
+      <p class="text-muted">{{ 'attempt.emptyPaper' | transloco }}</p>
     }
   `,
 })
@@ -434,6 +518,11 @@ export class TakeAttemptComponent {
   isAnswered(question: AttemptQuestion): boolean {
     const draft = this.draftFor(question);
     return draft.selectedOptionIds.length > 0 || (draft.textAnswer ?? '').trim().length > 0;
+  }
+
+  /** Display only, for the submit card's "N of M answered" line — derives from `isAnswered`. */
+  answeredCount(): number {
+    return this.questions().filter((question) => this.isAnswered(question)).length;
   }
 
   charactersLeft(question: AttemptQuestion): number {
