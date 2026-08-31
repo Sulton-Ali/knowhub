@@ -270,7 +270,7 @@ const ATTEMPT_CLOSED_CODES: readonly string[] = [
         <button
           type="button"
           class="ml-auto rounded bg-slate-900 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
-          [disabled]="submitting()"
+          [disabled]="submitting() || sessionExpired()"
           (click)="submit()"
           data-testid="submit"
         >
@@ -297,6 +297,15 @@ export class TakeAttemptComponent {
   readonly attemptClosedCode = signal<string | null>(null);
   readonly unsavedBlocked = signal(false);
   readonly submitting = signal(false);
+  /**
+   * True forever once any write — autosave or submit — has hit `401 UNAUTHENTICATED`.
+   * Component-owned and monotonic on purpose: the queue's own `failureCode` is one
+   * mutable signal for the whole queue, and `retryNow()` (which `submit()` calls on
+   * every attempt) unconditionally resets it — so mirroring it directly would let a
+   * submit right after an autosave 401 flip the retry button back on and race the
+   * redirect. This flag never resets, so once expired it stays expired.
+   */
+  readonly sessionExpired = signal(false);
 
   readonly attemptId = signal('');
   readonly attempt = signal<AttemptResumeResponse | null>(null);
@@ -322,6 +331,7 @@ export class TakeAttemptComponent {
         // The session died mid-attempt. Nothing more can be saved with this cookie, but
         // everything up to the last success is already on the server — sign back in and
         // resume picks that copy up again, so there is no loss to warn about here.
+        this.sessionExpired.set(true);
         redirectToSignIn(this.router);
         return;
       }
@@ -356,13 +366,6 @@ export class TakeAttemptComponent {
   readonly timeUp = computed(() => this.remainingMs() === 0);
 
   readonly saveState = computed(() => this.queue.overallState());
-  /**
-   * True once an autosave has hit `401 UNAUTHENTICATED` and `onFailure` has already sent
-   * the browser toward sign-in. The queue itself still reports `failed` — retrying a dead
-   * session would just 401 again — so the retry button is suppressed on this signal
-   * instead of on `saveState()`, without touching the queue's own state machine.
-   */
-  readonly sessionExpired = computed(() => this.queue.failureCode() === 'UNAUTHENTICATED');
 
   constructor() {
     this.route.paramMap
@@ -488,7 +491,10 @@ export class TakeAttemptComponent {
   }
 
   async submit(): Promise<void> {
-    if (this.submitting()) {
+    if (this.submitting() || this.sessionExpired()) {
+      // Already expired (an autosave 401 got here first): `queue.retryNow()` below would
+      // reset the queue's failure code and flash the retry button back on, racing the
+      // redirect already in flight. Nothing left to do here but wait for it to land.
       return;
     }
     this.submitting.set(true);
@@ -511,6 +517,7 @@ export class TakeAttemptComponent {
     } catch (error) {
       const code = knowhubApiErrorCode(error);
       if (code === 'UNAUTHENTICATED') {
+        this.sessionExpired.set(true);
         redirectToSignIn(this.router);
       } else if (ATTEMPT_CLOSED_CODES.includes(code)) {
         this.attemptClosedCode.set(code);

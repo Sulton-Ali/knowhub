@@ -409,6 +409,46 @@ describe('TakeAttemptComponent — autosave', () => {
     expect(navigate).not.toHaveBeenCalled();
     expect(component.attemptClosedCode()).toBeNull();
   });
+
+  it('does not let a submit click after an autosave 401 re-arm the queue or race the redirect', async () => {
+    const saveAnswer = vi.fn(() => httpFailure(apiError(401, 'UNAUTHENTICATED')));
+    const submit = vi.fn(() => of({ attemptId: ATTEMPT_ID }));
+    const { component, navigate } = await setup({ saveAnswer, submit });
+
+    component.selectOnlyOption(component.questions()[0]!, OPT_A);
+    await vi.waitFor(() => expect(component.sessionExpired()).toBe(true));
+    expect(navigate).toHaveBeenCalledTimes(1);
+    const saveCallsBeforeSubmit = saveAnswer.mock.calls.length;
+
+    // A student clicking Submit in the window before the redirect actually lands must not
+    // replay `queue.retryNow()` (which would 401 again and flip the retry button back on)
+    // or fall into the "unsaved answers" banner.
+    await component.submit();
+
+    expect(saveAnswer).toHaveBeenCalledTimes(saveCallsBeforeSubmit);
+    expect(submit).not.toHaveBeenCalled();
+    expect(component.unsavedBlocked()).toBe(false);
+    expect(component.sessionExpired()).toBe(true);
+    expect(navigate).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the session-expired flag set even when a later terminal failure has a different code', async () => {
+    const saveAnswer = vi
+      .fn()
+      .mockReturnValueOnce(httpFailure(apiError(401, 'UNAUTHENTICATED')))
+      .mockReturnValueOnce(httpFailure(apiError(410, 'ATTEMPT_DEADLINE_PASSED')));
+    const { component } = await setup({ saveAnswer });
+
+    component.selectOnlyOption(component.questions()[0]!, OPT_A);
+    await vi.waitFor(() => expect(component.sessionExpired()).toBe(true));
+
+    component.toggleOption(component.questions()[1]!, OPT_B);
+    await vi.waitFor(() => expect(component.attemptClosedCode()).toBe('ATTEMPT_DEADLINE_PASSED'));
+
+    // The flag is component-owned and monotonic, not derived from the queue's shared
+    // `failureCode` — a later, differently-coded terminal failure must not clear it.
+    expect(component.sessionExpired()).toBe(true);
+  });
 });
 
 describe('TakeAttemptComponent — submit', () => {
