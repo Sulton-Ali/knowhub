@@ -900,9 +900,9 @@
   "roles": {
     "navLink": "Users & roles",
     "title": "Users & roles",
-    "subtitle": "Grant and revoke roles. Super admin only.",
+    "subtitle": "Grant and revoke roles",
+    "superAdminChip": "Super admin only",
     "searchLabel": "Search by name or email",
-    "searchButton": "Search",
     "filterAll": "All roles",
     "filterStatusAll": "All statuses",
     "role": {
@@ -915,6 +915,7 @@
     "columnName": "Name",
     "columnStatus": "Status",
     "columnRoles": "Roles",
+    "columnManage": "Manage",
     "empty": "No users match this filter.",
     "loadMore": "Load more",
     "viewLink": "Manage roles",
@@ -925,8 +926,6 @@
       "deleted": "Deleted"
     },
     "detail": {
-      "name": "Name",
-      "status": "Account status",
       "currentRolesHeading": "Current roles",
       "noRoles": "This user has no roles.",
       "confirmRevoke": "Revoke this role?",
@@ -936,6 +935,7 @@
       "teacherRevokeWarning": "Revoking teacher also un-verifies this user's teacher profile.",
       "grantHeading": "Grant a role",
       "grantLabel": "Role",
+      "grantPlaceholder": "Select a role",
       "grantButton": "Grant",
       "confirmGrant": "Grant this role?",
       "notFoundInCache": "This user could not be found."

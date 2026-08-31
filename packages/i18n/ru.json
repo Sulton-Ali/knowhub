@@ -900,9 +900,9 @@
   "roles": {
     "navLink": "Пользователи и роли",
     "title": "Пользователи и роли",
-    "subtitle": "Назначение и отзыв ролей. Только для супер-администраторов.",
+    "subtitle": "Назначение и отзыв ролей",
+    "superAdminChip": "Только супер-администратор",
     "searchLabel": "Поиск по имени или email",
-    "searchButton": "Искать",
     "filterAll": "Все роли",
     "filterStatusAll": "Все статусы",
     "role": {
@@ -915,6 +915,7 @@
     "columnName": "Имя",
     "columnStatus": "Статус",
     "columnRoles": "Роли",
+    "columnManage": "Управление",
     "empty": "Нет пользователей с этим фильтром.",
     "loadMore": "Загрузить ещё",
     "viewLink": "Управление ролями",
@@ -925,8 +926,6 @@
       "deleted": "Удалён"
     },
     "detail": {
-      "name": "Имя",
-      "status": "Статус аккаунта",
       "currentRolesHeading": "Текущие роли",
       "noRoles": "У этого пользователя нет ролей.",
       "confirmRevoke": "Отозвать эту роль?",
@@ -936,6 +935,7 @@
       "teacherRevokeWarning": "Отзыв роли учителя также снимает верификацию учительского профиля.",
       "grantHeading": "Назначить роль",
       "grantLabel": "Роль",
+      "grantPlaceholder": "Выберите роль",
       "grantButton": "Назначить",
       "confirmGrant": "Назначить эту роль?",
       "notFoundInCache": "Этот пользователь не найден."
