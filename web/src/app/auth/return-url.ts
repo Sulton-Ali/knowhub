@@ -6,6 +6,15 @@
  */
 export const RETURN_URL_QUERY_PARAM = 'returnUrl';
 
+// The URL Standard strips every ASCII tab (\t), LF (\n) and CR (\r) from a URL string
+// *before* parsing it, wherever they occur — not just at the start. So a browser
+// resolving `/\t/evil.com` against our origin sees `//evil.com`, a protocol-relative
+// jump to another origin, even though the raw string starts with a single `/` and would
+// pass a prefix check run on the raw bytes. This strip is load-bearing: it is not
+// cosmetic, it makes the checks below run on the exact string the browser will parse,
+// instead of a string the browser never sees.
+const ASCII_TAB_OR_NEWLINE = /[\t\n\r]/g;
+
 /**
  * Guards the post-sign-in navigation against an open redirect. A `returnUrl` query
  * param is attacker-controllable (it rides in a link the visitor did not write), so only
@@ -21,12 +30,15 @@ export function sanitizeReturnUrl(candidate: string | null | undefined): string 
   if (!candidate) {
     return FALLBACK;
   }
-  if (!candidate.startsWith('/')) {
+
+  const normalized = candidate.replace(ASCII_TAB_OR_NEWLINE, '');
+
+  if (!normalized.startsWith('/')) {
     return FALLBACK;
   }
-  if (candidate.startsWith('//') || candidate.startsWith('/\\')) {
+  if (normalized.startsWith('//') || normalized.startsWith('/\\')) {
     return FALLBACK;
   }
 
-  return candidate;
+  return normalized;
 }
