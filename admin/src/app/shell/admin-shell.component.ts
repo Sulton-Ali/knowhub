@@ -60,6 +60,7 @@ const NAV_ROW_INACTIVE =
                 fill="none"
                 stroke="#ffffff"
                 stroke-width="1.8"
+                aria-hidden="true"
               >
                 <path d="M3 12.5 V4 C3 3.4 3.4 3 4 3 H7.5 V13 H4 C3.4 13 3 12.9 3 12.5 Z"></path>
                 <path
@@ -90,6 +91,7 @@ const NAV_ROW_INACTIVE =
                 fill="none"
                 stroke="currentColor"
                 stroke-width="1.5"
+                aria-hidden="true"
               >
                 <rect x="2.5" y="2.5" width="5.5" height="5.5" rx="1.5"></rect>
                 <rect x="10" y="2.5" width="5.5" height="5.5" rx="1.5"></rect>
@@ -111,6 +113,7 @@ const NAV_ROW_INACTIVE =
                 fill="none"
                 stroke="currentColor"
                 stroke-width="1.5"
+                aria-hidden="true"
               >
                 <path
                   d="M9 2.5 L14.5 5 V9 C14.5 12 12.5 14.5 9 15.5 C5.5 14.5 3.5 12 3.5 9 V5 Z"
@@ -140,6 +143,7 @@ const NAV_ROW_INACTIVE =
                 fill="none"
                 stroke="currentColor"
                 stroke-width="1.5"
+                aria-hidden="true"
               >
                 <path d="M3 14 C3 11.5 5 10.5 7 10.5 C9 10.5 11 11.5 11 14"></path>
                 <circle cx="7" cy="6" r="2.5"></circle>
@@ -161,6 +165,7 @@ const NAV_ROW_INACTIVE =
                 fill="none"
                 stroke="currentColor"
                 stroke-width="1.5"
+                aria-hidden="true"
               >
                 <path d="M4 3 V15"></path>
                 <path d="M4 3.5 H13.5 L11.5 6.5 L13.5 9.5 H4"></path>
@@ -182,6 +187,7 @@ const NAV_ROW_INACTIVE =
                   fill="none"
                   stroke="currentColor"
                   stroke-width="1.5"
+                  aria-hidden="true"
                 >
                   <circle cx="9" cy="6" r="2.5"></circle>
                   <path d="M4.5 14.5 C4.5 12 6.5 10.8 9 10.8 C11.5 10.8 13.5 12 13.5 14.5"></path>
@@ -210,6 +216,7 @@ const NAV_ROW_INACTIVE =
                 fill="none"
                 stroke="currentColor"
                 stroke-width="1.5"
+                aria-hidden="true"
               >
                 <rect x="3" y="3" width="12" height="12" rx="2"></rect>
                 <path d="M3 7.5 H15"></path>
@@ -230,6 +237,7 @@ const NAV_ROW_INACTIVE =
                 fill="none"
                 stroke="currentColor"
                 stroke-width="1.5"
+                aria-hidden="true"
               >
                 <path d="M3 8 V4 C3 3.4 3.4 3 4 3 H8 L15 10 L10 15 Z"></path>
                 <circle cx="6.2" cy="6.2" r="0.9"></circle>
@@ -249,6 +257,7 @@ const NAV_ROW_INACTIVE =
                 fill="none"
                 stroke="currentColor"
                 stroke-width="1.5"
+                aria-hidden="true"
               >
                 <circle cx="9" cy="7" r="4"></circle>
                 <path d="M6.5 10.5 L5.5 15.5 L9 13.5 L12.5 15.5 L11.5 10.5"></path>
