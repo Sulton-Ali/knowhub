@@ -2,5 +2,8 @@
 
 body {
   margin: 0;
-  font-family: Roboto, 'Helvetica Neue', sans-serif;
+  background: var(--kh-color-page);
+  color: var(--kh-color-ink);
+  font-family: var(--kh-font-sans);
+  -webkit-font-smoothing: antialiased;
 }

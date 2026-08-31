@@ -1,63 +1,327 @@
-import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
-import { RouterLink, RouterOutlet } from '@angular/router';
-import { MatToolbarModule } from '@angular/material/toolbar';
+import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { TranslocoPipe } from '@jsverse/transloco';
 
 import { LanguageSwitcherComponent } from './language-switcher.component';
+import { userInitials } from './user-initials.util';
 import { AuthSessionService } from '../auth/auth-session.service';
-import { AuthStatusComponent } from '../auth/auth-status.component';
+import { RolesService } from '../auth/roles.service';
 
+/** Shared classes for every sidebar nav row — active vs. inactive only differs in the
+ * trailing color/weight classes appended by `navRowClass()`. Kept as a plain string
+ * (not `[class.x]` bindings) because several classes carry `[...]` Tailwind arbitrary
+ * values, which is unambiguous inside a single interpolated string but awkward as an
+ * Angular `[class.name]` binding name. */
+const NAV_ROW_BASE =
+  'flex items-center gap-[10px] rounded-[var(--kh-radius-control)] px-[10px] py-2 ' +
+  'text-[var(--kh-text-base)] transition-colors';
+const NAV_ROW_ACTIVE =
+  'kh-nav-active bg-[var(--kh-color-accent-subtle)] text-[var(--kh-color-accent)] font-medium';
+const NAV_ROW_INACTIVE =
+  'text-[var(--kh-color-text-2)] font-normal hover:bg-[var(--kh-color-subtle)]';
+
+/**
+ * The admin console shell — sidebar nav (Phase 7.5 C1, `docs/06-ROADMAP.md`) replacing
+ * the old toolbar. Layout, tokens and icons are copied from the owner-approved mockups
+ * (`Main.dc.html` / `AdminDashboard.dc.html`); every icon keeps its mockup path data but
+ * uses `stroke="currentColor"` instead of a hard-coded stroke hex, so the active/inactive
+ * color comes from the row's own text color (`navRowClass()`) instead of duplicating each
+ * icon twice.
+ *
+ * Role-aware nav: `RolesService.isSuperAdmin()` gates "Users & roles" only — every other
+ * item renders for any signed-in moderator/super_admin alike, matching what the server
+ * already enforces per route (`docs/05-API.md` § Moderation (admin panel)). This is a UX
+ * nicety, not the access boundary; see `RolesService`'s own header comment.
+ *
+ * No moderation queue-depth badge: the mockup shows one next to "Moderation", but nothing
+ * in this shell already holds that count (`DashboardApiService.getStats()` is
+ * dashboard-page-scoped, fetched only once you're on that page) and the task for this
+ * slice is explicit that a shell-wide badge must not add a new fetch of its own. Left for
+ * a later phase (C2) to wire once there is a shared queue-depth signal to read.
+ */
 @Component({
   selector: 'app-admin-shell',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [
-    RouterLink,
-    RouterOutlet,
-    MatToolbarModule,
-    TranslocoPipe,
-    LanguageSwitcherComponent,
-    AuthStatusComponent,
-  ],
+  imports: [RouterLink, RouterLinkActive, RouterOutlet, TranslocoPipe, LanguageSwitcherComponent],
   template: `
-    <div class="flex min-h-screen flex-col">
-      <mat-toolbar color="primary" class="gap-4">
-        <span class="flex-1 text-lg font-medium">{{ 'common.appName' | transloco }}</span>
-        @if (session()) {
-          <a routerLink="/" class="text-sm font-medium">
-            {{ 'dashboard.navLink' | transloco }}
-          </a>
-          <a routerLink="/moderation" class="text-sm font-medium">
-            {{ 'moderation.navLink' | transloco }}
-          </a>
-          <a routerLink="/taxonomy/categories" class="text-sm font-medium">
-            {{ 'taxonomyAdmin.categories.navLink' | transloco }}
-          </a>
-          <a routerLink="/taxonomy/tags" class="text-sm font-medium">
-            {{ 'taxonomyAdmin.tags.navLink' | transloco }}
-          </a>
-          <a routerLink="/badges" class="text-sm font-medium">
-            {{ 'badgesAdmin.navLink' | transloco }}
-          </a>
-          <a routerLink="/people/applications" class="text-sm font-medium">
-            {{ 'teacherApplications.navLink' | transloco }}
-          </a>
-          <a routerLink="/people/reports" class="text-sm font-medium">
-            {{ 'reports.navLink' | transloco }}
-          </a>
-          <a routerLink="/people/users" class="text-sm font-medium">
-            {{ 'roles.navLink' | transloco }}
-          </a>
-        }
-        <app-auth-status />
-        <app-language-switcher />
-      </mat-toolbar>
-      <main class="flex flex-1 flex-col p-6">
-        <router-outlet />
-      </main>
-    </div>
+    @if (session(); as activeSession) {
+      <div class="flex min-h-screen">
+        <nav
+          class="box-border flex w-[232px] shrink-0 flex-col border-r border-[var(--kh-color-border)] bg-[var(--kh-color-sidebar)] p-3"
+        >
+          <div class="flex items-center gap-[10px] px-[10px] pt-1 pb-5">
+            <div
+              class="flex h-7 w-7 items-center justify-center rounded-[8px] bg-[var(--kh-color-accent)]"
+            >
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 16 16"
+                fill="none"
+                stroke="#ffffff"
+                stroke-width="1.8"
+                aria-hidden="true"
+              >
+                <path d="M3 12.5 V4 C3 3.4 3.4 3 4 3 H7.5 V13 H4 C3.4 13 3 12.9 3 12.5 Z"></path>
+                <path
+                  d="M13 12.5 V4 C13 3.4 12.6 3 12 3 H8.5 V13 H12 C12.6 13 13 12.9 13 12.5 Z"
+                ></path>
+              </svg>
+            </div>
+            <div class="text-[15px] font-semibold tracking-[-0.01em]">
+              {{ 'common.appName' | transloco }}
+              <span class="text-[12px] font-normal text-[var(--kh-color-text-3)]">{{
+                'adminShell.brandSuffix' | transloco
+              }}</span>
+            </div>
+          </div>
+
+          <div class="flex flex-col gap-[2px]">
+            <a
+              routerLink="/"
+              routerLinkActive
+              [routerLinkActiveOptions]="{ exact: true }"
+              #dashboardActive="routerLinkActive"
+              [class]="dashboardActive.isActive ? navRowClass(true) : navRowClass(false)"
+            >
+              <svg
+                width="18"
+                height="18"
+                viewBox="0 0 18 18"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.5"
+                aria-hidden="true"
+              >
+                <rect x="2.5" y="2.5" width="5.5" height="5.5" rx="1.5"></rect>
+                <rect x="10" y="2.5" width="5.5" height="5.5" rx="1.5"></rect>
+                <rect x="2.5" y="10" width="5.5" height="5.5" rx="1.5"></rect>
+                <rect x="10" y="10" width="5.5" height="5.5" rx="1.5"></rect>
+              </svg>
+              {{ 'dashboard.navLink' | transloco }}
+            </a>
+            <a
+              routerLink="/moderation"
+              routerLinkActive
+              #moderationActive="routerLinkActive"
+              [class]="navRowClass(moderationActive.isActive)"
+            >
+              <svg
+                width="18"
+                height="18"
+                viewBox="0 0 18 18"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.5"
+                aria-hidden="true"
+              >
+                <path
+                  d="M9 2.5 L14.5 5 V9 C14.5 12 12.5 14.5 9 15.5 C5.5 14.5 3.5 12 3.5 9 V5 Z"
+                ></path>
+                <path d="M6.8 9 L8.3 10.5 L11.3 7.5"></path>
+              </svg>
+              {{ 'moderation.navLink' | transloco }}
+            </a>
+          </div>
+
+          <div
+            class="px-[10px] pt-[18px] pb-[6px] text-[11px] font-semibold tracking-[0.06em] text-[var(--kh-color-text-3)] uppercase"
+          >
+            {{ 'adminShell.sectionPeople' | transloco }}
+          </div>
+          <div class="flex flex-col gap-[2px]">
+            <a
+              routerLink="/people/applications"
+              routerLinkActive
+              #applicationsActive="routerLinkActive"
+              [class]="navRowClass(applicationsActive.isActive)"
+            >
+              <svg
+                width="18"
+                height="18"
+                viewBox="0 0 18 18"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.5"
+                aria-hidden="true"
+              >
+                <path d="M3 14 C3 11.5 5 10.5 7 10.5 C9 10.5 11 11.5 11 14"></path>
+                <circle cx="7" cy="6" r="2.5"></circle>
+                <path d="M12 8.5 C13.5 8.8 15 9.8 15 12"></path>
+                <path d="M11 3.6 C12.2 3.9 13 4.9 13 6"></path>
+              </svg>
+              {{ 'teacherApplications.navLink' | transloco }}
+            </a>
+            <a
+              routerLink="/people/reports"
+              routerLinkActive
+              #reportsActive="routerLinkActive"
+              [class]="navRowClass(reportsActive.isActive)"
+            >
+              <svg
+                width="18"
+                height="18"
+                viewBox="0 0 18 18"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.5"
+                aria-hidden="true"
+              >
+                <path d="M4 3 V15"></path>
+                <path d="M4 3.5 H13.5 L11.5 6.5 L13.5 9.5 H4"></path>
+              </svg>
+              {{ 'reports.navLink' | transloco }}
+            </a>
+            @if (roles.isSuperAdmin()) {
+              <a
+                routerLink="/people/users"
+                routerLinkActive
+                #usersActive="routerLinkActive"
+                data-nav="users-roles"
+                [class]="navRowClass(usersActive.isActive)"
+              >
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 18 18"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.5"
+                  aria-hidden="true"
+                >
+                  <circle cx="9" cy="6" r="2.5"></circle>
+                  <path d="M4.5 14.5 C4.5 12 6.5 10.8 9 10.8 C11.5 10.8 13.5 12 13.5 14.5"></path>
+                </svg>
+                {{ 'roles.navLink' | transloco }}
+              </a>
+            }
+          </div>
+
+          <div
+            class="px-[10px] pt-[18px] pb-[6px] text-[11px] font-semibold tracking-[0.06em] text-[var(--kh-color-text-3)] uppercase"
+          >
+            {{ 'adminShell.sectionCatalog' | transloco }}
+          </div>
+          <div class="flex flex-col gap-[2px]">
+            <a
+              routerLink="/taxonomy/categories"
+              routerLinkActive
+              #categoriesActive="routerLinkActive"
+              [class]="navRowClass(categoriesActive.isActive)"
+            >
+              <svg
+                width="18"
+                height="18"
+                viewBox="0 0 18 18"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.5"
+                aria-hidden="true"
+              >
+                <rect x="3" y="3" width="12" height="12" rx="2"></rect>
+                <path d="M3 7.5 H15"></path>
+                <path d="M7.5 7.5 V15"></path>
+              </svg>
+              {{ 'taxonomyAdmin.categories.navLink' | transloco }}
+            </a>
+            <a
+              routerLink="/taxonomy/tags"
+              routerLinkActive
+              #tagsActive="routerLinkActive"
+              [class]="navRowClass(tagsActive.isActive)"
+            >
+              <svg
+                width="18"
+                height="18"
+                viewBox="0 0 18 18"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.5"
+                aria-hidden="true"
+              >
+                <path d="M3 8 V4 C3 3.4 3.4 3 4 3 H8 L15 10 L10 15 Z"></path>
+                <circle cx="6.2" cy="6.2" r="0.9"></circle>
+              </svg>
+              {{ 'taxonomyAdmin.tags.navLink' | transloco }}
+            </a>
+            <a
+              routerLink="/badges"
+              routerLinkActive
+              #badgesActive="routerLinkActive"
+              [class]="navRowClass(badgesActive.isActive)"
+            >
+              <svg
+                width="18"
+                height="18"
+                viewBox="0 0 18 18"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.5"
+                aria-hidden="true"
+              >
+                <circle cx="9" cy="7" r="4"></circle>
+                <path d="M6.5 10.5 L5.5 15.5 L9 13.5 L12.5 15.5 L11.5 10.5"></path>
+              </svg>
+              {{ 'badgesAdmin.navLink' | transloco }}
+            </a>
+          </div>
+
+          <div
+            class="mt-auto flex items-center gap-[10px] border-t border-[var(--kh-color-border)] px-[10px] pt-3"
+          >
+            <div
+              class="flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-full bg-[var(--kh-color-accent-avatar-bg)] text-[12px] font-semibold text-[var(--kh-color-accent-hover)]"
+            >
+              {{ initials() }}
+            </div>
+            <div class="flex min-w-0 flex-col">
+              <div class="truncate text-[13px] font-medium">{{ activeSession.user.name }}</div>
+              <div class="flex items-center gap-1 text-[11px] text-[var(--kh-color-text-3)]">
+                <app-language-switcher />
+                <button
+                  type="button"
+                  class="cursor-pointer text-[11px] text-[var(--kh-color-text-3)] hover:text-[var(--kh-color-accent)]"
+                  [disabled]="signingOut()"
+                  (click)="signOut()"
+                >
+                  {{ 'auth.signOut' | transloco }}
+                </button>
+              </div>
+            </div>
+          </div>
+        </nav>
+
+        <main class="flex flex-1 flex-col overflow-y-auto bg-[var(--kh-color-page)] p-8">
+          <router-outlet />
+        </main>
+      </div>
+    } @else {
+      <router-outlet />
+    }
   `,
 })
 export class AdminShellComponent {
   private readonly auth = inject(AuthSessionService);
+  protected readonly roles = inject(RolesService);
+
   readonly session = this.auth.session;
+  readonly signingOut = signal(false);
+
+  readonly initials = () => userInitials(this.session()?.user.name ?? '');
+
+  protected navRowClass(active: boolean): string {
+    return `${NAV_ROW_BASE} ${active ? NAV_ROW_ACTIVE : NAV_ROW_INACTIVE}`;
+  }
+
+  async signOut(): Promise<void> {
+    if (this.signingOut()) {
+      return;
+    }
+    this.signingOut.set(true);
+    try {
+      await this.auth.signOut();
+    } finally {
+      this.signingOut.set(false);
+    }
+  }
 }

@@ -931,6 +931,11 @@
       "notFoundInCache": "This user could not be found."
     }
   },
+  "adminShell": {
+    "brandSuffix": "Admin",
+    "sectionPeople": "People",
+    "sectionCatalog": "Catalog"
+  },
   "errors": {
     "VALIDATION_FAILED": "The request data is invalid.",
     "INVALID_RICH_TEXT": "Text format is not allowed.",

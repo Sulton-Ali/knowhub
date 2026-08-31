@@ -1,0 +1,40 @@
+// KnowHub admin Material theme — Phase 7.5 C1.
+//
+// Replaces the stock `@angular/material/prebuilt-themes/azure-blue.css` (an M2 theme)
+// with an M3 theme built from `mat.define-theme`. `use-system-variables: true` on both
+// the color and typography config makes every component token a `var(--mat-sys-*)`
+// reference instead of a baked-in literal (docs: Angular Material theming guide, "system
+// variables") — that is what lets the two overrides below (`--mat-sys-primary`,
+// typography) restyle every Material component (buttons, form fields, tables, menus...)
+// from one place, without a component-by-component theme mixin per feature page. That is
+// deliberately "minimal": C1 does not attempt to match every M3 system color to the
+// design tokens, only the accent and the typeface — the closest stock palette
+// (`mat.$violet-palette`) supplies everything else (hover/focus states, elevation, etc.)
+// until a later phase needs more.
+@use '@angular/material' as mat;
+
+$knowhub-theme: mat.define-theme(
+  (
+    color: (
+      theme-type: light,
+      primary: mat.$violet-palette,
+      use-system-variables: true,
+    ),
+    typography: (
+      plain-family: 'Geist, system-ui, -apple-system, sans-serif',
+      brand-family: 'Geist, system-ui, -apple-system, sans-serif',
+      use-system-variables: true,
+    ),
+  )
+);
+
+html {
+  @include mat.core();
+  @include mat.all-component-themes($knowhub-theme);
+
+  // Exact accent from docs/tokens.css (`--kh-color-accent`) — `mat.$violet-palette`'s own
+  // computed primary is close but not identical to #4f46e5, and the design mockups pin
+  // the hex, not a Material palette name.
+  --mat-sys-primary: var(--kh-color-accent);
+  --mat-sys-on-primary: #ffffff;
+}
