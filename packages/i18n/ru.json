@@ -587,16 +587,15 @@
     "columnRevision": "Ревизия",
     "empty": "Очередь пуста.",
     "loadMore": "Загрузить ещё",
-    "viewLink": "Проверить",
-    "backToQueue": "К очереди",
+    "viewLink": "Проверить →",
+    "backToQueue": "Очередь модерации",
     "detail": {
       "targetType": "Тип",
       "authorId": "Автор",
       "submittedAt": "Отправлено",
       "revisionNo": "Ревизия",
       "revisionNoNone": "Первая подача",
-      "approve": "Одобрить",
-      "reject": "Отклонить",
+      "approve": "Одобрить и опубликовать",
       "reason": "Причина (не менее 10 символов)",
       "reasonTooShort": "Укажите причину не менее 10 символов.",
       "decisionRejected": "Отклонить",
@@ -606,7 +605,13 @@
         "approved": "Одобрено.",
         "rejected": "Отклонено.",
         "changes_requested": "Запрошена доработка."
-      }
+      },
+      "breadcrumbCurrent": "Проверка элемента",
+      "decisionHeading": "Решение",
+      "or": "или",
+      "reasonHelper": "Автор увидит эту причину.",
+      "reasonMinChars": "мин. 10 симв.",
+      "sendDecision": "Отправить решение"
     },
     "detailView": {
       "statusLabel": "Статус",
@@ -677,8 +682,11 @@
         "videoProvider": "Видеоплатформа",
         "videoId": "ID видео",
         "videoDurationSeconds": "Длительность видео (с)"
-      }
-    }
+      },
+      "cardHeading": "Изменения относительно опубликованной версии",
+      "tintedNote": "Изменённые поля выделены цветом. Неизменённые поля отображаются как обычно в обеих колонках."
+    },
+    "footnote": "Показано: {{count}} · сначала старые"
   },
   "dashboard": {
     "navLink": "Панель",
