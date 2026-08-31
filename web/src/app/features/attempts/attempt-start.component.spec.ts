@@ -78,6 +78,22 @@ describe('AttemptStartComponent', () => {
     expect(text).not.toContain('ATTEMPT_ALREADY_ACTIVE');
   });
 
+  it('redirects to sign-in, not the error box, when the API says 401 UNAUTHENTICATED', async () => {
+    const start = vi.fn(() =>
+      throwError(
+        () =>
+          new HttpErrorResponse({
+            status: 401,
+            error: { error: { code: 'UNAUTHENTICATED' } },
+          }),
+      ),
+    ) as unknown as AttemptsApiService['start'];
+    const { fixture, navigate } = await setup({ start });
+
+    await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith(['/auth/sign-in']));
+    expect(fixture.componentInstance.errorCode()).toBeNull();
+  });
+
   it('does not call the API without a test id', async () => {
     const start = vi.fn() as unknown as AttemptsApiService['start'];
     const { fixture } = await setup({ testId: '', start });

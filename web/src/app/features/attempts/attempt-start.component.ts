@@ -14,6 +14,7 @@ import { firstValueFrom } from 'rxjs';
 
 import { AttemptsApiService } from '../../api/attempts-api.service';
 import { knowhubApiErrorCode } from '../../api/knowhub-api-error';
+import { redirectToSignIn } from './redirect-to-sign-in';
 
 /**
  * `/tests/:testId/attempt` — starts an attempt and hands over to the take screen.
@@ -72,7 +73,12 @@ export class AttemptStartComponent {
       const attempt = await firstValueFrom(this.api.start(testId, locale));
       await this.router.navigate(['/attempts', attempt.attemptId], { replaceUrl: true });
     } catch (error) {
-      this.errorCode.set(knowhubApiErrorCode(error));
+      const code = knowhubApiErrorCode(error);
+      if (code === 'UNAUTHENTICATED') {
+        redirectToSignIn(this.router);
+        return;
+      }
+      this.errorCode.set(code);
     }
   }
 }

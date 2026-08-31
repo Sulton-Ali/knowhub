@@ -7,13 +7,14 @@ import {
   signal,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { ActivatedRoute, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { TranslocoPipe } from '@jsverse/transloco';
 import type { AttemptReviewItem, AttemptReviewResponse } from '@knowhub/contracts';
 import { distinctUntilChanged, map, switchMap } from 'rxjs';
 
 import { AttemptsApiService } from '../../api/attempts-api.service';
 import { recoverLoadError } from '../content/load-stream';
+import { redirectToSignIn } from './redirect-to-sign-in';
 
 /** How a single reviewed question reads to the student who wrote it. */
 type ReviewOutcome = 'correct' | 'incorrect' | 'unanswered';
@@ -239,6 +240,7 @@ const STATUS_LABELS: Readonly<Record<string, string>> = {
 export class AttemptReviewComponent {
   private readonly api = inject(AttemptsApiService);
   private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
 
   readonly loading = signal(true);
@@ -285,6 +287,10 @@ export class AttemptReviewComponent {
           this.errorCode.set(null);
           return recoverLoadError(this.api.review(attemptId), (code) => {
             this.result.set(null);
+            if (code === 'UNAUTHENTICATED') {
+              redirectToSignIn(this.router);
+              return;
+            }
             this.errorCode.set(code);
           });
         }),
