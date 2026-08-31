@@ -242,6 +242,18 @@ describe('Teacher applications — apply, list, decide (Testcontainers)', () => 
     expect(created.status).toBe('pending');
     expect(created.userId).toBe(studentId);
 
+    // `teacher.applied` — no route `:id` to key `target_id` from (Phase 7 T31), so this
+    // reads by `action` + `actorId` instead of `targetId`, and checks the created
+    // application's own id inside the row's `after` payload.
+    const applyAuditRows = await db.db
+      .select()
+      .from(audit_log)
+      .where(and(eq(audit_log.action, 'teacher.applied'), eq(audit_log.actorId, studentId)));
+    expect(applyAuditRows).toHaveLength(1);
+    expect(applyAuditRows[0]?.targetType).toBe('teacher_application');
+    expect(applyAuditRows[0]?.targetId).toBeNull();
+    expect((applyAuditRows[0]?.after as { id?: string } | null)?.id).toBe(created.id);
+
     const listRes = await listApplications(moderatorToken, { status: 'pending' });
     expect(listRes.status).toBe(200);
     const listBody = teacherApplicationsResponseSchema.parse(listRes.body);

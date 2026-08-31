@@ -153,7 +153,20 @@ export class ContentController {
     return contentAuthoringItemSchema.parse(item);
   }
 
+  /**
+   * `@Audited({ action: 'content.submitted', ... })` — the only other `content.*` action
+   * name in this codebase is `docs/04-DATA-MODEL.md` § 9's audit-log example row
+   * (`"role.granted, content.published, teacher.verified…"`), which shapes a `content.*`
+   * action as `content.<past-participle>`; `content.submitted` follows that shape rather
+   * than the CRUD-admin present-tense style (`badge.create`, `tag.update`, …), since this
+   * is a teacher-authored lifecycle transition on their OWN item, not an admin write.
+   * `targetIdParam: 'id'` — unlike `apply()` on `TeacherApplicationController`, this route
+   * already carries `:id`, so `target_id` is the content id, not just its response body.
+   * Fires on every call, first submission and resubmission after a rejection alike — the
+   * handler has no branch that distinguishes them, so neither should the audit action.
+   */
   @Auth('teacher')
+  @Audited({ action: 'content.submitted', targetType: 'content', targetIdParam: 'id' })
   @Post(':id/submit')
   @HttpCode(200)
   async submit(@Req() req: Request, @Param('id', ParseUUIDPipe) contentId: string) {
