@@ -49,6 +49,18 @@ export class UsersRolesRepository {
     return row;
   }
 
+  /**
+   * All `user_roles` rows for one user — `GET /me/roles` (`UsersRolesService.listRoles`).
+   * No ordering pinned: the endpoint returns the values only (`meRolesResponseSchema`),
+   * not the rows, so callers don't observe row order.
+   */
+  async listRolesByUser(
+    userId: string,
+    executor: DbExecutor = this.dbClient.db,
+  ): Promise<UserRoleRow[]> {
+    return executor.select().from(user_roles).where(eq(user_roles.userId, userId));
+  }
+
   async deleteRole(
     userId: string,
     role: UserRoleRow['role'],

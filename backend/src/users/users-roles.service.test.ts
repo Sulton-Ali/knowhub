@@ -9,6 +9,7 @@ describe('UsersRolesService', () => {
   const findRole = vi.fn();
   const insertRole = vi.fn();
   const deleteRole = vi.fn();
+  const listRolesByUser = vi.fn();
   const lockSuperAdminRoles = vi.fn();
   const unverifyTeacherProfile = vi.fn();
   const write = vi.fn(async () => undefined);
@@ -21,6 +22,7 @@ describe('UsersRolesService', () => {
     findRole.mockReset();
     insertRole.mockReset();
     deleteRole.mockReset();
+    listRolesByUser.mockReset();
     lockSuperAdminRoles.mockReset();
     lockSuperAdminRoles.mockResolvedValue([]);
     unverifyTeacherProfile.mockReset();
@@ -36,11 +38,44 @@ describe('UsersRolesService', () => {
         findRole,
         insertRole,
         deleteRole,
+        listRolesByUser,
         lockSuperAdminRoles,
         unverifyTeacherProfile,
       } as unknown as UsersRolesRepository,
       { write, writeFromRequest } as unknown as AuditService,
     );
+  });
+
+  describe('listRoles', () => {
+    it('returns an empty array for a user with no user_roles rows', async () => {
+      listRolesByUser.mockResolvedValue([]);
+
+      const roles = await service.listRoles('target_1');
+
+      expect(roles).toEqual([]);
+      expect(listRolesByUser).toHaveBeenCalledWith('target_1');
+    });
+
+    it('returns every role value for a user with multiple rows', async () => {
+      listRolesByUser.mockResolvedValue([
+        { userId: 'target_1', role: 'student', grantedBy: null, grantedAt: new Date() },
+        { userId: 'target_1', role: 'teacher', grantedBy: 'actor_1', grantedAt: new Date() },
+      ]);
+
+      const roles = await service.listRoles('target_1');
+
+      expect(roles).toEqual(['student', 'teacher']);
+    });
+
+    it('does not write audit for a read', async () => {
+      listRolesByUser.mockResolvedValue([]);
+
+      await service.listRoles('target_1');
+
+      expect(write).not.toHaveBeenCalled();
+      expect(writeFromRequest).not.toHaveBeenCalled();
+      expect(transaction).not.toHaveBeenCalled();
+    });
   });
 
   it('grants a role and writes role.granted audit entry in one transaction', async () => {

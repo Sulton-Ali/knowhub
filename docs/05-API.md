@@ -1441,6 +1441,7 @@ list — there is no richer single-item shape behind it to justify a second endp
 | ----------------------- | --------------------------------------------------------------- | --------------------------------------------------------- |
 | `POST`                  | `/me/teacher-application`                                       | auth — apply to become a teacher                          |
 | `GET`                   | `/me/teacher-application`                                       | auth — the caller's latest application                    |
+| `GET`                   | `/me/roles`                                                     | auth — the caller's own `user_roles` values               |
 | `GET`                   | `/moderation/queue`                                             | moderator — unified across content, library, tests, paths |
 | `GET`                   | `/moderation/{targetType}/{id}`                                 | moderator — full detail for one queue target, see below   |
 | `GET`                   | `/moderation/content/{id}/diff`                                 | moderator — `{ live, pending }`, see below                |
@@ -1698,6 +1699,15 @@ caller's LATEST application or a superseded one (e.g. rejected, then reapplied).
 NOT_FOUND` when the caller has never applied. Self-scoped: there is no `id` path
 parameter — the query is always `WHERE user_id = <caller>` — so one user's application is
 never visible through another user's session.
+
+**`GET /me/roles`** (owner-approved additive endpoint, owner ruling R1, 2026-08-31). Any
+signed-in user (`@Auth()`, no role required) reads their own `user_roles` rows, values
+only: `{ roles: [...] }` (`meRolesResponseSchema`, `packages/contracts/src/admin.ts`). A
+user who holds no rows gets `{ roles: [] }`, never a `404` — the same empty-is-valid
+posture `adminUserSchema.roles` already takes for a freshly signed-up student. No
+pagination, no query params, no ordering pinned on the array. This exists so the web and
+admin apps can render role-aware navigation without duplicating the role list the session
+already implies; it is a read of `user_roles`, not a new source of truth for roles.
 
 **Active-account gate on `POST /me/teacher-application` and `POST
 /moderation/applications/{id}/decide`** (owner ruling, 2026-08-29 — closes Opus review

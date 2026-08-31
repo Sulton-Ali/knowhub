@@ -6,6 +6,7 @@ import {
   adminUsersQuerySchema,
   auditLogEntrySchema,
   grantUserRoleRequestSchema,
+  meRolesResponseSchema,
   revokeUserRoleQuerySchema,
 } from '../src/index.js';
 
@@ -108,6 +109,21 @@ describe('auditLogEntrySchema', () => {
       createdAt: '2026-08-29T09:00:00Z',
     });
     expect(parsed.success).toBe(false);
+  });
+});
+
+describe('meRolesResponseSchema', () => {
+  it('parses an empty roles array — a user with no user_roles rows', () => {
+    expect(meRolesResponseSchema.safeParse({ roles: [] }).success).toBe(true);
+  });
+
+  it('parses multiple roles', () => {
+    const parsed = meRolesResponseSchema.safeParse({ roles: ['student', 'teacher'] });
+    expect(parsed.success).toBe(true);
+  });
+
+  it('rejects an unrecognised role value', () => {
+    expect(meRolesResponseSchema.safeParse({ roles: ['owner'] }).success).toBe(false);
   });
 });
 

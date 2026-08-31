@@ -470,6 +470,7 @@ export {
   auditLogQuerySchema,
   auditLogResponseSchema,
   adminStatsResponseSchema,
+  meRolesResponseSchema,
   type UserRole,
   type AccountStatus,
   type AdminUser,
@@ -481,6 +482,7 @@ export {
   type AuditLogQuery,
   type AuditLogResponse,
   type AdminStatsResponse,
+  type MeRolesResponse,
 } from './admin.js';
 export {
   PATH_ITEM_TYPES,
