@@ -1,0 +1,78 @@
+import { ApplicationInitStatus, provideZonelessChangeDetection, signal } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { provideKnowhubI18n } from '../i18n/provide-knowhub-i18n';
+import { AuthSessionService } from './auth-session.service';
+import { AuthStatusComponent } from './auth-status.component';
+import { TeacherStatusService } from './teacher-status.service';
+
+const AUTHOR_LINK_TESTIDS_SELECTOR =
+  'a[href="/author/content"], a[href="/author/library"], a[href="/author/paths"]';
+
+async function setup(options: { signedIn: boolean; verified: boolean | null }) {
+  const sessionValue = options.signedIn
+    ? { user: { id: 'u1', email: 'teacher@example.com', name: 'Teacher', emailVerified: true } }
+    : null;
+  const verifiedSignal = signal(options.verified === true);
+
+  await TestBed.configureTestingModule({
+    imports: [AuthStatusComponent],
+    providers: [
+      provideZonelessChangeDetection(),
+      provideRouter([]),
+      ...provideKnowhubI18n(),
+      { provide: AuthSessionService, useValue: { session: () => sessionValue, signOut: vi.fn() } },
+      { provide: TeacherStatusService, useValue: { verified: verifiedSignal } },
+    ],
+  }).compileComponents();
+  await TestBed.inject(ApplicationInitStatus).donePromise;
+  const fixture = TestBed.createComponent(AuthStatusComponent);
+  fixture.detectChanges();
+  return { fixture, host: fixture.nativeElement as HTMLElement, verifiedSignal };
+}
+
+afterEach(() => {
+  TestBed.resetTestingModule();
+});
+
+describe('AuthStatusComponent — Author nav gating (P7-T24)', () => {
+  it('shows no Author links when signed out', async () => {
+    const { host } = await setup({ signedIn: false, verified: null });
+
+    expect(host.querySelectorAll(AUTHOR_LINK_TESTIDS_SELECTOR).length).toBe(0);
+  });
+
+  it('hides the Author links for a signed-in but unverified session — the P7-T24 bug', async () => {
+    const { host } = await setup({ signedIn: true, verified: false });
+
+    expect(host.querySelectorAll(AUTHOR_LINK_TESTIDS_SELECTOR).length).toBe(0);
+    // The rest of the signed-in widget still renders.
+    expect(host.querySelector('a[href="/profile"]')).not.toBeNull();
+  });
+
+  it('hides the Author links while the teacher-status check is still loading (verified() reads false)', async () => {
+    const { host } = await setup({ signedIn: true, verified: null });
+
+    expect(host.querySelectorAll(AUTHOR_LINK_TESTIDS_SELECTOR).length).toBe(0);
+  });
+
+  it('shows all three Author links once teacher status resolves verified', async () => {
+    const { host } = await setup({ signedIn: true, verified: true });
+
+    expect(host.querySelector('a[href="/author/content"]')).not.toBeNull();
+    expect(host.querySelector('a[href="/author/library"]')).not.toBeNull();
+    expect(host.querySelector('a[href="/author/paths"]')).not.toBeNull();
+  });
+
+  it('reflects a live verified() flip without a fresh fetch', async () => {
+    const { fixture, host, verifiedSignal } = await setup({ signedIn: true, verified: false });
+    expect(host.querySelectorAll(AUTHOR_LINK_TESTIDS_SELECTOR).length).toBe(0);
+
+    verifiedSignal.set(true);
+    fixture.detectChanges();
+
+    expect(host.querySelectorAll(AUTHOR_LINK_TESTIDS_SELECTOR).length).toBe(3);
+  });
+});

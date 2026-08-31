@@ -2,26 +2,17 @@ import { DatePipe, DecimalPipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
-import type {
-  Certificate,
-  MeStatsResponse,
-  PointEvent,
-  TeacherApplicationStatus,
-  UserBadge,
-} from '@knowhub/contracts';
+import type { Certificate, MeStatsResponse, PointEvent, UserBadge } from '@knowhub/contracts';
 import { type I18nLocale } from '@knowhub/i18n';
 import { firstValueFrom } from 'rxjs';
 
 import { CertificatesApiService } from '../../api/certificates-api.service';
 import { knowhubApiErrorCode, knowhubApiErrorCodeAsync } from '../../api/knowhub-api-error';
 import { ScoringApiService } from '../../api/scoring-api.service';
-import { TeacherApplicationApiService } from '../../api/teacher-application-api.service';
+import { TeacherStatusService } from '../../auth/teacher-status.service';
 
 type DownloadState = { pending: boolean; errorCode: string | null };
 const IDLE_DOWNLOAD: DownloadState = { pending: false, errorCode: null };
-
-/** `becomeTeacher` entry-point state: `'none'` means the caller has never applied. */
-type BecomeTeacherState = 'none' | TeacherApplicationStatus;
 
 /**
  * `/profile` (`docs/05-API.md` § Scoring and gamification, § Certificates) — the caller's
@@ -34,6 +25,9 @@ type BecomeTeacherState = 'none' | TeacherApplicationStatus;
  * The `becomeTeacher` section (P7-T20) follows the same posture, but fails SILENTLY — a
  * `/me/teacher-application` outage here just hides the entry point rather than adding a
  * banner, since it is a minor nav affordance, not one of this page's own data sections.
+ * The lookup itself now lives in the shared `TeacherStatusService` (P7-T24) — the header's
+ * `AuthStatusComponent` reads the same instance, so there is one fetch and one answer to
+ * "is this caller a verified teacher", not two.
  */
 @Component({
   selector: 'app-profile',
@@ -330,15 +324,16 @@ type BecomeTeacherState = 'none' | TeacherApplicationStatus;
 export class ProfileComponent {
   private readonly scoringApi = inject(ScoringApiService);
   private readonly certificatesApi = inject(CertificatesApiService);
-  private readonly teacherApplicationApi = inject(TeacherApplicationApiService);
+  private readonly teacherStatus = inject(TeacherStatusService);
   private readonly transloco = inject(TranslocoService);
 
   readonly statsLoading = signal(true);
   readonly statsErrorCode = signal<string | null>(null);
   readonly stats = signal<MeStatsResponse | null>(null);
 
-  /** `null` while loading or on a load failure — the section stays hidden either way. */
-  readonly becomeTeacherState = signal<BecomeTeacherState | null>(null);
+  /** `null` while loading or on a load failure — the section stays hidden either way.
+   * Backed by the shared `TeacherStatusService` (P7-T24), not a page-local fetch. */
+  readonly becomeTeacherState = this.teacherStatus.status;
 
   readonly points = signal<PointEvent[]>([]);
   readonly pointsLoading = signal(true);
@@ -371,7 +366,6 @@ export class ProfileComponent {
     void this.loadMorePoints();
     void this.loadMoreBadges();
     void this.loadMoreCertificates();
-    void this.loadBecomeTeacherState();
   }
 
   private async loadStats(): Promise<void> {
@@ -381,19 +375,6 @@ export class ProfileComponent {
       this.statsErrorCode.set(knowhubApiErrorCode(error));
     } finally {
       this.statsLoading.set(false);
-    }
-  }
-
-  private async loadBecomeTeacherState(): Promise<void> {
-    try {
-      const application = await firstValueFrom(this.teacherApplicationApi.getMine());
-      this.becomeTeacherState.set(application.status);
-    } catch (error: unknown) {
-      if (knowhubApiErrorCode(error) === 'NOT_FOUND') {
-        this.becomeTeacherState.set('none');
-      }
-      // Any other failure leaves `becomeTeacherState` at `null` — the section stays
-      // hidden (see the class doc comment).
     }
   }
 
