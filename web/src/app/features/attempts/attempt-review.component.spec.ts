@@ -106,6 +106,7 @@ async function setup(api: ApiStub = {}) {
   // error screen is asserted as markup rather than as intent.
   const routerStub = {
     navigate: vi.fn(async () => true),
+    url: `/attempts/${ATTEMPT_ID}/review`,
     events: EMPTY,
     createUrlTree: (commands: unknown[]) => commands,
     serializeUrl: (commands: unknown[]) =>
@@ -373,7 +374,9 @@ describe('AttemptReviewComponent — errors', () => {
     const review = vi.fn(() => apiError(401, 'UNAUTHENTICATED'));
     const { host, component, navigate } = await setup({ review });
 
-    expect(navigate).toHaveBeenCalledWith(['/auth/sign-in']);
+    expect(navigate).toHaveBeenCalledWith(['/auth/sign-in'], {
+      queryParams: { returnUrl: `/attempts/${ATTEMPT_ID}/review` },
+    });
     expect(component.errorCode()).toBeNull();
     expect(host.querySelector('[data-testid="review-error"]')).toBeNull();
   });
