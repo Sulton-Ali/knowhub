@@ -41,6 +41,6 @@ describe('profileSessionGuard', () => {
     );
 
     expect(result).toBeInstanceOf(UrlTree);
-    expect((result as UrlTree).toString()).toBe('/auth/sign-in');
+    expect((result as UrlTree).toString()).toBe('/auth/sign-in?returnUrl=%2Fprofile');
   });
 });

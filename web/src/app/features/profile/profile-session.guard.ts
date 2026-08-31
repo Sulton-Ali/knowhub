@@ -3,6 +3,7 @@ import { inject, PLATFORM_ID } from '@angular/core';
 import { CanActivateFn, Router } from '@angular/router';
 
 import { AuthSessionService } from '../../auth/auth-session.service';
+import { RETURN_URL_QUERY_PARAM } from '../../auth/return-url';
 
 /**
  * Requires a hydrated browser session — same shape as `teacherSessionGuard`
@@ -11,7 +12,7 @@ import { AuthSessionService } from '../../auth/auth-session.service';
  * dedicated copy rather than importing the teacher guard so this route's authorization
  * story does not read as "requires a teacher".
  */
-export const profileSessionGuard: CanActivateFn = () => {
+export const profileSessionGuard: CanActivateFn = (_route, state) => {
   const platformId = inject(PLATFORM_ID);
   const auth = inject(AuthSessionService);
   const router = inject(Router);
@@ -24,5 +25,7 @@ export const profileSessionGuard: CanActivateFn = () => {
     return true;
   }
 
-  return router.createUrlTree(['/auth/sign-in']);
+  return router.createUrlTree(['/auth/sign-in'], {
+    queryParams: { [RETURN_URL_QUERY_PARAM]: state.url },
+  });
 };

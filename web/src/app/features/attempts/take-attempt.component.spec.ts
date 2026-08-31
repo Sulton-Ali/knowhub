@@ -98,6 +98,7 @@ async function setup(api: ApiStub = {}, deviceNowMs?: number) {
   // of a closed attempt is asserted as rendered markup rather than as intent.
   const routerStub = {
     navigate,
+    url: `/attempts/${ATTEMPT_ID}`,
     events: EMPTY,
     createUrlTree: (commands: unknown[]) => commands,
     serializeUrl: (commands: unknown[]) =>
@@ -230,7 +231,11 @@ describe('TakeAttemptComponent — resume', () => {
     const resume = vi.fn(() => httpFailure(apiError(401, 'UNAUTHENTICATED')));
     const { component, navigate } = await setup({ resume });
 
-    await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith(['/auth/sign-in']));
+    await vi.waitFor(() =>
+      expect(navigate).toHaveBeenCalledWith(['/auth/sign-in'], {
+        queryParams: { returnUrl: `/attempts/${ATTEMPT_ID}` },
+      }),
+    );
     expect(component.errorCode()).toBeNull();
     expect(component.attempt()).toBeNull();
   });

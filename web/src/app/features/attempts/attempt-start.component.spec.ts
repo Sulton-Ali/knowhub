@@ -30,7 +30,10 @@ async function setup(options: {
           snapshot: { paramMap: convertToParamMap({ testId: options.testId ?? TEST_ID }) },
         },
       },
-      { provide: Router, useValue: { navigate } },
+      {
+        provide: Router,
+        useValue: { navigate, url: `/tests/${options.testId ?? TEST_ID}/attempt` },
+      },
       { provide: AttemptsApiService, useValue: { start: options.start } },
     ],
   }).compileComponents();
@@ -90,7 +93,11 @@ describe('AttemptStartComponent', () => {
     ) as unknown as AttemptsApiService['start'];
     const { fixture, navigate } = await setup({ start });
 
-    await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith(['/auth/sign-in']));
+    await vi.waitFor(() =>
+      expect(navigate).toHaveBeenCalledWith(['/auth/sign-in'], {
+        queryParams: { returnUrl: `/tests/${TEST_ID}/attempt` },
+      }),
+    );
     expect(fixture.componentInstance.errorCode()).toBeNull();
   });
 
