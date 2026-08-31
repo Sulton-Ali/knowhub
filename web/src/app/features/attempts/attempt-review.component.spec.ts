@@ -141,6 +141,7 @@ async function setup(api: ApiStub = {}) {
     fixture,
     component: fixture.componentInstance,
     host: fixture.nativeElement as HTMLElement,
+    navigate: routerStub.navigate,
     ...stub,
   };
 }
@@ -366,6 +367,15 @@ describe('AttemptReviewComponent — errors', () => {
 
     expect(host.textContent).not.toContain('attempt is still running');
     expect(textOf(host, '[data-testid="review-error-message"]')).toBe(t.errors.ATTEMPT_NOT_GRADED);
+  });
+
+  it('redirects to sign-in, not the error box, for 401 UNAUTHENTICATED', async () => {
+    const review = vi.fn(() => apiError(401, 'UNAUTHENTICATED'));
+    const { host, component, navigate } = await setup({ review });
+
+    expect(navigate).toHaveBeenCalledWith(['/auth/sign-in']);
+    expect(component.errorCode()).toBeNull();
+    expect(host.querySelector('[data-testid="review-error"]')).toBeNull();
   });
 });
 

@@ -25,6 +25,7 @@ import { recoverLoadError } from '../content/load-stream';
 import { TranslationFallbackBannerComponent } from '../content/translation-fallback-banner.component';
 import { AnswerSaveQueue, type AnswerDraft } from './answer-save-queue';
 import { attemptClockSkewMs, attemptRemainingMs, formatRemaining } from './attempt-clock';
+import { redirectToSignIn } from './redirect-to-sign-in';
 
 /** How long typing settles before a `short_answer` draft is queued. */
 const TEXT_AUTOSAVE_DELAY_MS = 800;
@@ -360,6 +361,10 @@ export class TakeAttemptComponent {
           this.errorCode.set(null);
           return recoverLoadError(this.api.resume(attemptId), (code) => {
             this.attempt.set(null);
+            if (code === 'UNAUTHENTICATED') {
+              redirectToSignIn(this.router);
+              return;
+            }
             this.errorCode.set(code);
           });
         }),

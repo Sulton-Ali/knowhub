@@ -225,6 +225,15 @@ describe('TakeAttemptComponent — resume', () => {
     expect(component.loading()).toBe(false);
     expect(component.attempt()).toBeNull();
   });
+
+  it('redirects to sign-in, not the error box, on a 401 UNAUTHENTICATED resume', async () => {
+    const resume = vi.fn(() => httpFailure(apiError(401, 'UNAUTHENTICATED')));
+    const { component, navigate } = await setup({ resume });
+
+    await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith(['/auth/sign-in']));
+    expect(component.errorCode()).toBeNull();
+    expect(component.attempt()).toBeNull();
+  });
 });
 
 describe('TakeAttemptComponent — navigation', () => {
