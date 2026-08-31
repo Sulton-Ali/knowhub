@@ -587,16 +587,15 @@
     "columnRevision": "Tahrir",
     "empty": "Navbat boʻsh.",
     "loadMore": "Yana yuklash",
-    "viewLink": "Koʻrib chiqish",
-    "backToQueue": "Navbatga qaytish",
+    "viewLink": "Koʻrib chiqish →",
+    "backToQueue": "Moderatsiya navbati",
     "detail": {
       "targetType": "Turi",
       "authorId": "Muallif",
       "submittedAt": "Yuborilgan",
       "revisionNo": "Tahrir",
       "revisionNoNone": "Birinchi yuborish",
-      "approve": "Tasdiqlash",
-      "reject": "Rad etish",
+      "approve": "Tasdiqlash va nashr etish",
       "reason": "Sabab (kamida 10 belgi)",
       "reasonTooShort": "Kamida 10 belgidan iborat sabab kiriting.",
       "decisionRejected": "Rad etish",
@@ -606,7 +605,13 @@
         "approved": "Tasdiqlandi.",
         "rejected": "Rad etildi.",
         "changes_requested": "Tuzatish talab qilindi."
-      }
+      },
+      "breadcrumbCurrent": "Elementni koʻrib chiqish",
+      "decisionHeading": "Qaror",
+      "or": "yoki",
+      "reasonHelper": "Muallif bu sababni koʻradi.",
+      "reasonMinChars": "kamida 10 belgi",
+      "sendDecision": "Qarorni yuborish"
     },
     "detailView": {
       "statusLabel": "Holati",
@@ -677,8 +682,11 @@
         "videoProvider": "Video platformasi",
         "videoId": "Video ID",
         "videoDurationSeconds": "Video davomiyligi (soniya)"
-      }
-    }
+      },
+      "cardHeading": "Joriy nashr bilan solishtirilgan oʻzgarishlar",
+      "tintedNote": "Oʻzgargan maydonlar rang bilan ajratilgan. Oʻzgarmagan maydonlar ikkala ustunda ham odatdagidek koʻrsatiladi."
+    },
+    "footnote": "Koʻrsatilmoqda: {{count}} · avval eskilari"
   },
   "dashboard": {
     "navLink": "Boshqaruv paneli",

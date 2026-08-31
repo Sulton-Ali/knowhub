@@ -1,11 +1,7 @@
 import { DatePipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, DestroyRef, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { MatButtonModule } from '@angular/material/button';
-import { MatButtonToggleModule } from '@angular/material/button-toggle';
-import { MatCardModule } from '@angular/material/card';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
-import { MatTableModule } from '@angular/material/table';
 import { RouterLink } from '@angular/router';
 import { TranslocoPipe } from '@jsverse/transloco';
 import {
@@ -17,129 +13,150 @@ import {
 import { knowhubApiErrorCode } from '../api/knowhub-api-error';
 import { ModerationApiService } from './moderation-api.service';
 import { ModerationQueueStore } from './moderation-queue-store.service';
+import { targetTypeChipClass } from './target-type-chip.util';
 
-const QUEUE_COLUMNS = [
-  'title',
-  'targetType',
-  'authorId',
-  'submittedAt',
-  'revisionNo',
-  'view',
-] as const;
+const TAB_BASE = 'cursor-pointer rounded-[7px] px-[14px] py-[5px] text-[13px] font-medium';
+const TAB_ACTIVE =
+  'bg-[var(--kh-color-surface)] text-[var(--kh-color-ink)] shadow-[var(--kh-shadow-sm)]';
+const TAB_INACTIVE = 'text-[var(--kh-color-text-2)] hover:text-[var(--kh-color-ink)]';
 
 /**
  * `GET /moderation/queue` — unified across content, library items, tests and paths
  * (docs/05-API.md § Moderation (admin panel)). Optional `targetType` filter, cursor
  * "load more" pagination (matches `web`'s `SearchComponent` pattern), submitted-at
  * ordering exactly as the API serves it (no client-side re-sort).
+ *
+ * Restyled to Phase 7.5's design system (`Main.dc.html`) — segmented filter tabs, a
+ * card-wrapped table with per-type tint chips, and a "Showing N · oldest first"
+ * footnote. The footnote deliberately does NOT claim "of Y pending items" the way the
+ * mockup's static copy does: `GET /moderation/queue`'s cursor-pagination `meta` carries
+ * only `hasMore`/`nextCursor` (`cursorPaginationMetaSchema`), no total count, and adding
+ * one would mean a new/expensive query — out of a restyle task's scope. `N` is simply how
+ * many rows are loaded into `items()` so far.
  */
 @Component({
   selector: 'app-moderation-queue',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [
-    DatePipe,
-    RouterLink,
-    TranslocoPipe,
-    MatButtonModule,
-    MatButtonToggleModule,
-    MatCardModule,
-    MatProgressSpinnerModule,
-    MatTableModule,
-  ],
+  imports: [DatePipe, RouterLink, TranslocoPipe, MatProgressSpinnerModule],
   template: `
-    <header class="mb-6">
-      <h1 class="text-2xl font-semibold">{{ 'moderation.title' | transloco }}</h1>
-      <p class="text-sm text-gray-600">{{ 'moderation.subtitle' | transloco }}</p>
-    </header>
+    <header class="mb-5 flex flex-wrap items-end justify-between gap-4">
+      <div class="flex flex-col gap-1">
+        <h1 class="text-[var(--kh-text-xl)] font-semibold tracking-[-0.01em]">
+          {{ 'moderation.title' | transloco }}
+        </h1>
+        <p class="text-[var(--kh-text-sm)] text-[var(--kh-color-text-2)]">
+          {{ 'moderation.subtitle' | transloco }}
+        </p>
+      </div>
 
-    <mat-button-toggle-group
-      class="mb-6"
-      [value]="targetTypeFilter()"
-      (change)="onFilterChange($event.value)"
-      aria-label="target type filter"
-    >
-      <mat-button-toggle value="">{{ 'moderation.filterAll' | transloco }}</mat-button-toggle>
-      @for (type of targetTypes; track type) {
-        <mat-button-toggle [value]="type">
-          {{ 'moderation.targetType.' + type | transloco }}
-        </mat-button-toggle>
-      }
-    </mat-button-toggle-group>
+      <div
+        class="flex gap-1 rounded-[9px] bg-[var(--kh-color-subtle)] p-[3px]"
+        role="tablist"
+        aria-label="target type filter"
+      >
+        <button
+          type="button"
+          role="tab"
+          [attr.aria-selected]="targetTypeFilter() === ''"
+          [class]="tabClass('')"
+          (click)="onFilterChange('')"
+        >
+          {{ 'moderation.filterAll' | transloco }}
+        </button>
+        @for (type of targetTypes; track type) {
+          <button
+            type="button"
+            role="tab"
+            [attr.aria-selected]="targetTypeFilter() === type"
+            [class]="tabClass(type)"
+            (click)="onFilterChange(type)"
+          >
+            {{ 'moderation.targetType.' + type | transloco }}
+          </button>
+        }
+      </div>
+    </header>
 
     @if (loading()) {
       <mat-spinner diameter="32" />
     } @else if (errorKey()) {
       <p
-        class="rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900"
+        class="rounded-[var(--kh-radius-control)] border border-[var(--kh-status-rejected-border)] bg-[var(--kh-status-rejected-bg)] px-3 py-2 text-[var(--kh-text-sm)] text-[var(--kh-status-rejected-text)]"
         role="alert"
       >
         {{ errorKey()! | transloco }}
       </p>
     } @else if (items().length === 0) {
-      <p class="text-gray-600">{{ 'moderation.empty' | transloco }}</p>
+      <p class="text-[var(--kh-text-sm)] text-[var(--kh-color-text-2)]">
+        {{ 'moderation.empty' | transloco }}
+      </p>
     } @else {
-      <mat-card>
-        <table mat-table [dataSource]="items()" class="w-full">
-          <ng-container matColumnDef="title">
-            <th mat-header-cell *matHeaderCellDef>{{ 'moderation.columnTitle' | transloco }}</th>
-            <td mat-cell *matCellDef="let row">{{ row.title }}</td>
-          </ng-container>
+      <div
+        class="overflow-hidden rounded-[var(--kh-radius-card)] border border-[var(--kh-color-border)] bg-[var(--kh-color-surface)] shadow-[var(--kh-shadow-sm)]"
+      >
+        <div
+          class="grid grid-cols-[minmax(0,3fr)_1.2fr_1.6fr_1.3fr_0.8fr_0.9fr] gap-2 border-b border-[var(--kh-color-border)] bg-[var(--kh-color-page)] px-5 py-[10px] text-[12px] font-medium tracking-[0.04em] text-[var(--kh-color-text-2)] uppercase"
+        >
+          <div>{{ 'moderation.columnTitle' | transloco }}</div>
+          <div>{{ 'moderation.columnTargetType' | transloco }}</div>
+          <div>{{ 'moderation.columnAuthor' | transloco }}</div>
+          <div>{{ 'moderation.columnSubmitted' | transloco }}</div>
+          <div>{{ 'moderation.columnRevision' | transloco }}</div>
+          <div></div>
+        </div>
 
-          <ng-container matColumnDef="targetType">
-            <th mat-header-cell *matHeaderCellDef>
-              {{ 'moderation.columnTargetType' | transloco }}
-            </th>
-            <td mat-cell *matCellDef="let row">
-              {{ 'moderation.targetType.' + row.targetType | transloco }}
-            </td>
-          </ng-container>
-
-          <ng-container matColumnDef="authorId">
-            <th mat-header-cell *matHeaderCellDef>{{ 'moderation.columnAuthor' | transloco }}</th>
-            <td mat-cell *matCellDef="let row">{{ row.authorId }}</td>
-          </ng-container>
-
-          <ng-container matColumnDef="submittedAt">
-            <th mat-header-cell *matHeaderCellDef>
-              {{ 'moderation.columnSubmitted' | transloco }}
-            </th>
-            <td mat-cell *matCellDef="let row">{{ row.submittedAt | date: 'short' }}</td>
-          </ng-container>
-
-          <ng-container matColumnDef="revisionNo">
-            <th mat-header-cell *matHeaderCellDef>{{ 'moderation.columnRevision' | transloco }}</th>
-            <td mat-cell *matCellDef="let row">{{ row.revisionNo ?? '—' }}</td>
-          </ng-container>
-
-          <ng-container matColumnDef="view">
-            <th mat-header-cell *matHeaderCellDef></th>
-            <td mat-cell *matCellDef="let row">
+        @for (row of items(); track row.targetId) {
+          <div
+            class="grid grid-cols-[minmax(0,3fr)_1.2fr_1.6fr_1.3fr_0.8fr_0.9fr] items-center gap-2 border-b border-[var(--kh-color-subtle)] px-5 py-[13px] text-[14px]"
+            [attr.data-target-id]="row.targetId"
+          >
+            <div class="truncate font-medium">{{ row.title }}</div>
+            <div>
+              <span [class]="typeChipClass(row.targetType)">
+                {{ 'moderation.targetType.' + row.targetType | transloco }}
+              </span>
+            </div>
+            <div class="text-[var(--kh-color-text-2)]">{{ row.authorId }}</div>
+            <div
+              class="text-[13px] text-[var(--kh-color-text-2)]"
+              style="font-family: var(--kh-font-mono)"
+            >
+              {{ row.submittedAt | date: 'MMM d, HH:mm' }}
+            </div>
+            <div
+              class="text-[13px] text-[var(--kh-color-text-2)]"
+              style="font-family: var(--kh-font-mono)"
+            >
+              {{ row.revisionNo !== null ? 'v' + row.revisionNo : '—' }}
+            </div>
+            <div class="text-right">
               <a
-                mat-button
-                color="primary"
                 [routerLink]="['/moderation', row.targetType, row.targetId]"
+                class="text-[13px] font-medium text-[var(--kh-color-accent)] hover:text-[var(--kh-color-accent-hover)]"
               >
                 {{ 'moderation.viewLink' | transloco }}
               </a>
-            </td>
-          </ng-container>
+            </div>
+          </div>
+        }
 
-          <tr mat-header-row *matHeaderRowDef="columns"></tr>
-          <tr
-            mat-row
-            *matRowDef="let row; columns: columns"
-            [attr.data-target-id]="row.targetId"
-          ></tr>
-        </table>
-      </mat-card>
+        @if (hasMore()) {
+          <div class="flex justify-center border-t border-[var(--kh-color-subtle)] p-3">
+            <button
+              type="button"
+              class="h-8 cursor-pointer rounded-[var(--kh-radius-control)] border border-[var(--kh-color-border-strong)] bg-[var(--kh-color-surface)] px-[14px] text-[13px] font-medium text-[#344054] disabled:cursor-not-allowed disabled:opacity-60"
+              [disabled]="loadingMore()"
+              (click)="loadMore()"
+            >
+              {{ 'moderation.loadMore' | transloco }}
+            </button>
+          </div>
+        }
+      </div>
 
-      @if (hasMore()) {
-        <div class="mt-4">
-          <button mat-stroked-button type="button" [disabled]="loadingMore()" (click)="loadMore()">
-            {{ 'moderation.loadMore' | transloco }}
-          </button>
-        </div>
-      }
+      <p class="mt-3 text-[12px] text-[var(--kh-color-text-3)]">
+        {{ 'moderation.footnote' | transloco: { count: items().length } }}
+      </p>
     }
   `,
 })
@@ -148,7 +165,6 @@ export class ModerationQueueComponent {
   private readonly store = inject(ModerationQueueStore);
   private readonly destroyRef = inject(DestroyRef);
 
-  readonly columns = QUEUE_COLUMNS;
   readonly targetTypes = MODERATION_TARGET_TYPES;
 
   readonly items = signal<ModerationQueueItem[]>([]);
@@ -161,6 +177,14 @@ export class ModerationQueueComponent {
 
   constructor() {
     this.fetchFirstPage();
+  }
+
+  protected tabClass(type: ModerationTargetType | ''): string {
+    return `${TAB_BASE} ${this.targetTypeFilter() === type ? TAB_ACTIVE : TAB_INACTIVE}`;
+  }
+
+  protected typeChipClass(type: ModerationTargetType): string {
+    return targetTypeChipClass(type);
   }
 
   onFilterChange(value: ModerationTargetType | ''): void {

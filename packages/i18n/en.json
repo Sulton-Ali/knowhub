@@ -587,16 +587,15 @@
     "columnRevision": "Revision",
     "empty": "The queue is empty.",
     "loadMore": "Load more",
-    "viewLink": "Review",
-    "backToQueue": "Back to queue",
+    "viewLink": "Review →",
+    "backToQueue": "Moderation queue",
     "detail": {
       "targetType": "Type",
       "authorId": "Author",
       "submittedAt": "Submitted",
       "revisionNo": "Revision",
       "revisionNoNone": "First submission",
-      "approve": "Approve",
-      "reject": "Reject",
+      "approve": "Approve & publish",
       "reason": "Reason (at least 10 characters)",
       "reasonTooShort": "Give a reason of at least 10 characters.",
       "decisionRejected": "Reject",
@@ -606,7 +605,13 @@
         "approved": "Approved.",
         "rejected": "Rejected.",
         "changes_requested": "Changes requested."
-      }
+      },
+      "breadcrumbCurrent": "Review item",
+      "decisionHeading": "Decision",
+      "or": "or",
+      "reasonHelper": "The author sees this reason.",
+      "reasonMinChars": "min 10 chars",
+      "sendDecision": "Send decision"
     },
     "detailView": {
       "statusLabel": "Status",
@@ -677,8 +682,11 @@
         "videoProvider": "Video provider",
         "videoId": "Video ID",
         "videoDurationSeconds": "Video duration (s)"
-      }
-    }
+      },
+      "cardHeading": "Changes vs live version",
+      "tintedNote": "Changed fields are tinted. Unchanged fields render normally in both columns."
+    },
+    "footnote": "Showing {{count}} · oldest first"
   },
   "dashboard": {
     "navLink": "Dashboard",
