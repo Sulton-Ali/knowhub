@@ -9,105 +9,134 @@ import { firstValueFrom } from 'rxjs';
 import { AssessmentAuthoringApiService } from '../../api/assessment-authoring-api.service';
 import { knowhubApiErrorCode } from '../../api/knowhub-api-error';
 
+/**
+ * `/author/assessment/banks/:bankId/questions/new` and
+ * `/author/assessment/questions/:questionId/edit` — single-choice question create/edit
+ * form. Lighter retoken pass (phase-7.5/D6b): markup and classes only, no change to the
+ * create/patch flow or the (create-mode-only) two-option correct-answer marking.
+ */
 @Component({
   selector: 'app-assessment-question-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [RouterLink, ReactiveFormsModule, TranslocoPipe],
   template: `
-    <header class="mb-6">
-      <a [routerLink]="backLink()" class="text-sm text-slate-600 hover:underline">
-        {{ 'assessmentEditor.backToBank' | transloco }}
-      </a>
-      <h1 class="text-2xl font-semibold">
-        {{
-          (mode() === 'create'
-            ? 'assessmentEditor.newQuestionTitle'
-            : 'assessmentEditor.editQuestionTitle'
-          ) | transloco
-        }}
-      </h1>
-    </header>
-
-    <div class="mb-4 flex gap-2 border-b border-slate-200">
-      @for (loc of locales; track loc) {
-        <button
-          type="button"
-          class="border-b-2 px-3 py-2 text-sm font-medium"
-          [class.border-slate-900]="activeLocale() === loc"
-          [class.border-transparent]="activeLocale() !== loc"
-          (click)="switchLocale(loc)"
+    <div class="mx-auto flex max-w-xl flex-col gap-6">
+      <header class="flex flex-col gap-1">
+        <a
+          [routerLink]="backLink()"
+          class="w-fit text-sm font-medium text-accent hover:text-accent-hover"
         >
-          {{ 'common.languageSwitcher.' + loc | transloco }}
-        </button>
-      }
-    </div>
+          {{ 'assessmentEditor.backToBank' | transloco }}
+        </a>
+        <h1 class="text-2xl font-semibold tracking-tight text-ink">
+          {{
+            (mode() === 'create'
+              ? 'assessmentEditor.newQuestionTitle'
+              : 'assessmentEditor.editQuestionTitle'
+            ) | transloco
+          }}
+        </h1>
+      </header>
 
-    @if (errorKey()) {
-      <p class="mb-4 rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900">
-        {{ errorKey()! | transloco }}
-      </p>
-    }
-
-    <form class="max-w-xl space-y-4" [formGroup]="form" (ngSubmit)="save()">
-      <label class="block space-y-1">
-        <span class="text-sm font-medium">{{ 'assessmentEditor.fields.prompt' | transloco }}</span>
-        <textarea
-          rows="3"
-          class="w-full rounded border border-slate-300 px-3 py-2"
-          formControlName="prompt"
-        ></textarea>
-      </label>
-      <label class="block space-y-1">
-        <span class="text-sm font-medium">{{
-          'assessmentEditor.fields.explanation' | transloco
-        }}</span>
-        <textarea
-          rows="2"
-          class="w-full rounded border border-slate-300 px-3 py-2"
-          formControlName="explanation"
-        ></textarea>
-      </label>
-
-      @if (mode() === 'create') {
-        <fieldset class="space-y-2 rounded border border-slate-200 p-3">
-          <legend class="text-sm font-medium">
-            {{ 'assessmentEditor.fields.options' | transloco }}
-          </legend>
-          <label class="block space-y-1">
-            <span class="text-sm">{{ 'assessmentEditor.optionA' | transloco }}</span>
-            <input
-              type="text"
-              class="w-full rounded border border-slate-300 px-3 py-2"
-              formControlName="optionA"
-            />
-          </label>
-          <label class="block space-y-1">
-            <span class="text-sm">{{ 'assessmentEditor.optionB' | transloco }}</span>
-            <input
-              type="text"
-              class="w-full rounded border border-slate-300 px-3 py-2"
-              formControlName="optionB"
-            />
-          </label>
-          <label class="flex items-center gap-2 text-sm">
-            <input type="radio" formControlName="correctOption" [value]="0" />
-            {{ 'assessmentEditor.correctIsA' | transloco }}
-          </label>
-          <label class="flex items-center gap-2 text-sm">
-            <input type="radio" formControlName="correctOption" [value]="1" />
-            {{ 'assessmentEditor.correctIsB' | transloco }}
-          </label>
-        </fieldset>
+      @if (errorKey()) {
+        <p class="rounded-card border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900">
+          {{ errorKey()! | transloco }}
+        </p>
       }
 
-      <button
-        type="submit"
-        class="rounded bg-slate-900 px-4 py-2 text-sm text-white disabled:opacity-50"
-        [disabled]="saving() || form.invalid"
+      <section
+        class="flex flex-col gap-4 rounded-card border border-border bg-surface p-5 shadow-card"
       >
-        {{ 'assessmentEditor.saveQuestion' | transloco }}
-      </button>
-    </form>
+        <div class="flex gap-1 border-b border-border">
+          @for (loc of locales; track loc) {
+            <button
+              type="button"
+              class="border-b-2 px-3 py-2 text-sm font-medium"
+              [class.border-accent]="activeLocale() === loc"
+              [class.text-ink]="activeLocale() === loc"
+              [class.border-transparent]="activeLocale() !== loc"
+              [class.text-muted]="activeLocale() !== loc"
+              (click)="switchLocale(loc)"
+            >
+              {{ 'common.languageSwitcher.' + loc | transloco }}
+            </button>
+          }
+        </div>
+
+        <form class="flex flex-col gap-4" [formGroup]="form" (ngSubmit)="save()">
+          <label class="flex flex-col gap-1.5">
+            <span class="text-sm font-medium text-ink">{{
+              'assessmentEditor.fields.prompt' | transloco
+            }}</span>
+            <textarea
+              rows="3"
+              class="w-full rounded-control border border-border px-3 py-2 text-sm text-ink focus:border-accent focus:outline-none"
+              formControlName="prompt"
+            ></textarea>
+          </label>
+          <label class="flex flex-col gap-1.5">
+            <span class="text-sm font-medium text-ink">{{
+              'assessmentEditor.fields.explanation' | transloco
+            }}</span>
+            <textarea
+              rows="2"
+              class="w-full rounded-control border border-border px-3 py-2 text-sm text-ink focus:border-accent focus:outline-none"
+              formControlName="explanation"
+            ></textarea>
+          </label>
+
+          @if (mode() === 'create') {
+            <fieldset class="flex flex-col gap-2 rounded-control border border-border p-3">
+              <legend class="text-sm font-medium text-ink">
+                {{ 'assessmentEditor.fields.options' | transloco }}
+              </legend>
+              <label class="flex flex-col gap-1.5">
+                <span class="text-sm text-muted">{{ 'assessmentEditor.optionA' | transloco }}</span>
+                <input
+                  type="text"
+                  class="w-full rounded-control border border-border px-3 py-2 text-sm text-ink focus:border-accent focus:outline-none"
+                  formControlName="optionA"
+                />
+              </label>
+              <label class="flex flex-col gap-1.5">
+                <span class="text-sm text-muted">{{ 'assessmentEditor.optionB' | transloco }}</span>
+                <input
+                  type="text"
+                  class="w-full rounded-control border border-border px-3 py-2 text-sm text-ink focus:border-accent focus:outline-none"
+                  formControlName="optionB"
+                />
+              </label>
+              <label class="flex items-center gap-2 text-sm text-ink">
+                <input
+                  type="radio"
+                  class="h-4 w-4 border-border accent-accent"
+                  formControlName="correctOption"
+                  [value]="0"
+                />
+                {{ 'assessmentEditor.correctIsA' | transloco }}
+              </label>
+              <label class="flex items-center gap-2 text-sm text-ink">
+                <input
+                  type="radio"
+                  class="h-4 w-4 border-border accent-accent"
+                  formControlName="correctOption"
+                  [value]="1"
+                />
+                {{ 'assessmentEditor.correctIsB' | transloco }}
+              </label>
+            </fieldset>
+          }
+
+          <button
+            type="submit"
+            class="inline-flex h-9 w-fit items-center rounded-control bg-accent px-4 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
+            [disabled]="saving() || form.invalid"
+          >
+            {{ 'assessmentEditor.saveQuestion' | transloco }}
+          </button>
+        </form>
+      </section>
+    </div>
   `,
 })
 export class AssessmentQuestionEditorComponent {

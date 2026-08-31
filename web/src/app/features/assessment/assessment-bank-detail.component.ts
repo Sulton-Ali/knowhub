@@ -7,100 +7,155 @@ import { firstValueFrom } from 'rxjs';
 import { AssessmentAuthoringApiService } from '../../api/assessment-authoring-api.service';
 import { knowhubApiErrorCode } from '../../api/knowhub-api-error';
 
+/**
+ * `/author/assessment/banks/:id` — bulk import (XLSX/CSV) + question list for one bank.
+ * Lighter retoken pass (phase-7.5/D6b): markup and classes only, no change to the
+ * import/list flow (`AssessmentAuthoringApiService#importQuestions`/`#listBankQuestions`).
+ */
 @Component({
   selector: 'app-assessment-bank-detail',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [RouterLink, TranslocoPipe],
   template: `
-    <header class="mb-6">
-      <a routerLink="/author/assessment/banks" class="text-sm text-slate-600 hover:underline">
-        {{ 'assessmentEditor.backToBanks' | transloco }}
-      </a>
-      <h1 class="text-2xl font-semibold">{{ 'assessmentEditor.bankDetailTitle' | transloco }}</h1>
-    </header>
-
-    <section class="mb-8 rounded-xl border border-slate-200 bg-white p-4">
-      <h2 class="mb-3 text-lg font-medium">{{ 'assessmentEditor.importHeading' | transloco }}</h2>
-      @if (importErrorKey()) {
-        <p class="mb-3 rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900">
-          {{ importErrorKey()! | transloco }}
-        </p>
-      }
-      <div class="flex flex-wrap items-center gap-3">
-        <button
-          type="button"
-          class="rounded border border-slate-300 px-3 py-2 text-sm"
-          [disabled]="templateLoading()"
-          (click)="downloadTemplate()"
+    <div class="mx-auto flex max-w-4xl flex-col gap-6">
+      <header class="flex flex-col gap-1">
+        <a
+          routerLink="/author/assessment/banks"
+          class="w-fit text-sm font-medium text-accent hover:text-accent-hover"
         >
-          {{ 'assessmentEditor.downloadTemplate' | transloco }}
-        </button>
-        <label class="inline-flex cursor-pointer items-center gap-2 text-sm">
-          <input
-            type="file"
-            accept=".csv,.xlsx,.xls"
-            class="text-sm"
-            (change)="onFileSelected($event)"
-          />
-          {{ 'assessmentEditor.uploadImport' | transloco }}
-        </label>
+          {{ 'assessmentEditor.backToBanks' | transloco }}
+        </a>
+        <h1 class="text-2xl font-semibold tracking-tight text-ink">
+          {{ 'assessmentEditor.bankDetailTitle' | transloco }}
+        </h1>
+      </header>
+
+      <section
+        class="flex flex-col gap-3 rounded-card border border-border bg-surface p-5 shadow-card"
+      >
+        <h2 class="text-lg font-semibold text-ink">
+          {{ 'assessmentEditor.importHeading' | transloco }}
+        </h2>
+        @if (importErrorKey()) {
+          <p class="rounded-card border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900">
+            {{ importErrorKey()! | transloco }}
+          </p>
+        }
+        <div class="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            class="inline-flex h-9 items-center rounded-control border border-border bg-surface px-4 text-sm font-medium text-ink shadow-card hover:border-accent disabled:opacity-50"
+            [disabled]="templateLoading()"
+            (click)="downloadTemplate()"
+          >
+            {{ 'assessmentEditor.downloadTemplate' | transloco }}
+          </button>
+          <label
+            class="inline-flex h-9 cursor-pointer items-center gap-2 rounded-control border border-border bg-surface px-4 text-sm font-medium text-ink shadow-card hover:border-accent"
+          >
+            {{ 'assessmentEditor.uploadImport' | transloco }}
+            <input
+              type="file"
+              accept=".csv,.xlsx,.xls"
+              class="sr-only"
+              (change)="onFileSelected($event)"
+            />
+          </label>
+        </div>
+        @if (importReport()) {
+          <p class="text-sm text-muted">
+            {{
+              'assessmentEditor.importSummary'
+                | transloco: { imported: importReport()!.imported, failed: importReport()!.failed }
+            }}
+          </p>
+          @if (importReport()!.errors.length > 0) {
+            <ul
+              class="flex flex-col gap-1 rounded-card border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900"
+            >
+              @for (row of importReport()!.errors; track row.row + row.code) {
+                <li>
+                  {{ 'assessmentEditor.importRowLabel' | transloco: { row: row.row } }}
+                  {{ importRowCodeKey(row) | transloco }}
+                </li>
+              }
+            </ul>
+          }
+        }
+      </section>
+
+      <div class="flex justify-end">
+        <a
+          [routerLink]="['/author/assessment/banks', bankId(), 'questions', 'new']"
+          class="inline-flex h-9 items-center rounded-control bg-accent px-4 text-sm font-medium text-white hover:bg-accent-hover"
+        >
+          {{ 'assessmentEditor.newQuestion' | transloco }}
+        </a>
       </div>
-      @if (importReport()) {
-        <p class="mt-3 text-sm text-slate-700">
-          {{
-            'assessmentEditor.importSummary'
-              | transloco: { imported: importReport()!.imported, failed: importReport()!.failed }
-          }}
+
+      @if (loading()) {
+        <p class="text-sm text-muted">{{ 'content.loading' | transloco }}</p>
+      } @else if (errorKey()) {
+        <p class="rounded-card border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900">
+          {{ errorKey()! | transloco }}
         </p>
-        @if (importReport()!.errors.length > 0) {
-          <ul class="mt-2 space-y-1 text-sm text-red-900">
-            @for (row of importReport()!.errors; track row.row + row.code) {
-              <li>
-                {{ 'assessmentEditor.importRowLabel' | transloco: { row: row.row } }}
-                {{ importRowCodeKey(row) | transloco }}
+      } @else if (questions().length === 0) {
+        <div
+          class="flex flex-col items-center gap-3 rounded-card border border-border bg-surface px-6 py-16 text-center shadow-card"
+          data-testid="assessment-bank-detail-empty"
+        >
+          <div class="flex h-10 w-10 items-center justify-center rounded-full bg-accent-subtle">
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 20 20"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.5"
+              class="text-accent"
+              aria-hidden="true"
+            >
+              <path
+                d="M4.5 3.5c0-.8.7-1.5 1.5-1.5h5l4 4v10.5c0 .8-.7 1.5-1.5 1.5h-7.5c-.8 0-1.5-.7-1.5-1.5Z"
+              />
+              <path d="M11 2v4h4" />
+            </svg>
+          </div>
+          <p class="text-sm font-semibold text-ink">
+            {{ 'assessmentEditor.questionsEmpty' | transloco }}
+          </p>
+          <p class="text-[13px] text-muted">
+            {{ 'assessmentEditor.questionsEmptyHint' | transloco }}
+          </p>
+        </div>
+      } @else {
+        <div class="overflow-hidden rounded-card border border-border bg-surface shadow-card">
+          <div
+            class="grid grid-cols-[2fr_auto] items-center gap-3 border-b border-border bg-page px-4 py-2.5 text-[12px] font-medium tracking-wide text-muted uppercase"
+          >
+            <div>{{ 'assessmentEditor.columns.question' | transloco }}</div>
+            <div></div>
+          </div>
+          <ul class="divide-y divide-border">
+            @for (q of questions(); track q.id) {
+              <li class="grid grid-cols-[2fr_auto] items-center gap-3 px-4 py-3.5 text-sm">
+                <div class="min-w-0">
+                  <p class="truncate font-medium text-ink">{{ primaryPrompt(q) }}</p>
+                  <p class="text-xs text-faint">{{ q.type }} · {{ q.points }} pt</p>
+                </div>
+                <a
+                  [routerLink]="['/author/assessment/questions', q.id, 'edit']"
+                  [state]="{ questionListItem: q, bankId: bankId() }"
+                  class="text-right text-sm font-medium text-accent hover:text-accent-hover"
+                >
+                  {{ 'assessmentEditor.editQuestion' | transloco }}
+                </a>
               </li>
             }
           </ul>
-        }
+        </div>
       }
-    </section>
-
-    <div class="mb-4 flex justify-end">
-      <a
-        [routerLink]="['/author/assessment/banks', bankId(), 'questions', 'new']"
-        class="rounded bg-slate-900 px-4 py-2 text-sm text-white"
-      >
-        {{ 'assessmentEditor.newQuestion' | transloco }}
-      </a>
     </div>
-
-    @if (loading()) {
-      <p class="text-slate-600">{{ 'content.loading' | transloco }}</p>
-    } @else if (errorKey()) {
-      <p class="rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900">
-        {{ errorKey()! | transloco }}
-      </p>
-    } @else if (questions().length === 0) {
-      <p class="text-slate-600">{{ 'assessmentEditor.questionsEmpty' | transloco }}</p>
-    } @else {
-      <ul class="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white">
-        @for (q of questions(); track q.id) {
-          <li class="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-            <div>
-              <p class="font-medium">{{ primaryPrompt(q) }}</p>
-              <p class="text-xs text-slate-500">{{ q.type }} · {{ q.points }} pt</p>
-            </div>
-            <a
-              [routerLink]="['/author/assessment/questions', q.id, 'edit']"
-              [state]="{ questionListItem: q, bankId: bankId() }"
-              class="text-sm font-medium hover:underline"
-            >
-              {{ 'assessmentEditor.editQuestion' | transloco }}
-            </a>
-          </li>
-        }
-      </ul>
-    }
   `,
 })
 export class AssessmentBankDetailComponent {
