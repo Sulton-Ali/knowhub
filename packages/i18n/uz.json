@@ -520,7 +520,6 @@
     },
     "becomeTeacher": {
       "heading": "Oʻqituvchi boʻlish",
-      "description": "KnowHub platformasida dars berish uchun ariza yuboring va bilimingizni ulashing.",
       "cta": "Ariza yuborish",
       "statusPending": "Ariza koʻrib chiqilmoqda.",
       "statusRejected": "Ariza rad etildi — qayta yuborishingiz mumkin.",

@@ -79,9 +79,9 @@ const IDLE_DOWNLOAD: DownloadState = { pending: false, errorCode: null };
               />
             </svg>
             <div class="flex flex-col">
-              <span class="text-sm font-semibold text-ink">
+              <h2 class="text-sm font-semibold text-ink">
                 {{ 'profile.becomeTeacher.heading' | transloco }}
-              </span>
+              </h2>
               <a
                 routerLink="/apply-to-teach"
                 [queryParams]="null | langQueryParams"

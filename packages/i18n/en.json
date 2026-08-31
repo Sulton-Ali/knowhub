@@ -520,7 +520,6 @@
     },
     "becomeTeacher": {
       "heading": "Become a teacher",
-      "description": "Apply to teach on KnowHub and share your knowledge.",
       "cta": "Apply now",
       "statusPending": "Application pending review.",
       "statusRejected": "Application rejected — you can re-apply.",
