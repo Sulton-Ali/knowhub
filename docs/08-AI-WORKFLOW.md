@@ -240,6 +240,18 @@ ordering). Correctness-critical defects reaching `main` = 0. Two reviewers on di
 models were used for the scoring and certificates branches; one reviewer for badge,
 point-event, and leaderboard branches, per the correctness-critical scope rule.
 
+**Phase 7 actuals (2026-08-31):** human-written production lines = 0 (AI-native; orchestrator
+on Fable 5 never executed; Claude-only fleet). Escalations non-zero (~24 owner rulings incl.
+self-moderation bans, library transition whitelist, completions spec, admin-stats partition
+semantics, `GET /me/roles`, the returnUrl convention, and the UI redesign scoping to Phase
+7.5). Review catch rate > 0: Opus second reviews caught a deploy-aborting migration backfill
+(T4b), a moderation status-laundering hole (T13), and a `DefaultUrlSerializer` outlet-group
+open-redirect bypass (t27) the first review missed; the live bar walk caught three unaudited
+bar steps (t31); the full merge gate caught a cross-file stale test assertion the scoped
+mutation tests could not see. Correctness-critical defects reaching `main` = 0. Two reviewers
+on different models were used for the moderation decide()/revision branches and the returnUrl
+validator, per the correctness-critical scope rule.
+
 ## Known failure modes
 
 Written down because they _will_ happen, and recognising them fast is most of the skill:
