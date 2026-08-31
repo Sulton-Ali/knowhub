@@ -7,6 +7,9 @@
       "uz": "Oʻzbekcha",
       "ru": "Русский",
       "en": "English"
+    },
+    "footer": {
+      "copyright": "© {{year}} KnowHub"
     }
   },
   "nav": {

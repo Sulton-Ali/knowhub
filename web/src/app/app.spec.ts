@@ -1,11 +1,17 @@
 import { provideHttpClient } from '@angular/common/http';
-import { ApplicationInitStatus, provideZonelessChangeDetection } from '@angular/core';
+import { ApplicationInitStatus, Component, provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { provideRouter, Router } from '@angular/router';
 import { TranslocoService } from '@jsverse/transloco';
 
 import { provideKnowhubI18n } from './i18n/provide-knowhub-i18n';
 import { App } from './app';
+
+/** Route-matched stub so `router.navigateByUrl` resolves a real `NavigationEnd` and
+ * `routerLinkActive` has something to compare against — the header's nav links otherwise
+ * point at real feature routes this spec has no business loading (phase-7.5/D1). */
+@Component({ selector: 'app-d1-nav-stub', template: '' })
+class D1NavStubComponent {}
 
 describe('App', () => {
   beforeEach(async () => {
@@ -13,7 +19,7 @@ describe('App', () => {
       imports: [App],
       providers: [
         provideZonelessChangeDetection(),
-        provideRouter([]),
+        provideRouter([{ path: 'content', component: D1NavStubComponent }]),
         provideHttpClient(),
         ...provideKnowhubI18n(),
       ],
@@ -35,5 +41,41 @@ describe('App', () => {
 
     transloco.setActiveLang('en');
     expect(transloco.translate('common.languageSwitcher.label')).toBe('Language');
+  });
+
+  it('renders the header search affordance and the footer nav (phase-7.5/D1)', async () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+    const host = fixture.nativeElement as HTMLElement;
+
+    expect(host.querySelector('header a[href^="/search"]')).not.toBeNull();
+    expect(host.querySelector('footer a[href^="/content"]')).not.toBeNull();
+    expect(host.querySelector('footer')?.textContent).toContain('KnowHub');
+  });
+
+  it('marks the matching header nav link active and leaves siblings alone (phase-7.5/D1)', async () => {
+    const router = TestBed.inject(Router);
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+
+    // The nav links carry `[queryParams]="null | langQueryParams"` (resolves to
+    // `{ lang: 'uz' }` for the default locale), and `routerLinkActive`'s default
+    // `queryParams: 'subset'` match requires the navigated URL to carry it too.
+    await router.navigateByUrl('/content?lang=uz');
+    fixture.detectChanges();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+
+    const host = fixture.nativeElement as HTMLElement;
+    const contentLink = host.querySelector('header nav a[href^="/content"]');
+    const libraryLink = host.querySelector('header nav a[href^="/library"]');
+
+    expect(contentLink?.className).toContain('text-ink');
+    expect(contentLink?.className).toContain('font-medium');
+    expect(libraryLink?.className ?? '').not.toContain('font-medium');
   });
 });

@@ -76,3 +76,24 @@ describe('AuthStatusComponent — Author nav gating (P7-T24)', () => {
     expect(host.querySelectorAll(AUTHOR_LINK_TESTIDS_SELECTOR).length).toBe(3);
   });
 });
+
+describe('AuthStatusComponent — avatar chip initials (phase-7.5/D1)', () => {
+  it('takes the first letter of up to two name words', async () => {
+    const { fixture } = await setup({ signedIn: true, verified: false });
+
+    expect(
+      fixture.componentInstance.initials({ name: 'Aziza Karimova', email: 'a@example.com' }),
+    ).toBe('AK');
+    expect(
+      fixture.componentInstance.initials({ name: 'Teacher', email: 'teacher@example.com' }),
+    ).toBe('T');
+  });
+
+  it('falls back to the email local part when the name is blank', async () => {
+    const { fixture } = await setup({ signedIn: true, verified: false });
+
+    expect(
+      fixture.componentInstance.initials({ name: '  ', email: 'ab.student@example.com' }),
+    ).toBe('AB');
+  });
+});

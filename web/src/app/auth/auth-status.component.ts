@@ -12,32 +12,43 @@ import { TeacherStatusService } from './teacher-status.service';
   template: `
     <div class="flex items-center gap-3 text-sm">
       @if (session()?.user; as user) {
-        <span>{{ 'auth.status.signedInAs' | transloco: { email: user.email } }}</span>
-        <a routerLink="/profile" class="underline">{{ 'nav.profile' | transloco }}</a>
+        <a
+          routerLink="/profile"
+          class="flex h-8 w-8 items-center justify-center rounded-full bg-accent-subtle text-xs font-semibold text-accent"
+          [title]="'auth.status.signedInAs' | transloco: { email: user.email }"
+        >
+          <span class="sr-only">{{ 'nav.profile' | transloco }}</span>
+          {{ initials(user) }}
+        </a>
         @if (teacherVerified()) {
-          <a routerLink="/author/content" class="underline">{{
+          <a routerLink="/author/content" class="hidden text-muted hover:text-ink lg:inline">{{
             'auth.status.authorLink' | transloco
           }}</a>
-          <a routerLink="/author/library" class="underline">{{
+          <a routerLink="/author/library" class="hidden text-muted hover:text-ink lg:inline">{{
             'auth.status.libraryLink' | transloco
           }}</a>
-          <a routerLink="/author/paths" class="underline">{{
+          <a routerLink="/author/paths" class="hidden text-muted hover:text-ink lg:inline">{{
             'auth.status.pathsLink' | transloco
           }}</a>
         }
         <button
           type="button"
-          class="rounded-lg border border-slate-300 px-3 py-1.5 hover:bg-slate-50"
+          class="rounded-control border border-border px-3 py-1.5 text-muted hover:bg-page hover:text-ink"
           [disabled]="signingOut()"
           (click)="signOut()"
         >
           {{ 'auth.signOut' | transloco }}
         </button>
       } @else {
-        <a routerLink="/auth/sign-in" class="underline">{{ 'auth.status.signIn' | transloco }}</a>
-        <a routerLink="/auth/sign-up" class="font-medium underline">{{
-          'auth.status.signUp' | transloco
+        <a routerLink="/auth/sign-in" class="text-muted hover:text-ink">{{
+          'auth.status.signIn' | transloco
         }}</a>
+        <a
+          routerLink="/auth/sign-up"
+          class="flex h-9 items-center rounded-control bg-accent px-3.5 font-medium text-white hover:bg-accent-hover"
+        >
+          {{ 'auth.status.signUp' | transloco }}
+        </a>
       }
     </div>
   `,
@@ -57,6 +68,21 @@ export class AuthStatusComponent {
   readonly session = this.auth.session;
   readonly teacherVerified = this.teacherStatus.verified;
   readonly signingOut = signal(false);
+
+  /** Avatar chip text — up to 2 characters from the display name, falling back to the
+   * email's local part when the name is blank. Pure presentation, no new session state. */
+  initials(user: { name: string; email: string }): string {
+    const nameParts = user.name.trim().split(/\s+/).filter(Boolean);
+    if (nameParts.length > 0) {
+      return nameParts
+        .slice(0, 2)
+        .map((part) => part[0])
+        .join('')
+        .toUpperCase();
+    }
+    const localPart = user.email.split('@')[0] ?? user.email;
+    return localPart.slice(0, 2).toUpperCase();
+  }
 
   async signOut(): Promise<void> {
     if (this.signingOut()) {
