@@ -1737,7 +1737,8 @@ CREATE TABLE reports (
 CREATE TABLE audit_log (
   id          bigserial PRIMARY KEY,
   actor_id    text REFERENCES auth_user(id) ON DELETE SET NULL,
-  action      text NOT NULL,       -- role.granted, content.published, teacher.verified…
+  action      text NOT NULL,       -- role.granted, content.published, teacher.verified,
+                                    -- content.submitted, teacher.applied…
   target_type text NOT NULL,
   target_id   uuid,
   before      jsonb,

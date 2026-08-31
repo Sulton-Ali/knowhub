@@ -23,7 +23,7 @@ import { validEnvFixture } from '../config/env.schema';
 import { closeDbClient, createDbClient } from '../db/client';
 import { seedDatabase } from '../db/seed';
 import { content_items, content_revisions } from '../db/schema/content.schema';
-import { teacher_profiles, user_roles } from '../db/schema/identity.schema';
+import { audit_log, teacher_profiles, user_roles } from '../db/schema/identity.schema';
 import { categories } from '../db/schema/taxonomy.schema';
 import { routesOutsideV1Prefix } from '../http-routes-outside-v1';
 import { ApiExceptionFilter } from '../http/api-exception.filter';
@@ -251,6 +251,73 @@ describe('Content authoring HTTP (Testcontainers)', () => {
       .set('Authorization', `Bearer ${teacherToken}`);
     expect(detailRes.body.status).toBe('published');
     expect(detailRes.body.publishedAt).toBeTruthy();
+  });
+
+  /**
+   * Phase 7 T31 — `submit()` had no `@Audited` at all before this task, so a first
+   * submission and a resubmission after rejection both wrote zero audit rows. Pins the
+   * fix: `content.submitted` fires with the submitting teacher as actor on EVERY call,
+   * so a submit → reject → resubmit chain leaves two rows, not one.
+   */
+  it('POST /content/{id}/submit writes a content.submitted audit row, once per submit including resubmission after rejection', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+    }
+
+    const createRes = await request(app.getHttpServer())
+      .post('/v1/content')
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .send({ type: 'post', categoryId, originalLocale: 'uz' });
+    const contentId = createRes.body.id as string;
+
+    await request(app.getHttpServer())
+      .put(`/v1/content/${contentId}/translations/uz`)
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .send({ title: `Submit audit ${contentId}`, bodyJson: VALID_DOC });
+
+    const firstSubmitRes = await request(app.getHttpServer())
+      .post(`/v1/content/${contentId}/submit`)
+      .set('Authorization', `Bearer ${teacherToken}`);
+    expect(firstSubmitRes.status).toBe(200);
+
+    const client = createDbClient(process.env['DATABASE_URL']!);
+    const afterFirstSubmit = await client.db
+      .select()
+      .from(audit_log)
+      .where(and(eq(audit_log.action, 'content.submitted'), eq(audit_log.targetId, contentId)));
+    expect(afterFirstSubmit).toHaveLength(1);
+    expect(afterFirstSubmit[0]?.actorId).toBe(teacherId);
+    expect(afterFirstSubmit[0]?.targetType).toBe('content');
+
+    const rejectRes = await request(app.getHttpServer())
+      .post(`/v1/moderation/content/${contentId}/reject`)
+      .set('Authorization', `Bearer ${moderatorToken}`)
+      .send({ reason: 'Needs more detail before it can be published.' });
+    expect(rejectRes.status).toBe(200);
+
+    // `rejected --> draft: teacher edits` (docs/05-API.md § Content — authoring) — an
+    // empty `PATCH` still reopens a `rejected` item to `draft`, since `patchContent`
+    // forces `status: 'draft'` into the write whenever the loaded row is `rejected`,
+    // independent of which (if any) other fields the body carries.
+    const patchRes = await request(app.getHttpServer())
+      .patch(`/v1/content/${contentId}`)
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .send({});
+    expect(patchRes.status).toBe(200);
+    expect(patchRes.body.status).toBe('draft');
+
+    const secondSubmitRes = await request(app.getHttpServer())
+      .post(`/v1/content/${contentId}/submit`)
+      .set('Authorization', `Bearer ${teacherToken}`);
+    expect(secondSubmitRes.status).toBe(200);
+
+    const afterResubmit = await client.db
+      .select()
+      .from(audit_log)
+      .where(and(eq(audit_log.action, 'content.submitted'), eq(audit_log.targetId, contentId)));
+    await closeDbClient(client);
+    expect(afterResubmit).toHaveLength(2);
+    expect(afterResubmit.every((row) => row.actorId === teacherId)).toBe(true);
   });
 
   it('GET /content/{id} returns translations with bodyJson for owner', async (context) => {

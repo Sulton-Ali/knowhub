@@ -279,6 +279,11 @@ rejected item is not a dead end. `PATCH /content/{id}`,
 a `rejected` item, and the first successful write on it reopens it to `draft`;
 `POST /content/{id}/submit` then works as normal from there.
 
+`POST /content/{id}/submit` writes an `audit_log` row on every call —
+`@Audited({ action: 'content.submitted', targetType: 'content', targetIdParam: 'id' })`,
+actor is the submitting teacher — first submission and resubmission after a rejection
+alike, since the handler has no branch that tells them apart.
+
 `published --> in_review: teacher edits published item` (`03-ARCHITECTURE.md` § 2, same
 diagram) — the SAME three endpoints (`PATCH /content/{id}`,
 `PUT /content/{id}/translations/{locale}`, `DELETE …/translations/{locale}`) also accept a
@@ -1689,6 +1694,13 @@ ACCOUNT_NOT_ACTIVE` when the caller's own `user_profiles.status` is not `active`
 ruling, 2026-08-29) — checked before the two `409`s above, since a suspended or
 soft-deleted account cannot meaningfully apply at all. Response is the created
 `teacher_applications` row (`status: 'pending'`).
+Writes an `audit_log` row on every successful call —
+`@Audited({ action: 'teacher.applied', targetType: 'teacher_application' })`, no route
+`:id` to key `target_id` from, so `target_id` is `null` and the created application (with
+its `id`) is captured in the row's `after` instead — same shape `POST /admin/badges`'
+`badge.create` uses. `teacher.applied` sits in the same `teacher.` namespace as this
+application's own decide-step action, `teacher.verified`, on `POST
+/moderation/applications/{id}/decide`.
 
 **`GET /me/teacher-application`** (owner ruling, 2026-08-29 — closes Opus review finding
 m1). Returns the caller's LATEST `teacher_applications` row (newest `created_at`, `id`

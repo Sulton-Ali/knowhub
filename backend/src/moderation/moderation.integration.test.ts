@@ -2167,6 +2167,19 @@ describe('Moderation queue + decisions HTTP (Testcontainers)', () => {
       }
       const contentId = await createSubmittedContentAsDual('Self-mod content post');
 
+      // `createSubmittedContentAsDual` itself calls `POST /content/{id}/submit`, which
+      // (Phase 7 T31) now writes its own `content.submitted` audit row — so "no audit
+      // rows" is no longer the right assertion for this target; "the FORBIDDEN
+      // self-decision writes nothing NEW" is. Captured before either self-mod attempt so
+      // the after-snapshot below can assert byte-for-byte equality, not just a count —
+      // that also catches a mutated existing row, not only an appended one.
+      const preClient = createDbClient(process.env['DATABASE_URL']!);
+      const auditRowsBeforeSelfMod = await preClient.db
+        .select()
+        .from(audit_log)
+        .where(eq(audit_log.targetId, contentId));
+      await closeDbClient(preClient);
+
       const approveRes = await request(app.getHttpServer())
         .post(`/v1/moderation/content/${contentId}/approve`)
         .set('Authorization', `Bearer ${dualToken}`)
@@ -2211,11 +2224,11 @@ describe('Moderation queue + decisions HTTP (Testcontainers)', () => {
         notifRows.filter((row) => (row.payload as { targetId?: string })?.targetId === contentId),
       ).toHaveLength(0);
 
-      const auditRows = await client.db
+      const auditRowsAfterSelfMod = await client.db
         .select()
         .from(audit_log)
         .where(eq(audit_log.targetId, contentId));
-      expect(auditRows).toHaveLength(0);
+      expect(auditRowsAfterSelfMod).toEqual(auditRowsBeforeSelfMod);
       await closeDbClient(client);
 
       const otherModeratorRes = await request(app.getHttpServer())
