@@ -86,6 +86,61 @@ describe('SignInComponent', () => {
     expect(navigateByUrl).toHaveBeenCalledWith('/');
   });
 
+  // The URL Standard strips ASCII tab/CR/LF before parsing, so `/\t/evil.com` resolves
+  // to `//evil.com` in a real browser — a cross-origin jump — even though it starts with
+  // a single `/`. See `return-url.spec.ts` for the `new URL(...)` proof.
+  it('falls back to / for a tab-obscured returnUrl', async () => {
+    const { component, navigateByUrl } = await setup({ returnUrl: '/\t/evil.com' });
+
+    await component.submit();
+
+    expect(navigateByUrl).toHaveBeenCalledWith('/');
+  });
+
+  it('falls back to / for a carriage-return-obscured returnUrl', async () => {
+    const { component, navigateByUrl } = await setup({ returnUrl: '/\r/evil.com' });
+
+    await component.submit();
+
+    expect(navigateByUrl).toHaveBeenCalledWith('/');
+  });
+
+  it('falls back to / for a newline-obscured returnUrl', async () => {
+    const { component, navigateByUrl } = await setup({ returnUrl: '/\n/evil.com' });
+
+    await component.submit();
+
+    expect(navigateByUrl).toHaveBeenCalledWith('/');
+  });
+
+  // Not rejected — these stay same-origin in a real browser (proved in
+  // `return-url.spec.ts`), so the component passes them through unchanged.
+  it('navigates to a percent-encoded-slash returnUrl unchanged (stays same-origin)', async () => {
+    const { component, navigateByUrl } = await setup({ returnUrl: '/%2F%2Fevil.com' });
+
+    await component.submit();
+
+    expect(navigateByUrl).toHaveBeenCalledWith('/%2F%2Fevil.com');
+  });
+
+  it('navigates to a dot-segment returnUrl unchanged (stays same-origin)', async () => {
+    const { component, navigateByUrl } = await setup({ returnUrl: '/..//evil.com' });
+
+    await component.submit();
+
+    expect(navigateByUrl).toHaveBeenCalledWith('/..//evil.com');
+  });
+
+  it('navigates to a returnUrl carrying a nested returnUrl param unchanged (harmless text)', async () => {
+    const { component, navigateByUrl } = await setup({
+      returnUrl: '/foo?returnUrl=https://evil.com',
+    });
+
+    await component.submit();
+
+    expect(navigateByUrl).toHaveBeenCalledWith('/foo?returnUrl=https://evil.com');
+  });
+
   it('never navigates when sign-in fails', async () => {
     const signInEmail = vi.fn(async () => {
       throw new Error('boom');
