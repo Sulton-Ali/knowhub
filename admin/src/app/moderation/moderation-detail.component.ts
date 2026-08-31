@@ -3,7 +3,6 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, DestroyRef, inject, signal } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
-import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { TranslocoPipe } from '@jsverse/transloco';
 import {
@@ -65,7 +64,6 @@ const ERROR_BANNER_CLASS =
     TranslocoPipe,
     ContentDiffViewComponent,
     ModerationDetailViewComponent,
-    MatProgressSpinnerModule,
   ],
   template: `
     <nav class="mb-4 flex items-center gap-2 text-[13px] text-[var(--kh-color-text-2)]">
@@ -91,7 +89,12 @@ const ERROR_BANNER_CLASS =
     </nav>
 
     @if (itemLoading()) {
-      <mat-spinner diameter="32" />
+      <div class="flex justify-center py-16">
+        <div
+          class="h-8 w-8 animate-spin rounded-full border-2 border-[var(--kh-color-border)] border-t-[var(--kh-color-accent)]"
+          role="status"
+        ></div>
+      </div>
     } @else if (decided(); as review) {
       <div
         class="rounded-[var(--kh-radius-card)] border border-[var(--kh-color-border)] bg-[var(--kh-color-surface)] p-4 shadow-[var(--kh-shadow-sm)]"
@@ -130,7 +133,12 @@ const ERROR_BANNER_CLASS =
       <div class="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div class="flex min-w-0 flex-col gap-4">
           @if (detailLoading()) {
-            <mat-spinner diameter="24" />
+            <div class="flex justify-center py-8">
+              <div
+                class="h-6 w-6 animate-spin rounded-full border-2 border-[var(--kh-color-border)] border-t-[var(--kh-color-accent)]"
+                role="status"
+              ></div>
+            </div>
           } @else if (detail()) {
             <app-moderation-detail-view [detail]="detail()!" />
           } @else if (detailErrorKey()) {
@@ -139,7 +147,12 @@ const ERROR_BANNER_CLASS =
 
           @if (row.targetType === 'content') {
             @if (diffLoading()) {
-              <mat-spinner diameter="24" />
+              <div class="flex justify-center py-8">
+                <div
+                  class="h-6 w-6 animate-spin rounded-full border-2 border-[var(--kh-color-border)] border-t-[var(--kh-color-accent)]"
+                  role="status"
+                ></div>
+              </div>
             } @else if (diffResult(); as diff) {
               <app-content-diff-view [diff]="diff" />
             } @else if (diffUnavailable()) {

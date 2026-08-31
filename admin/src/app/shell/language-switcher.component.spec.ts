@@ -25,7 +25,7 @@ describe('LanguageSwitcherComponent', () => {
     fixture.detectChanges();
 
     expect(transloco.translate('common.languageSwitcher.label')).toBe('Til');
-    expect(fixture.nativeElement.querySelector('mat-select')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('select')).toBeTruthy();
   });
 
   it('switches active language when selection changes', () => {
