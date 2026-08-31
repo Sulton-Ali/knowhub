@@ -1,13 +1,6 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
-import { MatButtonModule } from '@angular/material/button';
-import { MatCardModule } from '@angular/material/card';
-import { MatCheckboxModule } from '@angular/material/checkbox';
-import { MatFormFieldModule } from '@angular/material/form-field';
-import { MatInputModule } from '@angular/material/input';
-import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
-import { MatSelectModule } from '@angular/material/select';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { LOCALE_CODES, type AdminCategoryRow, type LocaleCode } from '@knowhub/contracts';
 
@@ -96,6 +89,26 @@ function collectDescendantIds(node: AdminCategoryNode, out: Set<string>): void {
   }
 }
 
+/** Shared form-field control classes — same as `BadgeFormComponent`'s (`../badges`). */
+const LABEL_CLASS = 'text-[var(--kh-text-xs)] font-medium text-[var(--kh-color-text-2)]';
+const INPUT_CLASS =
+  'h-[var(--kh-control-height)] w-full rounded-[var(--kh-radius-control)] border border-[var(--kh-color-border-strong)] bg-[var(--kh-color-surface)] px-3 text-[var(--kh-text-base)] text-[var(--kh-color-ink)] placeholder:text-[var(--kh-color-text-3)]';
+const TEXTAREA_CLASS =
+  'min-h-[72px] w-full resize-y rounded-[var(--kh-radius-control)] border border-[var(--kh-color-border-strong)] bg-[var(--kh-color-surface)] px-3 py-[10px] text-[var(--kh-text-base)] text-[var(--kh-color-ink)]';
+const SELECT_CLASS = INPUT_CLASS;
+const ERROR_BANNER_CLASS =
+  'rounded-[var(--kh-radius-control)] border border-[var(--kh-status-rejected-border)] bg-[var(--kh-status-rejected-bg)] px-3 py-2 text-[var(--kh-text-sm)] text-[var(--kh-status-rejected-text)]';
+const WARNING_TEXT_CLASS = 'mt-1 text-[var(--kh-text-xs)] text-[var(--kh-status-in-review-text)]';
+const HINT_TEXT_CLASS = 'text-[var(--kh-text-xs)] text-[var(--kh-color-text-3)]';
+const BTN_PRIMARY =
+  'flex h-[var(--kh-control-height)] items-center justify-center rounded-[var(--kh-radius-control)] bg-[var(--kh-color-accent)] px-4 text-[var(--kh-text-base)] font-medium text-white hover:bg-[var(--kh-color-accent-hover)] disabled:cursor-not-allowed disabled:opacity-60';
+const BTN_SECONDARY =
+  'flex h-[var(--kh-control-height)] items-center justify-center rounded-[var(--kh-radius-control)] border border-[var(--kh-color-border-strong)] bg-[var(--kh-color-surface)] px-4 text-[var(--kh-text-base)] font-medium text-[var(--kh-color-text-2)] disabled:cursor-not-allowed disabled:opacity-60';
+const BTN_DANGER_STROKED =
+  'flex h-8 items-center justify-center rounded-[var(--kh-radius-control)] border border-[var(--kh-status-rejected-border)] bg-[var(--kh-color-surface)] px-3 text-[var(--kh-text-sm)] font-medium text-[var(--kh-status-rejected-text)] hover:bg-[var(--kh-status-rejected-bg)] disabled:cursor-not-allowed disabled:opacity-60';
+const BTN_DANGER_FLAT =
+  'flex h-8 items-center justify-center rounded-[var(--kh-radius-control)] bg-[var(--kh-status-rejected-text)] px-3 text-[var(--kh-text-sm)] font-medium text-white disabled:cursor-not-allowed disabled:opacity-60';
+
 /**
  * Category tree management — `GET /admin/categories` (flat rows, every locale's
  * translation map, includes inactive categories — Phase 7 T12) plus `POST`/`PATCH`/
@@ -106,49 +119,75 @@ function collectDescendantIds(node: AdminCategoryNode, out: Set<string>): void {
  * that map means no real translation exists yet, so its fields start EMPTY, never
  * borrowed from another locale (Phase 7 T11c fix pass; `TaxonomyApiService`'s header
  * comment has the full "fallback resurrection" writeup this fixes).
+ *
+ * Restyled to the design system (Phase 7.5 C5, `docs/06-ROADMAP.md`) — card-wrapped tree,
+ * plain form controls and a real empty state (icon + heading + hint) when the tree has no
+ * categories at all. Angular Material is dropped, same posture as every other C2–C4
+ * restyle. Tree building, form logic and API calls are unchanged — this is a pure restyle.
  */
 @Component({
   selector: 'app-categories-admin',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [
-    ReactiveFormsModule,
-    TranslocoPipe,
-    CategoryTreeNodeAdminComponent,
-    MatButtonModule,
-    MatCardModule,
-    MatCheckboxModule,
-    MatFormFieldModule,
-    MatInputModule,
-    MatProgressSpinnerModule,
-    MatSelectModule,
-  ],
+  imports: [ReactiveFormsModule, TranslocoPipe, CategoryTreeNodeAdminComponent],
   template: `
-    <header class="mb-6">
-      <h1 class="text-2xl font-semibold">{{ 'taxonomyAdmin.categories.title' | transloco }}</h1>
-      <p class="text-sm text-gray-600">{{ 'taxonomyAdmin.categories.subtitle' | transloco }}</p>
+    <header class="mb-5 flex flex-col gap-1">
+      <h1 class="text-[var(--kh-text-xl)] font-semibold tracking-[-0.01em]">
+        {{ 'taxonomyAdmin.categories.title' | transloco }}
+      </h1>
+      <p class="text-[var(--kh-text-sm)] text-[var(--kh-color-text-2)]">
+        {{ 'taxonomyAdmin.categories.subtitle' | transloco }}
+      </p>
     </header>
 
     @if (loading()) {
-      <mat-spinner diameter="32" />
+      <div class="flex justify-center py-16">
+        <div
+          class="h-8 w-8 animate-spin rounded-full border-2 border-[var(--kh-color-border)] border-t-[var(--kh-color-accent)]"
+          role="status"
+        ></div>
+      </div>
     } @else if (loadErrorKey()) {
-      <p
-        class="rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900"
-        role="alert"
-      >
-        {{ loadErrorKey()! | transloco }}
-      </p>
+      <p [class]="ERROR_BANNER_CLASS" role="alert">{{ loadErrorKey()! | transloco }}</p>
     } @else {
-      <div class="mb-6 flex items-center gap-4">
-        <button mat-stroked-button type="button" (click)="openCreate(null)">
+      <div class="mb-5 flex items-center gap-4">
+        <button type="button" [class]="BTN_SECONDARY" (click)="openCreate(null)">
           {{ 'taxonomyAdmin.categories.addRoot' | transloco }}
         </button>
       </div>
 
       @if (tree().length === 0) {
-        <p class="text-gray-600">{{ 'taxonomyAdmin.categories.empty' | transloco }}</p>
+        <div
+          class="flex flex-col items-center gap-3 rounded-[var(--kh-radius-card)] border border-[var(--kh-color-border)] bg-[var(--kh-color-surface)] px-6 py-16 text-center"
+        >
+          <span
+            class="flex h-12 w-12 items-center justify-center rounded-full bg-[var(--kh-color-subtle)] text-[var(--kh-color-text-3)]"
+          >
+            <svg
+              width="22"
+              height="22"
+              viewBox="0 0 20 20"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.5"
+              aria-hidden="true"
+            >
+              <path d="M2.5 6 H8 L9.5 8 H17.5 V15.5 H2.5 Z"></path>
+            </svg>
+          </span>
+          <div class="flex flex-col gap-1">
+            <p class="text-[var(--kh-text-base)] font-semibold">
+              {{ 'taxonomyAdmin.categories.empty' | transloco }}
+            </p>
+            <p class="text-[var(--kh-text-sm)] text-[var(--kh-color-text-2)]">
+              {{ 'taxonomyAdmin.categories.emptyHint' | transloco }}
+            </p>
+          </div>
+        </div>
       } @else {
-        <mat-card class="p-4">
-          <ul class="space-y-2">
+        <div
+          class="rounded-[var(--kh-radius-card)] border border-[var(--kh-color-border)] bg-[var(--kh-color-surface)] p-5 shadow-[var(--kh-shadow-sm)]"
+        >
+          <ul class="flex flex-col gap-2">
             @for (node of tree(); track node.id) {
               <app-category-tree-node-admin
                 [node]="node"
@@ -157,12 +196,14 @@ function collectDescendantIds(node: AdminCategoryNode, out: Set<string>): void {
               />
             }
           </ul>
-        </mat-card>
+        </div>
       }
 
       @if (selection(); as sel) {
-        <mat-card class="mt-6 max-w-xl p-4">
-          <h2 class="mb-3 text-lg font-medium">
+        <div
+          class="mt-6 max-w-xl rounded-[var(--kh-radius-card)] border border-[var(--kh-color-border)] bg-[var(--kh-color-surface)] p-5 shadow-[var(--kh-shadow-sm)]"
+        >
+          <h2 class="mb-4 text-[var(--kh-text-md)] font-semibold">
             {{
               (sel.editingId
                 ? 'taxonomyAdmin.categories.editHeading'
@@ -172,104 +213,135 @@ function collectDescendantIds(node: AdminCategoryNode, out: Set<string>): void {
           </h2>
 
           @if (formErrorKey()) {
-            <p
-              class="mb-4 rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900"
-              role="alert"
-            >
+            <p [class]="ERROR_BANNER_CLASS + ' mb-4'" role="alert">
               {{ formErrorKey()! | transloco }}
             </p>
           }
 
           <form class="flex flex-col gap-4" [formGroup]="form" (ngSubmit)="submit(sel)">
-            <mat-form-field appearance="outline" subscriptSizing="dynamic">
-              <mat-label>{{ 'taxonomyAdmin.categories.slug' | transloco }}</mat-label>
-              <input matInput formControlName="slug" />
-            </mat-form-field>
+            <div class="flex flex-col gap-1">
+              <label for="category-slug" [class]="LABEL_CLASS">{{
+                'taxonomyAdmin.categories.slug' | transloco
+              }}</label>
+              <input id="category-slug" type="text" formControlName="slug" [class]="INPUT_CLASS" />
+            </div>
 
-            <mat-form-field appearance="outline" subscriptSizing="dynamic">
-              <mat-label>{{ 'taxonomyAdmin.categories.parent' | transloco }}</mat-label>
-              <mat-select formControlName="parentId">
-                <mat-option [value]="null">{{
-                  'taxonomyAdmin.categories.parentNone' | transloco
-                }}</mat-option>
+            <div class="flex flex-col gap-1">
+              <label for="category-parent" [class]="LABEL_CLASS">{{
+                'taxonomyAdmin.categories.parent' | transloco
+              }}</label>
+              <select id="category-parent" formControlName="parentId" [class]="SELECT_CLASS">
+                <option [ngValue]="null">
+                  {{ 'taxonomyAdmin.categories.parentNone' | transloco }}
+                </option>
                 @for (option of parentOptions(sel); track option.id) {
-                  <mat-option [value]="option.id">{{ option.label }}</mat-option>
+                  <option [ngValue]="option.id">{{ option.label }}</option>
                 }
-              </mat-select>
-            </mat-form-field>
+              </select>
+            </div>
 
-            <mat-form-field appearance="outline" subscriptSizing="dynamic">
-              <mat-label>{{ 'taxonomyAdmin.categories.sortOrder' | transloco }}</mat-label>
-              <input matInput type="number" formControlName="sortOrder" />
-            </mat-form-field>
+            <div class="flex flex-col gap-1">
+              <label for="category-sort-order" [class]="LABEL_CLASS">{{
+                'taxonomyAdmin.categories.sortOrder' | transloco
+              }}</label>
+              <input
+                id="category-sort-order"
+                type="number"
+                formControlName="sortOrder"
+                [class]="INPUT_CLASS"
+              />
+            </div>
 
-            <mat-form-field appearance="outline" subscriptSizing="dynamic">
-              <mat-label>{{ 'taxonomyAdmin.categories.icon' | transloco }}</mat-label>
-              <input matInput formControlName="icon" />
-            </mat-form-field>
+            <div class="flex flex-col gap-1">
+              <label for="category-icon" [class]="LABEL_CLASS">{{
+                'taxonomyAdmin.categories.icon' | transloco
+              }}</label>
+              <input id="category-icon" type="text" formControlName="icon" [class]="INPUT_CLASS" />
+            </div>
 
             <div>
-              <mat-checkbox formControlName="isActive">
+              <label class="flex items-center gap-2 text-[var(--kh-text-base)]">
+                <input type="checkbox" formControlName="isActive" class="h-4 w-4" />
                 {{ 'taxonomyAdmin.categories.isActive' | transloco }}
-              </mat-checkbox>
+              </label>
               @if (!form.controls.isActive.value) {
-                <p class="mt-1 text-xs text-amber-700">
+                <p [class]="WARNING_TEXT_CLASS">
                   {{ 'taxonomyAdmin.categories.deactivateWarning' | transloco }}
                 </p>
               }
             </div>
 
-            <p class="text-xs text-gray-500">
+            <p [class]="HINT_TEXT_CLASS">
               {{ 'taxonomyAdmin.categories.translationsHint' | transloco }}
             </p>
 
             @for (locale of locales; track locale) {
-              <fieldset class="rounded border border-gray-200 p-3">
-                <legend class="px-1 text-sm font-medium">
+              <fieldset
+                class="rounded-[var(--kh-radius-control)] border border-[var(--kh-color-border)] p-3"
+              >
+                <legend class="px-1 text-[var(--kh-text-sm)] font-medium">
                   {{ 'common.languageSwitcher.' + locale | transloco }}
                 </legend>
                 <div class="flex flex-col gap-3" [formGroup]="translationGroup(locale)">
-                  <mat-form-field appearance="outline" subscriptSizing="dynamic">
-                    <mat-label>{{ 'taxonomyAdmin.categories.name' | transloco }}</mat-label>
-                    <input matInput formControlName="name" />
-                  </mat-form-field>
-                  <mat-form-field appearance="outline" subscriptSizing="dynamic">
-                    <mat-label>{{ 'taxonomyAdmin.categories.description' | transloco }}</mat-label>
-                    <textarea matInput formControlName="description" rows="2"></textarea>
-                  </mat-form-field>
+                  <div class="flex flex-col gap-1">
+                    <label [for]="'category-name-' + locale" [class]="LABEL_CLASS">{{
+                      'taxonomyAdmin.categories.name' | transloco
+                    }}</label>
+                    <input
+                      [id]="'category-name-' + locale"
+                      type="text"
+                      formControlName="name"
+                      [class]="INPUT_CLASS"
+                    />
+                  </div>
+                  <div class="flex flex-col gap-1">
+                    <label [for]="'category-description-' + locale" [class]="LABEL_CLASS">{{
+                      'taxonomyAdmin.categories.description' | transloco
+                    }}</label>
+                    <textarea
+                      [id]="'category-description-' + locale"
+                      formControlName="description"
+                      rows="2"
+                      [class]="TEXTAREA_CLASS"
+                    ></textarea>
+                  </div>
                 </div>
               </fieldset>
             }
 
             <div class="flex flex-wrap items-center gap-3">
-              <button mat-flat-button color="primary" type="submit" [disabled]="submitting()">
+              <button type="submit" [class]="BTN_PRIMARY" [disabled]="submitting()">
                 {{ 'taxonomyAdmin.categories.save' | transloco }}
               </button>
-              <button mat-button type="button" [disabled]="submitting()" (click)="cancel()">
+              <button
+                type="button"
+                [class]="BTN_SECONDARY"
+                [disabled]="submitting()"
+                (click)="cancel()"
+              >
                 {{ 'taxonomyAdmin.categories.cancel' | transloco }}
               </button>
             </div>
           </form>
 
           @if (sel.editingId) {
-            <div class="mt-6 border-t pt-4">
+            <div class="mt-6 border-t border-[var(--kh-color-border)] pt-4">
               @if (deleteArmed()) {
                 <div class="flex items-center gap-3">
-                  <span class="text-sm text-red-900">{{
+                  <span class="text-[var(--kh-text-sm)] text-[var(--kh-status-rejected-text)]">{{
                     'taxonomyAdmin.categories.confirmDelete' | transloco
                   }}</span>
                   <button
-                    mat-flat-button
-                    color="warn"
                     type="button"
+                    [class]="BTN_DANGER_FLAT"
                     [disabled]="submitting()"
                     (click)="confirmDelete(sel.editingId)"
                   >
                     {{ 'taxonomyAdmin.categories.confirmButton' | transloco }}
                   </button>
                   <button
-                    mat-button
                     type="button"
+                    [class]="BTN_SECONDARY"
                     [disabled]="submitting()"
                     (click)="deleteArmed.set(false)"
                   >
@@ -277,18 +349,13 @@ function collectDescendantIds(node: AdminCategoryNode, out: Set<string>): void {
                   </button>
                 </div>
               } @else {
-                <button
-                  mat-stroked-button
-                  color="warn"
-                  type="button"
-                  (click)="deleteArmed.set(true)"
-                >
+                <button type="button" [class]="BTN_DANGER_STROKED" (click)="deleteArmed.set(true)">
                   {{ 'taxonomyAdmin.categories.delete' | transloco }}
                 </button>
               }
             </div>
           }
-        </mat-card>
+        </div>
       }
     }
   `,
@@ -297,6 +364,18 @@ export class CategoriesAdminComponent {
   private readonly api = inject(TaxonomyApiService);
   private readonly transloco = inject(TranslocoService);
   private readonly destroyRef = inject(DestroyRef);
+
+  protected readonly LABEL_CLASS = LABEL_CLASS;
+  protected readonly INPUT_CLASS = INPUT_CLASS;
+  protected readonly TEXTAREA_CLASS = TEXTAREA_CLASS;
+  protected readonly SELECT_CLASS = SELECT_CLASS;
+  protected readonly ERROR_BANNER_CLASS = ERROR_BANNER_CLASS;
+  protected readonly WARNING_TEXT_CLASS = WARNING_TEXT_CLASS;
+  protected readonly HINT_TEXT_CLASS = HINT_TEXT_CLASS;
+  protected readonly BTN_PRIMARY = BTN_PRIMARY;
+  protected readonly BTN_SECONDARY = BTN_SECONDARY;
+  protected readonly BTN_DANGER_STROKED = BTN_DANGER_STROKED;
+  protected readonly BTN_DANGER_FLAT = BTN_DANGER_FLAT;
 
   readonly locales = LOCALE_CODES;
 

@@ -80,6 +80,18 @@ describe('CategoriesAdminComponent', () => {
     expect(text).toContain('Arxiv');
   });
 
+  it('shows the empty state when there are no categories', async () => {
+    const getAdminCategories = vi.fn(() => of([]));
+    const fixture = await setup({ getAdminCategories });
+
+    await vi.waitFor(() => expect(fixture.componentInstance.loading()).toBe(false));
+    fixture.detectChanges();
+
+    const text = fixture.nativeElement.textContent as string;
+    expect(text).toContain('Hozircha kategoriyalar yoʻq.');
+    expect(text).toContain('Kontentni tartiblashni boshlash uchun ildiz kategoriya qoʻshing.');
+  });
+
   it('openCreate(null) arms a blank create form with a null parentId', async () => {
     const getAdminCategories = vi.fn(() => of([ROOT]));
     const fixture = await setup({ getAdminCategories });

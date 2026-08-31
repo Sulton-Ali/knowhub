@@ -60,6 +60,18 @@ describe('TagsAdminComponent', () => {
     expect(fixture.nativeElement.textContent as string).toContain('Fizika');
   });
 
+  it('shows the empty state when there are no tags', async () => {
+    const getAdminTags = vi.fn(() => of([]));
+    const fixture = await setup({ getAdminTags });
+
+    await vi.waitFor(() => expect(fixture.componentInstance.loading()).toBe(false));
+    fixture.detectChanges();
+
+    const text = fixture.nativeElement.textContent as string;
+    expect(text).toContain('Hozircha teglar yoʻq.');
+    expect(text).toContain('Siz qoʻshgan teglar shu yerda koʻrinadi.');
+  });
+
   it('openEdit prefills the two real locales, and the MISSING locale (ru) EMPTY — never a fallback-borrowed value', async () => {
     const getAdminTags = vi.fn(() => of([TAG]));
     const fixture = await setup({ getAdminTags });

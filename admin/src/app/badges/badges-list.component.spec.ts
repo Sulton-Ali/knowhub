@@ -88,6 +88,10 @@ describe('BadgesListComponent', () => {
     await vi.waitFor(() => expect(fixture.componentInstance.loading()).toBe(false));
     fixture.detectChanges();
 
-    expect(fixture.nativeElement.textContent as string).toContain('Hozircha nishon yoʻq.');
+    const text = fixture.nativeElement.textContent as string;
+    expect(text).toContain('Hozircha nishon yoʻq.');
+    expect(text).toContain(
+      'Talabalarni mukofotlashni boshlash uchun birinchi nishoningizni yarating.',
+    );
   });
 });

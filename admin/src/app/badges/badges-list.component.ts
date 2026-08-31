@@ -1,9 +1,5 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { MatButtonModule } from '@angular/material/button';
-import { MatCardModule } from '@angular/material/card';
-import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
-import { MatTableModule } from '@angular/material/table';
 import { RouterLink } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import type { BadgeDefinition, LocaleCode } from '@knowhub/contracts';
@@ -11,7 +7,12 @@ import type { BadgeDefinition, LocaleCode } from '@knowhub/contracts';
 import { knowhubApiErrorCode } from '../api/knowhub-api-error';
 import { BadgesApiService } from './badges-api.service';
 
-const COLUMNS = ['name', 'slug', 'kind', 'pointsReward', 'isActive', 'edit'] as const;
+const STATUS_CHIP_BASE =
+  'inline-flex w-fit items-center rounded-[var(--kh-radius-chip)] border px-2 py-[2px] text-[12px] font-medium';
+const STATUS_CHIP_ACTIVE =
+  'border-[var(--kh-status-published-border)] bg-[var(--kh-status-published-bg)] text-[var(--kh-status-published-text)]';
+const STATUS_CHIP_INACTIVE =
+  'border-[var(--kh-status-draft-border)] bg-[var(--kh-status-draft-bg)] text-[var(--kh-status-draft-text)]';
 
 /**
  * `GET /admin/badges` — moderator, cursor "load more", **includes inactive badges**
@@ -20,86 +21,141 @@ const COLUMNS = ['name', 'slug', 'kind', 'pointsReward', 'isActive', 'edit'] as 
  * archiving (`PATCH … { isActive: false }`) and delete live on `BadgeFormComponent`
  * (`./badge-form.component.ts`), same posture as `AdminUserDetailComponent`'s grant/
  * revoke actions living on the detail screen, not the list.
+ *
+ * Restyled to the design system (Phase 7.5 C5, `docs/06-ROADMAP.md`) — header with a
+ * primary "Add badge" action, a card-wrapped table with an active/inactive status chip,
+ * and a real empty state (icon + heading + hint), mirroring `ModerationQueueComponent`'s
+ * layout. Angular Material is dropped, same posture as every other C2–C4 restyle. Data
+ * fetching and cursor pagination are unchanged — this is a pure restyle.
  */
 @Component({
   selector: 'app-badges-list',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [
-    RouterLink,
-    TranslocoPipe,
-    MatButtonModule,
-    MatCardModule,
-    MatProgressSpinnerModule,
-    MatTableModule,
-  ],
+  imports: [RouterLink, TranslocoPipe],
   template: `
-    <header class="mb-6 flex flex-wrap items-center justify-between gap-4">
-      <div>
-        <h1 class="text-2xl font-semibold">{{ 'badgesAdmin.title' | transloco }}</h1>
-        <p class="text-sm text-gray-600">{{ 'badgesAdmin.subtitle' | transloco }}</p>
+    <header class="mb-5 flex flex-wrap items-center justify-between gap-4">
+      <div class="flex flex-col gap-1">
+        <h1 class="text-[var(--kh-text-xl)] font-semibold tracking-[-0.01em]">
+          {{ 'badgesAdmin.title' | transloco }}
+        </h1>
+        <p class="text-[var(--kh-text-sm)] text-[var(--kh-color-text-2)]">
+          {{ 'badgesAdmin.subtitle' | transloco }}
+        </p>
       </div>
-      <a mat-stroked-button routerLink="/badges/new">{{ 'badgesAdmin.addBadge' | transloco }}</a>
+      <a
+        routerLink="/badges/new"
+        class="flex h-[var(--kh-control-height)] items-center rounded-[var(--kh-radius-control)] bg-[var(--kh-color-accent)] px-4 text-[var(--kh-text-base)] font-medium text-white hover:bg-[var(--kh-color-accent-hover)]"
+      >
+        {{ 'badgesAdmin.addBadge' | transloco }}
+      </a>
     </header>
 
     @if (loading()) {
-      <mat-spinner diameter="32" />
+      <div class="flex justify-center py-16">
+        <div
+          class="h-8 w-8 animate-spin rounded-full border-2 border-[var(--kh-color-border)] border-t-[var(--kh-color-accent)]"
+          role="status"
+        ></div>
+      </div>
     } @else if (errorKey()) {
       <p
-        class="rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900"
+        class="rounded-[var(--kh-radius-control)] border border-[var(--kh-status-rejected-border)] bg-[var(--kh-status-rejected-bg)] px-3 py-2 text-[var(--kh-text-sm)] text-[var(--kh-status-rejected-text)]"
         role="alert"
       >
         {{ errorKey()! | transloco }}
       </p>
     } @else if (items().length === 0) {
-      <p class="text-gray-600">{{ 'badgesAdmin.empty' | transloco }}</p>
+      <div
+        class="flex flex-col items-center gap-3 rounded-[var(--kh-radius-card)] border border-[var(--kh-color-border)] bg-[var(--kh-color-surface)] px-6 py-16 text-center"
+      >
+        <span
+          class="flex h-12 w-12 items-center justify-center rounded-full bg-[var(--kh-color-subtle)] text-[var(--kh-color-text-3)]"
+        >
+          <svg
+            width="22"
+            height="22"
+            viewBox="0 0 20 20"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+            aria-hidden="true"
+          >
+            <circle cx="10" cy="8" r="5"></circle>
+            <path d="M7.3 12.5 L6 17.5 L10 15 L14 17.5 L12.7 12.5"></path>
+          </svg>
+        </span>
+        <div class="flex flex-col gap-1">
+          <p class="text-[var(--kh-text-base)] font-semibold">
+            {{ 'badgesAdmin.empty' | transloco }}
+          </p>
+          <p class="text-[var(--kh-text-sm)] text-[var(--kh-color-text-2)]">
+            {{ 'badgesAdmin.emptyHint' | transloco }}
+          </p>
+        </div>
+      </div>
     } @else {
-      <mat-card>
-        <table mat-table [dataSource]="items()" class="w-full">
-          <ng-container matColumnDef="name">
-            <th mat-header-cell *matHeaderCellDef>{{ 'badgesAdmin.columnName' | transloco }}</th>
-            <td mat-cell *matCellDef="let row">{{ row.name }}</td>
-          </ng-container>
-          <ng-container matColumnDef="slug">
-            <th mat-header-cell *matHeaderCellDef>{{ 'badgesAdmin.columnSlug' | transloco }}</th>
-            <td mat-cell *matCellDef="let row">{{ row.slug }}</td>
-          </ng-container>
-          <ng-container matColumnDef="kind">
-            <th mat-header-cell *matHeaderCellDef>{{ 'badgesAdmin.columnKind' | transloco }}</th>
-            <td mat-cell *matCellDef="let row">{{ 'badgesAdmin.kind.' + row.kind | transloco }}</td>
-          </ng-container>
-          <ng-container matColumnDef="pointsReward">
-            <th mat-header-cell *matHeaderCellDef>{{ 'badgesAdmin.columnPoints' | transloco }}</th>
-            <td mat-cell *matCellDef="let row">{{ row.pointsReward }}</td>
-          </ng-container>
-          <ng-container matColumnDef="isActive">
-            <th mat-header-cell *matHeaderCellDef>{{ 'badgesAdmin.columnStatus' | transloco }}</th>
-            <td mat-cell *matCellDef="let row">
-              {{
-                (row.isActive ? 'badgesAdmin.statusActive' : 'badgesAdmin.statusInactive')
-                  | transloco
-              }}
-            </td>
-          </ng-container>
-          <ng-container matColumnDef="edit">
-            <th mat-header-cell *matHeaderCellDef></th>
-            <td mat-cell *matCellDef="let row">
-              <a mat-button color="primary" [routerLink]="['/badges', row.id]">
+      <div
+        class="overflow-hidden rounded-[var(--kh-radius-card)] border border-[var(--kh-color-border)] bg-[var(--kh-color-surface)] shadow-[var(--kh-shadow-sm)]"
+      >
+        <div
+          class="grid grid-cols-[2fr_1.2fr_1fr_0.8fr_1fr_0.8fr] gap-2 border-b border-[var(--kh-color-border)] bg-[var(--kh-color-page)] px-5 py-[10px] text-[12px] font-medium tracking-[0.04em] text-[var(--kh-color-text-2)] uppercase"
+        >
+          <div>{{ 'badgesAdmin.columnName' | transloco }}</div>
+          <div>{{ 'badgesAdmin.columnSlug' | transloco }}</div>
+          <div>{{ 'badgesAdmin.columnKind' | transloco }}</div>
+          <div>{{ 'badgesAdmin.columnPoints' | transloco }}</div>
+          <div>{{ 'badgesAdmin.columnStatus' | transloco }}</div>
+          <div></div>
+        </div>
+
+        @for (row of items(); track row.id) {
+          <div
+            class="grid grid-cols-[2fr_1.2fr_1fr_0.8fr_1fr_0.8fr] items-center gap-2 border-b border-[var(--kh-color-subtle)] px-5 py-[13px] text-[14px] last:border-b-0"
+            [attr.data-badge-id]="row.id"
+          >
+            <div class="truncate font-medium">{{ row.name }}</div>
+            <div
+              class="truncate text-[13px] text-[var(--kh-color-text-2)]"
+              style="font-family: var(--kh-font-mono)"
+            >
+              {{ row.slug }}
+            </div>
+            <div class="text-[var(--kh-color-text-2)]">
+              {{ 'badgesAdmin.kind.' + row.kind | transloco }}
+            </div>
+            <div style="font-family: var(--kh-font-mono)">{{ row.pointsReward }}</div>
+            <div>
+              <span [class]="statusChipClass(row.isActive)">
+                {{
+                  (row.isActive ? 'badgesAdmin.statusActive' : 'badgesAdmin.statusInactive')
+                    | transloco
+                }}
+              </span>
+            </div>
+            <div class="text-right">
+              <a
+                [routerLink]="['/badges', row.id]"
+                class="text-[13px] font-medium text-[var(--kh-color-accent)] hover:text-[var(--kh-color-accent-hover)]"
+              >
                 {{ 'badgesAdmin.viewLink' | transloco }}
               </a>
-            </td>
-          </ng-container>
-          <tr mat-header-row *matHeaderRowDef="columns"></tr>
-          <tr mat-row *matRowDef="let row; columns: columns" [attr.data-badge-id]="row.id"></tr>
-        </table>
-      </mat-card>
+            </div>
+          </div>
+        }
 
-      @if (hasMore()) {
-        <div class="mt-4">
-          <button mat-stroked-button type="button" [disabled]="loadingMore()" (click)="loadMore()">
-            {{ 'badgesAdmin.loadMore' | transloco }}
-          </button>
-        </div>
-      }
+        @if (hasMore()) {
+          <div class="flex justify-center border-t border-[var(--kh-color-subtle)] p-3">
+            <button
+              type="button"
+              class="h-8 cursor-pointer rounded-[var(--kh-radius-control)] border border-[var(--kh-color-border-strong)] bg-[var(--kh-color-surface)] px-[14px] text-[13px] font-medium text-[var(--kh-color-text-2)] disabled:cursor-not-allowed disabled:opacity-60"
+              [disabled]="loadingMore()"
+              (click)="loadMore()"
+            >
+              {{ 'badgesAdmin.loadMore' | transloco }}
+            </button>
+          </div>
+        }
+      </div>
     }
   `,
 })
@@ -107,8 +163,6 @@ export class BadgesListComponent {
   private readonly api = inject(BadgesApiService);
   private readonly transloco = inject(TranslocoService);
   private readonly destroyRef = inject(DestroyRef);
-
-  readonly columns = COLUMNS;
 
   readonly items = signal<BadgeDefinition[]>([]);
   readonly loading = signal(true);
@@ -119,6 +173,10 @@ export class BadgesListComponent {
 
   constructor() {
     this.fetchFirstPage();
+  }
+
+  protected statusChipClass(isActive: boolean): string {
+    return `${STATUS_CHIP_BASE} ${isActive ? STATUS_CHIP_ACTIVE : STATUS_CHIP_INACTIVE}`;
   }
 
   loadMore(): void {

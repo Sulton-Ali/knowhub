@@ -1,19 +1,33 @@
 import { DatePipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, DestroyRef, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { MatButtonModule } from '@angular/material/button';
-import { MatCardModule } from '@angular/material/card';
-import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { TranslocoPipe } from '@jsverse/transloco';
 import type { Report, ReportStatus } from '@knowhub/contracts';
 
 import { knowhubApiErrorCode } from '../api/knowhub-api-error';
+import { targetTypeChipClass } from '../moderation/target-type-chip.util';
 import { ReportsApiService } from './reports-api.service';
 import { ReportsStore } from './reports-store.service';
 
 /** Safety cap for `searchListPage`'s sequential cursor walk — see `ModerationDetailComponent`. */
 const MAX_LIST_SEARCH_PAGES = 200;
+
+const STATUS_CHIP_TOKENS: Record<ReportStatus, string> = {
+  open: 'border-[var(--kh-status-in-review-border)] bg-[var(--kh-status-in-review-bg)] text-[var(--kh-status-in-review-text)]',
+  resolved:
+    'border-[var(--kh-status-published-border)] bg-[var(--kh-status-published-bg)] text-[var(--kh-status-published-text)]',
+  dismissed:
+    'border-[var(--kh-status-draft-border)] bg-[var(--kh-status-draft-bg)] text-[var(--kh-status-draft-text)]',
+};
+const STATUS_DOT_TOKENS: Record<ReportStatus, string> = {
+  open: 'bg-[var(--kh-status-in-review-dot)]',
+  resolved: 'bg-[var(--kh-status-published-dot)]',
+  dismissed: 'bg-[var(--kh-status-draft-dot)]',
+};
+
+const ERROR_BANNER_CLASS =
+  'rounded-[var(--kh-radius-control)] border border-[var(--kh-status-rejected-border)] bg-[var(--kh-status-rejected-bg)] px-3 py-2 text-[var(--kh-text-sm)] text-[var(--kh-status-rejected-text)]';
 
 /**
  * Resolve view for one report: `POST /moderation/reports/{id}/resolve` with
@@ -21,83 +35,143 @@ const MAX_LIST_SEARCH_PAGES = 200;
  * `ReportsApiService`'s header comment. Mirrors `ModerationDetailComponent`
  * (`../moderation`): no single-item read, cache-first with a bounded cursor-page-walk
  * fallback on a cold cache.
+ *
+ * Restyled to the design system (Phase 7.5 C5, `docs/06-ROADMAP.md`) — breadcrumb, title +
+ * status chip + meta row, a two-column layout, mirroring `ModerationDetailComponent`'s
+ * canonical detail layout. Angular Material is dropped, same posture as every other C2–C4
+ * restyle. Resolve logic and API calls are unchanged — this is a pure restyle.
  */
 @Component({
   selector: 'app-report-detail',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [
-    DatePipe,
-    RouterLink,
-    TranslocoPipe,
-    MatButtonModule,
-    MatCardModule,
-    MatProgressSpinnerModule,
-  ],
+  imports: [DatePipe, RouterLink, TranslocoPipe],
   template: `
-    <a routerLink="/people/reports" class="mb-4 inline-block text-sm text-gray-600 hover:underline">
-      {{ 'reports.backToList' | transloco }}
-    </a>
+    <nav class="mb-4 flex items-center gap-2 text-[13px] text-[var(--kh-color-text-2)]">
+      <a
+        routerLink="/people/reports"
+        class="inline-flex items-center gap-[6px] font-medium text-[var(--kh-color-accent)] hover:text-[var(--kh-color-accent-hover)]"
+      >
+        <svg
+          width="14"
+          height="14"
+          viewBox="0 0 16 16"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.5"
+          aria-hidden="true"
+        >
+          <path d="M10 3 L5 8 L10 13"></path>
+        </svg>
+        {{ 'reports.backToList' | transloco }}
+      </a>
+      <span class="text-[var(--kh-color-border-strong)]">/</span>
+      <span>{{ 'reports.detail.heading' | transloco }}</span>
+    </nav>
 
     @if (itemLoading()) {
-      <mat-spinner diameter="32" />
+      <div class="flex justify-center py-16">
+        <div
+          class="h-8 w-8 animate-spin rounded-full border-2 border-[var(--kh-color-border)] border-t-[var(--kh-color-accent)]"
+          role="status"
+        ></div>
+      </div>
     } @else if (resolved(); as status) {
-      <mat-card class="p-4">
+      <div
+        class="rounded-[var(--kh-radius-card)] border border-[var(--kh-color-border)] bg-[var(--kh-color-surface)] p-4 shadow-[var(--kh-shadow-sm)]"
+      >
         <p role="status">{{ 'reports.detail.success.' + status | transloco }}</p>
-      </mat-card>
+      </div>
     } @else if (item(); as row) {
-      <mat-card class="mb-6 p-4">
-        <h1 class="mb-3 text-xl font-semibold">{{ 'reports.detail.heading' | transloco }}</h1>
-        <dl class="grid grid-cols-1 gap-2 text-sm sm:grid-cols-2">
-          <dt class="text-gray-500">{{ 'reports.detail.targetType' | transloco }}</dt>
-          <dd>{{ 'moderation.targetType.' + row.targetType | transloco }}</dd>
-          <dt class="text-gray-500">{{ 'reports.detail.targetId' | transloco }}</dt>
-          <dd>{{ row.targetId }}</dd>
-          <dt class="text-gray-500">{{ 'reports.detail.reporterId' | transloco }}</dt>
-          <dd>{{ row.reporterId ?? ('reports.detail.reporterIdNone' | transloco) }}</dd>
-          <dt class="text-gray-500">{{ 'reports.detail.filedAt' | transloco }}</dt>
-          <dd>{{ row.createdAt | date: 'medium' }}</dd>
-          <dt class="text-gray-500">{{ 'reports.detail.reason' | transloco }}</dt>
-          <dd class="whitespace-pre-wrap">{{ row.reason }}</dd>
-          <dt class="text-gray-500">{{ 'reports.detail.details' | transloco }}</dt>
-          <dd class="whitespace-pre-wrap">
-            {{ row.details ?? ('reports.detail.detailsNone' | transloco) }}
-          </dd>
-        </dl>
-      </mat-card>
-
-      @if (resolveErrorKey()) {
-        <p
-          class="mb-4 rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900"
-          role="alert"
-        >
-          {{ resolveErrorKey()! | transloco }}
-        </p>
-      }
-
-      @if (row.status === 'open') {
-        <div class="flex flex-wrap gap-4">
-          <button
-            mat-flat-button
-            color="primary"
-            type="button"
-            [disabled]="resolving()"
-            (click)="resolve(row, 'resolved')"
-          >
-            {{ 'reports.detail.markResolved' | transloco }}
-          </button>
-          <button
-            mat-stroked-button
-            color="warn"
-            type="button"
-            [disabled]="resolving()"
-            (click)="resolve(row, 'dismissed')"
-          >
-            {{ 'reports.detail.dismiss' | transloco }}
-          </button>
+      <div class="mb-5 flex flex-col gap-2">
+        <div class="flex flex-wrap items-center gap-3">
+          <h1 class="text-[var(--kh-text-xl)] font-semibold tracking-[-0.01em]">
+            {{ 'reports.detail.heading' | transloco }}
+          </h1>
+          <span [class]="statusChipClass(row.status)">
+            <span [class]="'h-[6px] w-[6px] rounded-full ' + statusDotClass(row.status)"></span>
+            {{ 'reports.status.' + row.status | transloco }}
+          </span>
         </div>
-      }
+        <div class="flex flex-wrap items-center gap-4 text-[13px] text-[var(--kh-color-text-2)]">
+          <span [class]="typeChipClass(row.targetType)">
+            {{ 'moderation.targetType.' + row.targetType | transloco }}
+          </span>
+          <span>
+            {{ 'reports.detail.reporterId' | transloco }}:
+            {{ row.reporterId ?? ('reports.detail.reporterIdNone' | transloco) }}
+          </span>
+          <span style="font-family: var(--kh-font-mono)">
+            {{ 'reports.detail.filedAt' | transloco }}: {{ row.createdAt | date: 'MMM d, HH:mm' }}
+          </span>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+        <div
+          class="flex min-w-0 flex-col gap-4 rounded-[var(--kh-radius-card)] border border-[var(--kh-color-border)] bg-[var(--kh-color-surface)] p-5 shadow-[var(--kh-shadow-sm)]"
+        >
+          <dl class="grid grid-cols-1 gap-4 text-[14px]">
+            <div>
+              <dt class="mb-1 text-[12px] text-[var(--kh-color-text-3)]">
+                {{ 'reports.detail.targetId' | transloco }}
+              </dt>
+              <dd style="font-family: var(--kh-font-mono)">{{ row.targetId }}</dd>
+            </div>
+            <div>
+              <dt class="mb-1 text-[12px] text-[var(--kh-color-text-3)]">
+                {{ 'reports.detail.reason' | transloco }}
+              </dt>
+              <dd class="whitespace-pre-wrap">{{ row.reason }}</dd>
+            </div>
+            <div>
+              <dt class="mb-1 text-[12px] text-[var(--kh-color-text-3)]">
+                {{ 'reports.detail.details' | transloco }}
+              </dt>
+              <dd class="whitespace-pre-wrap">
+                {{ row.details ?? ('reports.detail.detailsNone' | transloco) }}
+              </dd>
+            </div>
+          </dl>
+        </div>
+
+        <div class="flex flex-col gap-4">
+          @if (resolveErrorKey()) {
+            <p [class]="ERROR_BANNER_CLASS" role="alert">{{ resolveErrorKey()! | transloco }}</p>
+          }
+
+          @if (row.status === 'open') {
+            <div
+              class="flex flex-col gap-[14px] rounded-[var(--kh-radius-card)] border border-[var(--kh-color-border)] bg-[var(--kh-color-surface)] p-5 shadow-[var(--kh-shadow-sm)]"
+            >
+              <div class="text-[14px] font-semibold">
+                {{ 'reports.detail.heading' | transloco }}
+              </div>
+
+              <button
+                type="button"
+                class="h-10 cursor-pointer rounded-[var(--kh-radius-control)] bg-[var(--kh-color-accent)] text-[14px] font-medium text-white disabled:cursor-not-allowed disabled:opacity-60"
+                [disabled]="resolving()"
+                (click)="resolve(row, 'resolved')"
+              >
+                {{ 'reports.detail.markResolved' | transloco }}
+              </button>
+
+              <button
+                type="button"
+                class="h-[38px] cursor-pointer rounded-[var(--kh-radius-control)] border border-[var(--kh-color-border-strong)] bg-[var(--kh-color-surface)] text-[14px] font-medium text-[var(--kh-color-text-2)] disabled:cursor-not-allowed disabled:opacity-60"
+                [disabled]="resolving()"
+                (click)="resolve(row, 'dismissed')"
+              >
+                {{ 'reports.detail.dismiss' | transloco }}
+              </button>
+            </div>
+          }
+        </div>
+      </div>
     } @else {
-      <p class="text-gray-600">{{ 'reports.detail.notFoundInCache' | transloco }}</p>
+      <p class="text-[13px] text-[var(--kh-color-text-2)]">
+        {{ 'reports.detail.notFoundInCache' | transloco }}
+      </p>
     }
   `,
 })
@@ -107,6 +181,8 @@ export class ReportDetailComponent {
   private readonly store = inject(ReportsStore);
   private readonly destroyRef = inject(DestroyRef);
 
+  protected readonly ERROR_BANNER_CLASS = ERROR_BANNER_CLASS;
+
   readonly item = signal<Report | null>(null);
   readonly itemLoading = signal(true);
   readonly resolved = signal<ReportStatus | null>(null);
@@ -115,6 +191,18 @@ export class ReportDetailComponent {
 
   constructor() {
     this.loadItem();
+  }
+
+  protected statusChipClass(status: ReportStatus): string {
+    return `inline-flex items-center gap-[6px] rounded-[var(--kh-radius-chip)] border px-[10px] py-[3px] text-[12px] font-medium ${STATUS_CHIP_TOKENS[status]}`;
+  }
+
+  protected statusDotClass(status: ReportStatus): string {
+    return STATUS_DOT_TOKENS[status];
+  }
+
+  protected typeChipClass(type: Report['targetType']): string {
+    return targetTypeChipClass(type);
   }
 
   resolve(row: Report, status: 'resolved' | 'dismissed'): void {

@@ -139,6 +139,8 @@ describe('ReportsListComponent', () => {
     await vi.waitFor(() => expect(fixture.componentInstance.loading()).toBe(false));
     fixture.detectChanges();
 
-    expect(fixture.nativeElement.textContent as string).toContain('Bu filtrga mos shikoyat yoʻq.');
+    const text = fixture.nativeElement.textContent as string;
+    expect(text).toContain('Bu filtrga mos shikoyat yoʻq.');
+    expect(text).toContain('Foydalanuvchilar yuborgan shikoyatlar shu yerda koʻrinadi.');
   });
 });

@@ -1,12 +1,6 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
-import { MatButtonModule } from '@angular/material/button';
-import { MatCardModule } from '@angular/material/card';
-import { MatFormFieldModule } from '@angular/material/form-field';
-import { MatInputModule } from '@angular/material/input';
-import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
-import { MatTableModule } from '@angular/material/table';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { LOCALE_CODES, type AdminTagRow, type LocaleCode } from '@knowhub/contracts';
 
@@ -17,11 +11,24 @@ type NameFormGroup = FormGroup<{ name: FormControl<string> }>;
 type Selection = { editingId: string | null };
 type DisplayTagRow = { id: string; slug: string; usageCount: number; displayName: string };
 
-const COLUMNS = ['name', 'slug', 'usageCount', 'edit'] as const;
-
 function makeNameGroup(): NameFormGroup {
   return new FormGroup({ name: new FormControl('', { nonNullable: true }) });
 }
+
+/** Shared form-field control classes — same as `BadgeFormComponent`'s (`../badges`). */
+const LABEL_CLASS = 'text-[var(--kh-text-xs)] font-medium text-[var(--kh-color-text-2)]';
+const INPUT_CLASS =
+  'h-[var(--kh-control-height)] w-full rounded-[var(--kh-radius-control)] border border-[var(--kh-color-border-strong)] bg-[var(--kh-color-surface)] px-3 text-[var(--kh-text-base)] text-[var(--kh-color-ink)] placeholder:text-[var(--kh-color-text-3)]';
+const ERROR_BANNER_CLASS =
+  'rounded-[var(--kh-radius-control)] border border-[var(--kh-status-rejected-border)] bg-[var(--kh-status-rejected-bg)] px-3 py-2 text-[var(--kh-text-sm)] text-[var(--kh-status-rejected-text)]';
+const BTN_PRIMARY =
+  'flex h-[var(--kh-control-height)] items-center justify-center rounded-[var(--kh-radius-control)] bg-[var(--kh-color-accent)] px-4 text-[var(--kh-text-base)] font-medium text-white hover:bg-[var(--kh-color-accent-hover)] disabled:cursor-not-allowed disabled:opacity-60';
+const BTN_SECONDARY =
+  'flex h-[var(--kh-control-height)] items-center justify-center rounded-[var(--kh-radius-control)] border border-[var(--kh-color-border-strong)] bg-[var(--kh-color-surface)] px-4 text-[var(--kh-text-base)] font-medium text-[var(--kh-color-text-2)] disabled:cursor-not-allowed disabled:opacity-60';
+const BTN_DANGER_STROKED =
+  'flex h-8 items-center justify-center rounded-[var(--kh-radius-control)] border border-[var(--kh-status-rejected-border)] bg-[var(--kh-color-surface)] px-3 text-[var(--kh-text-sm)] font-medium text-[var(--kh-status-rejected-text)] hover:bg-[var(--kh-status-rejected-bg)] disabled:cursor-not-allowed disabled:opacity-60';
+const BTN_DANGER_FLAT =
+  'flex h-8 items-center justify-center rounded-[var(--kh-radius-control)] bg-[var(--kh-status-rejected-text)] px-3 text-[var(--kh-text-sm)] font-medium text-white disabled:cursor-not-allowed disabled:opacity-60';
 
 /**
  * Tag management — `GET /admin/tags` (flat rows, every locale it has a real translation
@@ -35,82 +42,116 @@ function makeNameGroup(): NameFormGroup {
  * pass; `TaxonomyApiService`'s header comment has the full "fallback resurrection"
  * writeup this fixes). The list's own display name falls back to the row's `slug` when
  * the ADMIN'S OWN UI locale has no translation — display only, never fed back as a value.
+ *
+ * Restyled to the design system (Phase 7.5 C5, `docs/06-ROADMAP.md`) — card-wrapped table,
+ * plain form controls and a real empty state (icon + heading + hint). Angular Material is
+ * dropped, same posture as every other C2–C4 restyle. List/form logic and API calls are
+ * unchanged — this is a pure restyle.
  */
 @Component({
   selector: 'app-tags-admin',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [
-    ReactiveFormsModule,
-    TranslocoPipe,
-    MatButtonModule,
-    MatCardModule,
-    MatFormFieldModule,
-    MatInputModule,
-    MatProgressSpinnerModule,
-    MatTableModule,
-  ],
+  imports: [ReactiveFormsModule, TranslocoPipe],
   template: `
-    <header class="mb-6">
-      <h1 class="text-2xl font-semibold">{{ 'taxonomyAdmin.tags.title' | transloco }}</h1>
-      <p class="text-sm text-gray-600">{{ 'taxonomyAdmin.tags.subtitle' | transloco }}</p>
+    <header class="mb-5 flex flex-col gap-1">
+      <h1 class="text-[var(--kh-text-xl)] font-semibold tracking-[-0.01em]">
+        {{ 'taxonomyAdmin.tags.title' | transloco }}
+      </h1>
+      <p class="text-[var(--kh-text-sm)] text-[var(--kh-color-text-2)]">
+        {{ 'taxonomyAdmin.tags.subtitle' | transloco }}
+      </p>
     </header>
 
     @if (loading()) {
-      <mat-spinner diameter="32" />
+      <div class="flex justify-center py-16">
+        <div
+          class="h-8 w-8 animate-spin rounded-full border-2 border-[var(--kh-color-border)] border-t-[var(--kh-color-accent)]"
+          role="status"
+        ></div>
+      </div>
     } @else if (loadErrorKey()) {
-      <p
-        class="rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900"
-        role="alert"
-      >
-        {{ loadErrorKey()! | transloco }}
-      </p>
+      <p [class]="ERROR_BANNER_CLASS" role="alert">{{ loadErrorKey()! | transloco }}</p>
     } @else {
-      <div class="mb-6">
-        <button mat-stroked-button type="button" (click)="openCreate()">
+      <div class="mb-5">
+        <button type="button" [class]="BTN_SECONDARY" (click)="openCreate()">
           {{ 'taxonomyAdmin.tags.addTag' | transloco }}
         </button>
       </div>
 
       @if (displayTags().length === 0) {
-        <p class="text-gray-600">{{ 'taxonomyAdmin.tags.empty' | transloco }}</p>
+        <div
+          class="flex flex-col items-center gap-3 rounded-[var(--kh-radius-card)] border border-[var(--kh-color-border)] bg-[var(--kh-color-surface)] px-6 py-16 text-center"
+        >
+          <span
+            class="flex h-12 w-12 items-center justify-center rounded-full bg-[var(--kh-color-subtle)] text-[var(--kh-color-text-3)]"
+          >
+            <svg
+              width="22"
+              height="22"
+              viewBox="0 0 20 20"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.5"
+              aria-hidden="true"
+            >
+              <path d="M2.5 2.5 H9 L17.5 11 L11 17.5 L2.5 9 Z"></path>
+              <circle cx="6" cy="6" r="1.2" fill="currentColor" stroke="none"></circle>
+            </svg>
+          </span>
+          <div class="flex flex-col gap-1">
+            <p class="text-[var(--kh-text-base)] font-semibold">
+              {{ 'taxonomyAdmin.tags.empty' | transloco }}
+            </p>
+            <p class="text-[var(--kh-text-sm)] text-[var(--kh-color-text-2)]">
+              {{ 'taxonomyAdmin.tags.emptyHint' | transloco }}
+            </p>
+          </div>
+        </div>
       } @else {
-        <mat-card>
-          <table mat-table [dataSource]="displayTags()" class="w-full">
-            <ng-container matColumnDef="name">
-              <th mat-header-cell *matHeaderCellDef>
-                {{ 'taxonomyAdmin.tags.columnName' | transloco }}
-              </th>
-              <td mat-cell *matCellDef="let row">{{ row.displayName }}</td>
-            </ng-container>
-            <ng-container matColumnDef="slug">
-              <th mat-header-cell *matHeaderCellDef>
-                {{ 'taxonomyAdmin.tags.columnSlug' | transloco }}
-              </th>
-              <td mat-cell *matCellDef="let row">{{ row.slug }}</td>
-            </ng-container>
-            <ng-container matColumnDef="usageCount">
-              <th mat-header-cell *matHeaderCellDef>
-                {{ 'taxonomyAdmin.tags.columnUsage' | transloco }}
-              </th>
-              <td mat-cell *matCellDef="let row">{{ row.usageCount }}</td>
-            </ng-container>
-            <ng-container matColumnDef="edit">
-              <th mat-header-cell *matHeaderCellDef></th>
-              <td mat-cell *matCellDef="let row">
-                <button mat-button color="primary" type="button" (click)="openEditById(row.id)">
+        <div
+          class="overflow-hidden rounded-[var(--kh-radius-card)] border border-[var(--kh-color-border)] bg-[var(--kh-color-surface)] shadow-[var(--kh-shadow-sm)]"
+        >
+          <div
+            class="grid grid-cols-[2fr_1.5fr_1fr_0.8fr] gap-2 border-b border-[var(--kh-color-border)] bg-[var(--kh-color-page)] px-5 py-[10px] text-[12px] font-medium tracking-[0.04em] text-[var(--kh-color-text-2)] uppercase"
+          >
+            <div>{{ 'taxonomyAdmin.tags.columnName' | transloco }}</div>
+            <div>{{ 'taxonomyAdmin.tags.columnSlug' | transloco }}</div>
+            <div>{{ 'taxonomyAdmin.tags.columnUsage' | transloco }}</div>
+            <div></div>
+          </div>
+
+          @for (row of displayTags(); track row.id) {
+            <div
+              class="grid grid-cols-[2fr_1.5fr_1fr_0.8fr] items-center gap-2 border-b border-[var(--kh-color-subtle)] px-5 py-[13px] text-[14px] last:border-b-0"
+              [attr.data-tag-id]="row.id"
+            >
+              <div class="truncate font-medium">{{ row.displayName }}</div>
+              <div
+                class="truncate text-[13px] text-[var(--kh-color-text-2)]"
+                style="font-family: var(--kh-font-mono)"
+              >
+                {{ row.slug }}
+              </div>
+              <div style="font-family: var(--kh-font-mono)">{{ row.usageCount }}</div>
+              <div class="text-right">
+                <button
+                  type="button"
+                  class="cursor-pointer text-[13px] font-medium text-[var(--kh-color-accent)] hover:text-[var(--kh-color-accent-hover)]"
+                  (click)="openEditById(row.id)"
+                >
                   {{ 'taxonomyAdmin.tags.edit' | transloco }}
                 </button>
-              </td>
-            </ng-container>
-            <tr mat-header-row *matHeaderRowDef="columns"></tr>
-            <tr mat-row *matRowDef="let row; columns: columns" [attr.data-tag-id]="row.id"></tr>
-          </table>
-        </mat-card>
+              </div>
+            </div>
+          }
+        </div>
       }
 
       @if (selection(); as sel) {
-        <mat-card class="mt-6 max-w-xl p-4">
-          <h2 class="mb-3 text-lg font-medium">
+        <div
+          class="mt-6 max-w-xl rounded-[var(--kh-radius-card)] border border-[var(--kh-color-border)] bg-[var(--kh-color-surface)] p-5 shadow-[var(--kh-shadow-sm)]"
+        >
+          <h2 class="mb-4 text-[var(--kh-text-md)] font-semibold">
             {{
               (sel.editingId
                 ? 'taxonomyAdmin.tags.editHeading'
@@ -120,63 +161,73 @@ function makeNameGroup(): NameFormGroup {
           </h2>
 
           @if (formErrorKey()) {
-            <p
-              class="mb-4 rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900"
-              role="alert"
-            >
+            <p [class]="ERROR_BANNER_CLASS + ' mb-4'" role="alert">
               {{ formErrorKey()! | transloco }}
             </p>
           }
 
           <form class="flex flex-col gap-4" [formGroup]="form" (ngSubmit)="submit(sel)">
-            <mat-form-field appearance="outline" subscriptSizing="dynamic">
-              <mat-label>{{ 'taxonomyAdmin.tags.slug' | transloco }}</mat-label>
-              <input matInput formControlName="slug" />
-            </mat-form-field>
+            <div class="flex flex-col gap-1">
+              <label for="tag-slug" [class]="LABEL_CLASS">{{
+                'taxonomyAdmin.tags.slug' | transloco
+              }}</label>
+              <input id="tag-slug" type="text" formControlName="slug" [class]="INPUT_CLASS" />
+            </div>
 
             @for (locale of locales; track locale) {
-              <fieldset class="rounded border border-gray-200 p-3">
-                <legend class="px-1 text-sm font-medium">
+              <fieldset
+                class="rounded-[var(--kh-radius-control)] border border-[var(--kh-color-border)] p-3"
+              >
+                <legend class="px-1 text-[var(--kh-text-sm)] font-medium">
                   {{ 'common.languageSwitcher.' + locale | transloco }}
                 </legend>
-                <div [formGroup]="nameGroup(locale)">
-                  <mat-form-field appearance="outline" subscriptSizing="dynamic" class="w-full">
-                    <mat-label>{{ 'taxonomyAdmin.tags.name' | transloco }}</mat-label>
-                    <input matInput formControlName="name" />
-                  </mat-form-field>
+                <div [formGroup]="nameGroup(locale)" class="flex flex-col gap-1">
+                  <label [for]="'tag-name-' + locale" [class]="LABEL_CLASS">{{
+                    'taxonomyAdmin.tags.name' | transloco
+                  }}</label>
+                  <input
+                    [id]="'tag-name-' + locale"
+                    type="text"
+                    formControlName="name"
+                    [class]="INPUT_CLASS"
+                  />
                 </div>
               </fieldset>
             }
 
             <div class="flex flex-wrap items-center gap-3">
-              <button mat-flat-button color="primary" type="submit" [disabled]="submitting()">
+              <button type="submit" [class]="BTN_PRIMARY" [disabled]="submitting()">
                 {{ 'taxonomyAdmin.tags.save' | transloco }}
               </button>
-              <button mat-button type="button" [disabled]="submitting()" (click)="cancel()">
+              <button
+                type="button"
+                [class]="BTN_SECONDARY"
+                [disabled]="submitting()"
+                (click)="cancel()"
+              >
                 {{ 'taxonomyAdmin.tags.cancel' | transloco }}
               </button>
             </div>
           </form>
 
           @if (sel.editingId) {
-            <div class="mt-6 border-t pt-4">
+            <div class="mt-6 border-t border-[var(--kh-color-border)] pt-4">
               @if (deleteArmed()) {
                 <div class="flex items-center gap-3">
-                  <span class="text-sm text-red-900">{{
+                  <span class="text-[var(--kh-text-sm)] text-[var(--kh-status-rejected-text)]">{{
                     'taxonomyAdmin.tags.confirmDelete' | transloco
                   }}</span>
                   <button
-                    mat-flat-button
-                    color="warn"
                     type="button"
+                    [class]="BTN_DANGER_FLAT"
                     [disabled]="submitting()"
                     (click)="confirmDelete(sel.editingId)"
                   >
                     {{ 'taxonomyAdmin.tags.confirmButton' | transloco }}
                   </button>
                   <button
-                    mat-button
                     type="button"
+                    [class]="BTN_SECONDARY"
                     [disabled]="submitting()"
                     (click)="deleteArmed.set(false)"
                   >
@@ -184,18 +235,13 @@ function makeNameGroup(): NameFormGroup {
                   </button>
                 </div>
               } @else {
-                <button
-                  mat-stroked-button
-                  color="warn"
-                  type="button"
-                  (click)="deleteArmed.set(true)"
-                >
+                <button type="button" [class]="BTN_DANGER_STROKED" (click)="deleteArmed.set(true)">
                   {{ 'taxonomyAdmin.tags.delete' | transloco }}
                 </button>
               }
             </div>
           }
-        </mat-card>
+        </div>
       }
     }
   `,
@@ -205,8 +251,15 @@ export class TagsAdminComponent {
   private readonly transloco = inject(TranslocoService);
   private readonly destroyRef = inject(DestroyRef);
 
+  protected readonly LABEL_CLASS = LABEL_CLASS;
+  protected readonly INPUT_CLASS = INPUT_CLASS;
+  protected readonly ERROR_BANNER_CLASS = ERROR_BANNER_CLASS;
+  protected readonly BTN_PRIMARY = BTN_PRIMARY;
+  protected readonly BTN_SECONDARY = BTN_SECONDARY;
+  protected readonly BTN_DANGER_STROKED = BTN_DANGER_STROKED;
+  protected readonly BTN_DANGER_FLAT = BTN_DANGER_FLAT;
+
   readonly locales = LOCALE_CODES;
-  readonly columns = COLUMNS;
 
   readonly rows = signal<AdminTagRow[]>([]);
   readonly loading = signal(true);
