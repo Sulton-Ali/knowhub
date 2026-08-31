@@ -144,7 +144,7 @@ const TAB_INACTIVE = 'text-[var(--kh-color-text-2)] hover:text-[var(--kh-color-i
           <div class="flex justify-center border-t border-[var(--kh-color-subtle)] p-3">
             <button
               type="button"
-              class="h-8 cursor-pointer rounded-[var(--kh-radius-control)] border border-[var(--kh-color-border-strong)] bg-[var(--kh-color-surface)] px-[14px] text-[13px] font-medium text-[#344054] disabled:cursor-not-allowed disabled:opacity-60"
+              class="h-8 cursor-pointer rounded-[var(--kh-radius-control)] border border-[var(--kh-color-border-strong)] bg-[var(--kh-color-surface)] px-[14px] text-[13px] font-medium text-[var(--kh-color-text-2)] disabled:cursor-not-allowed disabled:opacity-60"
               [disabled]="loadingMore()"
               (click)="loadMore()"
             >

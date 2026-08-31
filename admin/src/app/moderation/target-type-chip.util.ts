@@ -8,9 +8,15 @@ import type { ModerationTargetType } from '@knowhub/contracts';
  * per-type tint palette, and promoting one is out of this task's file scope
  * (`admin/src/app/moderation/**` only) — these stay component-local Tailwind arbitrary
  * values, the exact hex the mockups use.
+ *
+ * `content` is the one exception: its tint (`#eef2ff` / `#4338ca`) is not a new color —
+ * it is exactly `--kh-color-accent-subtle` / `--kh-color-accent-hover`, already defined
+ * in `tokens.css`, so it references those tokens instead of repeating their hex. The
+ * other three (`test`/`library_item`/`path`) have no matching token in `tokens.css` and
+ * stay raw hex, per the reasoning above.
  */
 const TYPE_CHIP_TINT: Record<ModerationTargetType, string> = {
-  content: 'bg-[#eef2ff] text-[#4338ca]',
+  content: 'bg-[var(--kh-color-accent-subtle)] text-[var(--kh-color-accent-hover)]',
   test: 'bg-[#f0f9ff] text-[#026aa2]',
   library_item: 'bg-[#f4f3ff] text-[#5925dc]',
   path: 'bg-[#fdf2fa] text-[#c11574]',
