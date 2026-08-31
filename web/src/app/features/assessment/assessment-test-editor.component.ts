@@ -23,187 +23,211 @@ const POOL_CACHE_PREFIX = 'knowhub:assessment-pool:';
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [RouterLink, ReactiveFormsModule, TranslocoPipe, DatePipe],
   template: `
-    <header class="mb-6 flex flex-wrap items-center justify-between gap-3">
-      <div>
-        <a routerLink="/author/assessment/tests" class="text-sm text-slate-600 hover:underline">
-          {{ 'assessmentEditor.backToTests' | transloco }}
-        </a>
-        <h1 class="text-2xl font-semibold">
-          {{
-            (isCreate() ? 'assessmentEditor.newTestTitle' : 'assessmentEditor.editTestTitle')
-              | transloco
-          }}
-        </h1>
-      </div>
-      @if (!isCreate() && test()?.status === 'draft') {
-        <button
-          type="button"
-          class="rounded bg-slate-900 px-3 py-2 text-sm text-white disabled:opacity-50"
-          [disabled]="submitting()"
-          (click)="submitForReview()"
-        >
-          {{ 'assessmentEditor.submitTest' | transloco }}
-        </button>
+    <div class="mx-auto flex max-w-3xl flex-col gap-6">
+      <header class="flex flex-wrap items-center justify-between gap-3">
+        <div class="flex flex-col gap-1">
+          <a
+            routerLink="/author/assessment/tests"
+            class="w-fit text-sm font-medium text-accent hover:text-accent-hover"
+          >
+            {{ 'assessmentEditor.backToTests' | transloco }}
+          </a>
+          <h1 class="text-2xl font-semibold tracking-tight text-ink">
+            {{
+              (isCreate() ? 'assessmentEditor.newTestTitle' : 'assessmentEditor.editTestTitle')
+                | transloco
+            }}
+          </h1>
+        </div>
+        @if (!isCreate() && test()?.status === 'draft') {
+          <button
+            type="button"
+            class="inline-flex h-9 items-center rounded-control bg-accent px-4 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
+            [disabled]="submitting()"
+            (click)="submitForReview()"
+          >
+            {{ 'assessmentEditor.submitTest' | transloco }}
+          </button>
+        }
+      </header>
+
+      @if (errorKey()) {
+        <p class="rounded-card border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900">
+          {{ errorKey()! | transloco }}
+        </p>
       }
-    </header>
 
-    @if (errorKey()) {
-      <p class="mb-4 rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900">
-        {{ errorKey()! | transloco }}
-      </p>
-    }
-
-    @if (rejectionBanner(); as review) {
-      <div
-        class="mb-6 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900"
-        data-testid="assessment-test-editor-rejection-banner"
-      >
-        <p class="font-semibold" data-testid="assessment-test-editor-rejection-decision">
-          {{ 'assessmentEditor.latestReview.decision.' + review.decision | transloco }}
-        </p>
-        @if (review.reason) {
-          <p class="mt-1" data-testid="assessment-test-editor-rejection-reason">
-            {{ review.reason }}
+      @if (rejectionBanner(); as review) {
+        <div
+          class="rounded-card border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900"
+          data-testid="assessment-test-editor-rejection-banner"
+        >
+          <p class="font-semibold" data-testid="assessment-test-editor-rejection-decision">
+            {{ 'assessmentEditor.latestReview.decision.' + review.decision | transloco }}
           </p>
-        }
-        <p class="mt-1 text-xs text-red-700" data-testid="assessment-test-editor-rejection-date">
-          {{ review.createdAt | date: 'mediumDate' }}
-        </p>
-      </div>
-    }
-
-    @if (isCreate()) {
-      <form class="max-w-lg space-y-4" [formGroup]="createForm" (ngSubmit)="createTest()">
-        <label class="block space-y-1">
-          <span class="text-sm font-medium">{{ 'assessmentEditor.fields.title' | transloco }}</span>
-          <input
-            type="text"
-            class="w-full rounded border border-slate-300 px-3 py-2"
-            formControlName="title"
-          />
-        </label>
-        <label class="block space-y-1">
-          <span class="text-sm font-medium">{{ 'assessmentEditor.category' | transloco }}</span>
-          <select
-            class="w-full rounded border border-slate-300 px-3 py-2"
-            formControlName="categoryId"
-          >
-            @for (cat of categories(); track cat.id) {
-              <option [value]="cat.id">{{ cat.name }}</option>
-            }
-          </select>
-        </label>
-        <button
-          type="submit"
-          class="rounded bg-slate-900 px-4 py-2 text-sm text-white disabled:opacity-50"
-          [disabled]="createForm.invalid || creating()"
-        >
-          {{ 'assessmentEditor.createTest' | transloco }}
-        </button>
-      </form>
-    } @else if (test()) {
-      <form class="mb-8 max-w-lg space-y-4" [formGroup]="configForm" (ngSubmit)="saveConfig()">
-        <label class="block space-y-1">
-          <span class="text-sm font-medium">{{
-            'assessmentEditor.fields.sampleCount' | transloco
-          }}</span>
-          <input
-            type="number"
-            min="1"
-            class="w-full rounded border border-slate-300 px-3 py-2"
-            formControlName="questionCount"
-          />
-        </label>
-        <label class="block space-y-1">
-          <span class="text-sm font-medium">{{
-            'assessmentEditor.fields.timeLimitMinutes' | transloco
-          }}</span>
-          <input
-            type="number"
-            min="1"
-            class="w-full rounded border border-slate-300 px-3 py-2"
-            formControlName="timeLimitMinutes"
-          />
-        </label>
-        <label class="block space-y-1">
-          <span class="text-sm font-medium">{{
-            'assessmentEditor.fields.passScorePercent' | transloco
-          }}</span>
-          <input
-            type="number"
-            min="1"
-            max="100"
-            class="w-full rounded border border-slate-300 px-3 py-2"
-            formControlName="passScorePercent"
-          />
-        </label>
-        <button
-          type="submit"
-          class="rounded border border-slate-300 px-4 py-2 text-sm disabled:opacity-50"
-          [disabled]="configSaving() || !isEditable()"
-        >
-          {{ 'assessmentEditor.saveConfig' | transloco }}
-        </button>
-      </form>
-
-      <section class="rounded-xl border border-slate-200 bg-white p-4">
-        <h2 class="mb-3 text-lg font-medium">{{ 'assessmentEditor.poolHeading' | transloco }}</h2>
-        <p class="mb-3 text-sm text-slate-600">
-          {{
-            'assessmentEditor.poolHint'
-              | transloco: { pool: selectedPoolIds().length, sample: test()!.questionCount }
-          }}
-        </p>
-        @if (!poolHydratedKnown()) {
-          <p
-            class="mb-3 rounded border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950"
-          >
-            {{ 'assessmentEditor.poolColdOpenWarning' | transloco }}
+          @if (review.reason) {
+            <p class="mt-1" data-testid="assessment-test-editor-rejection-reason">
+              {{ review.reason }}
+            </p>
+          }
+          <p class="mt-1 text-xs text-red-700" data-testid="assessment-test-editor-rejection-date">
+            {{ review.createdAt | date: 'mediumDate' }}
           </p>
-        }
-        <label class="mb-3 block space-y-1">
-          <span class="text-sm font-medium">{{ 'assessmentEditor.pickBank' | transloco }}</span>
-          <select
-            class="w-full max-w-md rounded border border-slate-300 px-3 py-2"
-            [value]="activeBankId()"
-            (change)="onBankChange($event)"
-          >
-            @for (bank of banks(); track bank.id) {
-              <option [value]="bank.id">{{ bank.name }}</option>
-            }
-          </select>
-        </label>
-        @if (poolLoading()) {
-          <p class="text-slate-600">{{ 'content.loading' | transloco }}</p>
-        } @else {
-          <ul class="max-h-64 space-y-2 overflow-y-auto">
-            @for (q of bankQuestions(); track q.id) {
-              <li>
-                <label class="flex items-start gap-2 text-sm">
-                  <input
-                    type="checkbox"
-                    [checked]="selectedPoolIds().includes(q.id)"
-                    [disabled]="!isEditable()"
-                    (change)="togglePoolQuestion(q.id, $event)"
-                  />
-                  <span>{{ q.prompt }}</span>
-                </label>
-              </li>
-            }
-          </ul>
-        }
-        <button
-          type="button"
-          class="mt-4 rounded bg-slate-900 px-4 py-2 text-sm text-white disabled:opacity-50"
-          [disabled]="poolSaving() || !isEditable() || !canSavePool()"
-          (click)="savePool()"
+        </div>
+      }
+
+      @if (isCreate()) {
+        <section
+          class="flex flex-col gap-4 rounded-card border border-border bg-surface p-5 shadow-card"
         >
-          {{ 'assessmentEditor.savePool' | transloco }}
-        </button>
-      </section>
-    } @else {
-      <p class="text-slate-600">{{ 'content.loading' | transloco }}</p>
-    }
+          <form class="flex flex-col gap-4" [formGroup]="createForm" (ngSubmit)="createTest()">
+            <label class="flex flex-col gap-1.5">
+              <span class="text-sm font-medium text-ink">{{
+                'assessmentEditor.fields.title' | transloco
+              }}</span>
+              <input
+                type="text"
+                class="w-full rounded-control border border-border px-3 py-2 text-sm text-ink focus:border-accent focus:outline-none"
+                formControlName="title"
+              />
+            </label>
+            <label class="flex flex-col gap-1.5">
+              <span class="text-sm font-medium text-ink">{{
+                'assessmentEditor.category' | transloco
+              }}</span>
+              <select
+                class="w-full rounded-control border border-border px-3 py-2 text-sm text-ink focus:border-accent focus:outline-none"
+                formControlName="categoryId"
+              >
+                @for (cat of categories(); track cat.id) {
+                  <option [value]="cat.id">{{ cat.name }}</option>
+                }
+              </select>
+            </label>
+            <button
+              type="submit"
+              class="inline-flex h-9 w-fit items-center rounded-control bg-accent px-4 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
+              [disabled]="createForm.invalid || creating()"
+            >
+              {{ 'assessmentEditor.createTest' | transloco }}
+            </button>
+          </form>
+        </section>
+      } @else if (test()) {
+        <section
+          class="flex flex-col gap-4 rounded-card border border-border bg-surface p-5 shadow-card"
+        >
+          <form class="flex flex-col gap-4" [formGroup]="configForm" (ngSubmit)="saveConfig()">
+            <label class="flex flex-col gap-1.5">
+              <span class="text-sm font-medium text-ink">{{
+                'assessmentEditor.fields.sampleCount' | transloco
+              }}</span>
+              <input
+                type="number"
+                min="1"
+                class="w-full rounded-control border border-border px-3 py-2 text-sm text-ink focus:border-accent focus:outline-none"
+                formControlName="questionCount"
+              />
+            </label>
+            <label class="flex flex-col gap-1.5">
+              <span class="text-sm font-medium text-ink">{{
+                'assessmentEditor.fields.timeLimitMinutes' | transloco
+              }}</span>
+              <input
+                type="number"
+                min="1"
+                class="w-full rounded-control border border-border px-3 py-2 text-sm text-ink focus:border-accent focus:outline-none"
+                formControlName="timeLimitMinutes"
+              />
+            </label>
+            <label class="flex flex-col gap-1.5">
+              <span class="text-sm font-medium text-ink">{{
+                'assessmentEditor.fields.passScorePercent' | transloco
+              }}</span>
+              <input
+                type="number"
+                min="1"
+                max="100"
+                class="w-full rounded-control border border-border px-3 py-2 text-sm text-ink focus:border-accent focus:outline-none"
+                formControlName="passScorePercent"
+              />
+            </label>
+            <button
+              type="submit"
+              class="inline-flex h-9 w-fit items-center rounded-control border border-border bg-surface px-4 text-sm font-medium text-ink shadow-card hover:border-accent disabled:opacity-50"
+              [disabled]="configSaving() || !isEditable()"
+            >
+              {{ 'assessmentEditor.saveConfig' | transloco }}
+            </button>
+          </form>
+        </section>
+
+        <section
+          class="flex flex-col gap-3 rounded-card border border-border bg-surface p-5 shadow-card"
+        >
+          <h2 class="text-lg font-semibold text-ink">
+            {{ 'assessmentEditor.poolHeading' | transloco }}
+          </h2>
+          <p class="text-sm text-muted">
+            {{
+              'assessmentEditor.poolHint'
+                | transloco: { pool: selectedPoolIds().length, sample: test()!.questionCount }
+            }}
+          </p>
+          @if (!poolHydratedKnown()) {
+            <p
+              class="rounded-card border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950"
+            >
+              {{ 'assessmentEditor.poolColdOpenWarning' | transloco }}
+            </p>
+          }
+          <label class="flex flex-col gap-1.5">
+            <span class="text-sm font-medium text-ink">{{
+              'assessmentEditor.pickBank' | transloco
+            }}</span>
+            <select
+              class="w-full max-w-md rounded-control border border-border px-3 py-2 text-sm text-ink focus:border-accent focus:outline-none"
+              [value]="activeBankId()"
+              (change)="onBankChange($event)"
+            >
+              @for (bank of banks(); track bank.id) {
+                <option [value]="bank.id">{{ bank.name }}</option>
+              }
+            </select>
+          </label>
+          @if (poolLoading()) {
+            <p class="text-sm text-muted">{{ 'content.loading' | transloco }}</p>
+          } @else {
+            <ul class="flex max-h-64 flex-col gap-2 overflow-y-auto">
+              @for (q of bankQuestions(); track q.id) {
+                <li>
+                  <label class="flex items-start gap-2 text-sm text-ink">
+                    <input
+                      type="checkbox"
+                      class="mt-0.5 h-4 w-4 rounded border-border accent-accent"
+                      [checked]="selectedPoolIds().includes(q.id)"
+                      [disabled]="!isEditable()"
+                      (change)="togglePoolQuestion(q.id, $event)"
+                    />
+                    <span>{{ q.prompt }}</span>
+                  </label>
+                </li>
+              }
+            </ul>
+          }
+          <button
+            type="button"
+            class="inline-flex h-9 w-fit items-center rounded-control bg-accent px-4 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
+            [disabled]="poolSaving() || !isEditable() || !canSavePool()"
+            (click)="savePool()"
+          >
+            {{ 'assessmentEditor.savePool' | transloco }}
+          </button>
+        </section>
+      } @else {
+        <p class="text-sm text-muted">{{ 'content.loading' | transloco }}</p>
+      }
+    </div>
   `,
 })
 export class AssessmentTestEditorComponent {

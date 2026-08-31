@@ -199,9 +199,12 @@
     "banksSubtitle": "Create banks, import questions, and build tests.",
     "banksLink": "Question banks",
     "banksEmpty": "No question banks yet.",
+    "banksEmptyHint": "Create a bank to start writing questions.",
     "testsTitle": "Tests",
+    "testsSubtitle": "Assemble tests from your question banks and set pass criteria.",
     "testsLink": "My tests",
     "testsEmpty": "No tests yet.",
+    "testsEmptyHint": "Create a test to start assembling questions.",
     "newBankHeading": "New bank",
     "bankName": "Bank name",
     "category": "Category",
@@ -216,6 +219,7 @@
     "importRowLabel": "Row {{row}}:",
     "newQuestion": "New question",
     "questionsEmpty": "No questions in this bank.",
+    "questionsEmptyHint": "Add a question to start building this bank.",
     "editQuestion": "Edit",
     "backToBank": "Back to bank",
     "newQuestionTitle": "New question",
@@ -254,6 +258,11 @@
       "published": "Published",
       "rejected": "Rejected",
       "archived": "Archived"
+    },
+    "columns": {
+      "name": "Name",
+      "status": "Status",
+      "question": "Question"
     },
     "latestReview": {
       "decision": {

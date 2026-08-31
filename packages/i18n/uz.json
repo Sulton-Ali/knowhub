@@ -199,9 +199,12 @@
     "banksSubtitle": "Bank yarating, import qiling va testlar tuzing.",
     "banksLink": "Savollar banki",
     "banksEmpty": "Hozircha bank yo‘q.",
+    "banksEmptyHint": "Savol yozishni boshlash uchun bank yarating.",
     "testsTitle": "Testlar",
+    "testsSubtitle": "Savollar bankidan test tuzing va o‘tish mezonlarini belgilang.",
     "testsLink": "Testlarim",
     "testsEmpty": "Hozircha test yo‘q.",
+    "testsEmptyHint": "Savollarni tanlashni boshlash uchun test yarating.",
     "newBankHeading": "Yangi bank",
     "bankName": "Bank nomi",
     "category": "Kategoriya",
@@ -216,6 +219,7 @@
     "importRowLabel": "{{row}}-qator:",
     "newQuestion": "Yangi savol",
     "questionsEmpty": "Bankda savollar yo‘q.",
+    "questionsEmptyHint": "Ushbu bankni to‘ldirish uchun savol qo‘shing.",
     "editQuestion": "Tahrirlash",
     "backToBank": "Bankga qaytish",
     "newQuestionTitle": "Yangi savol",
@@ -254,6 +258,11 @@
       "published": "Nashr etilgan",
       "rejected": "Rad etilgan",
       "archived": "Arxiv"
+    },
+    "columns": {
+      "name": "Nomi",
+      "status": "Holati",
+      "question": "Savol"
     },
     "latestReview": {
       "decision": {

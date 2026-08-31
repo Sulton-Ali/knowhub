@@ -199,9 +199,12 @@
     "banksSubtitle": "Создавайте банки, импортируйте вопросы и собирайте тесты.",
     "banksLink": "Банки вопросов",
     "banksEmpty": "Банков пока нет.",
+    "banksEmptyHint": "Создайте банк, чтобы начать добавлять вопросы.",
     "testsTitle": "Тесты",
+    "testsSubtitle": "Собирайте тесты из банков вопросов и задавайте критерии прохождения.",
     "testsLink": "Мои тесты",
     "testsEmpty": "Тестов пока нет.",
+    "testsEmptyHint": "Создайте тест, чтобы начать подбор вопросов.",
     "newBankHeading": "Новый банк",
     "bankName": "Название банка",
     "category": "Категория",
@@ -216,6 +219,7 @@
     "importRowLabel": "Строка {{row}}:",
     "newQuestion": "Новый вопрос",
     "questionsEmpty": "В банке пока нет вопросов.",
+    "questionsEmptyHint": "Добавьте вопрос, чтобы наполнить этот банк.",
     "editQuestion": "Изменить",
     "backToBank": "К банку",
     "newQuestionTitle": "Новый вопрос",
@@ -254,6 +258,11 @@
       "published": "Опубликован",
       "rejected": "Отклонён",
       "archived": "В архиве"
+    },
+    "columns": {
+      "name": "Название",
+      "status": "Статус",
+      "question": "Вопрос"
     },
     "latestReview": {
       "decision": {
