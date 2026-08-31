@@ -923,9 +923,9 @@
   "roles": {
     "navLink": "Foydalanuvchilar va rollar",
     "title": "Foydalanuvchilar va rollar",
-    "subtitle": "Rollarni berish va bekor qilish. Faqat super administrator uchun.",
+    "subtitle": "Rollarni berish va bekor qilish",
+    "superAdminChip": "Faqat super administrator",
     "searchLabel": "Ism yoki email boʻyicha qidirish",
-    "searchButton": "Qidirish",
     "filterAll": "Barcha rollar",
     "filterStatusAll": "Barcha holatlar",
     "role": {
@@ -938,6 +938,7 @@
     "columnName": "Ism",
     "columnStatus": "Holati",
     "columnRoles": "Rollar",
+    "columnManage": "Boshqarish",
     "empty": "Bu filtrga mos foydalanuvchi yoʻq.",
     "loadMore": "Yana yuklash",
     "viewLink": "Rollarni boshqarish",
@@ -948,8 +949,6 @@
       "deleted": "Oʻchirilgan"
     },
     "detail": {
-      "name": "Ism",
-      "status": "Hisob holati",
       "currentRolesHeading": "Joriy rollar",
       "noRoles": "Bu foydalanuvchida rol yoʻq.",
       "confirmRevoke": "Bu rol bekor qilinsinmi?",
@@ -959,6 +958,7 @@
       "teacherRevokeWarning": "Oʻqituvchi rolini bekor qilish uning oʻqituvchi profilini ham tasdiqlanmagan holatga qaytaradi.",
       "grantHeading": "Rol berish",
       "grantLabel": "Rol",
+      "grantPlaceholder": "Rolni tanlang",
       "grantButton": "Berish",
       "confirmGrant": "Bu rol berilsinmi?",
       "notFoundInCache": "Bu foydalanuvchi topilmadi."
