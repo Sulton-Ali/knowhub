@@ -17,6 +17,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CertificatesApiService } from '../../api/certificates-api.service';
 import { ScoringApiService } from '../../api/scoring-api.service';
 import { TeacherApplicationApiService } from '../../api/teacher-application-api.service';
+import { AuthSessionService } from '../../auth/auth-session.service';
 import { provideKnowhubI18n } from '../../i18n/provide-knowhub-i18n';
 import { routes } from '../../app.routes';
 import { ProfileComponent } from './profile.component';
@@ -109,10 +110,26 @@ async function setup(
       { provide: ScoringApiService, useValue: scoringStub },
       { provide: CertificatesApiService, useValue: certificatesStub },
       { provide: TeacherApplicationApiService, useValue: teacherApplicationStub },
+      // `/profile` is `profileSessionGuard`-gated — always a signed-in session in
+      // practice — and `TeacherStatusService` (real instance, injected transitively via
+      // `becomeTeacherState`) only fetches while `AuthSessionService#session` is
+      // non-null (P7-T24), so the stub matches the route's own precondition.
+      {
+        provide: AuthSessionService,
+        useValue: {
+          session: () => ({
+            user: { id: 'u1', email: 'teacher@example.com', name: 'Teacher', emailVerified: true },
+          }),
+        },
+      },
     ],
   }).compileComponents();
   await TestBed.inject(ApplicationInitStatus).donePromise;
   const fixture = TestBed.createComponent(ProfileComponent);
+  fixture.detectChanges();
+  // Flushes `TeacherStatusService`'s constructor `effect()` (microtask-scheduled) before
+  // the `becomeTeacherState`-dependent assertions below.
+  await new Promise((resolve) => setTimeout(resolve, 0));
   fixture.detectChanges();
   const c = fixture.componentInstance;
   await vi.waitFor(() => {
