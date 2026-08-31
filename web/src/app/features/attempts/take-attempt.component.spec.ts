@@ -273,6 +273,26 @@ describe('TakeAttemptComponent — navigation', () => {
   });
 });
 
+describe('TakeAttemptComponent — answered summary', () => {
+  it('counts an answered question into the "N of M answered" line', async () => {
+    const { component, fixture } = await setup();
+
+    fixture.detectChanges();
+    const host = fixture.nativeElement as HTMLElement;
+    const summaryBefore = host.querySelector('[data-testid="answered-summary"]')?.textContent;
+    expect(component.answeredCount()).toBe(0);
+    expect(summaryBefore).toContain('0');
+
+    component.selectOnlyOption(component.questions()[0]!, OPT_A);
+    fixture.detectChanges();
+
+    expect(component.answeredCount()).toBe(1);
+    const summaryAfter = host.querySelector('[data-testid="answered-summary"]')?.textContent;
+    expect(summaryAfter).toContain('1');
+    expect(summaryAfter).not.toBe(summaryBefore);
+  });
+});
+
 describe('TakeAttemptComponent — autosave', () => {
   it('sends one option id for a single-choice answer', async () => {
     const { component, saveAnswer } = await setup();
@@ -406,6 +426,10 @@ describe('TakeAttemptComponent — autosave', () => {
     const host = fixture.nativeElement as HTMLElement;
     const saveState = host.querySelector('[data-testid="save-state"]');
     expect(saveState?.querySelector('button')).toBeNull();
+
+    // A session-expired paper must not offer a submit a student can click into a redirect race.
+    const submitButton = host.querySelector<HTMLButtonElement>('[data-testid="submit"]');
+    expect(submitButton?.disabled).toBe(true);
   });
 
   it('leaves the retry UI alone when an autosave write 500s', async () => {
@@ -461,6 +485,35 @@ describe('TakeAttemptComponent — autosave', () => {
 });
 
 describe('TakeAttemptComponent — submit', () => {
+  it('disables the submit button in the DOM while a submit is in flight', async () => {
+    let resolveSubmit: (() => void) | undefined;
+    const submit = vi.fn(
+      () =>
+        new Observable<{ attemptId: string }>((subscriber) => {
+          resolveSubmit = () => {
+            subscriber.next({ attemptId: ATTEMPT_ID });
+            subscriber.complete();
+          };
+        }),
+    );
+    const { component, fixture } = await setup({ submit });
+
+    const submitPromise = component.submit();
+    // Waiting on the mock itself (not just `submitting()`) guarantees the request has
+    // actually subscribed — `submitting()` flips true synchronously, before that happens,
+    // so asserting on it alone would race `resolveSubmit` still being unset below.
+    await vi.waitFor(() => expect(submit).toHaveBeenCalled());
+    expect(component.submitting()).toBe(true);
+    fixture.detectChanges();
+    const host = fixture.nativeElement as HTMLElement;
+    expect(host.querySelector<HTMLButtonElement>('[data-testid="submit"]')?.disabled).toBe(true);
+
+    resolveSubmit?.();
+    await submitPromise;
+    fixture.detectChanges();
+    expect(host.querySelector<HTMLButtonElement>('[data-testid="submit"]')?.disabled).toBe(false);
+  });
+
   it('submits with an Idempotency-Key and moves to the review screen', async () => {
     const { component, submit, navigate } = await setup();
 

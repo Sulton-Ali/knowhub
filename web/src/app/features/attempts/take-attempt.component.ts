@@ -267,26 +267,6 @@ const ATTEMPT_CLOSED_CODES: readonly string[] = [
                 </svg>
               </button>
             </div>
-
-            @if (unsavedBlocked()) {
-              <p
-                class="rounded-card border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950"
-                role="alert"
-                data-testid="unsaved-blocked"
-              >
-                {{ 'attempt.unsavedBlocked' | transloco }}
-              </p>
-            }
-
-            @if (submitErrorCode(); as code) {
-              <p
-                class="rounded-card border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900"
-                role="alert"
-                data-testid="submit-error"
-              >
-                {{ 'errors.' + code | transloco }}
-              </p>
-            }
           </div>
 
           <div class="flex w-full flex-col gap-4 lg:w-72 lg:shrink-0">
@@ -341,12 +321,33 @@ const ATTEMPT_CLOSED_CODES: readonly string[] = [
             <div
               class="flex flex-col gap-3 rounded-card border border-border bg-surface p-5 shadow-card"
             >
-              <p class="text-sm text-muted">
+              <p class="text-sm text-muted" data-testid="answered-summary">
                 {{
                   'attempt.answeredSummary'
                     | transloco: { answered: answeredCount(), total: questions().length }
                 }}
               </p>
+
+              @if (unsavedBlocked()) {
+                <p
+                  class="rounded-card border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950"
+                  role="alert"
+                  data-testid="unsaved-blocked"
+                >
+                  {{ 'attempt.unsavedBlocked' | transloco }}
+                </p>
+              }
+
+              @if (submitErrorCode(); as code) {
+                <p
+                  class="rounded-card border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900"
+                  role="alert"
+                  data-testid="submit-error"
+                >
+                  {{ 'errors.' + code | transloco }}
+                </p>
+              }
+
               <button
                 type="button"
                 class="rounded-control border border-border bg-surface px-4 py-2 text-sm font-medium text-ink shadow-card disabled:opacity-50"
