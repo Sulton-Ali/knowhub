@@ -44,19 +44,19 @@ import { leaderboardQueryFromParamMap } from './leaderboard-query';
   imports: [FormsModule, TranslocoPipe, DecimalPipe],
   template: `
     <header class="mb-8 space-y-2">
-      <h1 class="text-3xl font-semibold tracking-tight">
+      <h1 class="text-3xl font-semibold tracking-tight text-ink">
         {{ 'leaderboard.heading.' + scopeKind() | transloco }}
       </h1>
     </header>
 
     <form class="mb-6 flex items-center gap-3" (ngSubmit)="applyFilters()">
-      <label class="text-sm font-medium text-slate-700" for="leaderboard-period">
+      <label class="text-sm font-medium text-muted" for="leaderboard-period">
         {{ 'leaderboard.periodLabel' | transloco }}
       </label>
       <select
         id="leaderboard-period"
         name="period"
-        class="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+        class="rounded-control border border-border bg-surface px-3 py-2 text-sm text-ink"
         [(ngModel)]="draftPeriod"
         (ngModelChange)="applyFilters()"
       >
@@ -67,32 +67,50 @@ import { leaderboardQueryFromParamMap } from './leaderboard-query';
     </form>
 
     @if (loading()) {
-      <p class="text-slate-600">{{ 'content.loading' | transloco }}</p>
+      <p class="text-sm text-muted">{{ 'content.loading' | transloco }}</p>
     } @else if (errorCode()) {
-      <p class="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">
+      <p class="rounded-control border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
         {{ errorMessageKey() | transloco }}
       </p>
     } @else if (rows().length === 0) {
-      <p class="text-slate-600">{{ 'leaderboard.empty' | transloco }}</p>
+      <div
+        class="flex flex-col items-center gap-3 rounded-card border border-border bg-surface px-6 py-16 text-center"
+        data-testid="leaderboard-empty"
+      >
+        <span
+          class="flex h-12 w-12 items-center justify-center rounded-full border border-border text-faint"
+          aria-hidden="true"
+        >
+          <svg width="22" height="22" viewBox="0 0 18 18" fill="none">
+            <path
+              d="M9 2 L11 6.5 L16 7 L12.5 10.5 L13.5 15.5 L9 13 L4.5 15.5 L5.5 10.5 L2 7 L7 6.5 Z"
+              stroke="currentColor"
+              stroke-width="1.5"
+            />
+          </svg>
+        </span>
+        <p class="text-sm font-semibold text-ink">{{ 'leaderboard.empty' | transloco }}</p>
+        <p class="text-sm text-muted">{{ 'leaderboard.emptyHint' | transloco }}</p>
+      </div>
     } @else {
-      <table class="w-full divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white">
+      <table class="w-full divide-y divide-subtle rounded-card border border-border bg-surface">
         <thead>
-          <tr class="text-left text-xs font-medium uppercase tracking-wide text-slate-500">
+          <tr class="text-left text-xs font-medium uppercase tracking-wide text-muted">
             <th class="px-4 py-3" scope="col">{{ 'leaderboard.rankHeader' | transloco }}</th>
             <th class="px-4 py-3" scope="col">{{ 'leaderboard.nameHeader' | transloco }}</th>
             <th class="px-4 py-3" scope="col">{{ 'leaderboard.pointsHeader' | transloco }}</th>
           </tr>
         </thead>
-        <tbody class="divide-y divide-slate-200">
+        <tbody class="divide-y divide-subtle">
           @for (row of rows(); track row.userId) {
             <tr data-testid="leaderboard-row">
-              <td class="px-4 py-3 text-sm text-slate-900" data-testid="leaderboard-rank">
+              <td class="px-4 py-3 text-sm text-ink" data-testid="leaderboard-rank">
                 {{ row.rank }}
               </td>
-              <td class="px-4 py-3 text-sm text-slate-900" data-testid="leaderboard-name">
+              <td class="px-4 py-3 text-sm text-ink" data-testid="leaderboard-name">
                 {{ row.displayName }}
               </td>
-              <td class="px-4 py-3 text-sm text-slate-900" data-testid="leaderboard-points">
+              <td class="px-4 py-3 font-mono text-sm text-ink" data-testid="leaderboard-points">
                 {{ row.points | number }}
               </td>
             </tr>
@@ -104,7 +122,7 @@ import { leaderboardQueryFromParamMap } from './leaderboard-query';
         <div class="mt-6">
           <button
             type="button"
-            class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-800 hover:bg-slate-50"
+            class="rounded-control border border-border bg-surface px-4 py-2 text-sm font-medium text-muted hover:bg-page hover:text-ink disabled:opacity-50"
             data-testid="leaderboard-load-more"
             [disabled]="loadingMore()"
             (click)="loadMore()"

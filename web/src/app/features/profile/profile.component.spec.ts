@@ -168,6 +168,15 @@ afterEach(() => {
   TestBed.resetTestingModule();
 });
 
+describe('ProfileComponent — header', () => {
+  it('renders the signed-in caller name and email from the shared session, not a fetch', async () => {
+    const { host } = await setup();
+
+    expect(textOf(host, '[data-testid="profile-header"] h1')).toBe('Teacher');
+    expect(textOf(host, '[data-testid="profile-email"]')).toBe('teacher@example.com');
+  });
+});
+
 describe('ProfileComponent — stats', () => {
   it('renders points total, rank, tests attempted/passed and certificates count', async () => {
     const { host } = await setup();
