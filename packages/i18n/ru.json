@@ -692,15 +692,22 @@
     },
     "content": {
       "heading": "Контент",
+      "published": "опубликовано",
       "inReview": "{{count}} на проверке"
     },
     "attempts": {
       "heading": "Попытки тестов",
+      "graded": "проверено",
       "passed": "{{count}} пройдено",
       "passRate": "Доля успешных"
     },
     "queueDepth": {
-      "heading": "Размер очереди модерации"
+      "heading": "Очередь модерации",
+      "openQueue": "Открыть очередь"
+    },
+    "reviewPrompt": {
+      "body": "{{count}} элементов ожидают проверки",
+      "action": "Начать проверку"
     },
     "computedAt": "Вычислено"
   },

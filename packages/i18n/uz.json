@@ -692,15 +692,22 @@
     },
     "content": {
       "heading": "Kontent",
+      "published": "chop etilgan",
       "inReview": "{{count}} tekshiruvda"
     },
     "attempts": {
       "heading": "Test urinishlari",
+      "graded": "baholangan",
       "passed": "{{count}} oʻtildi",
       "passRate": "Oʻtish foizi"
     },
     "queueDepth": {
-      "heading": "Moderatsiya navbati chuqurligi"
+      "heading": "Moderatsiya navbati",
+      "openQueue": "Navbatni ochish"
+    },
+    "reviewPrompt": {
+      "body": "{{count}} ta element tekshiruv kutmoqda",
+      "action": "Koʻrib chiqishni boshlash"
     },
     "computedAt": "Hisoblangan vaqt"
   },
