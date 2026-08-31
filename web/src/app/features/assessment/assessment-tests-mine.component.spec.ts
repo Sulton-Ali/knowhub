@@ -1,6 +1,7 @@
 import { ApplicationInitStatus, provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, Router } from '@angular/router';
+import type { TestAuthoringItem } from '@knowhub/contracts';
 import { EMPTY, of } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -10,7 +11,7 @@ import { AssessmentTestsMineComponent } from './assessment-tests-mine.component'
 
 type MineRow = {
   id: string;
-  status: string;
+  status: TestAuthoringItem['status'];
   questionCount: number;
   originalLocale: string;
   translations: { locale: string; title: string }[];
