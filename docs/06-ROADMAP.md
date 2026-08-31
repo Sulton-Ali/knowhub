@@ -248,6 +248,35 @@ actor.
 
 ---
 
+## Phase 7.5 — UI/UX redesign
+
+Owner-approved 2026-08-31: modernize both apps to the "clean & minimal" design system
+(approved design canvas + work plan). Admin first, then web (owner ruling). Numbered 7.5
+so cross-references to Phases 8–9 elsewhere in the docs stay valid.
+
+- [ ] C1 `admin/`: design tokens (Geist, cool-gray neutrals, indigo accent), theme wiring,
+      sidebar shell with role-aware nav consuming `GET /me/roles`
+- [ ] C2 `admin/`: moderation queue + detail restyled — segmented filters, side-by-side
+      diff, decision rail
+- [ ] C3 `admin/`: platform dashboard — stat cards + queue-aging prompt
+- [ ] C4 `admin/`: users & roles list/detail restyled
+- [ ] C5 `admin/`: applications, reports, badges, categories, tags — restyled with real
+      empty states
+- [ ] D1 `web/`: tokens + header/footer (search affordance, bell, avatar, lang)
+- [ ] D2 `web/`: home — hero, new-this-week cards, how-it-works strip
+- [ ] D3 `web/`: content + library detail — article layout, author block, report button
+- [ ] D4 `web/`: attempt screens — focused bar, question-map rail, answer cards
+- [ ] D5 `web/`: profile, notifications, leaderboard — stat cards, badge grid, empty states
+- [ ] D6 `web/`: author area — drafts, library, paths, apply-to-teach
+
+**Done when:** every page above renders from the shared token system with no
+legacy-styled page left in scope; nav in both apps shows only what the signed-in
+user's roles can actually use (verified live as student, teacher, moderator and
+super-admin); `pnpm verify` is green; and the owner reviews the running apps against
+the approved design canvas and accepts.
+
+---
+
 ## Phase 8 — Mobile app & launch
 
 - [ ] Expo 57 app with Expo Router, NativeWind, i18next sharing `packages/i18n`
