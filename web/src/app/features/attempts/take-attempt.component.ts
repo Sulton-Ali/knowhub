@@ -219,7 +219,7 @@ const ATTEMPT_CLOSED_CODES: readonly string[] = [
         <span [class.text-red-700]="saveState() === 'failed'" [class.text-slate-600]="true">
           {{ 'attempt.saveState.' + saveState() | transloco }}
         </span>
-        @if (saveState() === 'failed' || saveState() === 'retrying') {
+        @if ((saveState() === 'failed' || saveState() === 'retrying') && !sessionExpired()) {
           <button
             type="button"
             class="ml-2 font-medium text-slate-900 underline"
@@ -318,6 +318,13 @@ export class TakeAttemptComponent {
       await firstValueFrom(this.api.saveAnswer(this.attemptId(), attemptQuestionId, draft));
     },
     onFailure: (code) => {
+      if (code === 'UNAUTHENTICATED') {
+        // The session died mid-attempt. Nothing more can be saved with this cookie, but
+        // everything up to the last success is already on the server — sign back in and
+        // resume picks that copy up again, so there is no loss to warn about here.
+        redirectToSignIn(this.router);
+        return;
+      }
       if (ATTEMPT_CLOSED_CODES.includes(code)) {
         this.attemptClosedCode.set(code);
       }
@@ -349,6 +356,13 @@ export class TakeAttemptComponent {
   readonly timeUp = computed(() => this.remainingMs() === 0);
 
   readonly saveState = computed(() => this.queue.overallState());
+  /**
+   * True once an autosave has hit `401 UNAUTHENTICATED` and `onFailure` has already sent
+   * the browser toward sign-in. The queue itself still reports `failed` — retrying a dead
+   * session would just 401 again — so the retry button is suppressed on this signal
+   * instead of on `saveState()`, without touching the queue's own state machine.
+   */
+  readonly sessionExpired = computed(() => this.queue.failureCode() === 'UNAUTHENTICATED');
 
   constructor() {
     this.route.paramMap
@@ -496,7 +510,9 @@ export class TakeAttemptComponent {
       await this.router.navigate(['/attempts', this.attemptId(), 'review'], { replaceUrl: true });
     } catch (error) {
       const code = knowhubApiErrorCode(error);
-      if (ATTEMPT_CLOSED_CODES.includes(code)) {
+      if (code === 'UNAUTHENTICATED') {
+        redirectToSignIn(this.router);
+      } else if (ATTEMPT_CLOSED_CODES.includes(code)) {
         this.attemptClosedCode.set(code);
       } else {
         this.submitErrorCode.set(code);
