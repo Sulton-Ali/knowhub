@@ -1,3 +1,4 @@
+import { DatePipe } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -30,74 +31,100 @@ import { ReportButtonComponent } from '../reports/report-button.component';
   imports: [
     RouterLink,
     TranslocoPipe,
+    DatePipe,
     LangQueryParamsPipe,
     TranslationFallbackBannerComponent,
     ReportButtonComponent,
   ],
   template: `
-    <nav class="mb-6 text-sm">
-      <a
-        routerLink="/library"
-        [queryParams]="null | langQueryParams"
-        class="font-medium text-slate-600 hover:text-slate-900"
-      >
-        {{ 'library.backToList' | transloco }}
-      </a>
-    </nav>
-
-    @if (loading()) {
-      <p class="text-slate-600">{{ 'content.loading' | transloco }}</p>
-    } @else if (errorCode()) {
-      <p class="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">
-        {{ errorMessageKey() | transloco }}
-      </p>
-    } @else if (item()) {
-      @if (item()!.translationFallback) {
-        <app-translation-fallback-banner [translationFallback]="true" />
-      }
-      <header class="mb-6 space-y-2">
-        <p class="text-xs font-medium uppercase tracking-wide text-slate-500">
-          {{ itemTypeLabelKey(item()!.itemType) | transloco }}
-        </p>
-        <h1 class="text-3xl font-semibold tracking-tight text-slate-900">{{ item()!.title }}</h1>
-      </header>
-      <div class="mb-6">
-        <app-report-button [targetType]="'library_item'" [targetId]="item()!.id" />
-      </div>
-      <p class="mb-6 whitespace-pre-wrap text-slate-700">{{ item()!.description }}</p>
-      <p class="mb-6">
+    <div class="mx-auto flex max-w-[45rem] flex-col gap-6">
+      <nav>
         <a
-          [href]="item()!.url"
-          target="_blank"
-          rel="noopener noreferrer"
-          class="font-medium text-slate-900 underline decoration-slate-300 underline-offset-4 hover:decoration-slate-600"
+          routerLink="/library"
+          [queryParams]="null | langQueryParams"
+          class="inline-flex w-fit items-center gap-1.5 text-sm font-medium text-accent hover:text-accent-hover"
         >
-          {{ 'library.openExternal' | transloco }}
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="M10 3 L5 8 L10 13" stroke="currentColor" stroke-width="1.5" />
+          </svg>
+          {{ 'library.backToList' | transloco }}
         </a>
-      </p>
-      @if (item()!.sourceName || item()!.authorName || item()!.publishedYear) {
-        <dl class="grid gap-2 text-sm text-slate-600 sm:grid-cols-2">
-          @if (item()!.sourceName) {
-            <div>
-              <dt class="font-medium text-slate-800">{{ 'library.sourceName' | transloco }}</dt>
-              <dd>{{ item()!.sourceName }}</dd>
+      </nav>
+
+      @if (loading()) {
+        <p class="text-muted">{{ 'content.loading' | transloco }}</p>
+      } @else if (errorCode()) {
+        <p class="rounded-card border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">
+          {{ errorMessageKey() | transloco }}
+        </p>
+      } @else if (item()) {
+        <article class="flex flex-col gap-6">
+          <!-- The shared banner keeps its own mb-6 for block-flow consumers (list rows,
+               teacher profile); this flex/gap-6 layout already spaces it, so neutralize
+               the banner's own margin here rather than touching the shared component. -->
+          <div class="[&_p]:mb-0">
+            <app-translation-fallback-banner [translationFallback]="item()!.translationFallback" />
+          </div>
+
+          <header class="flex flex-col gap-3.5">
+            <p class="text-[11px] font-semibold uppercase tracking-wide text-accent">
+              {{ itemTypeLabelKey(item()!.itemType) | transloco }}
+            </p>
+            <h1 class="text-4xl font-semibold tracking-tight text-ink">{{ item()!.title }}</h1>
+            <div class="flex items-center justify-between gap-4 border-y border-subtle py-3.5">
+              <p class="text-xs text-faint">
+                {{ 'library.addedOn' | transloco }} {{ item()!.createdAt | date: 'mediumDate' }}
+              </p>
+              <app-report-button [targetType]="'library_item'" [targetId]="item()!.id" />
             </div>
+          </header>
+
+          <p class="whitespace-pre-wrap text-base leading-[1.75] text-[#344054]">
+            {{ item()!.description }}
+          </p>
+
+          <p>
+            <a
+              [href]="item()!.url"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="font-medium text-accent underline decoration-border underline-offset-4 hover:text-accent-hover"
+            >
+              {{ 'library.openExternal' | transloco }}
+            </a>
+          </p>
+
+          @if (item()!.sourceName || item()!.authorName || item()!.publishedYear) {
+            <dl class="grid gap-3 border-t border-subtle pt-5 text-sm text-muted sm:grid-cols-3">
+              @if (item()!.sourceName) {
+                <div>
+                  <dt class="text-xs font-medium uppercase tracking-wide text-faint">
+                    {{ 'library.sourceName' | transloco }}
+                  </dt>
+                  <dd class="text-ink">{{ item()!.sourceName }}</dd>
+                </div>
+              }
+              @if (item()!.authorName) {
+                <div>
+                  <dt class="text-xs font-medium uppercase tracking-wide text-faint">
+                    {{ 'library.authorName' | transloco }}
+                  </dt>
+                  <dd class="text-ink">{{ item()!.authorName }}</dd>
+                </div>
+              }
+              @if (item()!.publishedYear) {
+                <div>
+                  <dt class="text-xs font-medium uppercase tracking-wide text-faint">
+                    {{ 'library.publishedYear' | transloco }}
+                  </dt>
+                  <dd class="text-ink">{{ item()!.publishedYear }}</dd>
+                </div>
+              }
+            </dl>
           }
-          @if (item()!.authorName) {
-            <div>
-              <dt class="font-medium text-slate-800">{{ 'library.authorName' | transloco }}</dt>
-              <dd>{{ item()!.authorName }}</dd>
-            </div>
-          }
-          @if (item()!.publishedYear) {
-            <div>
-              <dt class="font-medium text-slate-800">{{ 'library.publishedYear' | transloco }}</dt>
-              <dd>{{ item()!.publishedYear }}</dd>
-            </div>
-          }
-        </dl>
+        </article>
       }
-    }
+    </div>
   `,
 })
 export class LibraryDetailComponent {

@@ -17,14 +17,14 @@ import { resolveGalleryCaption } from './resolve-gallery-caption';
   template: `
     @for (image of images(); track image.mediaId) {
       <figure class="space-y-1">
-        <div class="aspect-square overflow-hidden rounded-lg shadow-sm">
+        <div class="aspect-square overflow-hidden rounded-control shadow-card">
           <app-content-cover-picture
             [cover]="{ blurhash: image.blurhash, variants: image.variants }"
             [alt]="captionFor(image) ?? ''"
           />
         </div>
         @if (captionFor(image); as caption) {
-          <figcaption class="text-xs text-slate-600">{{ caption }}</figcaption>
+          <figcaption class="text-xs text-muted">{{ caption }}</figcaption>
         }
       </figure>
     }

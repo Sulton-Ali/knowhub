@@ -75,6 +75,7 @@
     "empty": "Filtrlarga mos kutubxona elementi topilmadi.",
     "backToList": "Kutubxonaga qaytish",
     "openExternal": "Asl havolani ochish",
+    "addedOn": "Qo‘shilgan",
     "sourceName": "Manba",
     "authorName": "Muallif",
     "publishedYear": "Yil",
@@ -118,6 +119,7 @@
     "typeVideo": "Video",
     "typeGallery": "Foto galereya",
     "authorLink": "O‘qituvchini ko‘rish",
+    "publishedOn": "Nashr etilgan",
     "galleryPlaceholderTitle": "Bu galereyada hali fotosurat yo‘q",
     "galleryPlaceholderBody": "O‘qituvchi bu galereyaga hali fotosurat qo‘shmagan."
   },

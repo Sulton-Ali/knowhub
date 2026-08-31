@@ -75,6 +75,7 @@
     "empty": "Нет элементов библиотеки по вашим фильтрам.",
     "backToList": "Назад к библиотеке",
     "openExternal": "Открыть исходную ссылку",
+    "addedOn": "Добавлено",
     "sourceName": "Источник",
     "authorName": "Автор",
     "publishedYear": "Год",
@@ -118,6 +119,7 @@
     "typeVideo": "Видео",
     "typeGallery": "Фотогалерея",
     "authorLink": "Профиль преподавателя",
+    "publishedOn": "Опубликовано",
     "galleryPlaceholderTitle": "В этой галерее пока нет фото",
     "galleryPlaceholderBody": "Преподаватель ещё не добавил фотографии в эту галерею."
   },
