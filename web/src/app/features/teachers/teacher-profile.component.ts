@@ -38,64 +38,104 @@ import { recoverLoadError } from '../content/load-stream';
       <a
         routerLink="/content"
         [queryParams]="null | langQueryParams"
-        class="font-medium text-slate-600 hover:text-slate-900"
+        class="font-medium text-muted hover:text-ink"
       >
         {{ 'content.backToFeed' | transloco }}
       </a>
     </nav>
 
     @if (loading()) {
-      <p class="text-slate-600">{{ 'content.loading' | transloco }}</p>
+      <p class="text-sm text-muted">{{ 'content.loading' | transloco }}</p>
     } @else if (errorCode()) {
-      <p class="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">
+      <p
+        class="rounded-card border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900"
+        data-testid="teacher-profile-error"
+      >
         {{ errorMessageKey() | transloco }}
       </p>
     } @else if (teacher()) {
-      <header class="mb-10 space-y-2 border-b border-slate-200 pb-8">
-        <h1 class="text-3xl font-semibold tracking-tight text-slate-900">
+      <header class="mb-10 space-y-2 border-b border-subtle pb-8">
+        <h1 class="text-3xl font-semibold tracking-tight text-ink">
           {{ teacher()!.displayName }}
         </h1>
         @if (teacher()!.headline) {
-          <p class="text-lg text-slate-700">{{ teacher()!.headline }}</p>
+          <p class="text-lg text-muted">{{ teacher()!.headline }}</p>
         }
-        <p class="text-sm text-slate-500">
+        <p class="text-sm text-faint">
           {{ 'teachers.followerCount' | transloco: { count: teacher()!.followerCount } }}
         </p>
       </header>
 
       <section>
-        <h2 class="mb-4 text-xl font-semibold text-slate-900">
+        <h2 class="mb-4 text-xl font-semibold tracking-tight text-ink">
           {{ 'teachers.publishedContent' | transloco }}
         </h2>
         @if (teacher()!.content.data.length === 0) {
-          <p class="text-slate-600">{{ 'teachers.noPublishedContent' | transloco }}</p>
+          <div
+            class="flex flex-col items-center gap-3 rounded-card border border-border bg-surface px-6 py-16 text-center shadow-card"
+            data-testid="teacher-profile-empty"
+          >
+            <div class="flex h-10 w-10 items-center justify-center rounded-full bg-accent-subtle">
+              <svg
+                width="20"
+                height="20"
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.5"
+                class="text-accent"
+                aria-hidden="true"
+              >
+                <path
+                  d="M4 4.5A1.5 1.5 0 0 1 5.5 3h9A1.5 1.5 0 0 1 16 4.5v11a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 4 15.5Z"
+                />
+                <path d="M7 7.5h6M7 10.5h6M7 13.5h3" />
+              </svg>
+            </div>
+            <p class="text-sm font-semibold text-ink">
+              {{ 'teachers.noPublishedContent' | transloco }}
+            </p>
+            <p class="text-[13px] text-muted">
+              {{ 'teachers.noPublishedContentHint' | transloco }}
+            </p>
+          </div>
         } @else {
-          <ul class="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white">
+          <div
+            class="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3"
+            data-testid="teacher-profile-content"
+          >
             @for (row of teacher()!.content.data; track row.id) {
-              <li class="px-4 py-5">
+              <div
+                class="flex flex-col overflow-hidden rounded-card border border-border bg-surface shadow-card"
+                data-testid="teacher-profile-content-card"
+              >
                 @if (row.translationFallback) {
-                  <app-translation-fallback-banner [translationFallback]="true" />
+                  <div class="px-4 pt-4">
+                    <app-translation-fallback-banner [translationFallback]="true" />
+                  </div>
                 }
                 <a
                   [routerLink]="['/content', row.slug]"
                   [queryParams]="null | langQueryParams"
-                  class="group block space-y-1"
+                  class="group flex flex-1 flex-col gap-2 p-4"
                 >
-                  <h3 class="text-lg font-semibold text-slate-900 group-hover:underline">
+                  <h3
+                    class="text-[15px] leading-snug font-semibold text-ink group-hover:text-accent"
+                  >
                     {{ row.title }}
                   </h3>
                   @if (row.summary) {
-                    <p class="line-clamp-2 text-sm text-slate-600">{{ row.summary }}</p>
+                    <p class="line-clamp-2 text-[13px] text-muted">{{ row.summary }}</p>
                   }
                   @if (row.publishedAt) {
-                    <p class="text-xs text-slate-500">
+                    <p class="mt-auto text-[13px] text-muted">
                       {{ row.publishedAt | date: 'mediumDate' }}
                     </p>
                   }
                 </a>
-              </li>
+              </div>
             }
-          </ul>
+          </div>
         }
       </section>
     }

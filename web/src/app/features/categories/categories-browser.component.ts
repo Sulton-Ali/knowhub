@@ -31,27 +31,55 @@ import { CategoryTreeNodeComponent } from './category-tree-node.component';
       <a
         routerLink="/"
         [queryParams]="null | langQueryParams"
-        class="font-medium text-slate-600 hover:text-slate-900"
+        class="font-medium text-muted hover:text-ink"
       >
         {{ 'common.backHome' | transloco }}
       </a>
     </nav>
 
     <header class="mb-8 space-y-2">
-      <h1 class="text-3xl font-semibold tracking-tight">{{ 'categories.title' | transloco }}</h1>
-      <p class="text-slate-600">{{ 'categories.subtitle' | transloco }}</p>
+      <h1 class="text-3xl font-semibold tracking-tight text-ink">
+        {{ 'categories.title' | transloco }}
+      </h1>
+      <p class="text-muted">{{ 'categories.subtitle' | transloco }}</p>
     </header>
 
     @if (loading()) {
-      <p class="text-slate-600">{{ 'content.loading' | transloco }}</p>
+      <p class="text-sm text-muted">{{ 'content.loading' | transloco }}</p>
     } @else if (errorCode()) {
-      <p class="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">
+      <p
+        class="rounded-card border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900"
+        data-testid="categories-browser-error"
+      >
         {{ errorMessageKey() | transloco }}
       </p>
     } @else if (activeRoots().length === 0) {
-      <p class="text-slate-600">{{ 'categories.empty' | transloco }}</p>
+      <div
+        class="flex flex-col items-center gap-3 rounded-card border border-border bg-surface px-6 py-16 text-center shadow-card"
+        data-testid="categories-browser-empty"
+      >
+        <div class="flex h-10 w-10 items-center justify-center rounded-full bg-accent-subtle">
+          <svg
+            width="20"
+            height="20"
+            viewBox="0 0 20 20"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+            class="text-accent"
+            aria-hidden="true"
+          >
+            <path d="M3 5.5h5l1.5 2h7.5v9a1 1 0 0 1-1 1h-12a1 1 0 0 1-1-1v-11Z" />
+          </svg>
+        </div>
+        <p class="text-sm font-semibold text-ink">{{ 'categories.empty' | transloco }}</p>
+        <p class="text-[13px] text-muted">{{ 'categories.emptyHint' | transloco }}</p>
+      </div>
     } @else {
-      <ul class="space-y-4 rounded-xl border border-slate-200 bg-white px-4 py-5">
+      <ul
+        class="space-y-4 rounded-card border border-border bg-surface px-4 py-5 shadow-card"
+        data-testid="categories-browser-list"
+      >
         @for (node of activeRoots(); track node.id) {
           <app-category-tree-node [node]="node" />
         }

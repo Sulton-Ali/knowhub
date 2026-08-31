@@ -1,3 +1,4 @@
+import { DatePipe } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -47,35 +48,41 @@ import {
     FormsModule,
     RouterLink,
     TranslocoPipe,
+    DatePipe,
     LangQueryParamsPipe,
     TranslationFallbackBannerComponent,
   ],
   template: `
     <header class="mb-8 space-y-2">
-      <h1 class="text-3xl font-semibold tracking-tight">{{ 'library.listTitle' | transloco }}</h1>
-      <p class="text-slate-600">{{ 'library.listSubtitle' | transloco }}</p>
+      <h1 class="text-3xl font-semibold tracking-tight text-ink">
+        {{ 'library.listTitle' | transloco }}
+      </h1>
+      <p class="text-muted">{{ 'library.listSubtitle' | transloco }}</p>
     </header>
 
-    <form class="mb-8 grid gap-4 sm:grid-cols-3" (ngSubmit)="applyFilters()">
+    <form
+      class="mb-8 grid gap-4 rounded-card border border-border bg-surface p-5 shadow-card sm:grid-cols-3"
+      (ngSubmit)="applyFilters()"
+    >
       <div class="sm:col-span-3">
         <label class="sr-only" for="library-q">{{ 'library.filterQuery' | transloco }}</label>
         <input
           id="library-q"
           name="q"
           type="search"
-          class="w-full rounded-lg border border-slate-300 px-4 py-2.5 text-base"
+          class="w-full rounded-control border border-border px-4 py-2.5 text-base text-ink focus:border-accent focus:outline-none"
           [placeholder]="'library.filterQueryPlaceholder' | transloco"
           [(ngModel)]="draftQ"
         />
       </div>
       <div>
-        <label class="mb-1 block text-sm font-medium text-slate-700" for="library-type">
+        <label class="mb-1.5 block text-sm font-medium text-ink" for="library-type">
           {{ 'library.filterType' | transloco }}
         </label>
         <select
           id="library-type"
           name="itemType"
-          class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+          class="w-full rounded-control border border-border px-3 py-2 text-sm text-ink focus:border-accent focus:outline-none"
           [(ngModel)]="draftItemType"
         >
           <option value="">{{ 'search.facetAny' | transloco }}</option>
@@ -85,13 +92,13 @@ import {
         </select>
       </div>
       <div class="sm:col-span-2">
-        <label class="mb-1 block text-sm font-medium text-slate-700" for="library-category">
+        <label class="mb-1.5 block text-sm font-medium text-ink" for="library-category">
           {{ 'library.filterCategory' | transloco }}
         </label>
         <select
           id="library-category"
           name="categoryId"
-          class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+          class="w-full rounded-control border border-border px-3 py-2 text-sm text-ink focus:border-accent focus:outline-none"
           [(ngModel)]="draftCategoryId"
         >
           <option value="">{{ 'search.facetAny' | transloco }}</option>
@@ -103,7 +110,7 @@ import {
       <div class="sm:col-span-3">
         <button
           type="submit"
-          class="rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-medium text-white hover:bg-slate-800"
+          class="inline-flex h-9 items-center rounded-control bg-accent px-4 text-sm font-medium text-white hover:bg-accent-hover"
         >
           {{ 'library.applyFilters' | transloco }}
         </button>
@@ -111,42 +118,94 @@ import {
     </form>
 
     @if (loading()) {
-      <p class="text-slate-600">{{ 'content.loading' | transloco }}</p>
+      <p class="text-sm text-muted">{{ 'content.loading' | transloco }}</p>
     } @else if (errorCode()) {
-      <p class="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">
+      <p
+        class="rounded-card border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900"
+        data-testid="library-list-error"
+      >
         {{ errorMessageKey() | transloco }}
       </p>
     } @else if (items().length === 0) {
-      <p class="text-slate-600">{{ 'library.empty' | transloco }}</p>
+      <div
+        class="flex flex-col items-center gap-3 rounded-card border border-border bg-surface px-6 py-16 text-center shadow-card"
+        data-testid="library-list-empty"
+      >
+        <div class="flex h-10 w-10 items-center justify-center rounded-full bg-accent-subtle">
+          <svg
+            width="20"
+            height="20"
+            viewBox="0 0 20 20"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+            class="text-accent"
+            aria-hidden="true"
+          >
+            <path
+              d="M4 4.5A1.5 1.5 0 0 1 5.5 3h9A1.5 1.5 0 0 1 16 4.5v11a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 4 15.5Z"
+            />
+            <path d="M7 7.5h6M7 10.5h6M7 13.5h3" />
+          </svg>
+        </div>
+        <p class="text-sm font-semibold text-ink">{{ 'library.empty' | transloco }}</p>
+        <p class="text-[13px] text-muted">{{ 'library.emptyHint' | transloco }}</p>
+      </div>
     } @else {
-      <ul class="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white">
+      <div class="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3" data-testid="library-list">
         @for (row of items(); track row.id) {
-          <li class="px-4 py-5">
+          <div
+            class="flex flex-col overflow-hidden rounded-card border border-border bg-surface shadow-card"
+            data-testid="library-list-card"
+          >
             @if (row.translationFallback) {
-              <app-translation-fallback-banner [translationFallback]="true" />
+              <div class="px-4 pt-4">
+                <app-translation-fallback-banner [translationFallback]="true" />
+              </div>
             }
             <a
               [routerLink]="['/library', row.id]"
               [queryParams]="null | langQueryParams"
-              class="group block space-y-1"
+              class="group flex flex-1 flex-col"
             >
-              <p class="text-xs font-medium uppercase tracking-wide text-slate-500">
-                {{ itemTypeLabelKey(row.itemType) | transloco }}
-              </p>
-              <h2 class="text-lg font-semibold text-slate-900 group-hover:underline">
-                {{ row.title }}
-              </h2>
-              <p class="line-clamp-2 text-sm text-slate-600">{{ row.description }}</p>
+              <div class="flex h-[150px] w-full items-center justify-center bg-subtle">
+                <svg
+                  width="36"
+                  height="36"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.3"
+                  class="text-accent-hover"
+                  aria-hidden="true"
+                >
+                  <path d="M7 3.5h7l4 4v13a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-16a1 1 0 0 1 1-1Z"></path>
+                  <path d="M14 3.5v4h4"></path>
+                  <path d="M9 12.5h6M9 15.5h6M9 9.5h2"></path>
+                </svg>
+              </div>
+              <div class="flex flex-1 flex-col gap-2 p-4">
+                <span class="text-[11px] font-semibold tracking-wider text-faint uppercase">
+                  {{ itemTypeLabelKey(row.itemType) | transloco }}
+                </span>
+                <h2 class="text-[15px] leading-snug font-semibold text-ink group-hover:text-accent">
+                  {{ row.title }}
+                </h2>
+                <p class="line-clamp-2 text-[13px] text-muted">{{ row.description }}</p>
+                <p class="mt-auto text-[13px] text-muted">
+                  {{ row.createdAt | date: 'mediumDate' }}
+                </p>
+              </div>
             </a>
-          </li>
+          </div>
         }
-      </ul>
+      </div>
 
       @if (hasMore()) {
-        <div class="mt-6">
+        <div class="mt-6 flex justify-center">
           <button
             type="button"
-            class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-800 hover:bg-slate-50"
+            class="inline-flex h-9 items-center rounded-control border border-border bg-surface px-4 text-sm font-medium text-ink shadow-card hover:border-accent disabled:opacity-50"
             [disabled]="loadingMore()"
             (click)="loadMore()"
           >

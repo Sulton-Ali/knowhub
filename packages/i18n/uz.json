@@ -50,6 +50,7 @@
     "submit": "Qidirish",
     "prompt": "Qidirish uchun so‘rov kiriting.",
     "empty": "Qidiruvga mos natija topilmadi.",
+    "emptyHint": "Boshqa so‘z yoki filtrlarni sinab ko‘ring.",
     "resultCount": "{{count}} ta natija",
     "loadMore": "Yana yuklash",
     "degradedBanner": "Qidiruv cheklangan rejimda ishlayapti. Natijalar to‘liq bo‘lmasligi va tartiblash aniq emas bo‘lishi mumkin.",
@@ -61,6 +62,7 @@
     "title": "Kategoriyalar",
     "subtitle": "Mavzular bo‘yicha ko‘ring va kutubxona yoki qidiruv filtriga o‘ting.",
     "empty": "Hozircha kategoriyalar yo‘q.",
+    "emptyHint": "Kategoriyalar tez orada qo‘shiladi.",
     "browseLibrary": "Ushbu kategoriyadagi kutubxona",
     "searchInCategory": "Ushbu kategoriyada qidirish"
   },
@@ -73,6 +75,7 @@
     "filterCategory": "Kategoriya",
     "applyFilters": "Filtrlarni qo‘llash",
     "empty": "Filtrlarga mos kutubxona elementi topilmadi.",
+    "emptyHint": "Boshqa filtrlarni sinab ko‘ring yoki keyinroq qayting.",
     "backToList": "Kutubxonaga qaytish",
     "openExternal": "Asl havolani ochish",
     "addedOn": "Qo‘shilgan",
@@ -117,6 +120,7 @@
     "feedTitle": "Nashr etilgan kontent",
     "feedSubtitle": "Tasdiqlangan o‘qituvchilardan maqolalar, videolar va galereyalar.",
     "feedEmpty": "Hozircha nashr etilgan kontent yo‘q.",
+    "feedEmptyHint": "Yangi material nashr etilganda shu yerda ko‘rinadi.",
     "backToFeed": "Kontentga qaytish",
     "loading": "Yuklanmoqda…",
     "translationFallback": "Bu material sizning tilingizda mavjud emas. Boshqa tarjima ko‘rsatilmoqda.",
@@ -447,7 +451,8 @@
   "teachers": {
     "followerCount": "{{count}} kuzatuvchi",
     "publishedContent": "Nashr etilgan kontent",
-    "noPublishedContent": "Hozircha nashr etilgan kontent yo‘q."
+    "noPublishedContent": "Hozircha nashr etilgan kontent yo‘q.",
+    "noPublishedContentHint": "Bu o‘qituvchi nashr etganda shu yerda ko‘rinadi."
   },
   "teacherApplication": {
     "title": "Oʻqituvchi boʻlish",
