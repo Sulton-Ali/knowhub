@@ -313,9 +313,10 @@ remotely". All of that was wrong, and it was wrong in the dangerous direction: i
 
 Consequences that must not be rediscovered the hard way:
 
-- **Pushing `main` is a production deploy**, not a sync. It is an owner decision
-  (`AGENTS.md` § Escalate — anything that reaches a real user), and no agent pushes
-  `main` without being told to.
+- **As of 2026-09-03, there is no production environment yet** — the owner creates it
+  after Phase 7.5 testing. Until then `deploy-api.yml` runs but fails harmlessly at the
+  VPS step. Once production exists, pushing `main` is a production deploy that runs
+  migrations against the live database, and it is an owner decision (`AGENTS.md` § Escalate).
 - **Migrations in the pushed range run against production** before the new containers
   start. Check the range first: `git diff --name-only origin/main..main -- backend/drizzle/`.
   An empty result means the deploy swaps code only, which is the safe case.

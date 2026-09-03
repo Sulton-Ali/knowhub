@@ -196,15 +196,20 @@ Operating constraints for parallel agents: `08-AI-WORKFLOW.md` § Operating cons
 before every merge. It stays the gate: never treat a green remote run as a substitute for
 it, and never merge on a gate you did not run yourself.
 
-**Both GitHub workflows are LIVE — pushing `main` deploys to production.** Corrected
-2026-08-28, after `main` was pushed for the first time since Phase 5 began; the previous
-text here said workflows were "dormant until Phase 8", which was false and made a push
-look inert. `ci.yml` runs on every pull request and every push to `main`.
-`deploy-api.yml` runs on a push to `main` touching `backend/**`, `packages/**`,
-`infra/**` or itself, and it builds images, SSHes to the VPS, **runs migrations** and
-swaps containers. So **a push is a production deploy, and it is an owner decision**
-(§ Escalate — anything that reaches a real user). Check for unapplied migrations in the
-range before pushing: they run against production before the new containers start.
+Both GitHub workflows still run: `ci.yml` on every PR and every push to `main`;
+`deploy-api.yml` on a push to `main` touching `backend/**`, `packages/**`, `infra/**` or
+itself.
+
+**Owner ruling 2026-09-03: there is no production environment yet.** The owner will
+create it after their full test of Phase 7.5. Until then a `deploy-api.yml` run fails at
+the VPS step and reaches no real user — that failure is expected and harmless, so pushes
+to `main` are currently a sync, done at the owner's direction.
+
+**Once production exists, the old rule returns in full force:** a push is a production
+deploy that runs migrations against the live database, and it is an owner decision
+(§ Escalate). Two known blockers must be resolved before prod is created:
+`infra/docker-compose.prod.yml` is referenced by the workflow but missing from the repo,
+and the prod database needs the `citext` extension before migration 0017.
 
 ## Commands
 
@@ -228,10 +233,12 @@ pnpm typecheck
 pnpm test
 ```
 
-Current roadmap phase: first unchecked box in `docs/06-ROADMAP.md` (**Phase 6 — Scoring,
-badges, certificates** as of 2026-08-28). Phase 5 closed on 2026-08-28 — all 19 boxes
-ticked by `/phase-done` after its Done-when bar was exercised against the running stack,
-and `main` was pushed to origin for the first time since the phase began.
+Current roadmap phase: **Phase 7.5 — UI/UX redesign** as of 2026-09-03 (first unchecked
+box in `docs/06-ROADMAP.md`). Phase 7 (moderation, roles, audit) closed 2026-08-31 —
+all 11 boxes ticked by `/phase-done` after its Done-when bar was exercised live.
+Phase 7.5's code is fully merged; its boxes stay unchecked pending the owner's full test
+and acceptance. `main` was pushed to origin on 2026-09-03 (first push since Phase 5)
+carrying all Phase 6, 7 and 7.5 work.
 
 A phase's boxes stay unchecked until `/phase-done` runs, so mid-phase the roadmap
 understates how far the work has got. **`git log --oneline` is the truth about what has
