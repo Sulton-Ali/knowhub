@@ -12,20 +12,21 @@
  * The backdrop tint has no token either — it is a literal derived from `--kh-color-ink`
  * (#101828) at reduced opacity, matching how the color token itself reads.
  *
- * Height cap (owner finding 2026-09-13): the panel must never push content off screen —
- * `.kh-dialog-panel`'s own `max-height` + `overflow: hidden` below always bounds the
- * *outer* box (that part is unconditional CSS, independent of anything else). Making the
- * *inner* body scroll instead of silently clip is a separate problem: CDK's dialog
- * wrapper centers the panel with `align-items: center` (no stretch), so the panel's own
- * height is never a browser-"definite" size — a `height: 100%` (or `flex: 1`/
- * `min-height: 0`) chain from the panel down to the shell's body never actually resolves
- * to a real pixel value for the body to shrink into; it only ever clips at the panel's
- * `overflow: hidden`, with no scrollbar (verified empirically, not from memory — a plain
- * `max-height` on an auto-sized flex container does not make its children shrink in any
- * browser, regardless of units used). Angular Material's own MDC dialog hits the exact
- * same wall and solves it the same way `[data-kh-dialog-body]` does below: give the
- * *scrolling element itself* a direct, viewport-relative `max-height` (Material uses a
- * flat `max-height: 65vh` on `.mat-mdc-dialog-content`) instead of trying to inherit one.
+ * Height cap (owner finding 2026-09-13): `.kh-dialog-panel`'s own `max-height` +
+ * `overflow: hidden` below bounds the *outer* box — that is unconditional CSS, true
+ * regardless of anything else. Making the *inner* body scroll instead of the panel
+ * silently clipping it is a flex-shrink chain, not a reservation: CDK's own
+ * `cdk-dialog-container` ships `max-height: inherit`, which copies the panel's `max-height`
+ * as a real, definite pixel value (an inherited `vh`/`dvh` length is always definite,
+ * unlike a `%` height would be) — so once the container is a flex column with
+ * `min-height: 0` (letting it shrink below its content size instead of forcing it), it
+ * can properly flex-shrink its own single flex-item child, the shell. The shell is a flex
+ * column too and needs the same `min-height: 0` for the same reason, so it can in turn
+ * shrink its body. The body (`dialog-shell.component.ts`, `[data-kh-dialog-body]`) is the
+ * chain's last link: `flex: 1 1 0%; min-height: 0; overflow-y: auto` takes whatever space
+ * is actually left after the header/footer's natural size and scrolls the rest — no fixed
+ * "header + footer" pixel guess needed, so it holds for any heading length, any footer
+ * content (including a wrapped delete-confirm row), and any viewport height.
  */
 
 .kh-dialog-backdrop {
@@ -46,25 +47,12 @@
   box-shadow: var(--kh-shadow-sm);
 }
 
-/* Backstop, not the fix: lets the CDK-provided container shrink below its content size
-   instead of forcing it, on the off chance the body's own reservation below (9rem for
-   header + footer) is too tight for a given dialog — `.kh-dialog-panel`'s own
-   `overflow: hidden` then quietly crops the small remainder instead of it escaping the
-   88vh/100vh cap. See the class comment above for why nothing "shrinks" for free here. */
+/* First link in the shrink chain — see the class comment above. `max-height: inherit`
+   already ships on `cdk-dialog-container` itself; this only adds what CDK doesn't. */
 .kh-dialog-panel > .cdk-dialog-container {
+  display: flex;
+  flex-direction: column;
   min-height: 0;
-}
-
-/* The dialog's actual scroll region (`dialog-shell.component.ts`'s body, marked
- * `[data-kh-dialog-body]`). `9rem` reserves the shell's header + footer rows (each ~
- * 4-4.3rem: an 8px-radius control row plus `py-4` padding plus a 1px border) so the
- * total (header + this + footer) stays inside the panel's own cap above. This must be
- * kept in sync with `.kh-dialog-panel`'s `max-height` (88vh/dvh here, 100vh/dvh under the
- * 640px breakpoint below) — the two numbers are independent CSS, not a computed chain.
- */
-.kh-dialog-panel [data-kh-dialog-body] {
-  max-height: calc(88vh - 9rem);
-  max-height: calc(88dvh - 9rem);
 }
 
 /* Near-full-screen below 640px, per the brief's mobile behaviour for the dialog panel. */
@@ -77,10 +65,5 @@
     max-height: 100vh;
     max-height: 100dvh;
     border-radius: 0;
-  }
-
-  .kh-dialog-panel [data-kh-dialog-body] {
-    max-height: calc(100vh - 9rem);
-    max-height: calc(100dvh - 9rem);
   }
 }

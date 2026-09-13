@@ -135,24 +135,22 @@ describe('DialogShellComponent', () => {
     const root = document.body;
     await vi.waitFor(() => expect(root.querySelector('h2')?.textContent?.trim()).toBe('Tall form'));
 
-    // The panel itself: capped height + hidden overflow (kh-dialog.css owns the actual
-    // vh/dvh values — this only asserts the shell renders inside that contract).
-    const panel = root.querySelector('.kh-dialog-panel');
-    expect(panel).not.toBeNull();
-
-    // The shell fills the panel as a flex column, so header/footer stay put and only the
-    // body — not the whole shell — can scroll.
+    // The shell is the first link in the flex-shrink chain that starts at
+    // `.kh-dialog-panel`'s capped height (kh-dialog.css, global): a flex column that can
+    // itself shrink (`min-h-0`), so header/footer stay put and only the body can scroll.
     const shell = root.querySelector('kh-dialog-shell');
-    expect(shell?.className).toContain('flex');
-    expect(shell?.className).toContain('flex-col');
+    expect(shell?.classList.contains('flex')).toBe(true);
+    expect(shell?.classList.contains('flex-col')).toBe(true);
+    expect(shell?.classList.contains('min-h-0')).toBe(true);
 
-    // The body is the one scrollable region, marked with the hook kh-dialog.css targets
-    // for its own `max-height` (jsdom does no layout, so this is a class/attribute
-    // assertion, not a measured scrollHeight/clientHeight comparison).
+    // The body is the chain's last link and the one scrollable region (jsdom does no
+    // layout, so this is a class/attribute assertion, not a measured
+    // scrollHeight/clientHeight comparison).
     const body = root.querySelector('[data-kh-dialog-body]');
     expect(body).not.toBeNull();
-    expect(body?.className).toContain('overflow-y-auto');
-    expect(body?.className).toContain('min-h-0');
+    expect(body?.classList.contains('flex-1')).toBe(true);
+    expect(body?.classList.contains('min-h-0')).toBe(true);
+    expect(body?.classList.contains('overflow-y-auto')).toBe(true);
     expect(body?.querySelector('[data-testid="tall-body"]')?.textContent).toBe('tall body content');
   });
 });
