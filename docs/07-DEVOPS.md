@@ -33,6 +33,7 @@ pnpm install
 pnpm dev:infra                       # docker compose up -d
 pnpm --filter backend db:migrate
 pnpm --filter backend db:seed
+pnpm --filter backend db:seed:demo   # optional: realistic demo data — run AFTER db:seed
 pnpm --filter backend dev            # api  → :3000
 pnpm --filter backend dev:worker     # email + media.process (required for cover variants);
                                      # also ticks attempts.sweep every minute once running —
@@ -51,6 +52,30 @@ pnpm --filter mobile start           # Expo — later phase; shell only until Ph
 | http://localhost:3000 | NestJS API (`/auth`, `/v1/…`)                              |
 | http://localhost:8025 | Mailpit — catch verify / reset email (no real mail in dev) |
 | http://localhost:9001 | MinIO console                                              |
+
+### Demo data (`db:seed:demo`)
+
+`pnpm --filter backend db:seed:demo` fills the database with a realistic demo dataset —
+categories/tags, content and library items in every status, moderation history and
+reports, question banks and tests (single/multi choice, true/false, short answer), a
+learning path, and a graded attempt with a certificate. It runs **after** `db:seed` and
+reuses its default category, badge catalogue and system certificate template. It is
+idempotent (a second run changes nothing) and never touches `auth_*` columns directly —
+every account is created through better-auth's own signup/verify API.
+
+Every account below shares the password **`Knowhub-Test-2026!`**.
+
+| Email                      | Role(s)                                                             |
+| -------------------------- | ------------------------------------------------------------------- |
+| `superadmin@knowhub.local` | `super_admin`                                                       |
+| `moderator@knowhub.local`  | `moderator`                                                         |
+| `teacher@knowhub.local`    | `teacher` (approved, verified, owns most demo content)              |
+| `teacher2@knowhub.local`   | `teacher` (approved, verified)                                      |
+| `applicant@knowhub.local`  | `student` (pending teacher application)                             |
+| `rejected@knowhub.local`   | `student` (rejected teacher application)                            |
+| `student@knowhub.local`    | `student` (attempts, points, a badge, a certificate, notifications) |
+| `student2@knowhub.local`   | `student` (no activity)                                             |
+| `unverified@knowhub.local` | `student` (email NOT verified)                                      |
 
 ### Phase 3 search latency (seeded)
 
