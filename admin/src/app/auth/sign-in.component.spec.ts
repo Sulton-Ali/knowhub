@@ -114,4 +114,48 @@ describe('SignInComponent', () => {
     expect(navigateByUrl).not.toHaveBeenCalled();
     expect(component.errorKey()).not.toBeNull();
   });
+
+  // Restyle regression coverage (Phase 7.5 F1, `docs/06-ROADMAP.md`): the Material card/
+  // form-field DOM is gone, so these prove the plain `<input>`s the new template renders
+  // are still wired to the reactive form and that submitting via the real `<form>`
+  // element (not calling `component.submit()` directly) still reaches `signInEmail` with
+  // whatever the admin typed into the visible fields.
+  it('submits the values entered into the rendered email/password inputs', async () => {
+    const signInEmail = vi.fn(async () => undefined);
+    const { fixture } = await setup({ signInEmail });
+    const root = fixture.nativeElement as HTMLElement;
+
+    const emailInput = root.querySelector<HTMLInputElement>('#sign-in-email');
+    const passwordInput = root.querySelector<HTMLInputElement>('#sign-in-password');
+    expect(emailInput).not.toBeNull();
+    expect(passwordInput).not.toBeNull();
+
+    emailInput!.value = 'admin@knowhub.local';
+    emailInput!.dispatchEvent(new Event('input'));
+    passwordInput!.value = 'a-strong-password';
+    passwordInput!.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    root.querySelector('form')!.dispatchEvent(new Event('submit'));
+    await fixture.whenStable();
+
+    expect(signInEmail).toHaveBeenCalledWith({
+      email: 'admin@knowhub.local',
+      password: 'a-strong-password',
+    });
+  });
+
+  it('shows the inline error area in the DOM when sign-in fails', async () => {
+    const signInEmail = vi.fn(async () => {
+      throw new Error('boom');
+    });
+    const { fixture, component } = await setup({ signInEmail });
+
+    await component.submit();
+    fixture.detectChanges();
+
+    const alert = (fixture.nativeElement as HTMLElement).querySelector('[role="alert"]');
+    expect(alert).not.toBeNull();
+    expect(alert!.textContent?.trim().length).toBeGreaterThan(0);
+  });
 });

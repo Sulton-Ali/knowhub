@@ -39,7 +39,6 @@
               "src/styles/tokens.css",
               "@angular/cdk/overlay-prebuilt.css",
               "src/app/shared/dialog/kh-dialog.css",
-              "src/styles/material-theme.scss",
               "src/styles.css"
             ]
           },
