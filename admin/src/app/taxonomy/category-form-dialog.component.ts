@@ -88,14 +88,7 @@ const BTN_DANGER_FLAT =
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [ReactiveFormsModule, TranslocoPipe, DialogShellComponent, KhDialogFooterDirective],
   template: `
-    <kh-dialog-shell
-      [heading]="
-        (data.mode === 'edit'
-          ? 'taxonomyAdmin.categories.editHeading'
-          : 'taxonomyAdmin.categories.createHeading'
-        ) | transloco
-      "
-    >
+    <kh-dialog-shell [heading]="headingKey() | transloco">
       @if (formErrorKey()) {
         <p [class]="ERROR_BANNER_CLASS + ' mb-4'" role="alert">
           {{ formErrorKey()! | transloco }}
@@ -209,7 +202,7 @@ const BTN_DANGER_FLAT =
                 }}</span>
                 <button
                   type="button"
-                  data-testid="delete-confirm"
+                  data-kh-category-delete-confirm
                   [class]="BTN_DANGER_FLAT"
                   [disabled]="submitting()"
                   (click)="confirmDelete()"
@@ -218,7 +211,7 @@ const BTN_DANGER_FLAT =
                 </button>
                 <button
                   type="button"
-                  data-testid="delete-cancel"
+                  data-kh-category-delete-cancel
                   [class]="BTN_SECONDARY"
                   [disabled]="submitting()"
                   (click)="deleteArmed.set(false)"
@@ -229,7 +222,7 @@ const BTN_DANGER_FLAT =
             } @else {
               <button
                 type="button"
-                data-testid="delete-arm"
+                data-kh-category-delete-arm
                 [class]="BTN_DANGER_STROKED"
                 [disabled]="submitting()"
                 (click)="deleteArmed.set(true)"
@@ -242,7 +235,7 @@ const BTN_DANGER_FLAT =
         <div class="flex items-center gap-3">
           <button
             type="button"
-            data-testid="cancel"
+            data-kh-category-cancel
             [class]="BTN_SECONDARY"
             [disabled]="submitting()"
             (click)="dialogRef.close()"
@@ -252,7 +245,7 @@ const BTN_DANGER_FLAT =
           <button
             type="submit"
             form="category-form-dialog-form"
-            data-testid="save"
+            data-kh-category-save
             [class]="BTN_PRIMARY"
             [disabled]="submitting()"
           >
@@ -315,6 +308,19 @@ export class CategoryFormDialogComponent {
 
   translationGroup(locale: LocaleCode): LocaleTranslationGroup {
     return this.form.controls.translations.controls[locale];
+  }
+
+  /** Reacts to `deleteArmed()`, not just `data.armDelete` — arming delete from inside a
+   * plain "Edit category" dialog (the danger-stroked button, not the row's pre-armed
+   * entry point) switches the heading too, so it always matches what the footer is
+   * currently asking the admin to confirm. */
+  protected headingKey(): string {
+    if (this.data.mode === 'create') {
+      return 'taxonomyAdmin.categories.createHeading';
+    }
+    return this.deleteArmed()
+      ? 'taxonomyAdmin.categories.deleteHeading'
+      : 'taxonomyAdmin.categories.editHeading';
   }
 
   submit(): void {

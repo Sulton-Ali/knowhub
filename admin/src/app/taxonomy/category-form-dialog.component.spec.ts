@@ -163,6 +163,47 @@ describe('CategoryFormDialogComponent', () => {
     expect(dialogRef.close).not.toHaveBeenCalled();
   });
 
+  it('clicking the real Save button submits the form via its form= association and calls the API', async () => {
+    // Every other Save-path spec calls `submit()` directly, which never exercises the
+    // footer button's `form="category-form-dialog-form"` attribute — the one thing that
+    // actually wires it to the `<form>` it lives outside of (`[khFooter]` is a sibling of
+    // `<form>`, not a descendant). Deleting that attribute leaves this test as the only
+    // one that fails.
+    const patchCategory = vi.fn(() => of(CATEGORY_TREE_NODE));
+    const { fixture, dialogRef } = await setup(
+      { mode: 'edit', row: ROW, parentId: ROW.parentId, parentOptions: PARENT_OPTIONS },
+      { patchCategory },
+    );
+
+    const root: HTMLElement = fixture.nativeElement;
+    const saveButton = root.querySelector<HTMLButtonElement>('[data-kh-category-save]');
+    expect(saveButton?.getAttribute('form')).toBe('category-form-dialog-form');
+
+    saveButton?.click();
+
+    await vi.waitFor(() => expect(patchCategory).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(dialogRef.close).toHaveBeenCalledWith(true));
+  });
+
+  it('shows a "Delete category" heading when opened pre-armed for delete, not "Edit category"', async () => {
+    const { fixture } = await setup(
+      {
+        mode: 'edit',
+        row: ROW,
+        parentId: ROW.parentId,
+        parentOptions: PARENT_OPTIONS,
+        armDelete: true,
+      },
+      {},
+    );
+
+    await vi.waitFor(() =>
+      expect(fixture.nativeElement.querySelector('h2')?.textContent?.trim()).toBe(
+        'Kategoriyani oʻchirish',
+      ),
+    );
+  });
+
   it('Cancel closes without calling the API', async () => {
     const createCategory = vi.fn(() => of(CATEGORY_TREE_NODE));
     const patchCategory = vi.fn(() => of(CATEGORY_TREE_NODE));
@@ -172,7 +213,7 @@ describe('CategoryFormDialogComponent', () => {
     );
 
     const root: HTMLElement = fixture.nativeElement;
-    root.querySelector<HTMLButtonElement>('[data-testid="cancel"]')?.click();
+    root.querySelector<HTMLButtonElement>('[data-kh-category-cancel]')?.click();
 
     expect(createCategory).not.toHaveBeenCalled();
     expect(patchCategory).not.toHaveBeenCalled();
@@ -208,10 +249,10 @@ describe('CategoryFormDialogComponent', () => {
     );
 
     const root: HTMLElement = fixture.nativeElement;
-    expect(root.querySelector('[data-testid="delete-arm"]')).toBeNull();
-    expect(root.querySelector('[data-testid="delete-confirm"]')).not.toBeNull();
+    expect(root.querySelector('[data-kh-category-delete-arm]')).toBeNull();
+    expect(root.querySelector('[data-kh-category-delete-confirm]')).not.toBeNull();
 
-    root.querySelector<HTMLButtonElement>('[data-testid="delete-confirm"]')?.click();
+    root.querySelector<HTMLButtonElement>('[data-kh-category-delete-confirm]')?.click();
 
     await vi.waitFor(() => expect(deleteCategory).toHaveBeenCalledWith(ROW.id));
     await vi.waitFor(() => expect(dialogRef.close).toHaveBeenCalledWith(true));
@@ -225,13 +266,13 @@ describe('CategoryFormDialogComponent', () => {
     );
 
     const root: HTMLElement = fixture.nativeElement;
-    expect(root.querySelector('[data-testid="delete-confirm"]')).toBeNull();
+    expect(root.querySelector('[data-kh-category-delete-confirm]')).toBeNull();
 
-    root.querySelector<HTMLButtonElement>('[data-testid="delete-arm"]')?.click();
+    root.querySelector<HTMLButtonElement>('[data-kh-category-delete-arm]')?.click();
     fixture.detectChanges();
 
     expect(deleteCategory).not.toHaveBeenCalled();
     expect(fixture.componentInstance.deleteArmed()).toBe(true);
-    expect(root.querySelector('[data-testid="delete-confirm"]')).not.toBeNull();
+    expect(root.querySelector('[data-kh-category-delete-confirm]')).not.toBeNull();
   });
 });

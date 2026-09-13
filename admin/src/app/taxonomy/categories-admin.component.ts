@@ -144,7 +144,7 @@ const ERROR_BANNER_CLASS =
       </div>
     } @else if (loadErrorKey()) {
       <p [class]="ERROR_BANNER_CLASS" role="alert">{{ loadErrorKey()! | transloco }}</p>
-    } @else if (rows().length === 0) {
+    } @else if (tableRows().length === 0) {
       <div
         class="flex flex-col items-center gap-3 rounded-[var(--kh-radius-card)] border border-[var(--kh-color-border)] bg-[var(--kh-color-surface)] px-6 py-16 text-center"
       >
@@ -205,6 +205,11 @@ const ERROR_BANNER_CLASS =
                     <span class="text-[var(--kh-color-text-3)]" aria-hidden="true">└</span>
                   }
                   <span class="truncate font-medium">{{ displayName(row) }}</span>
+                  @if (row.depth > 0) {
+                    <span class="sr-only">{{
+                      'taxonomyAdmin.categories.childOf' | transloco: { parent: parentName(row) }
+                    }}</span>
+                  }
                 </div>
                 <div
                   class="truncate text-[13px] text-[var(--kh-color-text-2)]"
@@ -240,16 +245,27 @@ const ERROR_BANNER_CLASS =
                   </span>
                 </div>
                 <div class="flex flex-wrap items-center justify-end gap-3">
-                  <button type="button" [class]="ACTION_LINK_CLASS" (click)="openEdit(row)">
+                  <button
+                    type="button"
+                    data-kh-category-edit
+                    [class]="ACTION_LINK_CLASS"
+                    (click)="openEdit(row)"
+                  >
                     {{ 'taxonomyAdmin.categories.edit' | transloco }}
                   </button>
                   @if (row.depth < 2) {
-                    <button type="button" [class]="ACTION_LINK_CLASS" (click)="openCreate(row.id)">
+                    <button
+                      type="button"
+                      data-kh-category-add-child
+                      [class]="ACTION_LINK_CLASS"
+                      (click)="openCreate(row.id)"
+                    >
                       {{ 'taxonomyAdmin.categories.addChild' | transloco }}
                     </button>
                   }
                   <button
                     type="button"
+                    data-kh-category-delete
                     [class]="ACTION_LINK_DANGER_CLASS"
                     (click)="openDelete(row)"
                   >
@@ -295,6 +311,18 @@ export class CategoriesAdminComponent {
 
   protected displayName(row: AdminCategoryRow): string {
     return row.translations[this.activeLocale()]?.name ?? row.slug;
+  }
+
+  /** The immediate parent's own display name, for the sr-only "Subcategory of {{parent}}"
+   * hint on non-root rows (MINOR 5, Phase 7.5 E3 review) — a screen reader announces each
+   * row's name in isolation, with no visual nesting to convey the hierarchy the tree used
+   * to carry, so this reads it out explicitly instead. Falls back to an empty string for a
+   * row whose `parentId` doesn't resolve to any loaded row — cannot happen for a real
+   * `GET /admin/categories` response, but `tableRows()` itself already treats such an
+   * orphan defensively (it simply never appears there; see `flattenDepthFirst`). */
+  protected parentName(row: AdminCategoryRow): string {
+    const parent = this.rows().find((candidate) => candidate.id === row.parentId);
+    return parent ? this.displayName(parent) : '';
   }
 
   openCreate(parentId: string | null): void {
