@@ -826,6 +826,7 @@
       "createHeading": "Yangi teg",
       "editHeading": "Tegni tahrirlash",
       "slug": "Slug",
+      "slugRequired": "Slug majburiy.",
       "name": "Nomi",
       "save": "Saqlash",
       "cancel": "Bekor qilish",

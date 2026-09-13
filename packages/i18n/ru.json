@@ -826,6 +826,7 @@
       "createHeading": "Новый тег",
       "editHeading": "Изменить тег",
       "slug": "Слаг",
+      "slugRequired": "Слаг обязателен.",
       "name": "Название",
       "save": "Сохранить",
       "cancel": "Отмена",

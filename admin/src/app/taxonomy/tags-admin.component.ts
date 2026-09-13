@@ -1,35 +1,24 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
-import { LOCALE_CODES, type AdminTagRow, type LocaleCode } from '@knowhub/contracts';
+import { type AdminTagRow, type LocaleCode } from '@knowhub/contracts';
 
 import { knowhubApiErrorCode } from '../api/knowhub-api-error';
+import { KhDialogService } from '../shared/dialog/kh-dialog.service';
 import { PageHeaderComponent } from '../shared/page-header/page-header.component';
+import {
+  TagFormDialogComponent,
+  type TagFormDialogData,
+  type TagFormDialogResult,
+} from './tag-form-dialog.component';
 import { TaxonomyApiService } from './taxonomy-api.service';
 
-type NameFormGroup = FormGroup<{ name: FormControl<string> }>;
-type Selection = { editingId: string | null };
 type DisplayTagRow = { id: string; slug: string; usageCount: number; displayName: string };
 
-function makeNameGroup(): NameFormGroup {
-  return new FormGroup({ name: new FormControl('', { nonNullable: true }) });
-}
-
-/** Shared form-field control classes — same as `BadgeFormComponent`'s (`../badges`). */
-const LABEL_CLASS = 'text-[var(--kh-text-xs)] font-medium text-[var(--kh-color-text-2)]';
-const INPUT_CLASS =
-  'h-[var(--kh-control-height)] w-full rounded-[var(--kh-radius-control)] border border-[var(--kh-color-border-strong)] bg-[var(--kh-color-surface)] px-3 text-[var(--kh-text-base)] text-[var(--kh-color-ink)] placeholder:text-[var(--kh-color-text-3)]';
 const ERROR_BANNER_CLASS =
   'rounded-[var(--kh-radius-control)] border border-[var(--kh-status-rejected-border)] bg-[var(--kh-status-rejected-bg)] px-3 py-2 text-[var(--kh-text-sm)] text-[var(--kh-status-rejected-text)]';
-const BTN_PRIMARY =
-  'flex h-[var(--kh-control-height)] items-center justify-center rounded-[var(--kh-radius-control)] bg-[var(--kh-color-accent)] px-4 text-[var(--kh-text-base)] font-medium text-white hover:bg-[var(--kh-color-accent-hover)] disabled:cursor-not-allowed disabled:opacity-60';
 const BTN_SECONDARY =
   'flex h-[var(--kh-control-height)] items-center justify-center rounded-[var(--kh-radius-control)] border border-[var(--kh-color-border-strong)] bg-[var(--kh-color-surface)] px-4 text-[var(--kh-text-base)] font-medium text-[var(--kh-color-text-2)] disabled:cursor-not-allowed disabled:opacity-60';
-const BTN_DANGER_STROKED =
-  'flex h-8 items-center justify-center rounded-[var(--kh-radius-control)] border border-[var(--kh-status-rejected-border)] bg-[var(--kh-color-surface)] px-3 text-[var(--kh-text-sm)] font-medium text-[var(--kh-status-rejected-text)] hover:bg-[var(--kh-status-rejected-bg)] disabled:cursor-not-allowed disabled:opacity-60';
-const BTN_DANGER_FLAT =
-  'flex h-8 items-center justify-center rounded-[var(--kh-radius-control)] bg-[var(--kh-status-rejected-text)] px-3 text-[var(--kh-text-sm)] font-medium text-white disabled:cursor-not-allowed disabled:opacity-60';
 
 /**
  * Tag management — `GET /admin/tags` (flat rows, every locale it has a real translation
@@ -37,22 +26,22 @@ const BTN_DANGER_FLAT =
  * (admin panel)). Unlike categories, `tags` carries no `is_active` column at all
  * (`04-DATA-MODEL.md` § 2), so there is no "can't see it again" gap for tags.
  *
- * Prefilling the edit form's per-locale `name` reads straight off the selected row's own
- * `translations` map — a locale absent from that map means no real translation exists
- * yet, so its field starts EMPTY, never borrowed from another locale (Phase 7 T11c fix
- * pass; `TaxonomyApiService`'s header comment has the full "fallback resurrection"
- * writeup this fixes). The list's own display name falls back to the row's `slug` when
- * the ADMIN'S OWN UI locale has no translation — display only, never fed back as a value.
+ * The list's own display name falls back to the row's `slug` when the ADMIN'S OWN UI
+ * locale has no translation — display only, never fed back as a value.
  *
- * Restyled to the design system (Phase 7.5 C5, `docs/06-ROADMAP.md`) — card-wrapped table,
- * plain form controls and a real empty state (icon + heading + hint). Angular Material is
- * dropped, same posture as every other C2–C4 restyle. List/form logic and API calls are
- * unchanged — this is a pure restyle.
+ * Create/edit now opens in `TagFormDialogComponent` via `KhDialogService` (Phase 7.5
+ * owner feedback 2026-09-13, "create/edit forms should open in a dialog/modal, not under
+ * the table") instead of the inline form this page used to render below the table. This
+ * page owns only the list and the two dialog-opening calls; the dialog owns its own form
+ * state, submit and delete. A `true` close result means the dialog changed the tag
+ * catalogue (saved or deleted), so the list reloads; any other result — Cancel or the
+ * close button, the only two ways out (`disableClose: true` below means Escape does NOT
+ * close it) — leaves the list untouched.
  */
 @Component({
   selector: 'app-tags-admin',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ReactiveFormsModule, TranslocoPipe, PageHeaderComponent],
+  imports: [TranslocoPipe, PageHeaderComponent],
   template: `
     <kh-page-header
       [heading]="'taxonomyAdmin.tags.title' | transloco"
@@ -106,138 +95,43 @@ const BTN_DANGER_FLAT =
         </div>
       } @else {
         <div
-          class="overflow-hidden rounded-[var(--kh-radius-card)] border border-[var(--kh-color-border)] bg-[var(--kh-color-surface)] shadow-[var(--kh-shadow-sm)]"
+          class="overflow-x-auto rounded-[var(--kh-radius-card)] border border-[var(--kh-color-border)] bg-[var(--kh-color-surface)] shadow-[var(--kh-shadow-sm)]"
         >
-          <div
-            class="grid grid-cols-[2fr_1.5fr_1fr_0.8fr] gap-2 border-b border-[var(--kh-color-border)] bg-[var(--kh-color-page)] px-5 py-[10px] text-[12px] font-medium tracking-[0.04em] text-[var(--kh-color-text-2)] uppercase"
-          >
-            <div>{{ 'taxonomyAdmin.tags.columnName' | transloco }}</div>
-            <div>{{ 'taxonomyAdmin.tags.columnSlug' | transloco }}</div>
-            <div>{{ 'taxonomyAdmin.tags.columnUsage' | transloco }}</div>
-            <div></div>
-          </div>
-
-          @for (row of displayTags(); track row.id) {
+          <div class="min-w-[560px]">
             <div
-              class="grid grid-cols-[2fr_1.5fr_1fr_0.8fr] items-center gap-2 border-b border-[var(--kh-color-subtle)] px-5 py-[13px] text-[14px] last:border-b-0"
-              [attr.data-tag-id]="row.id"
+              class="grid grid-cols-[2fr_1.5fr_1fr_0.8fr] gap-2 border-b border-[var(--kh-color-border)] bg-[var(--kh-color-page)] px-5 py-[10px] text-[12px] font-medium tracking-[0.04em] text-[var(--kh-color-text-2)] uppercase"
             >
-              <div class="truncate font-medium">{{ row.displayName }}</div>
+              <div>{{ 'taxonomyAdmin.tags.columnName' | transloco }}</div>
+              <div>{{ 'taxonomyAdmin.tags.columnSlug' | transloco }}</div>
+              <div>{{ 'taxonomyAdmin.tags.columnUsage' | transloco }}</div>
+              <div></div>
+            </div>
+
+            @for (row of displayTags(); track row.id) {
               <div
-                class="truncate text-[13px] text-[var(--kh-color-text-2)]"
-                style="font-family: var(--kh-font-mono)"
+                class="grid grid-cols-[2fr_1.5fr_1fr_0.8fr] items-center gap-2 border-b border-[var(--kh-color-subtle)] px-5 py-[13px] text-[14px] last:border-b-0"
+                [attr.data-tag-id]="row.id"
               >
-                {{ row.slug }}
-              </div>
-              <div style="font-family: var(--kh-font-mono)">{{ row.usageCount }}</div>
-              <div class="text-right">
-                <button
-                  type="button"
-                  class="cursor-pointer text-[13px] font-medium text-[var(--kh-color-accent)] hover:text-[var(--kh-color-accent-hover)]"
-                  (click)="openEditById(row.id)"
+                <div class="truncate font-medium">{{ row.displayName }}</div>
+                <div
+                  class="truncate text-[13px] text-[var(--kh-color-text-2)]"
+                  style="font-family: var(--kh-font-mono)"
                 >
-                  {{ 'taxonomyAdmin.tags.edit' | transloco }}
-                </button>
+                  {{ row.slug }}
+                </div>
+                <div style="font-family: var(--kh-font-mono)">{{ row.usageCount }}</div>
+                <div class="text-right">
+                  <button
+                    type="button"
+                    class="cursor-pointer text-[13px] font-medium text-[var(--kh-color-accent)] hover:text-[var(--kh-color-accent-hover)]"
+                    (click)="openEditById(row.id)"
+                  >
+                    {{ 'taxonomyAdmin.tags.edit' | transloco }}
+                  </button>
+                </div>
               </div>
-            </div>
-          }
-        </div>
-      }
-
-      @if (selection(); as sel) {
-        <div
-          class="mt-6 max-w-xl rounded-[var(--kh-radius-card)] border border-[var(--kh-color-border)] bg-[var(--kh-color-surface)] p-5 shadow-[var(--kh-shadow-sm)]"
-        >
-          <h2 class="mb-4 text-[var(--kh-text-md)] font-semibold">
-            {{
-              (sel.editingId
-                ? 'taxonomyAdmin.tags.editHeading'
-                : 'taxonomyAdmin.tags.createHeading'
-              ) | transloco
-            }}
-          </h2>
-
-          @if (formErrorKey()) {
-            <p [class]="ERROR_BANNER_CLASS + ' mb-4'" role="alert">
-              {{ formErrorKey()! | transloco }}
-            </p>
-          }
-
-          <form class="flex flex-col gap-4" [formGroup]="form" (ngSubmit)="submit(sel)">
-            <div class="flex flex-col gap-1">
-              <label for="tag-slug" [class]="LABEL_CLASS">{{
-                'taxonomyAdmin.tags.slug' | transloco
-              }}</label>
-              <input id="tag-slug" type="text" formControlName="slug" [class]="INPUT_CLASS" />
-            </div>
-
-            @for (locale of locales; track locale) {
-              <fieldset
-                class="rounded-[var(--kh-radius-control)] border border-[var(--kh-color-border)] p-3"
-              >
-                <legend class="px-1 text-[var(--kh-text-sm)] font-medium">
-                  {{ 'common.languageSwitcher.' + locale | transloco }}
-                </legend>
-                <div [formGroup]="nameGroup(locale)" class="flex flex-col gap-1">
-                  <label [for]="'tag-name-' + locale" [class]="LABEL_CLASS">{{
-                    'taxonomyAdmin.tags.name' | transloco
-                  }}</label>
-                  <input
-                    [id]="'tag-name-' + locale"
-                    type="text"
-                    formControlName="name"
-                    [class]="INPUT_CLASS"
-                  />
-                </div>
-              </fieldset>
             }
-
-            <div class="flex flex-wrap items-center gap-3">
-              <button type="submit" [class]="BTN_PRIMARY" [disabled]="submitting()">
-                {{ 'taxonomyAdmin.tags.save' | transloco }}
-              </button>
-              <button
-                type="button"
-                [class]="BTN_SECONDARY"
-                [disabled]="submitting()"
-                (click)="cancel()"
-              >
-                {{ 'taxonomyAdmin.tags.cancel' | transloco }}
-              </button>
-            </div>
-          </form>
-
-          @if (sel.editingId) {
-            <div class="mt-6 border-t border-[var(--kh-color-border)] pt-4">
-              @if (deleteArmed()) {
-                <div class="flex items-center gap-3">
-                  <span class="text-[var(--kh-text-sm)] text-[var(--kh-status-rejected-text)]">{{
-                    'taxonomyAdmin.tags.confirmDelete' | transloco
-                  }}</span>
-                  <button
-                    type="button"
-                    [class]="BTN_DANGER_FLAT"
-                    [disabled]="submitting()"
-                    (click)="confirmDelete(sel.editingId)"
-                  >
-                    {{ 'taxonomyAdmin.tags.confirmButton' | transloco }}
-                  </button>
-                  <button
-                    type="button"
-                    [class]="BTN_SECONDARY"
-                    [disabled]="submitting()"
-                    (click)="deleteArmed.set(false)"
-                  >
-                    {{ 'taxonomyAdmin.tags.cancelButton' | transloco }}
-                  </button>
-                </div>
-              } @else {
-                <button type="button" [class]="BTN_DANGER_STROKED" (click)="deleteArmed.set(true)">
-                  {{ 'taxonomyAdmin.tags.delete' | transloco }}
-                </button>
-              }
-            </div>
-          }
+          </div>
         </div>
       }
     }
@@ -247,34 +141,14 @@ export class TagsAdminComponent {
   private readonly api = inject(TaxonomyApiService);
   private readonly transloco = inject(TranslocoService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly dialogService = inject(KhDialogService);
 
-  protected readonly LABEL_CLASS = LABEL_CLASS;
-  protected readonly INPUT_CLASS = INPUT_CLASS;
   protected readonly ERROR_BANNER_CLASS = ERROR_BANNER_CLASS;
-  protected readonly BTN_PRIMARY = BTN_PRIMARY;
   protected readonly BTN_SECONDARY = BTN_SECONDARY;
-  protected readonly BTN_DANGER_STROKED = BTN_DANGER_STROKED;
-  protected readonly BTN_DANGER_FLAT = BTN_DANGER_FLAT;
-
-  readonly locales = LOCALE_CODES;
 
   readonly rows = signal<AdminTagRow[]>([]);
   readonly loading = signal(true);
   readonly loadErrorKey = signal<string | null>(null);
-
-  readonly selection = signal<Selection | null>(null);
-  readonly submitting = signal(false);
-  readonly formErrorKey = signal<string | null>(null);
-  readonly deleteArmed = signal(false);
-
-  readonly form = new FormGroup({
-    slug: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
-    names: new FormGroup({
-      uz: makeNameGroup(),
-      ru: makeNameGroup(),
-      en: makeNameGroup(),
-    }),
-  });
 
   constructor() {
     this.load();
@@ -290,18 +164,8 @@ export class TagsAdminComponent {
     }));
   }
 
-  nameGroup(locale: LocaleCode): NameFormGroup {
-    return this.form.controls.names.controls[locale];
-  }
-
   openCreate(): void {
-    this.formErrorKey.set(null);
-    this.deleteArmed.set(false);
-    this.form.reset({ slug: '' });
-    for (const locale of LOCALE_CODES) {
-      this.nameGroup(locale).reset({ name: '' });
-    }
-    this.selection.set({ editingId: null });
+    this.openDialog({ mode: 'create' });
   }
 
   openEditById(id: string): void {
@@ -312,82 +176,20 @@ export class TagsAdminComponent {
   }
 
   openEdit(row: AdminTagRow): void {
-    this.formErrorKey.set(null);
-    this.deleteArmed.set(false);
-    this.form.reset({ slug: row.slug });
-    for (const locale of LOCALE_CODES) {
-      this.nameGroup(locale).reset({ name: row.translations[locale]?.name ?? '' });
-    }
-    this.selection.set({ editingId: row.id });
+    this.openDialog({ mode: 'edit', row });
   }
 
-  cancel(): void {
-    this.selection.set(null);
-    this.formErrorKey.set(null);
-    this.deleteArmed.set(false);
-  }
-
-  submit(sel: Selection): void {
-    if (this.submitting()) {
-      return;
-    }
-    if (this.form.invalid) {
-      this.form.markAllAsTouched();
-      return;
-    }
-    const raw = this.form.getRawValue();
-    const translations: Partial<Record<LocaleCode, { name: string }>> = {};
-    for (const locale of LOCALE_CODES) {
-      const name = raw.names[locale].name.trim();
-      if (name.length > 0) {
-        translations[locale] = { name };
-      }
-    }
-
-    const activeLocale = this.transloco.getActiveLang() as LocaleCode;
-    this.submitting.set(true);
-    this.formErrorKey.set(null);
-
-    const body = { slug: raw.slug, translations };
-    const request = sel.editingId
-      ? this.api.patchTag(sel.editingId, body, activeLocale)
-      : this.api.createTag(body, activeLocale);
-
-    request.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: () => {
-        this.submitting.set(false);
-        this.selection.set(null);
+  private openDialog(data: TagFormDialogData): void {
+    const ref = this.dialogService.open<
+      TagFormDialogComponent,
+      TagFormDialogData,
+      TagFormDialogResult
+    >(TagFormDialogComponent, { data, disableClose: true, autoFocus: '#tag-slug' });
+    ref.closed.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((result) => {
+      if (result) {
         this.load();
-      },
-      error: (error: unknown) => {
-        this.submitting.set(false);
-        this.formErrorKey.set(`errors.${knowhubApiErrorCode(error)}`);
-      },
+      }
     });
-  }
-
-  confirmDelete(id: string): void {
-    if (this.submitting()) {
-      return;
-    }
-    this.submitting.set(true);
-    this.formErrorKey.set(null);
-    this.api
-      .deleteTag(id)
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({
-        next: () => {
-          this.submitting.set(false);
-          this.deleteArmed.set(false);
-          this.selection.set(null);
-          this.load();
-        },
-        error: (error: unknown) => {
-          this.submitting.set(false);
-          this.deleteArmed.set(false);
-          this.formErrorKey.set(`errors.${knowhubApiErrorCode(error)}`);
-        },
-      });
   }
 
   private load(): void {

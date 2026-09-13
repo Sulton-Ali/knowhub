@@ -826,6 +826,7 @@
       "createHeading": "New tag",
       "editHeading": "Edit tag",
       "slug": "Slug",
+      "slugRequired": "Slug is required.",
       "name": "Name",
       "save": "Save",
       "cancel": "Cancel",
