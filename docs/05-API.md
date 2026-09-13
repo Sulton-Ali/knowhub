@@ -1472,6 +1472,50 @@ sort key is the pending revision's `created_at` — when the edit was FIRST stag
 teacher's third small edit to an already-staged revision does not bump it back to the top
 of the queue.
 
+**Person summaries — `author`/`applicant`** (owner finding, 2026-09-13: "`/moderation`
+shows `authorId` — show the author's full name or username; the moderation detail must
+show author data correctly too. `/people/applications` shows `userId` — show the user's
+full name or username"). `moderationQueueItemSchema`, `moderationDetailItemSchema` and
+`teacherApplicationSchema` (`packages/contracts/src/people.ts`'s `personSummarySchema`,
+`{ id, displayName }`) each gain a nested person block ADDITIVE to the existing raw id —
+`authorId`/`userId` stay exactly as they were, nothing that already reads them breaks:
+
+- `GET /moderation/queue` — each row keeps `authorId` and gains `author: personSummarySchema`
+  for the SAME user the existing `authorId` names.
+- `GET /moderation/{targetType}/{id}` — the response gains a top-level `author` sibling to
+  `item`, for all four target types: `{ targetType, item, author }`. Deliberately NOT added
+  inside `item` itself — `item` is the exact schema each target type's own authoring/public
+  endpoint already returns (`contentMineDetailResponseSchema`, `testAuthoringDetailResponseSchema`,
+  `libraryDetailResponseSchema`, `pathDetailResponseSchema`), and those schemas are shared
+  with endpoints far outside moderation (`GET /content/mine/{id}`, `PUT
+  /tests/{id}/questions`, `GET /library/{id}`, `GET /paths/{slug}`); extending them would
+  put a person summary on every one of those unrelated reads instead of only this one.
+- `teacherApplicationSchema` — used by `POST /me/teacher-application`, `GET
+  /moderation/applications` and `POST /moderation/applications/{id}/decide` alike (this
+  file's own header: "no secret field on this table, so one shape serves both") — gains
+  `applicant: personSummarySchema` for the SAME user `userId` already names. On the
+  self-apply response this is simply the caller's own summary.
+
+**`displayName` rule.** `auth_user.name` (better-auth, `NOT NULL` at signup, ADR-003) —
+the SAME source `CertificatesRepository.findDisplayName`, `LeaderboardReadRepository` and
+`ContentRepository.listVerifiedTeachers`/`findVerifiedTeacherById` already read for the
+identical "who is this user" purpose (this doc's own § Leaderboard "Response rows"
+paragraph). Never null or empty by construction — no `user_profiles` first/last-name
+concatenation or email-local-part fallback chain sits on top of it, since none of this
+repo's existing `displayName` precedents use one either. Every `authorId`/`userId`/`user_id`
+this task's four target tables (`content_items`, `tests`, `library_items`, `learning_paths`)
+and `teacher_applications` carry references `auth_user.id` with `onDelete: 'restrict'`
+(the first four — an author account can never be hard-deleted while it still owns a row)
+or `onDelete: 'cascade'` (`teacher_applications.user_id` — the application disappears with
+its applicant's account), so every one of these reads is guaranteed a matching `auth_user`
+row; a lookup miss is treated as an invariant violation (`500`), never a silent gap.
+
+**No `email` on `personSummarySchema`** (judgment call, this task). `GET /admin/users`
+(`adminUserSchema`) is the only existing admin surface exposing `auth_user.email`, and it
+is `super_admin`-only. Moderation and teacher-application surfaces are `moderator`-scoped —
+a wider audience — so this task does not extend that exposure to them; `personSummarySchema`
+carries `id`/`displayName` only.
+
 **`GET /moderation/{targetType}/{id}`** (Phase 7 T4c — owner ruling, 2026-08-30, fills the
 gap flagged when T11a's admin queue shipped with no detail read behind it: every existing
 authoring/detail read is either owner-scoped — `GET /content/mine/{id}`, and there was no
