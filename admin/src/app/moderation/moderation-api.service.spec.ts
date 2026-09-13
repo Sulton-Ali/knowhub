@@ -17,6 +17,7 @@ const queueBody = {
       title: 'A post awaiting review',
       locale: 'uz',
       authorId: '0192b2e0-0000-7000-8000-0000000000b1',
+      author: { id: '0192b2e0-0000-7000-8000-0000000000b1', displayName: 'Author One' },
       submittedAt: '2026-08-04T10:00:00.000Z',
       revisionNo: null,
     },
@@ -217,6 +218,7 @@ describe('ModerationApiService', () => {
         createdAt: '2026-08-04T10:00:00.000Z',
         updatedAt: '2026-08-04T10:00:00.000Z',
       },
+      author: { id: '0192b2e0-0000-7000-8000-0000000000b1', displayName: 'Author One' },
     };
 
     const promise = new Promise((resolve) =>

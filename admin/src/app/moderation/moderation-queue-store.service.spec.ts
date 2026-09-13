@@ -11,6 +11,7 @@ const ROW: ModerationQueueItem = {
   title: 'A content submission',
   locale: 'uz',
   authorId: 'author-1',
+  author: { id: 'author-1', displayName: 'Author One' },
   submittedAt: '2026-08-04T10:00:00.000Z',
   revisionNo: null,
 };

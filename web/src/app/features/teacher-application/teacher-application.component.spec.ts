@@ -63,6 +63,7 @@ function createdApplication(overrides: Partial<TeacherApplication> = {}): Teache
   return {
     id: '0192b2e0-0000-7000-8000-000000000f02',
     userId: 'user-1',
+    applicant: { id: 'user-1', displayName: 'User One' },
     motivation: 'I love teaching.',
     credentials: 'PhD in Mathematics.',
     subjectIds: [MATH.id],

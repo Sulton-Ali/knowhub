@@ -23,6 +23,7 @@ const ROW: ModerationQueueItem = {
   title: 'A library submission',
   locale: 'uz',
   authorId: 'author-1',
+  author: { id: 'author-1', displayName: 'Author One' },
   submittedAt: '2026-08-04T10:00:00.000Z',
   revisionNo: null,
 };
@@ -63,6 +64,7 @@ const LIBRARY_DETAIL: ModerationDetailItem = {
     createdAt: '2026-08-04T10:00:00.000Z',
     updatedAt: '2026-08-04T10:00:00.000Z',
   },
+  author: { id: 'author-1', displayName: 'Author One' },
 };
 
 async function setup(options: {

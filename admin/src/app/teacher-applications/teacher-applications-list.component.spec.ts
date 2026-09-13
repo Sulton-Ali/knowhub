@@ -14,6 +14,7 @@ import { TeacherApplicationsStore } from './teacher-applications-store.service';
 const ROW: TeacherApplication = {
   id: 'app-1',
   userId: 'user-1',
+  applicant: { id: 'user-1', displayName: 'User One' },
   motivation: 'motivation',
   credentials: 'credentials',
   subjectIds: [],
