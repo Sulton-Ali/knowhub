@@ -35,7 +35,7 @@ const STATUS_CHIP_INACTIVE =
   imports: [RouterLink, TranslocoPipe, PageHeaderComponent],
   template: `
     <kh-page-header
-      [title]="'badgesAdmin.title' | transloco"
+      [heading]="'badgesAdmin.title' | transloco"
       [subtitle]="'badgesAdmin.subtitle' | transloco"
     >
       <a

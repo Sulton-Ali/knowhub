@@ -52,7 +52,7 @@ const STATUS_CHIP_TOKENS: Record<ReportStatus, string> = {
   imports: [DatePipe, RouterLink, TranslocoPipe, PageHeaderComponent],
   template: `
     <kh-page-header
-      [title]="'reports.title' | transloco"
+      [heading]="'reports.title' | transloco"
       [subtitle]="'reports.subtitle' | transloco"
     />
 

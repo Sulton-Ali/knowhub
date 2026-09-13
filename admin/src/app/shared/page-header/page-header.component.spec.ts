@@ -7,19 +7,19 @@ import { PageHeaderComponent } from './page-header.component';
 @Component({
   imports: [PageHeaderComponent],
   template: `
-    <kh-page-header [title]="title" [subtitle]="subtitle">
+    <kh-page-header [heading]="heading" [subtitle]="subtitle">
       <button khActions type="button">Add root</button>
     </kh-page-header>
   `,
 })
 class HostWithSubtitleComponent {
-  title = 'Categories';
+  heading = 'Categories';
   subtitle = 'Manage the catalogue';
 }
 
 @Component({
   imports: [PageHeaderComponent],
-  template: `<kh-page-header title="Badges" />`,
+  template: `<kh-page-header heading="Badges" />`,
 })
 class HostWithoutSubtitleComponent {}
 

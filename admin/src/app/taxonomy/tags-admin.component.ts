@@ -55,7 +55,7 @@ const BTN_DANGER_FLAT =
   imports: [ReactiveFormsModule, TranslocoPipe, PageHeaderComponent],
   template: `
     <kh-page-header
-      [title]="'taxonomyAdmin.tags.title' | transloco"
+      [heading]="'taxonomyAdmin.tags.title' | transloco"
       [subtitle]="'taxonomyAdmin.tags.subtitle' | transloco"
     >
       @if (!loading() && !loadErrorKey()) {

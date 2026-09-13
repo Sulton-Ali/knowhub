@@ -50,7 +50,7 @@ const STATUS_CHIP_TOKENS: Record<TeacherApplicationStatus, string> = {
   imports: [DatePipe, RouterLink, TranslocoPipe, PageHeaderComponent],
   template: `
     <kh-page-header
-      [title]="'teacherApplications.title' | transloco"
+      [heading]="'teacherApplications.title' | transloco"
       [subtitle]="'teacherApplications.subtitle' | transloco"
     >
       <div

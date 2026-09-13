@@ -40,7 +40,7 @@ const TAB_INACTIVE = 'text-[var(--kh-color-text-2)] hover:text-[var(--kh-color-i
   imports: [DatePipe, RouterLink, TranslocoPipe, PageHeaderComponent],
   template: `
     <kh-page-header
-      [title]="'moderation.title' | transloco"
+      [heading]="'moderation.title' | transloco"
       [subtitle]="'moderation.subtitle' | transloco"
     >
       <div

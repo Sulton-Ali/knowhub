@@ -1,5 +1,5 @@
-import { Dialog } from '@angular/cdk/dialog';
-import { Component, provideZonelessChangeDetection } from '@angular/core';
+import { DIALOG_DATA, Dialog } from '@angular/cdk/dialog';
+import { Component, inject, provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -10,6 +10,18 @@ import { KhDialogService } from './kh-dialog.service';
   template: `<p data-testid="dialog-content">hello dialog</p>`,
 })
 class TestDialogContentComponent {}
+
+let capturedData: unknown;
+
+@Component({
+  selector: 'app-test-dialog-data-consumer',
+  template: ``,
+})
+class TestDialogDataConsumerComponent {
+  constructor() {
+    capturedData = inject(DIALOG_DATA);
+  }
+}
 
 function setup(): KhDialogService {
   TestBed.configureTestingModule({ providers: [provideZonelessChangeDetection()] });
@@ -65,5 +77,33 @@ describe('KhDialogService', () => {
     );
 
     expect(closed).toBe(true);
+  });
+
+  it('passes options.data through to the opened component via DIALOG_DATA', () => {
+    const service = setup();
+    capturedData = undefined;
+
+    const ref = service.open(TestDialogDataConsumerComponent, { data: 'hello-data' });
+
+    expect(capturedData).toBe('hello-data');
+    ref.close();
+  });
+
+  it('passes disableClose through to the underlying CDK dialog', () => {
+    const service = setup();
+
+    const ref = service.open(TestDialogContentComponent, { disableClose: true });
+
+    expect(ref.disableClose).toBe(true);
+    ref.close();
+  });
+
+  it('passes autoFocus through to the underlying CDK dialog', () => {
+    const service = setup();
+
+    const ref = service.open(TestDialogContentComponent, { autoFocus: 'dialog' });
+
+    expect(ref.config.autoFocus).toBe('dialog');
+    ref.close();
   });
 });

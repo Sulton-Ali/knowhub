@@ -39,7 +39,7 @@ import { DashboardApiService } from './dashboard-api.service';
   imports: [DatePipe, TranslocoPipe, RouterLink, PageHeaderComponent],
   template: `
     <kh-page-header
-      [title]="'dashboard.title' | transloco"
+      [heading]="'dashboard.title' | transloco"
       [subtitle]="
         stats()
           ? ('dashboard.computedAt' | transloco) + ' ' + (stats()!.computedAt | date: 'medium')

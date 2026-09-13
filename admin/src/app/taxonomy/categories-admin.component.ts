@@ -137,7 +137,7 @@ const BTN_DANGER_FLAT =
   ],
   template: `
     <kh-page-header
-      [title]="'taxonomyAdmin.categories.title' | transloco"
+      [heading]="'taxonomyAdmin.categories.title' | transloco"
       [subtitle]="'taxonomyAdmin.categories.subtitle' | transloco"
     >
       @if (!loading() && !loadErrorKey()) {
