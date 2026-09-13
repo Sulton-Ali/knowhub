@@ -26,8 +26,11 @@ export class KhDialogFooterDirective {}
  * Standard chrome for content opened via `KhDialogService` — a title row with a close
  * button, a projected body, and a projected `[khFooter]` action row (rendered only when
  * footer content is actually projected, see `KhDialogFooterDirective`). The close button
- * always closes with no result (cancel semantics); a dialog's own save/submit action
- * lives in `[khFooter]` and closes with its own result via its own injected `DialogRef`.
+ * closes with no result (cancel semantics) unless `closeDisabled` is true, in which case
+ * it is inert — a consumer sets that while a save/delete is in flight, so closing mid-save
+ * can't abort the request client-side while the server may still apply the change. A
+ * dialog's own save/submit action lives in `[khFooter]` and closes with its own result via
+ * its own injected `DialogRef`.
  *
  * The `<h2>`'s `id` is bound to `dialogRef.config.ariaLabelledBy` — `KhDialogService.open`
  * generates that id and hands it to CDK as the dialog's `aria-labelledby` up front, so
