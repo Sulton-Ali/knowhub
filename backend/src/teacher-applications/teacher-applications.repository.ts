@@ -69,6 +69,26 @@ function pgError(error: unknown): { code?: string; constraint?: string } | undef
 }
 
 /**
+ * `personSummarySchema.displayName` (`05-API.md` § Moderation "Person summaries",
+ * owner ruling 2026-09-13) — `auth_user.name` is `NOT NULL` but carries no non-blank
+ * CHECK, so an empty or whitespace-only name falls back to the LOCAL PART of
+ * `auth_user.email` (the substring before `@`) rather than surfacing a blank
+ * `displayName`, which `personSummarySchema`'s own `z.string().min(1)` would reject.
+ * Duplicated verbatim in `ModerationRepository` (module-local repositories, the same
+ * convention `CertificatesRepository`/`LeaderboardReadRepository` already follow for
+ * their own `displayName` reads) — not shared, so keep any future change to this rule in
+ * sync across both call sites.
+ */
+function resolveDisplayName(name: string, email: string): string {
+  const trimmed = name.trim();
+  if (trimmed.length > 0) {
+    return trimmed;
+  }
+  const at = email.indexOf('@');
+  return at === -1 ? email : email.slice(0, at);
+}
+
+/**
  * The `teacher_applications` sub-domain's DB access (docs/04-DATA-MODEL.md § 3). Holds no
  * answer-secrecy column — nothing here needs an allow-list entry.
  */
@@ -245,10 +265,10 @@ export class TeacherApplicationsRepository {
       return new Map();
     }
     const rows = await this.dbClient.db
-      .select({ id: auth_user.id, name: auth_user.name })
+      .select({ id: auth_user.id, name: auth_user.name, email: auth_user.email })
       .from(auth_user)
       .where(inArray(auth_user.id, [...new Set(userIds)]));
-    return new Map(rows.map((row) => [row.id, row.name]));
+    return new Map(rows.map((row) => [row.id, resolveDisplayName(row.name, row.email)]));
   }
 
   /**

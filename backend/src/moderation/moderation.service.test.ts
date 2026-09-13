@@ -160,20 +160,45 @@ describe('ModerationService', () => {
       expect(vi.mocked(repository.fetchCandidates)).toHaveBeenCalledTimes(4);
     });
 
-    it('resolves author additive to authorId, batched in one findDisplayNames call for the page', async () => {
-      vi.mocked(repository.fetchCandidates).mockImplementation(async (targetType) =>
-        targetType === 'content' ? [candidate({ authorId: 'author-9' })] : [],
-      );
+    it('resolves each row its own author, batched in exactly one findDisplayNames call for the whole page', async () => {
+      vi.mocked(repository.fetchCandidates).mockImplementation(async (targetType) => {
+        if (targetType === 'content') {
+          return [
+            candidate({
+              targetId: 'aaaaaaaa-0000-4000-8000-000000000009',
+              authorId: 'author-9',
+              submittedAt: new Date('2026-08-29T11:00:00Z'),
+            }),
+          ];
+        }
+        if (targetType === 'library_item') {
+          return [
+            candidate({
+              targetType: 'library_item',
+              targetId: 'bbbbbbbb-0000-4000-8000-000000000011',
+              authorId: 'author-11',
+              submittedAt: new Date('2026-08-29T10:00:00Z'),
+            }),
+          ];
+        }
+        return [];
+      });
 
       const result = await service.getQueue({});
 
-      expect(result.data).toHaveLength(1);
-      expect(result.data[0]).toMatchObject({
-        authorId: 'author-9',
+      expect(result.data).toHaveLength(2);
+      const byAuthorId = new Map(result.data.map((item) => [item.authorId, item]));
+      expect(byAuthorId.get('author-9')).toMatchObject({
         author: { id: 'author-9', displayName: 'Name author-9' },
       });
+      expect(byAuthorId.get('author-11')).toMatchObject({
+        author: { id: 'author-11', displayName: 'Name author-11' },
+      });
+      // One batch call for the whole page, carrying BOTH distinct ids — never one call
+      // per row.
       expect(vi.mocked(repository.findDisplayNames)).toHaveBeenCalledTimes(1);
-      expect(vi.mocked(repository.findDisplayNames)).toHaveBeenCalledWith(['author-9']);
+      const requestedIds = vi.mocked(repository.findDisplayNames).mock.calls[0]?.[0];
+      expect(new Set(requestedIds)).toEqual(new Set(['author-9', 'author-11']));
     });
 
     it('queries only the requested type when targetType filter is given', async () => {

@@ -1500,21 +1500,31 @@ full name or username"). `moderationQueueItemSchema`, `moderationDetailItemSchem
 the SAME source `CertificatesRepository.findDisplayName`, `LeaderboardReadRepository` and
 `ContentRepository.listVerifiedTeachers`/`findVerifiedTeacherById` already read for the
 identical "who is this user" purpose (this doc's own § Leaderboard "Response rows"
-paragraph). Never null or empty by construction — no `user_profiles` first/last-name
-concatenation or email-local-part fallback chain sits on top of it, since none of this
-repo's existing `displayName` precedents use one either. Every `authorId`/`userId`/`user_id`
-this task's four target tables (`content_items`, `tests`, `library_items`, `learning_paths`)
-and `teacher_applications` carry references `auth_user.id` with `onDelete: 'restrict'`
-(the first four — an author account can never be hard-deleted while it still owns a row)
-or `onDelete: 'cascade'` (`teacher_applications.user_id` — the application disappears with
-its applicant's account), so every one of these reads is guaranteed a matching `auth_user`
-row; a lookup miss is treated as an invariant violation (`500`), never a silent gap.
+paragraph). No `user_profiles` first/last-name concatenation sits on top of it, since none
+of this repo's existing `displayName` precedents use one either. Every `authorId`/`userId`/
+`user_id` this task's four target tables (`content_items`, `tests`, `library_items`,
+`learning_paths`) and `teacher_applications` carry references `auth_user.id` with
+`onDelete: 'restrict'` (the first four — an author account can never be hard-deleted while
+it still owns a row) or `onDelete: 'cascade'` (`teacher_applications.user_id` — the
+application disappears with its applicant's account), so every one of these reads is
+guaranteed a matching `auth_user` row; a lookup miss is treated as an invariant violation
+(`500`), never a silent gap.
+
+**Guaranteed non-empty (owner ruling, 2026-09-13).** `NOT NULL` alone does not stop
+`auth_user.name` from being an empty or whitespace-only string — there is no CHECK
+constraint enforcing non-blank. `ModerationRepository.findDisplayNames`/
+`TeacherApplicationsRepository.findDisplayNames` both select `auth_user.email` in the same
+query and fall back to its LOCAL PART (the substring before `@`) whenever
+`name.trim().length === 0`. `personSummarySchema.displayName` is `z.string().min(1)`, not
+a bare `z.string()`, so this is a contract-level guarantee, not merely a server-side
+convention a future caller could accidentally violate.
 
 **No `email` on `personSummarySchema`** (judgment call, this task). `GET /admin/users`
-(`adminUserSchema`) is the only existing admin surface exposing `auth_user.email`, and it
-is `super_admin`-only. Moderation and teacher-application surfaces are `moderator`-scoped —
-a wider audience — so this task does not extend that exposure to them; `personSummarySchema`
-carries `id`/`displayName` only.
+(`adminUserSchema`) is the only existing admin surface exposing `auth_user.email`
+verbatim, and it is `super_admin`-only. Moderation and teacher-application surfaces are
+`moderator`-scoped — a wider audience — so this task does not extend that exposure to
+them; `personSummarySchema` carries `id`/`displayName` only. The email-derived fallback
+string above is a display name synthesised from the local part, never the address itself.
 
 **`GET /moderation/{targetType}/{id}`** (Phase 7 T4c — owner ruling, 2026-08-30, fills the
 gap flagged when T11a's admin queue shipped with no detail read behind it: every existing
