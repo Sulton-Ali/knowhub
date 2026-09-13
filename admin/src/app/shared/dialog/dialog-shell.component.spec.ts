@@ -138,8 +138,11 @@ describe('DialogShellComponent', () => {
     // The shell is the first link in the flex-shrink chain that starts at
     // `.kh-dialog-panel`'s capped height (kh-dialog.css, global): a flex column that can
     // itself shrink (`min-h-0`), so header/footer stay put and only the body can scroll.
+    // `h-full` is inert above the 640px breakpoint but required below it, where the panel
+    // has an explicit height instead of just a cap (see the class comment).
     const shell = root.querySelector('kh-dialog-shell');
     expect(shell?.classList.contains('flex')).toBe(true);
+    expect(shell?.classList.contains('h-full')).toBe(true);
     expect(shell?.classList.contains('flex-col')).toBe(true);
     expect(shell?.classList.contains('min-h-0')).toBe(true);
 

@@ -42,17 +42,26 @@ export class KhDialogFooterDirective {}
  * The body (`[data-kh-dialog-body]`) is the only part that scrolls — header and footer
  * stay put. It is the last link in a flex-shrink chain that starts at `.kh-dialog-panel`'s
  * own capped height (`kh-dialog.css`, global — see that file's comment for the full
- * chain): this host is a flex column with `min-height: 0` (no `h-full`/`max-h-full` —
- * percentages against an ancestor whose own height is `auto`-but-capped never resolve, so
- * they did nothing useful here) so it can shrink to whatever `cdk-dialog-container` leaves
- * it, and the body itself is `flex-1 min-h-0 overflow-y-auto` so it takes the space left
- * after the header/footer's natural size and scrolls the rest.
+ * chain): this host is a flex column with `min-height: 0` so it can shrink to whatever
+ * `cdk-dialog-container` leaves it, and the body itself is `flex-1 min-h-0 overflow-y-auto`
+ * so it takes the space left after the header/footer's natural size and scrolls the rest.
+ *
+ * `h-full` (height: 100%) on the host looks redundant with that shrink chain, but it is
+ * NOT: above the 640px breakpoint, `.kh-dialog-panel` only sets `max-height` (never
+ * `height`), so `cdk-dialog-container`'s own `height: 100%` stays indefinite and `h-full`
+ * here resolves to nothing (inert) — the shrink chain alone caps and scrolls it. Below
+ * 640px, `.kh-dialog-panel` sets an explicit `height: 100dvh` (`kh-dialog.css`'s
+ * near-full-screen rule), which makes `cdk-dialog-container`'s `height: 100%` a real,
+ * definite value — and WITHOUT `h-full` here, this host has no `flex-grow` and no height
+ * of its own, so it only hugs its content instead of filling that definite space, leaving
+ * the footer floating mid-sheet over blank space. `h-full` is what makes it fill the full
+ * mobile sheet in that case.
  */
 @Component({
   selector: 'kh-dialog-shell',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [TranslocoPipe],
-  host: { class: 'flex min-h-0 flex-col' },
+  host: { class: 'flex h-full min-h-0 flex-col' },
   template: `
     <div
       class="flex items-center justify-between gap-4 border-b border-[var(--kh-color-border)] px-5 py-4"
