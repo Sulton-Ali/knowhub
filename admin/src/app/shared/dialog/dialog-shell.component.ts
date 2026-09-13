@@ -38,6 +38,12 @@ export class KhDialogFooterDirective {}
  *
  * `DialogRef` is injected untyped (`DialogRef<unknown, unknown>`) — this shell doesn't
  * produce a result itself, so it never needs the host dialog's `R`/`C` generics.
+ *
+ * The body (`[data-kh-dialog-body]`) is the only part that scrolls — header and footer
+ * stay put. Its `overflow-y: auto` is set here, but the `max-height` that actually makes
+ * it scroll instead of pushing the dialog off screen lives in `kh-dialog.css` (global,
+ * targets `.kh-dialog-panel [data-kh-dialog-body]`) — see that file's comment for why a
+ * `height`/`flex` chain from the panel down to here can't do this on its own.
  */
 @Component({
   selector: 'kh-dialog-shell',
@@ -75,7 +81,7 @@ export class KhDialogFooterDirective {}
         </svg>
       </button>
     </div>
-    <div class="flex-1 overflow-y-auto px-5 py-4">
+    <div data-kh-dialog-body class="min-h-0 flex-1 overflow-y-auto px-5 py-4">
       <ng-content></ng-content>
     </div>
     @if (footerContent()) {

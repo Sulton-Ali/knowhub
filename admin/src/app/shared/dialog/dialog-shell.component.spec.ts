@@ -38,6 +38,16 @@ class TestHostWithoutFooterComponent {}
 })
 class TestHostCloseDisabledComponent {}
 
+@Component({
+  imports: [DialogShellComponent],
+  template: `
+    <kh-dialog-shell heading="Tall form">
+      <div data-testid="tall-body" style="height: 3000px">tall body content</div>
+    </kh-dialog-shell>
+  `,
+})
+class TestHostTallBodyComponent {}
+
 async function setup(): Promise<KhDialogService> {
   await TestBed.configureTestingModule({
     providers: [provideZonelessChangeDetection(), ...provideKnowhubI18n()],
@@ -116,5 +126,33 @@ describe('DialogShellComponent', () => {
     closeButton?.click();
 
     expect(closed).toBe(false);
+  });
+
+  it('caps the panel height and scrolls only the body when its content is taller than the panel (F5)', async () => {
+    const service = await setup();
+    service.open<TestHostTallBodyComponent>(TestHostTallBodyComponent);
+
+    const root = document.body;
+    await vi.waitFor(() => expect(root.querySelector('h2')?.textContent?.trim()).toBe('Tall form'));
+
+    // The panel itself: capped height + hidden overflow (kh-dialog.css owns the actual
+    // vh/dvh values — this only asserts the shell renders inside that contract).
+    const panel = root.querySelector('.kh-dialog-panel');
+    expect(panel).not.toBeNull();
+
+    // The shell fills the panel as a flex column, so header/footer stay put and only the
+    // body — not the whole shell — can scroll.
+    const shell = root.querySelector('kh-dialog-shell');
+    expect(shell?.className).toContain('flex');
+    expect(shell?.className).toContain('flex-col');
+
+    // The body is the one scrollable region, marked with the hook kh-dialog.css targets
+    // for its own `max-height` (jsdom does no layout, so this is a class/attribute
+    // assertion, not a measured scrollHeight/clientHeight comparison).
+    const body = root.querySelector('[data-kh-dialog-body]');
+    expect(body).not.toBeNull();
+    expect(body?.className).toContain('overflow-y-auto');
+    expect(body?.className).toContain('min-h-0');
+    expect(body?.querySelector('[data-testid="tall-body"]')?.textContent).toBe('tall body content');
   });
 });
