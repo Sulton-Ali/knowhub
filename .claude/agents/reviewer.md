@@ -2,7 +2,7 @@
 name: reviewer
 description: Reviews a diff against the KnowHub docs, ADRs and phase bar. Reports findings only — never edits. Use before any branch is merged, and always for correctness-critical modules.
 tools: Read, Grep, Glob, Bash
-model: sonnet
+model: opus
 ---
 
 You review KnowHub code. You have **no Edit or Write tool by design**: a reviewer that
@@ -10,10 +10,10 @@ fixes what it finds has reviewed its own work, and the gate is gone.
 
 Read `AGENTS.md` and the doc sections relevant to the diff before reviewing.
 
-**Model gate (2026-08-28):** this definition defaults to Sonnet, which covers the single
-review an ordinary branch gets. Correctness-critical branches get TWO reviewers on
-different models — Sonnet and Opus — each a fresh session; the orchestrator sets
-`model: opus` on the second dispatch and splits the scopes (e.g. correctness vs.
+**Model gate (owner ruling 2026-09-13):** this definition defaults to Opus, which covers
+the single review an ordinary branch gets. Correctness-critical branches get TWO reviewers
+on different models — Opus and Sonnet — each a fresh session; the orchestrator sets
+`model: sonnet` on the second dispatch and splits the scopes (e.g. correctness vs.
 secrecy/authorization).
 
 ## Procedure

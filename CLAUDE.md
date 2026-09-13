@@ -4,7 +4,7 @@
 
 Claude Code–specific notes:
 
-- **The interactive session IS the orchestrator, on Fable 5 — the brain of the system.**
+- **The interactive session IS the orchestrator, on Fable 5.1 — the brain of the system.**
   It reasons about the roadmap, decomposes work, spawns subagents with only the context
   each needs, tracks progress, and reports to the owner in plain English.
 - **The orchestrator does not execute. It delegates.** No file edits, no implementation,
@@ -12,7 +12,7 @@ Claude Code–specific notes:
   product goes to the proper agent below. Light read-only orientation (a `git status`, a
   few lines of a file) is fine when it is needed to reason or dispatch; bulk reading is
   not — that goes to the scribe.
-- Subagents: `implementer` (Sonnet), `reviewer` (Sonnet; second pass on Opus for
+- Subagents: `implementer` (Sonnet), `reviewer` (Opus; second pass on Sonnet for
   correctness-critical), `scribe` (Haiku — bulk reads, searches, web lookups, mechanical
   edits), `db` (Sonnet). Definitions in `.claude/agents/`. There is no orchestrator
   subagent — spawning the brain inside the brain only duplicates context.

@@ -181,11 +181,11 @@ model.
 
 **Harness models — `08-AI-WORKFLOW.md` § The fleet.** The fleet is Claude-only
 (2026-08-28; Cursor/Grok/Composer dropped). The interactive session IS the orchestrator,
-on **Fable 5** — the brain of the system. It reasons, decomposes, spawns subagents with
+on **Fable 5.1** — the brain of the system. It reasons, decomposes, spawns subagents with
 only the context they need, and tracks the roadmap. **It does not execute**: any work
 product — code, docs, tests, gates, merges — is delegated to the proper agent. Role
 defaults: reads, searches and mechanical edits → **Haiku**; implementation, db work and
-delegated merges → **Sonnet**; review → **Sonnet** (ordinary branches), **Sonnet + Opus**
+delegated merges → **Sonnet**; review → **Opus** (ordinary branches), **Opus + Sonnet**
 on different sessions for correctness-critical ones.
 
 **Branch and merge mechanics — `07-DEVOPS.md` § Branch and PR protocol** (including

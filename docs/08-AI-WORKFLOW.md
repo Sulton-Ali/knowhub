@@ -18,14 +18,14 @@ models were dropped when the subscription changed; `.cursor/rules/` was removed 
 | Role              | Model               | Does                                                                                                                                                                                      | Never does                                                                  |
 | ----------------- | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
 | **Owner** (human) | —                   | Sets scope, approves architecture, resolves ambiguity, approves dependencies, accepts or rejects a closed phase                                                                           | Write production code; run the loop by hand. Merging is delegated to agents |
-| **Orchestrator**  | Fable 5             | **The interactive session itself** — talks with the owner, reasons about tasks, decomposes, spawns subagents with the _minimum_ context each needs, sequences, merges, tracks the roadmap | Implement. An orchestrator that starts coding has stopped orchestrating     |
+| **Orchestrator**  | Fable 5.1           | **The interactive session itself** — talks with the owner, reasons about tasks, decomposes, spawns subagents with the _minimum_ context each needs, sequences, merges, tracks the roadmap | Implement. An orchestrator that starts coding has stopped orchestrating     |
 | **Implementer**   | Sonnet 5            | Writes code and tests for exactly one scoped task                                                                                                                                         | Touch files outside its brief; tick roadmap boxes; merge                    |
-| **Reviewer**      | Sonnet 5 (+ Opus 5) | Reviews a diff against the docs and the phase bar; reports findings. Ordinary branches: one Sonnet review. Correctness-critical: Sonnet **and** Opus, split scope                         | Fix what it finds — a reviewer that edits has reviewed its own work         |
+| **Reviewer**      | Opus 5 (+ Sonnet 5) | Reviews a diff against the docs and the phase bar; reports findings. Ordinary branches: one Opus review. Correctness-critical: Opus **and** Sonnet, split scope                           | Fix what it finds — a reviewer that edits has reviewed its own work         |
 | **Scribe**        | Haiku 4.5           | Bulk reads, searches, web lookups, file moves, formatting, changelogs, commit messages                                                                                                    | Make a design decision                                                      |
 | **DB agent**      | Sonnet 5            | Drizzle schema edits, generated migrations, seed data                                                                                                                                     | Hand-write SQL migrations; run a destructive migration                      |
 
 **The orchestrator is not a subagent, and it does not execute.** The session the owner
-is talking to IS the orchestrator, running on Fable 5 — the brain of the system. There is
+is talking to IS the orchestrator, running on Fable 5.1 — the brain of the system. There is
 no `.claude/agents/orchestrator.md` any more: spawning the brain inside the brain only
 duplicates context. The orchestrator reasons, decomposes, spawns agents with the minimum
 context each needs, tracks the roadmap, and reports to the owner. **It produces no work
@@ -39,14 +39,13 @@ the diff runs the merge checklist and `pnpm verify` itself, then merges `--no-ff
 merges is the session that ran the gate. The orchestrator reads the merge report and
 tracks the result; it never performs the merge.
 
-**Review models.** Ordinary branches get ONE reviewer on Sonnet (owner ruling 2026-08-25:
-the two-reviewer gate is only for correctness-critical work). Correctness-critical
-branches — the attempt lifecycle, anything reading a secret column, the ADR-005 rich-text
-path — get **two reviewers on different models: Sonnet and Opus**, each in a fresh
-session, ideally with split scopes (e.g. correctness vs. secrecy/authorization). The
-different-model requirement is about the REVIEWERS, not merely differing from the
-implementer. The dispatcher sets the model per `Agent` call; the reviewer definition's
-default is Sonnet.
+**Review models.** Ordinary branches get ONE reviewer on Opus (owner ruling 2026-09-13:
+Opus is the default reviewer). Correctness-critical branches — the attempt lifecycle,
+anything reading a secret column, the ADR-005 rich-text path — get **two reviewers on
+different models: Opus and Sonnet**, each in a fresh session, ideally with split scopes
+(e.g. correctness vs. secrecy/authorization). The different-model requirement is about the
+REVIEWERS, not merely differing from the implementer. The dispatcher sets the model per
+`Agent` call; the reviewer definition's default is Opus.
 
 Model choice is a cost decision, not a status one. Bulk reading and mechanical edits go
 to the scribe model — spending orchestrator tokens on reading forty files is waste, and
