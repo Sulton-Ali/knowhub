@@ -159,48 +159,52 @@ const STATUS_CHIP_TOKENS: Record<ReportStatus, string> = {
       <div
         class="overflow-hidden rounded-[var(--kh-radius-card)] border border-[var(--kh-color-border)] bg-[var(--kh-color-surface)] shadow-[var(--kh-shadow-sm)]"
       >
-        <div
-          class="grid grid-cols-[1fr_2fr_1fr_1.2fr_0.8fr] gap-2 border-b border-[var(--kh-color-border)] bg-[var(--kh-color-page)] px-5 py-[10px] text-[12px] font-medium tracking-[0.04em] text-[var(--kh-color-text-2)] uppercase"
-        >
-          <div>{{ 'reports.columnTargetType' | transloco }}</div>
-          <div>{{ 'reports.columnReason' | transloco }}</div>
-          <div>{{ 'reports.columnStatus' | transloco }}</div>
-          <div>{{ 'reports.columnFiled' | transloco }}</div>
-          <div></div>
-        </div>
-
-        @for (row of items(); track row.id) {
-          <div
-            class="grid grid-cols-[1fr_2fr_1fr_1.2fr_0.8fr] items-center gap-2 border-b border-[var(--kh-color-subtle)] px-5 py-[13px] text-[14px] last:border-b-0"
-            [attr.data-report-id]="row.id"
-          >
-            <div>
-              <span [class]="typeChipClass(row.targetType)">
-                {{ 'moderation.targetType.' + row.targetType | transloco }}
-              </span>
-            </div>
-            <div class="truncate">{{ row.reason }}</div>
-            <div>
-              <span [class]="statusChipClass(row.status)">
-                {{ 'reports.status.' + row.status | transloco }}
-              </span>
-            </div>
+        <div class="overflow-x-auto" data-table-scroll>
+          <div class="min-w-[640px]">
             <div
-              class="text-[13px] text-[var(--kh-color-text-2)]"
-              style="font-family: var(--kh-font-mono)"
+              class="grid grid-cols-[1fr_2fr_1fr_1.2fr_0.8fr] gap-2 border-b border-[var(--kh-color-border)] bg-[var(--kh-color-page)] px-5 py-[10px] text-[12px] font-medium tracking-[0.04em] text-[var(--kh-color-text-2)] uppercase"
             >
-              {{ row.createdAt | date: 'MMM d, HH:mm' }}
+              <div>{{ 'reports.columnTargetType' | transloco }}</div>
+              <div>{{ 'reports.columnReason' | transloco }}</div>
+              <div>{{ 'reports.columnStatus' | transloco }}</div>
+              <div>{{ 'reports.columnFiled' | transloco }}</div>
+              <div></div>
             </div>
-            <div class="text-right">
-              <a
-                [routerLink]="['/people/reports', row.id]"
-                class="text-[13px] font-medium text-[var(--kh-color-accent)] hover:text-[var(--kh-color-accent-hover)]"
+
+            @for (row of items(); track row.id) {
+              <div
+                class="grid grid-cols-[1fr_2fr_1fr_1.2fr_0.8fr] items-center gap-2 border-b border-[var(--kh-color-subtle)] px-5 py-[13px] text-[14px] last:border-b-0"
+                [attr.data-report-id]="row.id"
               >
-                {{ 'reports.viewLink' | transloco }}
-              </a>
-            </div>
+                <div>
+                  <span [class]="typeChipClass(row.targetType)">
+                    {{ 'moderation.targetType.' + row.targetType | transloco }}
+                  </span>
+                </div>
+                <div class="truncate">{{ row.reason }}</div>
+                <div>
+                  <span [class]="statusChipClass(row.status)">
+                    {{ 'reports.status.' + row.status | transloco }}
+                  </span>
+                </div>
+                <div
+                  class="text-[13px] text-[var(--kh-color-text-2)]"
+                  style="font-family: var(--kh-font-mono)"
+                >
+                  {{ row.createdAt | date: 'MMM d, HH:mm' }}
+                </div>
+                <div class="text-right">
+                  <a
+                    [routerLink]="['/people/reports', row.id]"
+                    class="text-[13px] font-medium text-[var(--kh-color-accent)] hover:text-[var(--kh-color-accent-hover)]"
+                  >
+                    {{ 'reports.viewLink' | transloco }}
+                  </a>
+                </div>
+              </div>
+            }
           </div>
-        }
+        </div>
 
         @if (hasMore()) {
           <div class="flex justify-center border-t border-[var(--kh-color-subtle)] p-3">

@@ -125,4 +125,55 @@ describe('AdminShellComponent', () => {
     const dashboardLink = root.querySelector('a[href="/"]');
     expect(dashboardLink?.className ?? '').not.toContain('kh-nav-active');
   });
+
+  it('toggles the off-canvas drawer via the menu button, flipping aria-expanded', async () => {
+    const { fixture } = await setup({ session: SESSION, isSuperAdmin: false });
+
+    const root = fixture.nativeElement as HTMLElement;
+    const menuButton = root.querySelector<HTMLButtonElement>('[data-menu-toggle]');
+    expect(menuButton).toBeTruthy();
+    expect(menuButton?.getAttribute('aria-expanded')).toBe('false');
+    expect(menuButton?.getAttribute('aria-controls')).toBe('admin-shell-sidebar');
+    expect(menuButton?.getAttribute('aria-label')).toBe('Open menu');
+
+    const nav = root.querySelector('nav');
+    expect(nav?.className).toContain('-translate-x-full');
+
+    menuButton?.click();
+    fixture.detectChanges();
+
+    expect(menuButton?.getAttribute('aria-expanded')).toBe('true');
+    expect(nav?.className).toContain('translate-x-0');
+    expect(nav?.className).not.toContain('-translate-x-full');
+  });
+
+  it('closes the drawer on Escape', async () => {
+    const { fixture } = await setup({ session: SESSION, isSuperAdmin: false });
+
+    const root = fixture.nativeElement as HTMLElement;
+    const menuButton = root.querySelector<HTMLButtonElement>('[data-menu-toggle]');
+    menuButton?.click();
+    fixture.detectChanges();
+    expect(menuButton?.getAttribute('aria-expanded')).toBe('true');
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    fixture.detectChanges();
+
+    expect(menuButton?.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('closes the drawer on navigation', async () => {
+    const { fixture, router } = await setup({ session: SESSION, isSuperAdmin: false });
+
+    const root = fixture.nativeElement as HTMLElement;
+    const menuButton = root.querySelector<HTMLButtonElement>('[data-menu-toggle]');
+    menuButton?.click();
+    fixture.detectChanges();
+    expect(menuButton?.getAttribute('aria-expanded')).toBe('true');
+
+    await router.navigateByUrl('/moderation');
+    fixture.detectChanges();
+
+    expect(menuButton?.getAttribute('aria-expanded')).toBe('false');
+  });
 });

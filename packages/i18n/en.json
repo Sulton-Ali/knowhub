@@ -1011,7 +1011,8 @@
   "adminShell": {
     "brandSuffix": "Admin",
     "sectionPeople": "People",
-    "sectionCatalog": "Catalog"
+    "sectionCatalog": "Catalog",
+    "menuButton": "Open menu"
   },
   "errors": {
     "VALIDATION_FAILED": "The request data is invalid.",

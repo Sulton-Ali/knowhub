@@ -54,6 +54,10 @@ describe('TeacherApplicationsListComponent', () => {
     fixture.detectChanges();
 
     expect(fixture.nativeElement.textContent as string).toContain('user-1');
+
+    const scroller = (fixture.nativeElement as HTMLElement).querySelector('[data-table-scroll]');
+    expect(scroller?.className).toContain('overflow-x-auto');
+    expect(scroller?.querySelector(':scope > div')?.className).toMatch(/min-w-\[/);
   });
 
   it('re-fetches filtered by status when the filter changes', async () => {

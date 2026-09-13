@@ -54,6 +54,10 @@ describe('ReportsListComponent', () => {
 
     expect(getReports).toHaveBeenCalledWith({ status: 'open', targetType: undefined });
     expect(fixture.nativeElement.textContent as string).toContain('spam content');
+
+    const scroller = (fixture.nativeElement as HTMLElement).querySelector('[data-table-scroll]');
+    expect(scroller?.className).toContain('overflow-x-auto');
+    expect(scroller?.querySelector(':scope > div')?.className).toMatch(/min-w-\[/);
   });
 
   it('re-fetches filtered by status when the status filter changes, resetting pagination', async () => {

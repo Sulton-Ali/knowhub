@@ -35,38 +35,44 @@ const CHANGED_CLASS =
           {{ 'moderation.diff.cardHeading' | transloco }}
         </div>
 
-        <table class="w-full border-collapse text-[14px]">
-          <thead>
-            <tr
-              class="border-b border-[var(--kh-color-subtle)] text-left text-[12px] font-medium tracking-[0.04em] text-[var(--kh-color-text-2)] uppercase"
-            >
-              <th class="px-5 py-[10px] font-medium">
-                {{ 'moderation.diff.fieldHeader' | transloco }}
-              </th>
-              <th class="px-5 py-[10px] font-medium">{{ 'moderation.diff.live' | transloco }}</th>
-              <th class="px-5 py-[10px] font-medium">
-                {{ 'moderation.diff.pending' | transloco }}
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            @for (row of diff().scalarFields; track row.field) {
+        <div class="overflow-x-auto" data-table-scroll>
+          <table class="w-full min-w-[480px] border-collapse text-[14px]">
+            <thead>
               <tr
-                class="border-b border-[var(--kh-color-subtle)]"
-                [attr.data-field]="row.field"
-                [attr.data-changed]="row.changed"
+                class="border-b border-[var(--kh-color-subtle)] text-left text-[12px] font-medium tracking-[0.04em] text-[var(--kh-color-text-2)] uppercase"
               >
-                <td class="px-5 py-2 font-medium">{{ fieldLabelKey(row) | transloco }}</td>
-                <td class="px-5 py-2 text-[var(--kh-color-text-2)]">{{ row.liveValue ?? '—' }}</td>
-                <td class="px-5 py-2">
-                  <span [class]="row.changed ? CHANGED_CLASS : ''">{{
-                    row.pendingValue ?? '—'
-                  }}</span>
-                </td>
+                <th class="px-5 py-[10px] font-medium">
+                  {{ 'moderation.diff.fieldHeader' | transloco }}
+                </th>
+                <th class="px-5 py-[10px] font-medium">
+                  {{ 'moderation.diff.live' | transloco }}
+                </th>
+                <th class="px-5 py-[10px] font-medium">
+                  {{ 'moderation.diff.pending' | transloco }}
+                </th>
               </tr>
-            }
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              @for (row of diff().scalarFields; track row.field) {
+                <tr
+                  class="border-b border-[var(--kh-color-subtle)]"
+                  [attr.data-field]="row.field"
+                  [attr.data-changed]="row.changed"
+                >
+                  <td class="px-5 py-2 font-medium">{{ fieldLabelKey(row) | transloco }}</td>
+                  <td class="px-5 py-2 text-[var(--kh-color-text-2)]">
+                    {{ row.liveValue ?? '—' }}
+                  </td>
+                  <td class="px-5 py-2">
+                    <span [class]="row.changed ? CHANGED_CLASS : ''">{{
+                      row.pendingValue ?? '—'
+                    }}</span>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
 
         <div class="border-t border-[var(--kh-color-border)] px-5 py-4">
           <h3 class="mb-3 text-[13px] font-medium text-[var(--kh-color-text-2)]">

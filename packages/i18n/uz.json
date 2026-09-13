@@ -1011,7 +1011,8 @@
   "adminShell": {
     "brandSuffix": "Admin",
     "sectionPeople": "Odamlar",
-    "sectionCatalog": "Katalog"
+    "sectionCatalog": "Katalog",
+    "menuButton": "Menyuni ochish"
   },
   "errors": {
     "VALIDATION_FAILED": "Soʻrov maʼlumotlari notoʻgʻri.",

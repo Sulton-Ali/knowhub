@@ -51,6 +51,10 @@ describe('AdminUsersListComponent', () => {
     fixture.detectChanges();
 
     expect(fixture.nativeElement.textContent as string).toContain('teacher@example.com');
+
+    const scroller = (fixture.nativeElement as HTMLElement).querySelector('[data-table-scroll]');
+    expect(scroller?.className).toContain('overflow-x-auto');
+    expect(scroller?.querySelector(':scope > div')?.className).toMatch(/min-w-\[/);
   });
 
   it('re-fetches filtered by role when the filter changes', async () => {

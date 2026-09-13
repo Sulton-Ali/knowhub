@@ -54,6 +54,10 @@ describe('BadgesListComponent', () => {
     expect(getBadges).toHaveBeenCalledWith({}, 'uz');
     const text = fixture.nativeElement.textContent as string;
     expect(text).toContain('Birinchi oʻtish');
+
+    const scroller = (fixture.nativeElement as HTMLElement).querySelector('[data-table-scroll]');
+    expect(scroller?.className).toContain('overflow-x-auto');
+    expect(scroller?.querySelector(':scope > div')?.className).toMatch(/min-w-\[/);
   });
 
   it('loads the next cursor page on loadMore()', async () => {

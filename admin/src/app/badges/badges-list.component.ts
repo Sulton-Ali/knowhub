@@ -94,51 +94,55 @@ const STATUS_CHIP_INACTIVE =
       <div
         class="overflow-hidden rounded-[var(--kh-radius-card)] border border-[var(--kh-color-border)] bg-[var(--kh-color-surface)] shadow-[var(--kh-shadow-sm)]"
       >
-        <div
-          class="grid grid-cols-[2fr_1.2fr_1fr_0.8fr_1fr_0.8fr] gap-2 border-b border-[var(--kh-color-border)] bg-[var(--kh-color-page)] px-5 py-[10px] text-[12px] font-medium tracking-[0.04em] text-[var(--kh-color-text-2)] uppercase"
-        >
-          <div>{{ 'badgesAdmin.columnName' | transloco }}</div>
-          <div>{{ 'badgesAdmin.columnSlug' | transloco }}</div>
-          <div>{{ 'badgesAdmin.columnKind' | transloco }}</div>
-          <div>{{ 'badgesAdmin.columnPoints' | transloco }}</div>
-          <div>{{ 'badgesAdmin.columnStatus' | transloco }}</div>
-          <div></div>
-        </div>
-
-        @for (row of items(); track row.id) {
-          <div
-            class="grid grid-cols-[2fr_1.2fr_1fr_0.8fr_1fr_0.8fr] items-center gap-2 border-b border-[var(--kh-color-subtle)] px-5 py-[13px] text-[14px] last:border-b-0"
-            [attr.data-badge-id]="row.id"
-          >
-            <div class="truncate font-medium">{{ row.name }}</div>
+        <div class="overflow-x-auto" data-table-scroll>
+          <div class="min-w-[720px]">
             <div
-              class="truncate text-[13px] text-[var(--kh-color-text-2)]"
-              style="font-family: var(--kh-font-mono)"
+              class="grid grid-cols-[2fr_1.2fr_1fr_0.8fr_1fr_0.8fr] gap-2 border-b border-[var(--kh-color-border)] bg-[var(--kh-color-page)] px-5 py-[10px] text-[12px] font-medium tracking-[0.04em] text-[var(--kh-color-text-2)] uppercase"
             >
-              {{ row.slug }}
+              <div>{{ 'badgesAdmin.columnName' | transloco }}</div>
+              <div>{{ 'badgesAdmin.columnSlug' | transloco }}</div>
+              <div>{{ 'badgesAdmin.columnKind' | transloco }}</div>
+              <div>{{ 'badgesAdmin.columnPoints' | transloco }}</div>
+              <div>{{ 'badgesAdmin.columnStatus' | transloco }}</div>
+              <div></div>
             </div>
-            <div class="text-[var(--kh-color-text-2)]">
-              {{ 'badgesAdmin.kind.' + row.kind | transloco }}
-            </div>
-            <div style="font-family: var(--kh-font-mono)">{{ row.pointsReward }}</div>
-            <div>
-              <span [class]="statusChipClass(row.isActive)">
-                {{
-                  (row.isActive ? 'badgesAdmin.statusActive' : 'badgesAdmin.statusInactive')
-                    | transloco
-                }}
-              </span>
-            </div>
-            <div class="text-right">
-              <a
-                [routerLink]="['/badges', row.id]"
-                class="text-[13px] font-medium text-[var(--kh-color-accent)] hover:text-[var(--kh-color-accent-hover)]"
+
+            @for (row of items(); track row.id) {
+              <div
+                class="grid grid-cols-[2fr_1.2fr_1fr_0.8fr_1fr_0.8fr] items-center gap-2 border-b border-[var(--kh-color-subtle)] px-5 py-[13px] text-[14px] last:border-b-0"
+                [attr.data-badge-id]="row.id"
               >
-                {{ 'badgesAdmin.viewLink' | transloco }}
-              </a>
-            </div>
+                <div class="truncate font-medium">{{ row.name }}</div>
+                <div
+                  class="truncate text-[13px] text-[var(--kh-color-text-2)]"
+                  style="font-family: var(--kh-font-mono)"
+                >
+                  {{ row.slug }}
+                </div>
+                <div class="text-[var(--kh-color-text-2)]">
+                  {{ 'badgesAdmin.kind.' + row.kind | transloco }}
+                </div>
+                <div style="font-family: var(--kh-font-mono)">{{ row.pointsReward }}</div>
+                <div>
+                  <span [class]="statusChipClass(row.isActive)">
+                    {{
+                      (row.isActive ? 'badgesAdmin.statusActive' : 'badgesAdmin.statusInactive')
+                        | transloco
+                    }}
+                  </span>
+                </div>
+                <div class="text-right">
+                  <a
+                    [routerLink]="['/badges', row.id]"
+                    class="text-[13px] font-medium text-[var(--kh-color-accent)] hover:text-[var(--kh-color-accent-hover)]"
+                  >
+                    {{ 'badgesAdmin.viewLink' | transloco }}
+                  </a>
+                </div>
+              </div>
+            }
           </div>
-        }
+        </div>
 
         @if (hasMore()) {
           <div class="flex justify-center border-t border-[var(--kh-color-subtle)] p-3">

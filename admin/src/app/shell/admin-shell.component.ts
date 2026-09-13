@@ -1,11 +1,32 @@
-import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
-import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { ChangeDetectionStrategy, Component, DestroyRef, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { TranslocoPipe } from '@jsverse/transloco';
+import { filter } from 'rxjs';
 
 import { LanguageSwitcherComponent } from './language-switcher.component';
 import { userInitials } from './user-initials.util';
 import { AuthSessionService } from '../auth/auth-session.service';
 import { RolesService } from '../auth/roles.service';
+
+/** DOM id for the sidebar/drawer `<nav>` — referenced by the mobile menu button's
+ * `aria-controls` (`docs/06-ROADMAP.md` Phase 7.5 E5). */
+const SIDEBAR_ID = 'admin-shell-sidebar';
+
+/** Below `lg` (1024px) the sidebar is an off-canvas drawer, translated fully out of view
+ * and slid in with `translate-x-0`; at `lg`+ it reverts to the original static, always
+ * visible sidebar (`lg:static lg:translate-x-0`) exactly as it rendered before this
+ * responsive pass — see this component's own header comment. Built as one computed class
+ * string, not `[class.x]` bindings, for the same reason `navRowClass()` is (see the
+ * `NAV_ROW_*` comment above): two `[class.x]` bindings toggling the same `transform`
+ * property (`translate-x-0` / `-translate-x-full`) would fight over cascade order instead
+ * of being mutually exclusive. */
+const SIDEBAR_BASE =
+  'fixed inset-y-0 left-0 z-50 box-border flex w-[232px] shrink-0 flex-col border-r ' +
+  'border-[var(--kh-color-border)] bg-[var(--kh-color-sidebar)] p-3 shadow-xl ' +
+  'transition-transform duration-200 ease-in-out lg:static lg:z-auto lg:translate-x-0 lg:shadow-none';
+const SIDEBAR_OPEN = 'translate-x-0';
+const SIDEBAR_CLOSED = '-translate-x-full';
 
 /** Shared classes for every sidebar nav row — active vs. inactive only differs in the
  * trailing color/weight classes appended by `navRowClass()`. Kept as a plain string
@@ -45,10 +66,15 @@ const NAV_ROW_INACTIVE =
   imports: [RouterLink, RouterLinkActive, RouterOutlet, TranslocoPipe, LanguageSwitcherComponent],
   template: `
     @if (session(); as activeSession) {
-      <div class="flex min-h-screen">
-        <nav
-          class="box-border flex w-[232px] shrink-0 flex-col border-r border-[var(--kh-color-border)] bg-[var(--kh-color-sidebar)] p-3"
-        >
+      <div class="flex min-h-screen" (document:keydown.escape)="closeDrawer()">
+        @if (drawerOpen()) {
+          <div
+            class="fixed inset-0 z-40 bg-black/30 lg:hidden"
+            aria-hidden="true"
+            (click)="closeDrawer()"
+          ></div>
+        }
+        <nav [id]="sidebarId" [class]="sidebarClass()">
           <div class="flex items-center gap-[10px] px-[10px] pt-1 pb-5">
             <div
               class="flex h-7 w-7 items-center justify-center rounded-[8px] bg-[var(--kh-color-accent)]"
@@ -291,9 +317,40 @@ const NAV_ROW_INACTIVE =
           </div>
         </nav>
 
-        <main class="flex flex-1 flex-col overflow-y-auto bg-[var(--kh-color-page)] p-8">
-          <router-outlet />
-        </main>
+        <div class="flex min-w-0 flex-1 flex-col overflow-y-auto bg-[var(--kh-color-page)]">
+          <div
+            class="flex items-center gap-3 border-b border-[var(--kh-color-border)] bg-[var(--kh-color-surface)] px-4 py-3 lg:hidden"
+          >
+            <button
+              type="button"
+              data-menu-toggle
+              [attr.aria-expanded]="drawerOpen()"
+              [attr.aria-controls]="sidebarId"
+              [attr.aria-label]="'adminShell.menuButton' | transloco"
+              class="flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--kh-radius-control)] text-[var(--kh-color-text-2)] hover:bg-[var(--kh-color-subtle)]"
+              (click)="toggleDrawer()"
+            >
+              <svg
+                width="20"
+                height="20"
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.5"
+                aria-hidden="true"
+              >
+                <path d="M3 6 H17 M3 10 H17 M3 14 H17"></path>
+              </svg>
+            </button>
+            <span class="text-[15px] font-semibold tracking-[-0.01em]">
+              {{ 'common.appName' | transloco }}
+            </span>
+          </div>
+
+          <main class="flex flex-1 flex-col px-4 py-8 sm:px-6 lg:px-8">
+            <router-outlet />
+          </main>
+        </div>
       </div>
     } @else {
       <router-outlet />
@@ -302,15 +359,45 @@ const NAV_ROW_INACTIVE =
 })
 export class AdminShellComponent {
   private readonly auth = inject(AuthSessionService);
+  private readonly router = inject(Router);
+  private readonly destroyRef = inject(DestroyRef);
   protected readonly roles = inject(RolesService);
+
+  protected readonly sidebarId = SIDEBAR_ID;
 
   readonly session = this.auth.session;
   readonly signingOut = signal(false);
 
+  /** Off-canvas drawer open state, `lg`-and-below only — see `SIDEBAR_BASE`'s comment.
+   * Always closed on a route change, so navigating from a nav link doesn't leave the
+   * drawer covering the newly-loaded page. */
+  readonly drawerOpen = signal(false);
+
   readonly initials = () => userInitials(this.session()?.user.name ?? '');
+
+  constructor() {
+    this.router.events
+      .pipe(
+        filter((event) => event instanceof NavigationEnd),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe(() => this.closeDrawer());
+  }
 
   protected navRowClass(active: boolean): string {
     return `${NAV_ROW_BASE} ${active ? NAV_ROW_ACTIVE : NAV_ROW_INACTIVE}`;
+  }
+
+  protected sidebarClass(): string {
+    return `${SIDEBAR_BASE} ${this.drawerOpen() ? SIDEBAR_OPEN : SIDEBAR_CLOSED}`;
+  }
+
+  toggleDrawer(): void {
+    this.drawerOpen.update((open) => !open);
+  }
+
+  closeDrawer(): void {
+    this.drawerOpen.set(false);
   }
 
   async signOut(): Promise<void> {
