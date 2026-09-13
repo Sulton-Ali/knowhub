@@ -226,6 +226,10 @@ describe('Moderation queue + decisions HTTP (Testcontainers)', () => {
       expect(queued?.targetType).toBe('content');
       expect(queued?.title).toBe('Done-when flow post');
       expect(queued?.revisionNo).toBeNull();
+      // `author` (`05-API.md` § Moderation "Person summaries", owner finding
+      // 2026-09-13) — additive to `authorId`, resolved to the SAME `auth_user.name` the
+      // teacher signed up with, not left as a raw id for the admin UI to render.
+      expect(queued?.author).toEqual({ id: queued?.authorId, displayName: 'Mod Teacher' });
 
       const rejectRes = await request(app.getHttpServer())
         .post(`/v1/moderation/content/${contentId}/reject`)
@@ -1590,6 +1594,12 @@ describe('Moderation queue + decisions HTTP (Testcontainers)', () => {
       expect(detailRes.body.item.id).toBe(contentId);
       expect(detailRes.body.item.status).toBe('draft');
       expect(detailRes.body.item.gallery).toEqual([]);
+      // `author` — top-level sibling of `item`, additive (`05-API.md` § Moderation
+      // "Person summaries", owner finding 2026-09-13).
+      expect(detailRes.body.author).toEqual({
+        id: detailRes.body.item.authorId,
+        displayName: 'Mod Teacher',
+      });
     });
 
     it('content — 404 NOT_FOUND for a soft-deleted item', async (context) => {
@@ -1662,6 +1672,10 @@ describe('Moderation queue + decisions HTTP (Testcontainers)', () => {
         for (const entry of detailRes.body.item.pool) {
           expect(Object.keys(entry).sort()).toEqual(['pointsOverride', 'questionId', 'sortOrder']);
         }
+        expect(detailRes.body.author).toEqual({
+          id: detailRes.body.item.authorId,
+          displayName: 'Mod Teacher',
+        });
 
         const serialized = JSON.stringify(detailRes.body);
         expect(serialized).not.toMatch(/isCorrect/i);
@@ -1737,6 +1751,12 @@ describe('Moderation queue + decisions HTTP (Testcontainers)', () => {
       // Moderation-only field (owner ruling, 2026-08-30) — proves the approve above
       // actually landed in the DB row this read pulls `status` from, not just the fixture.
       expect(detailRes.body.item.status).toBe('published');
+      // `library_item`'s owning-user column is `submitted_by`, not `author_id` — `author`
+      // still resolves to the same submitting teacher.
+      expect(detailRes.body.author).toEqual({
+        id: detailRes.body.item.submittedBy,
+        displayName: 'Mod Teacher',
+      });
     });
 
     it('library_item — 404 NOT_FOUND for a nonexistent id', async (context) => {
@@ -1805,6 +1825,10 @@ describe('Moderation queue + decisions HTTP (Testcontainers)', () => {
       // Moderation-only field (owner ruling, 2026-08-30) — a never-submitted path is
       // `draft`, not the queue's `in_review` (this item was never even queued).
       expect(detailRes.body.item.status).toBe('draft');
+      expect(detailRes.body.author).toEqual({
+        id: detailRes.body.item.authorId,
+        displayName: 'Mod Teacher',
+      });
     });
 
     it('path — 404 NOT_FOUND for a nonexistent id', async (context) => {

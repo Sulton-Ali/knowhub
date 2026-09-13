@@ -53,6 +53,12 @@ describe('ModerationService', () => {
       transitionPath: vi.fn(async () => true),
       findLatestContentRevisionNo: vi.fn(async () => null),
       findLatestReviewRevisionNos: vi.fn(async () => new Map()),
+      // A generic stand-in for `auth_user.name` keyed by whatever id is requested — good
+      // enough for every test below, which only checks `author.id`/`authorId` line up, not
+      // a specific name string.
+      findDisplayNames: vi.fn(
+        async (ids: string[]) => new Map(ids.map((id) => [id, `Name ${id}`])),
+      ),
       insertReview: vi.fn(),
     } as unknown as ModerationRepository;
 
@@ -154,6 +160,22 @@ describe('ModerationService', () => {
       expect(vi.mocked(repository.fetchCandidates)).toHaveBeenCalledTimes(4);
     });
 
+    it('resolves author additive to authorId, batched in one findDisplayNames call for the page', async () => {
+      vi.mocked(repository.fetchCandidates).mockImplementation(async (targetType) =>
+        targetType === 'content' ? [candidate({ authorId: 'author-9' })] : [],
+      );
+
+      const result = await service.getQueue({});
+
+      expect(result.data).toHaveLength(1);
+      expect(result.data[0]).toMatchObject({
+        authorId: 'author-9',
+        author: { id: 'author-9', displayName: 'Name author-9' },
+      });
+      expect(vi.mocked(repository.findDisplayNames)).toHaveBeenCalledTimes(1);
+      expect(vi.mocked(repository.findDisplayNames)).toHaveBeenCalledWith(['author-9']);
+    });
+
     it('queries only the requested type when targetType filter is given', async () => {
       await service.getQueue({ targetType: 'test' });
       expect(vi.mocked(repository.fetchCandidates)).toHaveBeenCalledTimes(1);
@@ -215,6 +237,7 @@ describe('ModerationService', () => {
       }
       expect(result.item.status).toBe('draft');
       expect(result.item.gallery).toHaveLength(1);
+      expect(result.author).toEqual({ id: 'author-1', displayName: 'Name author-1' });
     });
 
     it('content — throws NOT_FOUND when the item does not exist (or is soft-deleted)', async () => {

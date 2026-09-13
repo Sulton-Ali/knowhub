@@ -20,6 +20,7 @@ import {
   type ModerationReview,
   type ModerationTargetType,
   type PathItem,
+  type PersonSummary,
 } from '@knowhub/contracts';
 
 import type { DbExecutor } from '../audit/audit.repository';
@@ -240,6 +241,21 @@ export class ModerationService {
   ) {}
 
   /**
+   * `personSummarySchema` for one user (`05-API.md` § Moderation "Person summaries", owner
+   * finding 2026-09-13) — the single-id case of `ModerationRepository.findDisplayNames`,
+   * used by each `getDetail` branch below (`getQueue` batches across a whole page instead).
+   * Throws when the id has no `auth_user` row — see that method's own comment for why this
+   * is unreachable in practice for any of the four target tables' owning-user columns.
+   */
+  private async loadAuthor(userId: string): Promise<PersonSummary> {
+    const displayName = (await this.repository.findDisplayNames([userId])).get(userId);
+    if (displayName === undefined) {
+      throw new Error(`moderation_detail_author_missing userId=${userId}`);
+    }
+    return { id: userId, displayName };
+  }
+
+  /**
    * `GET /moderation/{targetType}/{id}` (`05-API.md` § Moderation, Phase 7 T4c, owner
    * ruling 2026-08-30). Plain reads throughout, same posture as `getContentDiff` below —
    * not part of `decide()`'s transaction. Every status is readable (no `in_review` gate),
@@ -274,7 +290,8 @@ export class ModerationService {
       ...buildContentAuthoringDetail(row, translations, latestReview),
       gallery,
     });
-    return moderationDetailItemSchema.parse({ targetType: 'content', item });
+    const author = await this.loadAuthor(row.authorId);
+    return moderationDetailItemSchema.parse({ targetType: 'content', item, author });
   }
 
   private async getTestDetail(testId: string): Promise<ModerationDetailItem> {
@@ -282,7 +299,8 @@ export class ModerationService {
     if (item === undefined) {
       throwModerationDomainError(ErrorCode.NOT_FOUND);
     }
-    return moderationDetailItemSchema.parse({ targetType: 'test', item });
+    const author = await this.loadAuthor(item.authorId);
+    return moderationDetailItemSchema.parse({ targetType: 'test', item, author });
   }
 
   /**
@@ -333,7 +351,8 @@ export class ModerationService {
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
     };
-    return moderationDetailItemSchema.parse({ targetType: 'library_item', item });
+    const author = await this.loadAuthor(row.submittedBy);
+    return moderationDetailItemSchema.parse({ targetType: 'library_item', item, author });
   }
 
   private async getPathDetail(pathId: string): Promise<ModerationDetailItem> {
@@ -368,7 +387,8 @@ export class ModerationService {
       createdAt: row.createdAt.toISOString(),
       items,
     };
-    return moderationDetailItemSchema.parse({ targetType: 'path', item });
+    const author = await this.loadAuthor(row.authorId);
+    return moderationDetailItemSchema.parse({ targetType: 'path', item, author });
   }
 
   /**
@@ -530,18 +550,28 @@ export class ModerationService {
     const revisionNos = await this.repository.findLatestReviewRevisionNos(
       page.data.map((item) => ({ targetType: item.targetType, targetId: item.targetId })),
     );
+    // One batch lookup for the whole page, not one per row (`05-API.md` § Moderation
+    // "Person summaries", owner finding 2026-09-13).
+    const displayNames = await this.repository.findDisplayNames(
+      page.data.map((item) => item.authorId),
+    );
 
-    const data = page.data.map((item) =>
-      moderationQueueItemSchema.parse({
+    const data = page.data.map((item) => {
+      const displayName = displayNames.get(item.authorId);
+      if (displayName === undefined) {
+        throw new Error(`moderation_queue_author_missing authorId=${item.authorId}`);
+      }
+      return moderationQueueItemSchema.parse({
         targetType: item.targetType,
         targetId: item.targetId,
         title: item.title,
         locale: item.locale,
         authorId: item.authorId,
+        author: { id: item.authorId, displayName },
         submittedAt: item.submittedAt.toISOString(),
         revisionNo: revisionNos.get(`${item.targetType}:${item.targetId}`) ?? null,
-      }),
-    );
+      });
+    });
 
     return moderationQueueResponseSchema.parse({ data, meta: page.meta });
   }

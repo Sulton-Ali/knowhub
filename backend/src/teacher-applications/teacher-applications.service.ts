@@ -4,6 +4,7 @@ import {
   ErrorCode,
   type ApplyTeacherRequest,
   type DecideTeacherApplicationRequest,
+  type PersonSummary,
   type TeacherApplication,
   type TeacherApplicationsQuery,
 } from '@knowhub/contracts';
@@ -26,10 +27,11 @@ import {
   type TeacherApplicationRow,
 } from './teacher-applications.repository';
 
-function mapRow(row: TeacherApplicationRow): TeacherApplication {
+function mapRow(row: TeacherApplicationRow, applicant: PersonSummary): TeacherApplication {
   return {
     id: row.id,
     userId: row.userId,
+    applicant,
     motivation: row.motivation,
     credentials: row.credentials,
     subjectIds: row.subjectIds,
@@ -86,6 +88,23 @@ export class TeacherApplicationsService {
     private readonly notifications: NotificationsProducer,
   ) {}
 
+  /**
+   * `applicant`/`personSummarySchema` for one user (`05-API.md` § Moderation "Person
+   * summaries", owner finding 2026-09-13) — the single-id case of
+   * `TeacherApplicationsRepository.findDisplayNames`, used by `apply`/
+   * `getMyLatestApplication`/`decide` below (`list` batches across a whole page instead).
+   * Throws when the id has no `auth_user` row — see that method's own comment for why this
+   * is unreachable in practice (`teacher_applications.user_id` cascades on `auth_user`
+   * deletion).
+   */
+  private async loadApplicant(userId: string): Promise<PersonSummary> {
+    const displayName = (await this.repository.findDisplayNames([userId])).get(userId);
+    if (displayName === undefined) {
+      throw new Error(`teacher_application_applicant_missing userId=${userId}`);
+    }
+    return { id: userId, displayName };
+  }
+
   /** `POST /me/teacher-application` — any authenticated user, no `teacher`/`moderator`
    * gate (the bar's "a student applies to teach" first step). The active-account gate
    * (owner ruling, 2026-08-29) runs FIRST, before the "already verified" check: a
@@ -109,7 +128,7 @@ export class TeacherApplicationsService {
         credentials: input.credentials,
         subjectIds: input.subjectIds,
       });
-      return mapRow(row);
+      return mapRow(row, await this.loadApplicant(userId));
     } catch (error) {
       if (
         this.repository.isUniqueViolationOnConstraint(error, ONE_PENDING_APPLICATION_CONSTRAINT)
@@ -129,7 +148,7 @@ export class TeacherApplicationsService {
     if (!row) {
       throwTeacherApplicationsDomainError(ErrorCode.NOT_FOUND);
     }
-    return mapRow(row);
+    return mapRow(row, await this.loadApplicant(userId));
   }
 
   private decodeListCursor(cursor: string): ListTeacherApplicationsCursor {
@@ -167,8 +186,18 @@ export class TeacherApplicationsService {
       after,
     });
 
+    // One batch lookup for the whole page, not one per row (`05-API.md` § Moderation
+    // "Person summaries", owner finding 2026-09-13).
+    const displayNames = await this.repository.findDisplayNames(rows.map((row) => row.userId));
+
     return buildCursorPage({
-      items: rows.map(mapRow),
+      items: rows.map((row) => {
+        const displayName = displayNames.get(row.userId);
+        if (displayName === undefined) {
+          throw new Error(`teacher_applications_list_applicant_missing userId=${row.userId}`);
+        }
+        return mapRow(row, { id: row.userId, displayName });
+      }),
       limit,
       toCursorPayload: (item) => ({ createdAt: item.createdAt, id: item.id }),
     });
@@ -250,7 +279,7 @@ export class TeacherApplicationsService {
 
     await this.notifyApplicant(decided, body.decision);
 
-    return mapRow(decided);
+    return mapRow(decided, await this.loadApplicant(decided.userId));
   }
 
   /** Guarded — this class's header ("Notification timing — collect, never throw"). */

@@ -1488,10 +1488,10 @@ full name or username"). `moderationQueueItemSchema`, `moderationDetailItemSchem
   endpoint already returns (`contentMineDetailResponseSchema`, `testAuthoringDetailResponseSchema`,
   `libraryDetailResponseSchema`, `pathDetailResponseSchema`), and those schemas are shared
   with endpoints far outside moderation (`GET /content/mine/{id}`, `PUT
-  /tests/{id}/questions`, `GET /library/{id}`, `GET /paths/{slug}`); extending them would
+/tests/{id}/questions`, `GET /library/{id}`, `GET /paths/{slug}`); extending them would
   put a person summary on every one of those unrelated reads instead of only this one.
 - `teacherApplicationSchema` — used by `POST /me/teacher-application`, `GET
-  /moderation/applications` and `POST /moderation/applications/{id}/decide` alike (this
+/moderation/applications` and `POST /moderation/applications/{id}/decide` alike (this
   file's own header: "no secret field on this table, so one shape serves both") — gains
   `applicant: personSummarySchema` for the SAME user `userId` already names. On the
   self-apply response this is simply the caller's own summary.

@@ -44,7 +44,8 @@ describe('moderationQueueItemSchema', () => {
   });
 
   it('rejects a row with no author summary — additive to authorId, not optional', () => {
-    const { author: _author, ...withoutAuthor } = validItem;
+    const withoutAuthor = { ...validItem } as Record<string, unknown>;
+    delete withoutAuthor.author;
     const parsed = moderationQueueItemSchema.safeParse(withoutAuthor);
     expect(parsed.success).toBe(false);
   });

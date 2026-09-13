@@ -241,6 +241,10 @@ describe('Teacher applications — apply, list, decide (Testcontainers)', () => 
     const created = teacherApplicationSchema.parse(applyRes.body);
     expect(created.status).toBe('pending');
     expect(created.userId).toBe(studentId);
+    // `applicant` — additive to `userId`, resolved to the SAME `auth_user.name` the
+    // student signed up with (`05-API.md` § Moderation "Person summaries", owner finding
+    // 2026-09-13).
+    expect(created.applicant).toEqual({ id: studentId, displayName: 'Student' });
 
     // `teacher.applied` — no route `:id` to key `target_id` from (Phase 7 T31), so this
     // reads by `action` + `actorId` instead of `targetId`, and checks the created
@@ -257,7 +261,9 @@ describe('Teacher applications — apply, list, decide (Testcontainers)', () => 
     const listRes = await listApplications(moderatorToken, { status: 'pending' });
     expect(listRes.status).toBe(200);
     const listBody = teacherApplicationsResponseSchema.parse(listRes.body);
-    expect(listBody.data.some((a) => a.id === created.id)).toBe(true);
+    const listedApplication = listBody.data.find((a) => a.id === created.id);
+    expect(listedApplication).toBeDefined();
+    expect(listedApplication?.applicant).toEqual({ id: studentId, displayName: 'Student' });
 
     const decideRes = await decide(moderatorToken, created.id, { decision: 'approved' });
     expect(decideRes.status).toBe(200);
@@ -265,6 +271,7 @@ describe('Teacher applications — apply, list, decide (Testcontainers)', () => 
     expect(decided.status).toBe('verified');
     expect(decided.reviewedBy).toBe(moderatorId);
     expect(decided.reviewedAt).not.toBeNull();
+    expect(decided.applicant).toEqual({ id: studentId, displayName: 'Student' });
 
     const roleRows = await db.db
       .select()
