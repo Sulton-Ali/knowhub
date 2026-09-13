@@ -10,7 +10,7 @@ import { KhDialogService } from './kh-dialog.service';
 @Component({
   imports: [DialogShellComponent, KhDialogFooterDirective],
   template: `
-    <kh-dialog-shell title="Create badge">
+    <kh-dialog-shell heading="Create badge">
       <p data-testid="body">body content</p>
       <button khFooter type="button" data-testid="save">Save</button>
     </kh-dialog-shell>
@@ -21,7 +21,7 @@ class TestHostWithFooterComponent {}
 @Component({
   imports: [DialogShellComponent],
   template: `
-    <kh-dialog-shell title="No footer">
+    <kh-dialog-shell heading="No footer">
       <p data-testid="body">body content</p>
     </kh-dialog-shell>
   `,
