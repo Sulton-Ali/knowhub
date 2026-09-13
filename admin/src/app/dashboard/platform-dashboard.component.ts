@@ -6,6 +6,7 @@ import { TranslocoPipe } from '@jsverse/transloco';
 import type { AdminStatsResponse } from '@knowhub/contracts';
 
 import { knowhubApiErrorCode } from '../api/knowhub-api-error';
+import { BTN_GHOST, BTN_PRIMARY, BTN_SECONDARY } from '../shared/buttons';
 import { PageHeaderComponent } from '../shared/page-header/page-header.component';
 import { DashboardApiService } from './dashboard-api.service';
 
@@ -49,7 +50,7 @@ import { DashboardApiService } from './dashboard-api.service';
       <button
         khActions
         type="button"
-        class="flex h-[var(--kh-control-height)] items-center gap-2 rounded-[var(--kh-radius-control)] border border-[var(--kh-color-border-strong)] bg-[var(--kh-color-surface)] px-[14px] text-[var(--kh-text-base)] font-medium text-[var(--kh-color-text-2)] shadow-[var(--kh-shadow-sm)] disabled:cursor-not-allowed disabled:opacity-60"
+        [class]="BTN_SECONDARY + ' shadow-[var(--kh-shadow-sm)]'"
         [disabled]="loading()"
         (click)="refresh()"
       >
@@ -234,10 +235,7 @@ import { DashboardApiService } from './dashboard-api.service';
             {{ row.moderationQueueDepth }}
           </p>
           <p class="text-[var(--kh-text-sm)]">
-            <a
-              routerLink="/moderation"
-              class="font-medium text-[var(--kh-color-accent)] hover:text-[var(--kh-color-accent-hover)]"
-            >
+            <a routerLink="/moderation" [class]="BTN_GHOST + ' w-fit'">
               {{ 'dashboard.queueDepth.openQueue' | transloco }}
               <span aria-hidden="true">→</span>
             </a>
@@ -251,10 +249,7 @@ import { DashboardApiService } from './dashboard-api.service';
         <p class="text-[var(--kh-text-base)] font-semibold" data-stat="review-prompt-body">
           {{ 'dashboard.reviewPrompt.body' | transloco: { count: row.moderationQueueDepth } }}
         </p>
-        <a
-          routerLink="/moderation"
-          class="flex h-[var(--kh-control-height)] shrink-0 items-center rounded-[var(--kh-radius-control)] bg-[var(--kh-color-accent)] px-4 text-[var(--kh-text-base)] font-medium text-white hover:bg-[var(--kh-color-accent-hover)]"
-        >
+        <a routerLink="/moderation" [class]="BTN_PRIMARY + ' shrink-0'">
           {{ 'dashboard.reviewPrompt.action' | transloco }}
         </a>
       </div>
@@ -264,6 +259,10 @@ import { DashboardApiService } from './dashboard-api.service';
 export class PlatformDashboardComponent {
   private readonly api = inject(DashboardApiService);
   private readonly destroyRef = inject(DestroyRef);
+
+  protected readonly BTN_PRIMARY = BTN_PRIMARY;
+  protected readonly BTN_SECONDARY = BTN_SECONDARY;
+  protected readonly BTN_GHOST = BTN_GHOST;
 
   readonly stats = signal<AdminStatsResponse | null>(null);
   readonly loading = signal(true);

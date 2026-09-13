@@ -10,6 +10,7 @@ import {
 } from '@knowhub/contracts';
 
 import { knowhubApiErrorCode } from '../api/knowhub-api-error';
+import { BTN_GHOST, BTN_SM } from '../shared/buttons';
 import { PageHeaderComponent } from '../shared/page-header/page-header.component';
 import { ModerationApiService } from './moderation-api.service';
 import { ModerationQueueStore } from './moderation-queue-store.service';
@@ -134,7 +135,7 @@ const TAB_INACTIVE = 'text-[var(--kh-color-text-2)] hover:text-[var(--kh-color-i
                 <div class="text-right">
                   <a
                     [routerLink]="['/moderation', row.targetType, row.targetId]"
-                    class="text-[13px] font-medium text-[var(--kh-color-accent)] hover:text-[var(--kh-color-accent-hover)]"
+                    [class]="BTN_GHOST"
                   >
                     {{ 'moderation.viewLink' | transloco }}
                   </a>
@@ -146,12 +147,7 @@ const TAB_INACTIVE = 'text-[var(--kh-color-text-2)] hover:text-[var(--kh-color-i
 
         @if (hasMore()) {
           <div class="flex justify-center border-t border-[var(--kh-color-subtle)] p-3">
-            <button
-              type="button"
-              class="h-8 cursor-pointer rounded-[var(--kh-radius-control)] border border-[var(--kh-color-border-strong)] bg-[var(--kh-color-surface)] px-[14px] text-[13px] font-medium text-[var(--kh-color-text-2)] disabled:cursor-not-allowed disabled:opacity-60"
-              [disabled]="loadingMore()"
-              (click)="loadMore()"
-            >
+            <button type="button" [class]="BTN_SM" [disabled]="loadingMore()" (click)="loadMore()">
               {{ 'moderation.loadMore' | transloco }}
             </button>
           </div>
@@ -168,6 +164,9 @@ export class ModerationQueueComponent {
   private readonly api = inject(ModerationApiService);
   private readonly store = inject(ModerationQueueStore);
   private readonly destroyRef = inject(DestroyRef);
+
+  protected readonly BTN_GHOST = BTN_GHOST;
+  protected readonly BTN_SM = BTN_SM;
 
   readonly targetTypes = MODERATION_TARGET_TYPES;
 

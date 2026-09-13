@@ -13,6 +13,7 @@ import {
 } from '@knowhub/contracts';
 
 import { knowhubApiErrorCode } from '../api/knowhub-api-error';
+import { BTN_DANGER_STROKED, BTN_PRIMARY } from '../shared/buttons';
 import { ContentDiffViewComponent } from './content-diff-view.component';
 import { computeContentDiff, type ContentDiffResult } from './content-diff.util';
 import { ModerationApiService, type RejectDecision } from './moderation-api.service';
@@ -179,7 +180,7 @@ const ERROR_BANNER_CLASS =
 
             <button
               type="button"
-              class="h-10 cursor-pointer rounded-[var(--kh-radius-control)] bg-[var(--kh-color-accent)] text-[14px] font-medium text-white disabled:cursor-not-allowed disabled:opacity-60"
+              [class]="BTN_PRIMARY"
               [disabled]="deciding()"
               (click)="approve(row)"
             >
@@ -242,7 +243,7 @@ const ERROR_BANNER_CLASS =
 
               <button
                 type="submit"
-                class="h-[38px] cursor-pointer rounded-[var(--kh-radius-control)] border border-[var(--kh-status-rejected-border)] bg-[var(--kh-color-surface)] text-[14px] font-medium text-[var(--kh-status-rejected-text)] disabled:cursor-not-allowed disabled:opacity-60"
+                [class]="BTN_DANGER_STROKED"
                 [disabled]="rejectForm.invalid || deciding()"
               >
                 {{ 'moderation.detail.sendDecision' | transloco }}
@@ -265,6 +266,8 @@ export class ModerationDetailComponent {
   private readonly destroyRef = inject(DestroyRef);
 
   protected readonly ERROR_BANNER_CLASS = ERROR_BANNER_CLASS;
+  protected readonly BTN_PRIMARY = BTN_PRIMARY;
+  protected readonly BTN_DANGER_STROKED = BTN_DANGER_STROKED;
 
   readonly item = signal<ModerationQueueItem | null>(null);
   readonly itemLoading = signal(true);

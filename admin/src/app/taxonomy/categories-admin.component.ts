@@ -11,6 +11,7 @@ import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { LOCALE_CODES, type AdminCategoryRow, type LocaleCode } from '@knowhub/contracts';
 
 import { knowhubApiErrorCode } from '../api/knowhub-api-error';
+import { BTN_DANGER_STROKED, BTN_PRIMARY, BTN_SECONDARY } from '../shared/buttons';
 import { KhDialogService } from '../shared/dialog/kh-dialog.service';
 import { PageHeaderComponent } from '../shared/page-header/page-header.component';
 import {
@@ -94,14 +95,6 @@ const TRANSLATION_CHIP_FILLED =
 const TRANSLATION_CHIP_MUTED =
   'border border-dashed border-[var(--kh-color-border)] text-[var(--kh-color-text-3)]';
 
-const ACTION_LINK_CLASS =
-  'cursor-pointer text-[var(--kh-text-sm)] font-medium text-[var(--kh-color-accent)] hover:text-[var(--kh-color-accent-hover)]';
-const ACTION_LINK_DANGER_CLASS =
-  'cursor-pointer text-[var(--kh-text-sm)] font-medium text-[var(--kh-status-rejected-text)] hover:opacity-80';
-
-const BTN_SECONDARY =
-  'flex h-[var(--kh-control-height)] items-center justify-center rounded-[var(--kh-radius-control)] border border-[var(--kh-color-border-strong)] bg-[var(--kh-color-surface)] px-4 text-[var(--kh-text-base)] font-medium text-[var(--kh-color-text-2)] disabled:cursor-not-allowed disabled:opacity-60';
-
 const ERROR_BANNER_CLASS =
   'rounded-[var(--kh-radius-control)] border border-[var(--kh-status-rejected-border)] bg-[var(--kh-status-rejected-bg)] px-3 py-2 text-[var(--kh-text-sm)] text-[var(--kh-status-rejected-text)]';
 
@@ -129,7 +122,7 @@ const ERROR_BANNER_CLASS =
       [subtitle]="'taxonomyAdmin.categories.subtitle' | transloco"
     >
       @if (!loading() && !loadErrorKey()) {
-        <button khActions type="button" [class]="BTN_SECONDARY" (click)="openCreate(null)">
+        <button khActions type="button" [class]="BTN_PRIMARY" (click)="openCreate(null)">
           {{ 'taxonomyAdmin.categories.addRoot' | transloco }}
         </button>
       }
@@ -248,7 +241,7 @@ const ERROR_BANNER_CLASS =
                   <button
                     type="button"
                     data-kh-category-edit
-                    [class]="ACTION_LINK_CLASS"
+                    [class]="BTN_SECONDARY"
                     (click)="openEdit(row)"
                   >
                     {{ 'taxonomyAdmin.categories.edit' | transloco }}
@@ -257,7 +250,7 @@ const ERROR_BANNER_CLASS =
                     <button
                       type="button"
                       data-kh-category-add-child
-                      [class]="ACTION_LINK_CLASS"
+                      [class]="BTN_PRIMARY"
                       (click)="openCreate(row.id)"
                     >
                       {{ 'taxonomyAdmin.categories.addChild' | transloco }}
@@ -266,7 +259,7 @@ const ERROR_BANNER_CLASS =
                   <button
                     type="button"
                     data-kh-category-delete
-                    [class]="ACTION_LINK_DANGER_CLASS"
+                    [class]="BTN_DANGER_STROKED"
                     (click)="openDelete(row)"
                   >
                     {{ 'taxonomyAdmin.categories.delete' | transloco }}
@@ -286,13 +279,13 @@ export class CategoriesAdminComponent {
   private readonly destroyRef = inject(DestroyRef);
   private readonly dialogService = inject(KhDialogService);
 
+  protected readonly BTN_PRIMARY = BTN_PRIMARY;
   protected readonly BTN_SECONDARY = BTN_SECONDARY;
+  protected readonly BTN_DANGER_STROKED = BTN_DANGER_STROKED;
   protected readonly ERROR_BANNER_CLASS = ERROR_BANNER_CLASS;
   protected readonly TRANSLATION_CHIP_BASE = TRANSLATION_CHIP_BASE;
   protected readonly TRANSLATION_CHIP_FILLED = TRANSLATION_CHIP_FILLED;
   protected readonly TRANSLATION_CHIP_MUTED = TRANSLATION_CHIP_MUTED;
-  protected readonly ACTION_LINK_CLASS = ACTION_LINK_CLASS;
-  protected readonly ACTION_LINK_DANGER_CLASS = ACTION_LINK_DANGER_CLASS;
 
   readonly locales = LOCALE_CODES;
 

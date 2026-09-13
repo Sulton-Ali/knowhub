@@ -4,6 +4,7 @@ import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { type AdminTagRow, type LocaleCode } from '@knowhub/contracts';
 
 import { knowhubApiErrorCode } from '../api/knowhub-api-error';
+import { BTN_PRIMARY, BTN_SECONDARY } from '../shared/buttons';
 import { KhDialogService } from '../shared/dialog/kh-dialog.service';
 import { PageHeaderComponent } from '../shared/page-header/page-header.component';
 import {
@@ -17,8 +18,6 @@ type DisplayTagRow = { id: string; slug: string; usageCount: number; displayName
 
 const ERROR_BANNER_CLASS =
   'rounded-[var(--kh-radius-control)] border border-[var(--kh-status-rejected-border)] bg-[var(--kh-status-rejected-bg)] px-3 py-2 text-[var(--kh-text-sm)] text-[var(--kh-status-rejected-text)]';
-const BTN_SECONDARY =
-  'flex h-[var(--kh-control-height)] items-center justify-center rounded-[var(--kh-radius-control)] border border-[var(--kh-color-border-strong)] bg-[var(--kh-color-surface)] px-4 text-[var(--kh-text-base)] font-medium text-[var(--kh-color-text-2)] disabled:cursor-not-allowed disabled:opacity-60';
 
 /**
  * Tag management — `GET /admin/tags` (flat rows, every locale it has a real translation
@@ -48,7 +47,7 @@ const BTN_SECONDARY =
       [subtitle]="'taxonomyAdmin.tags.subtitle' | transloco"
     >
       @if (!loading() && !loadErrorKey()) {
-        <button khActions type="button" [class]="BTN_SECONDARY" (click)="openCreate()">
+        <button khActions type="button" [class]="BTN_PRIMARY" (click)="openCreate()">
           {{ 'taxonomyAdmin.tags.addTag' | transloco }}
         </button>
       }
@@ -121,11 +120,7 @@ const BTN_SECONDARY =
                 </div>
                 <div style="font-family: var(--kh-font-mono)">{{ row.usageCount }}</div>
                 <div class="text-right">
-                  <button
-                    type="button"
-                    class="cursor-pointer text-[13px] font-medium text-[var(--kh-color-accent)] hover:text-[var(--kh-color-accent-hover)]"
-                    (click)="openEditById(row.id)"
-                  >
+                  <button type="button" [class]="BTN_SECONDARY" (click)="openEditById(row.id)">
                     {{ 'taxonomyAdmin.tags.edit' | transloco }}
                   </button>
                 </div>
@@ -144,6 +139,7 @@ export class TagsAdminComponent {
   private readonly dialogService = inject(KhDialogService);
 
   protected readonly ERROR_BANNER_CLASS = ERROR_BANNER_CLASS;
+  protected readonly BTN_PRIMARY = BTN_PRIMARY;
   protected readonly BTN_SECONDARY = BTN_SECONDARY;
 
   readonly rows = signal<AdminTagRow[]>([]);

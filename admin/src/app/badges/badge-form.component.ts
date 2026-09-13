@@ -16,6 +16,7 @@ import {
 import { forkJoin, Observable, of, switchMap } from 'rxjs';
 
 import { knowhubApiErrorCode } from '../api/knowhub-api-error';
+import { BTN_DANGER, BTN_DANGER_STROKED, BTN_PRIMARY, BTN_SECONDARY } from '../shared/buttons';
 import { TaxonomyApiService } from '../taxonomy/taxonomy-api.service';
 import { BadgesApiService } from './badges-api.service';
 
@@ -68,14 +69,6 @@ const ERROR_BANNER_CLASS =
   'rounded-[var(--kh-radius-control)] border border-[var(--kh-status-rejected-border)] bg-[var(--kh-status-rejected-bg)] px-3 py-2 text-[var(--kh-text-sm)] text-[var(--kh-status-rejected-text)]';
 const SUCCESS_BANNER_CLASS =
   'rounded-[var(--kh-radius-control)] border border-[var(--kh-status-published-border)] bg-[var(--kh-status-published-bg)] px-3 py-2 text-[var(--kh-text-sm)] text-[var(--kh-status-published-text)]';
-const BTN_PRIMARY =
-  'flex h-[var(--kh-control-height)] items-center justify-center rounded-[var(--kh-radius-control)] bg-[var(--kh-color-accent)] px-4 text-[var(--kh-text-base)] font-medium text-white hover:bg-[var(--kh-color-accent-hover)] disabled:cursor-not-allowed disabled:opacity-60';
-const BTN_SECONDARY =
-  'flex h-[var(--kh-control-height)] items-center justify-center rounded-[var(--kh-radius-control)] border border-[var(--kh-color-border-strong)] bg-[var(--kh-color-surface)] px-4 text-[var(--kh-text-base)] font-medium text-[var(--kh-color-text-2)] disabled:cursor-not-allowed disabled:opacity-60';
-const BTN_DANGER_STROKED =
-  'flex h-8 items-center justify-center rounded-[var(--kh-radius-control)] border border-[var(--kh-status-rejected-border)] bg-[var(--kh-color-surface)] px-3 text-[var(--kh-text-sm)] font-medium text-[var(--kh-status-rejected-text)] hover:bg-[var(--kh-status-rejected-bg)] disabled:cursor-not-allowed disabled:opacity-60';
-const BTN_DANGER_FLAT =
-  'flex h-8 items-center justify-center rounded-[var(--kh-radius-control)] bg-[var(--kh-status-rejected-text)] px-3 text-[var(--kh-text-sm)] font-medium text-white disabled:cursor-not-allowed disabled:opacity-60';
 
 /**
  * Create (`/badges/new`) and edit (`/badges/{id}`) in one component — `POST`/
@@ -345,7 +338,7 @@ const BTN_DANGER_FLAT =
                 }}</span>
                 <button
                   type="button"
-                  [class]="BTN_DANGER_FLAT"
+                  [class]="BTN_DANGER"
                   [disabled]="deleting()"
                   (click)="confirmDelete(badgeId)"
                 >
@@ -389,7 +382,7 @@ export class BadgeFormComponent {
   protected readonly BTN_PRIMARY = BTN_PRIMARY;
   protected readonly BTN_SECONDARY = BTN_SECONDARY;
   protected readonly BTN_DANGER_STROKED = BTN_DANGER_STROKED;
-  protected readonly BTN_DANGER_FLAT = BTN_DANGER_FLAT;
+  protected readonly BTN_DANGER = BTN_DANGER;
 
   readonly badgeId: string | null;
   readonly locales = LOCALE_CODES;

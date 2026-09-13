@@ -5,6 +5,7 @@ import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import type { BadgeDefinition, LocaleCode } from '@knowhub/contracts';
 
 import { knowhubApiErrorCode } from '../api/knowhub-api-error';
+import { BTN_GHOST, BTN_PRIMARY, BTN_SM } from '../shared/buttons';
 import { PageHeaderComponent } from '../shared/page-header/page-header.component';
 import { BadgesApiService } from './badges-api.service';
 
@@ -38,11 +39,7 @@ const STATUS_CHIP_INACTIVE =
       [heading]="'badgesAdmin.title' | transloco"
       [subtitle]="'badgesAdmin.subtitle' | transloco"
     >
-      <a
-        khActions
-        routerLink="/badges/new"
-        class="flex h-[var(--kh-control-height)] items-center rounded-[var(--kh-radius-control)] bg-[var(--kh-color-accent)] px-4 text-[var(--kh-text-base)] font-medium text-white hover:bg-[var(--kh-color-accent-hover)]"
-      >
+      <a khActions routerLink="/badges/new" [class]="BTN_PRIMARY">
         {{ 'badgesAdmin.addBadge' | transloco }}
       </a>
     </kh-page-header>
@@ -132,10 +129,7 @@ const STATUS_CHIP_INACTIVE =
                   </span>
                 </div>
                 <div class="text-right">
-                  <a
-                    [routerLink]="['/badges', row.id]"
-                    class="text-[13px] font-medium text-[var(--kh-color-accent)] hover:text-[var(--kh-color-accent-hover)]"
-                  >
+                  <a [routerLink]="['/badges', row.id]" [class]="BTN_GHOST">
                     {{ 'badgesAdmin.viewLink' | transloco }}
                   </a>
                 </div>
@@ -146,12 +140,7 @@ const STATUS_CHIP_INACTIVE =
 
         @if (hasMore()) {
           <div class="flex justify-center border-t border-[var(--kh-color-subtle)] p-3">
-            <button
-              type="button"
-              class="h-8 cursor-pointer rounded-[var(--kh-radius-control)] border border-[var(--kh-color-border-strong)] bg-[var(--kh-color-surface)] px-[14px] text-[13px] font-medium text-[var(--kh-color-text-2)] disabled:cursor-not-allowed disabled:opacity-60"
-              [disabled]="loadingMore()"
-              (click)="loadMore()"
-            >
+            <button type="button" [class]="BTN_SM" [disabled]="loadingMore()" (click)="loadMore()">
               {{ 'badgesAdmin.loadMore' | transloco }}
             </button>
           </div>
@@ -164,6 +153,10 @@ export class BadgesListComponent {
   private readonly api = inject(BadgesApiService);
   private readonly transloco = inject(TranslocoService);
   private readonly destroyRef = inject(DestroyRef);
+
+  protected readonly BTN_PRIMARY = BTN_PRIMARY;
+  protected readonly BTN_GHOST = BTN_GHOST;
+  protected readonly BTN_SM = BTN_SM;
 
   readonly items = signal<BadgeDefinition[]>([]);
   readonly loading = signal(true);
