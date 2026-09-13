@@ -95,7 +95,7 @@ const STATUS_CHIP_INACTIVE =
         class="overflow-hidden rounded-[var(--kh-radius-card)] border border-[var(--kh-color-border)] bg-[var(--kh-color-surface)] shadow-[var(--kh-shadow-sm)]"
       >
         <div class="overflow-x-auto" data-table-scroll>
-          <div class="min-w-[720px]">
+          <div class="min-w-[700px]">
             <div
               class="grid grid-cols-[2fr_1.2fr_1fr_0.8fr_1fr_0.8fr] gap-2 border-b border-[var(--kh-color-border)] bg-[var(--kh-color-page)] px-5 py-[10px] text-[12px] font-medium tracking-[0.04em] text-[var(--kh-color-text-2)] uppercase"
             >

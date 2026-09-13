@@ -1,4 +1,14 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, inject, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  type ElementRef,
+  computed,
+  effect,
+  inject,
+  signal,
+  viewChild,
+} from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { TranslocoPipe } from '@jsverse/transloco';
@@ -12,6 +22,13 @@ import { RolesService } from '../auth/roles.service';
 /** DOM id for the sidebar/drawer `<nav>` — referenced by the mobile menu button's
  * `aria-controls` (`docs/06-ROADMAP.md` Phase 7.5 E5). */
 const SIDEBAR_ID = 'admin-shell-sidebar';
+
+/** Tailwind's `lg` breakpoint (`min-width: 1024px`) — kept as a plain number, read off
+ * `window.innerWidth` on construction and on `resize`, rather than `matchMedia`: this
+ * component's test bed runs under a DOM shim with no `matchMedia` implementation, and
+ * `window.innerWidth` needs no feature-detection. `< LG_BREAKPOINT_PX` mirrors the CSS
+ * exactly — at 1024 itself the `lg:` utilities are already active. */
+const LG_BREAKPOINT_PX = 1024;
 
 /** Below `lg` (1024px) the sidebar is an off-canvas drawer, translated fully out of view
  * and slid in with `translate-x-0`; at `lg`+ it reverts to the original static, always
@@ -66,15 +83,25 @@ const NAV_ROW_INACTIVE =
   imports: [RouterLink, RouterLinkActive, RouterOutlet, TranslocoPipe, LanguageSwitcherComponent],
   template: `
     @if (session(); as activeSession) {
-      <div class="flex min-h-screen" (document:keydown.escape)="closeDrawer()">
+      <div
+        class="flex min-h-screen"
+        (document:keydown.escape)="closeDrawer()"
+        (window:resize)="onResize()"
+      >
         @if (drawerOpen()) {
           <div
             class="fixed inset-0 z-40 bg-black/30 lg:hidden"
+            data-drawer-backdrop
             aria-hidden="true"
             (click)="closeDrawer()"
           ></div>
         }
-        <nav [id]="sidebarId" [class]="sidebarClass()">
+        <nav
+          [id]="sidebarId"
+          [class]="sidebarClass()"
+          [attr.inert]="sidebarInert() ? '' : null"
+          [attr.aria-hidden]="sidebarInert() ? 'true' : null"
+        >
           <div class="flex items-center gap-[10px] px-[10px] pt-1 pb-5">
             <div
               class="flex h-7 w-7 items-center justify-center rounded-[8px] bg-[var(--kh-color-accent)]"
@@ -104,6 +131,7 @@ const NAV_ROW_INACTIVE =
 
           <div class="flex flex-col gap-[2px]">
             <a
+              #firstDrawerLink
               routerLink="/"
               routerLinkActive
               [routerLinkActiveOptions]="{ exact: true }"
@@ -322,6 +350,7 @@ const NAV_ROW_INACTIVE =
             class="flex items-center gap-3 border-b border-[var(--kh-color-border)] bg-[var(--kh-color-surface)] px-4 py-3 lg:hidden"
           >
             <button
+              #menuButtonEl
               type="button"
               data-menu-toggle
               [attr.aria-expanded]="drawerOpen()"
@@ -365,13 +394,27 @@ export class AdminShellComponent {
 
   protected readonly sidebarId = SIDEBAR_ID;
 
+  private readonly menuButtonEl = viewChild<ElementRef<HTMLButtonElement>>('menuButtonEl');
+  private readonly firstDrawerLink = viewChild<ElementRef<HTMLAnchorElement>>('firstDrawerLink');
+
   readonly session = this.auth.session;
   readonly signingOut = signal(false);
 
   /** Off-canvas drawer open state, `lg`-and-below only — see `SIDEBAR_BASE`'s comment.
    * Always closed on a route change, so navigating from a nav link doesn't leave the
    * drawer covering the newly-loaded page. */
-  readonly drawerOpen = signal(false);
+  protected readonly drawerOpen = signal(false);
+
+  /** `true` below the `lg` breakpoint — see `LG_BREAKPOINT_PX`'s comment. Read at
+   * construction and kept in sync on `(window:resize)`. */
+  private readonly isBelowLg = signal(
+    typeof window === 'undefined' ? false : window.innerWidth < LG_BREAKPOINT_PX,
+  );
+
+  /** The drawer is only ever `inert` (and hidden from the a11y tree) while it is BOTH
+   * closed AND off-canvas — at `lg`+ the sidebar is the static, always-visible one and
+   * must stay reachable regardless of `drawerOpen`'s (irrelevant, at that width) value. */
+  protected readonly sidebarInert = computed(() => !this.drawerOpen() && this.isBelowLg());
 
   readonly initials = () => userInitials(this.session()?.user.name ?? '');
 
@@ -382,6 +425,22 @@ export class AdminShellComponent {
         takeUntilDestroyed(this.destroyRef),
       )
       .subscribe(() => this.closeDrawer());
+
+    // Focus management (WAI-ARIA dialog pattern, applied to this off-canvas nav): opening
+    // moves focus into the drawer so a keyboard/screen-reader user isn't left focused on
+    // a now-inert menu button; closing — however it happens (Escape, backdrop click, a nav
+    // link's own navigation) — returns focus to the control that owns the drawer's open
+    // state, never leaving focus stranded on an element `sidebarInert` just made `inert`.
+    let wasOpen = false;
+    effect(() => {
+      const isOpen = this.drawerOpen();
+      if (isOpen && !wasOpen) {
+        this.firstDrawerLink()?.nativeElement.focus();
+      } else if (!isOpen && wasOpen) {
+        this.menuButtonEl()?.nativeElement.focus();
+      }
+      wasOpen = isOpen;
+    });
   }
 
   protected navRowClass(active: boolean): string {
@@ -392,12 +451,16 @@ export class AdminShellComponent {
     return `${SIDEBAR_BASE} ${this.drawerOpen() ? SIDEBAR_OPEN : SIDEBAR_CLOSED}`;
   }
 
-  toggleDrawer(): void {
+  protected toggleDrawer(): void {
     this.drawerOpen.update((open) => !open);
   }
 
-  closeDrawer(): void {
+  protected closeDrawer(): void {
     this.drawerOpen.set(false);
+  }
+
+  protected onResize(): void {
+    this.isBelowLg.set(window.innerWidth < LG_BREAKPOINT_PX);
   }
 
   async signOut(): Promise<void> {

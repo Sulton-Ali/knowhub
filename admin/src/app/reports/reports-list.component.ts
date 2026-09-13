@@ -58,7 +58,7 @@ const STATUS_CHIP_TOKENS: Record<ReportStatus, string> = {
 
     <div class="mb-5 flex flex-wrap items-center gap-3">
       <div
-        class="flex gap-1 rounded-[9px] bg-[var(--kh-color-subtle)] p-[3px]"
+        class="flex flex-wrap gap-1 rounded-[9px] bg-[var(--kh-color-subtle)] p-[3px]"
         role="tablist"
         aria-label="status filter"
       >
@@ -85,7 +85,7 @@ const STATUS_CHIP_TOKENS: Record<ReportStatus, string> = {
       </div>
 
       <div
-        class="flex gap-1 rounded-[9px] bg-[var(--kh-color-subtle)] p-[3px]"
+        class="flex flex-wrap gap-1 rounded-[9px] bg-[var(--kh-color-subtle)] p-[3px]"
         role="tablist"
         aria-label="target type filter"
       >

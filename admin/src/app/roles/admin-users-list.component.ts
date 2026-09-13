@@ -114,7 +114,7 @@ const ROLE_CHIP_TOKENS: Record<UserRole, string> = {
 
     <div class="mb-4 flex flex-wrap items-center gap-4">
       <div
-        class="flex gap-1 rounded-[9px] bg-[var(--kh-color-subtle)] p-[3px]"
+        class="flex flex-wrap gap-1 rounded-[9px] bg-[var(--kh-color-subtle)] p-[3px]"
         role="group"
         aria-label="role filter"
       >
@@ -139,7 +139,7 @@ const ROLE_CHIP_TOKENS: Record<UserRole, string> = {
       </div>
 
       <div
-        class="flex gap-1 rounded-[9px] bg-[var(--kh-color-subtle)] p-[3px]"
+        class="flex flex-wrap gap-1 rounded-[9px] bg-[var(--kh-color-subtle)] p-[3px]"
         role="group"
         aria-label="account status filter"
       >
@@ -187,7 +187,7 @@ const ROLE_CHIP_TOKENS: Record<UserRole, string> = {
         class="overflow-hidden rounded-[var(--kh-radius-card)] border border-[var(--kh-color-border)] bg-[var(--kh-color-surface)] shadow-[var(--kh-shadow-sm)]"
       >
         <div class="overflow-x-auto" data-table-scroll>
-          <div class="min-w-[720px]">
+          <div class="min-w-[700px]">
             <div
               class="grid grid-cols-[2.4fr_1.8fr_1fr_1.8fr_1fr] border-b border-[var(--kh-color-border)] bg-[var(--kh-color-page)] px-5 py-[10px] text-[11px] font-medium tracking-[0.04em] text-[var(--kh-color-text-2)] uppercase"
             >
@@ -210,7 +210,7 @@ const ROLE_CHIP_TOKENS: Record<UserRole, string> = {
                     {{ userInitials(row.name) }}
                   </span>
                   <span
-                    class="truncate text-[var(--kh-text-sm)] [font-family:var(--kh-font-mono)]"
+                    class="min-w-0 break-words text-[var(--kh-text-sm)] [font-family:var(--kh-font-mono)]"
                     >{{ row.email }}</span
                   >
                 </div>

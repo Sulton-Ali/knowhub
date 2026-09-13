@@ -8,7 +8,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { provideRouter, Router } from '@angular/router';
 import { TranslocoService } from '@jsverse/transloco';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
 import { provideKnowhubI18n } from '../i18n/provide-knowhub-i18n';
 import { AuthSessionService, type AuthSessionState } from '../auth/auth-session.service';
@@ -21,6 +21,14 @@ class DummyComponent {}
 const SESSION: AuthSessionState = {
   user: { id: 'u1', email: 'aziza@example.com', name: 'Aziza Karimova', emailVerified: true },
 };
+
+/** The test bed's DOM shim defaults `window.innerWidth` to `1024` — the `lg` breakpoint
+ * itself, i.e. "desktop". Tests that need the off-canvas (below-`lg`) drawer behaviour set
+ * a narrower width BEFORE `setup()` creates the component, since `AdminShellComponent`
+ * reads `window.innerWidth` once at construction. */
+function setViewportWidth(px: number): void {
+  Object.defineProperty(window, 'innerWidth', { value: px, configurable: true });
+}
 
 async function setup(options: { session: AuthSessionState | null; isSuperAdmin: boolean }) {
   await TestBed.configureTestingModule({
@@ -56,6 +64,10 @@ async function setup(options: { session: AuthSessionState | null; isSuperAdmin: 
 }
 
 describe('AdminShellComponent', () => {
+  afterEach(() => {
+    setViewportWidth(1024);
+  });
+
   it('renders the 232px sidebar with the moderator baseline nav when signed in', async () => {
     const { fixture } = await setup({ session: SESSION, isSuperAdmin: false });
 
@@ -175,5 +187,85 @@ describe('AdminShellComponent', () => {
     fixture.detectChanges();
 
     expect(menuButton?.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('closes the drawer on a backdrop click', async () => {
+    const { fixture } = await setup({ session: SESSION, isSuperAdmin: false });
+
+    const root = fixture.nativeElement as HTMLElement;
+    const menuButton = root.querySelector<HTMLButtonElement>('[data-menu-toggle]');
+    menuButton?.click();
+    fixture.detectChanges();
+    expect(menuButton?.getAttribute('aria-expanded')).toBe('true');
+
+    root.querySelector<HTMLElement>('[data-drawer-backdrop]')?.click();
+    fixture.detectChanges();
+
+    expect(menuButton?.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('marks the closed drawer inert and hidden from the a11y tree below lg, and clears both when open', async () => {
+    setViewportWidth(375);
+    const { fixture } = await setup({ session: SESSION, isSuperAdmin: false });
+
+    const root = fixture.nativeElement as HTMLElement;
+    const nav = root.querySelector('nav')!;
+    const menuButton = root.querySelector<HTMLButtonElement>('[data-menu-toggle]');
+    expect(nav.hasAttribute('inert')).toBe(true);
+    expect(nav.getAttribute('aria-hidden')).toBe('true');
+
+    menuButton?.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(nav.hasAttribute('inert')).toBe(false);
+    expect(nav.getAttribute('aria-hidden')).toBeNull();
+  });
+
+  it('never marks the sidebar inert at lg width, open or closed', async () => {
+    setViewportWidth(1280);
+    const { fixture } = await setup({ session: SESSION, isSuperAdmin: false });
+
+    const root = fixture.nativeElement as HTMLElement;
+    const nav = root.querySelector('nav')!;
+    expect(nav.hasAttribute('inert')).toBe(false);
+
+    root.querySelector<HTMLButtonElement>('[data-menu-toggle]')?.click();
+    fixture.detectChanges();
+
+    expect(nav.hasAttribute('inert')).toBe(false);
+  });
+
+  it('moves focus into the drawer on open and back to the menu button on Escape', async () => {
+    setViewportWidth(375);
+    const { fixture } = await setup({ session: SESSION, isSuperAdmin: false });
+
+    const root = fixture.nativeElement as HTMLElement;
+    const menuButton = root.querySelector<HTMLButtonElement>('[data-menu-toggle]');
+    const firstNavLink = root.querySelector<HTMLAnchorElement>('a[href="/"]');
+
+    menuButton?.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(document.activeElement).toBe(firstNavLink);
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(document.activeElement).toBe(menuButton);
+  });
+
+  it('keeps the desktop sidebar/topbar classes that make lg+ identical to the pre-drawer shell', async () => {
+    const { fixture } = await setup({ session: SESSION, isSuperAdmin: false });
+
+    const root = fixture.nativeElement as HTMLElement;
+    const nav = root.querySelector('nav');
+    const topBar = root.querySelector<HTMLElement>('[data-menu-toggle]')?.parentElement;
+
+    expect(nav?.className).toContain('lg:static');
+    expect(nav?.className).toContain('lg:translate-x-0');
+    expect(topBar?.className).toContain('lg:hidden');
   });
 });

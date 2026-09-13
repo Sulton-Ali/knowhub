@@ -45,7 +45,7 @@ const TAB_INACTIVE = 'text-[var(--kh-color-text-2)] hover:text-[var(--kh-color-i
     >
       <div
         khActions
-        class="flex gap-1 rounded-[9px] bg-[var(--kh-color-subtle)] p-[3px]"
+        class="flex flex-wrap gap-1 rounded-[9px] bg-[var(--kh-color-subtle)] p-[3px]"
         role="tablist"
         aria-label="target type filter"
       >
@@ -95,7 +95,7 @@ const TAB_INACTIVE = 'text-[var(--kh-color-text-2)] hover:text-[var(--kh-color-i
         class="overflow-hidden rounded-[var(--kh-radius-card)] border border-[var(--kh-color-border)] bg-[var(--kh-color-surface)] shadow-[var(--kh-shadow-sm)]"
       >
         <div class="overflow-x-auto" data-table-scroll>
-          <div class="min-w-[720px]">
+          <div class="min-w-[700px]">
             <div
               class="grid grid-cols-[minmax(0,3fr)_1.2fr_1.6fr_1.3fr_0.8fr_0.9fr] gap-2 border-b border-[var(--kh-color-border)] bg-[var(--kh-color-page)] px-5 py-[10px] text-[12px] font-medium tracking-[0.04em] text-[var(--kh-color-text-2)] uppercase"
             >
