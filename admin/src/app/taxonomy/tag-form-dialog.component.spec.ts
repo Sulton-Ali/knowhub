@@ -76,6 +76,12 @@ function clickButtonWithText(fixture: { nativeElement: HTMLElement }, text: stri
   button.click();
 }
 
+function findButtonWithText(fixture: { nativeElement: HTMLElement }, text: string): boolean {
+  return Array.from(fixture.nativeElement.querySelectorAll('button')).some(
+    (candidate) => candidate.textContent?.trim() === text,
+  );
+}
+
 describe('TagFormDialogComponent', () => {
   it('edit mode prefills the two real locales, and the MISSING locale (ru) EMPTY — never a fallback-borrowed value', async () => {
     const { fixture } = await setup({ mode: 'edit', row: TAG }, {});
@@ -91,6 +97,25 @@ describe('TagFormDialogComponent', () => {
 
     expect(fixture.componentInstance.form.controls.slug.value).toBe('');
     expect(fixture.componentInstance.nameGroup('uz').controls.name.value).toBe('');
+  });
+
+  it('renders the resolved edit heading (edit mode)', async () => {
+    const { fixture } = await setup({ mode: 'edit', row: TAG }, {});
+
+    expect((fixture.nativeElement as HTMLElement).querySelector('h2')?.textContent?.trim()).toBe(
+      'Tegni tahrirlash',
+    );
+  });
+
+  it('renders the resolved create heading and hides the delete block (create mode)', async () => {
+    const { fixture } = await setup({ mode: 'create' }, {});
+
+    expect((fixture.nativeElement as HTMLElement).querySelector('h2')?.textContent?.trim()).toBe(
+      'Yangi teg',
+    );
+    // No row to delete in create mode — the whole arm/confirm block must be absent, not
+    // merely un-armed.
+    expect(findButtonWithText(fixture, 'Oʻchirish')).toBe(false);
   });
 
   it('Save (edit mode) calls patchTag with the exact request body and closes with true', async () => {
@@ -127,7 +152,33 @@ describe('TagFormDialogComponent', () => {
     await vi.waitFor(() => expect(close).toHaveBeenCalledWith(true));
   });
 
-  it('surfaces a translated error and does NOT close when the save fails', async () => {
+  it('pressing Enter in a field (implicit form submission) calls the API', async () => {
+    const createTag = vi.fn(() => of(TAG_RESPONSE));
+    const { fixture } = await setup({ mode: 'create' }, { createTag });
+
+    fixture.componentInstance.form.controls.slug.setValue('chemistry');
+    // Enter in a text field triggers the browser's own implicit form submission, which
+    // fires a native `submit` event on the `<form>` — dispatching that event directly is
+    // the standard way to simulate it without depending on a real keypress's browser
+    // internals. `(ngSubmit)` is what must pick this up and call `save()`.
+    const form = (fixture.nativeElement as HTMLElement).querySelector('#tag-form');
+    form?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+
+    await vi.waitFor(() => expect(createTag).toHaveBeenCalledTimes(1));
+    expect(createTag).toHaveBeenCalledWith({ slug: 'chemistry', translations: {} }, 'uz');
+  });
+
+  it('clicking the footer Save button (outside the <form>, via form="tag-form") also submits', async () => {
+    const createTag = vi.fn(() => of(TAG_RESPONSE));
+    const { fixture } = await setup({ mode: 'create' }, { createTag });
+
+    fixture.componentInstance.form.controls.slug.setValue('chemistry');
+    clickButtonWithText(fixture, 'Saqlash');
+
+    await vi.waitFor(() => expect(createTag).toHaveBeenCalledTimes(1));
+  });
+
+  it('surfaces a translated error in a visible alert and does NOT close when the save fails', async () => {
     const createTag = vi.fn(() =>
       throwError(
         () =>
@@ -142,6 +193,9 @@ describe('TagFormDialogComponent', () => {
     await vi.waitFor(() =>
       expect(fixture.componentInstance.formErrorKey()).toBe('errors.VALIDATION_FAILED'),
     );
+    fixture.detectChanges();
+    const alert = (fixture.nativeElement as HTMLElement).querySelector('[role="alert"]');
+    expect(alert?.textContent?.trim()).toBe('Soʻrov maʼlumotlari notoʻgʻri.');
     expect(close).not.toHaveBeenCalled();
   });
 
@@ -157,29 +211,43 @@ describe('TagFormDialogComponent', () => {
     expect(patchTag).not.toHaveBeenCalled();
   });
 
-  it('blocks Save and never calls the API when the required slug is blank', async () => {
+  it('clicking Save with a blank required slug shows the inline error, marks the field invalid, and never calls the API', async () => {
     const createTag = vi.fn(() => of(TAG_RESPONSE));
-    const { fixture, close } = await setup({ mode: 'create' }, { createTag });
+    const { fixture } = await setup({ mode: 'create' }, { createTag });
 
-    fixture.componentInstance.save();
+    clickButtonWithText(fixture, 'Saqlash');
 
+    await vi.waitFor(() => {
+      const errorEl = (fixture.nativeElement as HTMLElement).querySelector('#tag-slug-error');
+      expect(errorEl?.textContent?.trim()).toBe('Slug majburiy.');
+    });
+    const input = (fixture.nativeElement as HTMLElement).querySelector('#tag-slug');
+    expect(input?.getAttribute('aria-invalid')).toBe('true');
+    expect(input?.getAttribute('aria-describedby')).toBe('tag-slug-error');
     expect(createTag).not.toHaveBeenCalled();
-    expect(close).not.toHaveBeenCalled();
-    expect(fixture.componentInstance.form.controls.slug.touched).toBe(true);
     expect(fixture.componentInstance.submitting()).toBe(false);
   });
 
-  it('delete requires arm then confirm — a single click does not call the API', async () => {
+  it('delete requires arm then confirm — a single click does not call the API, and arming moves focus to Confirm', async () => {
     const deleteTag = vi.fn(() => of(undefined));
     const { fixture, close } = await setup({ mode: 'edit', row: TAG }, { deleteTag });
 
-    expect(fixture.componentInstance.deleteArmed()).toBe(false);
+    clickButtonWithText(fixture, 'Oʻchirish');
     expect(deleteTag).not.toHaveBeenCalled();
 
-    fixture.componentInstance.deleteArmed.set(true);
-    expect(deleteTag).not.toHaveBeenCalled();
+    await vi.waitFor(() => {
+      const confirmButton = Array.from(
+        (fixture.nativeElement as HTMLElement).querySelectorAll('button'),
+      ).find((candidate) => candidate.textContent?.trim() === 'Tasdiqlash');
+      expect(confirmButton).toBeDefined();
+      expect(document.activeElement).toBe(confirmButton);
+    });
+    const warning = (fixture.nativeElement as HTMLElement).querySelector('[role="alert"]');
+    expect(warning?.textContent?.trim()).toBe(
+      'Bu teg oʻchirilsinmi? Buni ortga qaytarib boʻlmaydi.',
+    );
 
-    fixture.componentInstance.confirmDelete();
+    clickButtonWithText(fixture, 'Tasdiqlash');
 
     await vi.waitFor(() => expect(deleteTag).toHaveBeenCalledWith(TAG.id));
     await vi.waitFor(() => expect(close).toHaveBeenCalledWith(true));

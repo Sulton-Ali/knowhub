@@ -6,12 +6,15 @@ import { type AdminTagRow, type LocaleCode } from '@knowhub/contracts';
 import { knowhubApiErrorCode } from '../api/knowhub-api-error';
 import { KhDialogService } from '../shared/dialog/kh-dialog.service';
 import { PageHeaderComponent } from '../shared/page-header/page-header.component';
-import { TagFormDialogComponent, type TagFormDialogResult } from './tag-form-dialog.component';
+import {
+  TagFormDialogComponent,
+  type TagFormDialogData,
+  type TagFormDialogResult,
+} from './tag-form-dialog.component';
 import { TaxonomyApiService } from './taxonomy-api.service';
 
 type DisplayTagRow = { id: string; slug: string; usageCount: number; displayName: string };
 
-/** Shared form-field control classes — same as `BadgeFormComponent`'s (`../badges`). */
 const ERROR_BANNER_CLASS =
   'rounded-[var(--kh-radius-control)] border border-[var(--kh-status-rejected-border)] bg-[var(--kh-status-rejected-bg)] px-3 py-2 text-[var(--kh-text-sm)] text-[var(--kh-status-rejected-text)]';
 const BTN_SECONDARY =
@@ -31,8 +34,9 @@ const BTN_SECONDARY =
  * the table") instead of the inline form this page used to render below the table. This
  * page owns only the list and the two dialog-opening calls; the dialog owns its own form
  * state, submit and delete. A `true` close result means the dialog changed the tag
- * catalogue (saved or deleted), so the list reloads; any other result (Cancel, close
- * button, Escape) leaves the list untouched.
+ * catalogue (saved or deleted), so the list reloads; any other result — Cancel or the
+ * close button, the only two ways out (`disableClose: true` below means Escape does NOT
+ * close it) — leaves the list untouched.
  */
 @Component({
   selector: 'app-tags-admin',
@@ -175,11 +179,12 @@ export class TagsAdminComponent {
     this.openDialog({ mode: 'edit', row });
   }
 
-  private openDialog(data: { mode: 'create' } | { mode: 'edit'; row: AdminTagRow }): void {
-    const ref = this.dialogService.open<TagFormDialogComponent, typeof data, TagFormDialogResult>(
+  private openDialog(data: TagFormDialogData): void {
+    const ref = this.dialogService.open<
       TagFormDialogComponent,
-      { data, disableClose: true, autoFocus: '#tag-slug' },
-    );
+      TagFormDialogData,
+      TagFormDialogResult
+    >(TagFormDialogComponent, { data, disableClose: true, autoFocus: '#tag-slug' });
     ref.closed.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((result) => {
       if (result) {
         this.load();

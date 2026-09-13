@@ -1,5 +1,14 @@
 import { DIALOG_DATA, DialogRef } from '@angular/cdk/dialog';
-import { ChangeDetectionStrategy, Component, DestroyRef, inject, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  ElementRef,
+  effect,
+  inject,
+  signal,
+  viewChild,
+} from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
@@ -12,15 +21,16 @@ import {
 } from '../shared/dialog/dialog-shell.component';
 import { TaxonomyApiService } from './taxonomy-api.service';
 
-/** `KhDialogService.open`'s `data` for this dialog. `row` is required in `'edit'` mode
- * (the row being edited/deleted) and absent in `'create'` mode. */
-export interface TagFormDialogData {
-  mode: 'create' | 'edit';
-  row?: AdminTagRow;
-}
+/** `KhDialogService.open`'s `data` for this dialog — a discriminated union so `row` is
+ * only ever accessed where it actually exists (`'edit'` mode); `'create'` mode carries no
+ * row at all, rather than an optional field a `'create'` caller could still (wrongly)
+ * supply or an `'edit'` handler could forget to check. */
+export type TagFormDialogData = { mode: 'create' } | { mode: 'edit'; row: AdminTagRow };
 
 /** Closed result — `true` when the save or delete succeeded (the opener should reload
- * its list), `undefined` on Cancel/close-button/Escape (nothing changed). */
+ * its list), `undefined` when the dialog closes with no change: Cancel or the close
+ * button are the only two ways to do that — `disableClose: true` (`TagsAdminComponent`'s
+ * `KhDialogService.open` call) means Escape does NOT close this dialog. */
 export type TagFormDialogResult = true | undefined;
 
 type NameFormGroup = FormGroup<{ name: FormControl<string> }>;
@@ -35,6 +45,7 @@ function makeNameGroup(): NameFormGroup {
 const LABEL_CLASS = 'text-[var(--kh-text-xs)] font-medium text-[var(--kh-color-text-2)]';
 const INPUT_CLASS =
   'h-[var(--kh-control-height)] w-full rounded-[var(--kh-radius-control)] border border-[var(--kh-color-border-strong)] bg-[var(--kh-color-surface)] px-3 text-[var(--kh-text-base)] text-[var(--kh-color-ink)] placeholder:text-[var(--kh-color-text-3)]';
+const FIELD_ERROR_CLASS = 'text-[var(--kh-text-xs)] text-[var(--kh-status-rejected-text)]';
 const ERROR_BANNER_CLASS =
   'rounded-[var(--kh-radius-control)] border border-[var(--kh-status-rejected-border)] bg-[var(--kh-status-rejected-bg)] px-3 py-2 text-[var(--kh-text-sm)] text-[var(--kh-status-rejected-text)]';
 const BTN_PRIMARY =
@@ -52,15 +63,22 @@ const BTN_DANGER_FLAT =
  * open in a dialog/modal, not under the table"). Same fields, same validation and the
  * same `TaxonomyApiService` calls as the inline form it replaces; only the chrome moved.
  *
- * The slug field is the only required field (`AGENTS.md` "no new fields" — this ports
- * the inline form's own `Validators.required` on `slug`, not a new one) — a per-locale
- * `name` is optional, same reasoning `TaxonomyApiService`'s header comment gives (a tag
- * need not have every locale translated yet).
+ * The slug field is the only required field (this task's brief said "no new fields" —
+ * this ports the inline form's own `Validators.required` on `slug`, not a new one) — a
+ * per-locale `name` is optional, same reasoning `TaxonomyApiService`'s header comment
+ * gives (a tag need not have every locale translated yet).
+ *
+ * The fields live in a real `<form id="tag-form">` so pressing Enter in any field submits
+ * (browser implicit submission) — the footer's Save button is `type="submit" form="tag-form"`
+ * rather than a click handler, since `[khFooter]` content is projected as a SIBLING of the
+ * body (`dialog-shell.component.ts`), outside this `<form>`'s own DOM subtree; the `form`
+ * attribute is the standard HTML way to associate a button with a form it isn't nested in.
  *
  * Delete (edit mode only) keeps the inline form's two-step arm/confirm, now living in the
  * dialog's `[khFooter]` row alongside Cancel/Save (`mr-auto` on its wrapper pushes it to
  * the row's start while Cancel/Save stay at the end, `dialog-shell.component.ts`'s footer
- * row is `justify-end`).
+ * row is `justify-end`). Arming delete moves focus to the Confirm button and announces the
+ * warning via `role="alert"`, since nothing else visually indicates the mode change.
  */
 @Component({
   selector: 'app-tag-form-dialog',
@@ -81,7 +99,7 @@ const BTN_DANGER_FLAT =
         </p>
       }
 
-      <div class="flex flex-col gap-4">
+      <form id="tag-form" [formGroup]="form" (ngSubmit)="save()" class="flex flex-col gap-4">
         <div class="flex flex-col gap-1">
           <label for="tag-slug" [class]="LABEL_CLASS">{{
             'taxonomyAdmin.tags.slug' | transloco
@@ -91,7 +109,14 @@ const BTN_DANGER_FLAT =
             type="text"
             [formControl]="form.controls.slug"
             [class]="INPUT_CLASS"
+            [attr.aria-invalid]="slugInvalid() ? true : null"
+            [attr.aria-describedby]="slugInvalid() ? 'tag-slug-error' : null"
           />
+          @if (slugInvalid()) {
+            <p id="tag-slug-error" [class]="FIELD_ERROR_CLASS" role="alert">
+              {{ 'taxonomyAdmin.tags.slugRequired' | transloco }}
+            </p>
+          }
         </div>
 
         @for (locale of locales; track locale) {
@@ -114,15 +139,16 @@ const BTN_DANGER_FLAT =
             </div>
           </fieldset>
         }
-      </div>
+      </form>
 
       @if (data.mode === 'edit') {
         <div khFooter class="mr-auto flex items-center gap-3">
           @if (deleteArmed()) {
-            <span class="text-[var(--kh-text-sm)] text-[var(--kh-status-rejected-text)]">{{
+            <span [class]="FIELD_ERROR_CLASS" role="alert">{{
               'taxonomyAdmin.tags.confirmDelete' | transloco
             }}</span>
             <button
+              #confirmDeleteButton
               type="button"
               [class]="BTN_DANGER_FLAT"
               [disabled]="submitting()"
@@ -161,10 +187,10 @@ const BTN_DANGER_FLAT =
       </button>
       <button
         khFooter
-        type="button"
+        type="submit"
+        form="tag-form"
         [class]="BTN_PRIMARY"
         [disabled]="submitting()"
-        (click)="save()"
       >
         {{ 'taxonomyAdmin.tags.save' | transloco }}
       </button>
@@ -178,8 +204,12 @@ export class TagFormDialogComponent {
   private readonly transloco = inject(TranslocoService);
   private readonly destroyRef = inject(DestroyRef);
 
+  private readonly confirmDeleteButton =
+    viewChild<ElementRef<HTMLButtonElement>>('confirmDeleteButton');
+
   protected readonly LABEL_CLASS = LABEL_CLASS;
   protected readonly INPUT_CLASS = INPUT_CLASS;
+  protected readonly FIELD_ERROR_CLASS = FIELD_ERROR_CLASS;
   protected readonly ERROR_BANNER_CLASS = ERROR_BANNER_CLASS;
   protected readonly BTN_PRIMARY = BTN_PRIMARY;
   protected readonly BTN_SECONDARY = BTN_SECONDARY;
@@ -202,17 +232,31 @@ export class TagFormDialogComponent {
   });
 
   constructor() {
-    const row = this.data.row;
-    if (row) {
+    if (this.data.mode === 'edit') {
+      const row = this.data.row;
       this.form.patchValue({ slug: row.slug });
       for (const locale of LOCALE_CODES) {
         this.nameGroup(locale).patchValue({ name: row.translations[locale]?.name ?? '' });
       }
     }
+
+    // Move focus to the Confirm button the moment delete is armed — nothing else in the
+    // footer visually flags the mode change, so a keyboard/screen-reader user landed on
+    // the (now-removed) "Delete" button would otherwise lose their place entirely.
+    effect(() => {
+      if (this.deleteArmed()) {
+        this.confirmDeleteButton()?.nativeElement.focus();
+      }
+    });
   }
 
   nameGroup(locale: LocaleCode): NameFormGroup {
     return this.form.controls.names.controls[locale];
+  }
+
+  slugInvalid(): boolean {
+    const control = this.form.controls.slug;
+    return control.invalid && control.touched;
   }
 
   save(): void {
@@ -239,7 +283,7 @@ export class TagFormDialogComponent {
     const body = { slug: raw.slug, translations };
     const request =
       this.data.mode === 'edit'
-        ? this.api.patchTag(this.data.row!.id, body, activeLocale)
+        ? this.api.patchTag(this.data.row.id, body, activeLocale)
         : this.api.createTag(body, activeLocale);
 
     request.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
@@ -255,7 +299,7 @@ export class TagFormDialogComponent {
   }
 
   confirmDelete(): void {
-    if (this.submitting() || !this.data.row) {
+    if (this.submitting() || this.data.mode !== 'edit') {
       return;
     }
     this.submitting.set(true);

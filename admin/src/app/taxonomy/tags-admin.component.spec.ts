@@ -51,7 +51,7 @@ async function setup(
 }
 
 describe('TagsAdminComponent', () => {
-  it('renders GET /admin/tags rows for the admin UI active locale', async () => {
+  it('renders GET /admin/tags rows for the admin UI active locale, in a horizontally scrollable table', async () => {
     const getAdminTags = vi.fn(() => of([TAG]));
     const open = vi.fn(() => fakeDialogRef(undefined));
     const fixture = await setup({ getAdminTags }, { open });
@@ -60,6 +60,8 @@ describe('TagsAdminComponent', () => {
     fixture.detectChanges();
 
     expect(fixture.nativeElement.textContent as string).toContain('Fizika');
+    const wrapper = (fixture.nativeElement as HTMLElement).querySelector('.overflow-x-auto');
+    expect(wrapper?.textContent).toContain('Fizika');
   });
 
   it('shows the empty state when there are no tags', async () => {
@@ -119,7 +121,7 @@ describe('TagsAdminComponent', () => {
     await vi.waitFor(() => expect(getAdminTags).toHaveBeenCalledTimes(2));
   });
 
-  it('does not reload the list when the dialog closes without a result (Cancel/Escape)', async () => {
+  it('does not reload the list when the dialog closes without a result (Cancel or the close button — disableClose: true means Escape does not close it)', async () => {
     const getAdminTags = vi.fn(() => of([TAG]));
     const open = vi.fn(() => fakeDialogRef(undefined));
     const fixture = await setup({ getAdminTags }, { open });
