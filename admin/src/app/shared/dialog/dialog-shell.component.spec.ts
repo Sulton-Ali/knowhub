@@ -38,6 +38,16 @@ class TestHostWithoutFooterComponent {}
 })
 class TestHostCloseDisabledComponent {}
 
+@Component({
+  imports: [DialogShellComponent],
+  template: `
+    <kh-dialog-shell heading="Tall form">
+      <div data-testid="tall-body" style="height: 3000px">tall body content</div>
+    </kh-dialog-shell>
+  `,
+})
+class TestHostTallBodyComponent {}
+
 async function setup(): Promise<KhDialogService> {
   await TestBed.configureTestingModule({
     providers: [provideZonelessChangeDetection(), ...provideKnowhubI18n()],
@@ -116,5 +126,34 @@ describe('DialogShellComponent', () => {
     closeButton?.click();
 
     expect(closed).toBe(false);
+  });
+
+  it('caps the panel height and scrolls only the body when its content is taller than the panel (F5)', async () => {
+    const service = await setup();
+    service.open<TestHostTallBodyComponent>(TestHostTallBodyComponent);
+
+    const root = document.body;
+    await vi.waitFor(() => expect(root.querySelector('h2')?.textContent?.trim()).toBe('Tall form'));
+
+    // The shell is the first link in the flex-shrink chain that starts at
+    // `.kh-dialog-panel`'s capped height (kh-dialog.css, global): a flex column that can
+    // itself shrink (`min-h-0`), so header/footer stay put and only the body can scroll.
+    // `h-full` is inert above the 640px breakpoint but required below it, where the panel
+    // has an explicit height instead of just a cap (see the class comment).
+    const shell = root.querySelector('kh-dialog-shell');
+    expect(shell?.classList.contains('flex')).toBe(true);
+    expect(shell?.classList.contains('h-full')).toBe(true);
+    expect(shell?.classList.contains('flex-col')).toBe(true);
+    expect(shell?.classList.contains('min-h-0')).toBe(true);
+
+    // The body is the chain's last link and the one scrollable region (jsdom does no
+    // layout, so this is a class/attribute assertion, not a measured
+    // scrollHeight/clientHeight comparison).
+    const body = root.querySelector('[data-kh-dialog-body]');
+    expect(body).not.toBeNull();
+    expect(body?.classList.contains('flex-1')).toBe(true);
+    expect(body?.classList.contains('min-h-0')).toBe(true);
+    expect(body?.classList.contains('overflow-y-auto')).toBe(true);
+    expect(body?.querySelector('[data-testid="tall-body"]')?.textContent).toBe('tall body content');
   });
 });
