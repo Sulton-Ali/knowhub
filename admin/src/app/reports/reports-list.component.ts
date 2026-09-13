@@ -13,6 +13,7 @@ import {
 
 import { knowhubApiErrorCode } from '../api/knowhub-api-error';
 import { targetTypeChipClass } from '../moderation/target-type-chip.util';
+import { PageHeaderComponent } from '../shared/page-header/page-header.component';
 import { ReportsApiService } from './reports-api.service';
 import { ReportsStore } from './reports-store.service';
 
@@ -48,16 +49,12 @@ const STATUS_CHIP_TOKENS: Record<ReportStatus, string> = {
 @Component({
   selector: 'app-reports-list',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DatePipe, RouterLink, TranslocoPipe],
+  imports: [DatePipe, RouterLink, TranslocoPipe, PageHeaderComponent],
   template: `
-    <header class="mb-5 flex flex-col gap-1">
-      <h1 class="text-[var(--kh-text-xl)] font-semibold tracking-[-0.01em]">
-        {{ 'reports.title' | transloco }}
-      </h1>
-      <p class="text-[var(--kh-text-sm)] text-[var(--kh-color-text-2)]">
-        {{ 'reports.subtitle' | transloco }}
-      </p>
-    </header>
+    <kh-page-header
+      [heading]="'reports.title' | transloco"
+      [subtitle]="'reports.subtitle' | transloco"
+    />
 
     <div class="mb-5 flex flex-wrap items-center gap-3">
       <div

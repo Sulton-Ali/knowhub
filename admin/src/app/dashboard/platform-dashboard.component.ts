@@ -6,6 +6,7 @@ import { TranslocoPipe } from '@jsverse/transloco';
 import type { AdminStatsResponse } from '@knowhub/contracts';
 
 import { knowhubApiErrorCode } from '../api/knowhub-api-error';
+import { PageHeaderComponent } from '../shared/page-header/page-header.component';
 import { DashboardApiService } from './dashboard-api.service';
 
 /**
@@ -35,22 +36,18 @@ import { DashboardApiService } from './dashboard-api.service';
 @Component({
   selector: 'app-platform-dashboard',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DatePipe, TranslocoPipe, RouterLink],
+  imports: [DatePipe, TranslocoPipe, RouterLink, PageHeaderComponent],
   template: `
-    <header class="mb-6 flex flex-wrap items-end justify-between gap-4">
-      <div class="flex flex-col gap-1">
-        <h1 class="text-[var(--kh-text-xl)] font-semibold tracking-[-0.01em]">
-          {{ 'dashboard.title' | transloco }}
-        </h1>
-        <p class="text-[var(--kh-text-sm)] text-[var(--kh-color-text-2)]">
-          @if (stats(); as row) {
-            {{ 'dashboard.computedAt' | transloco }} {{ row.computedAt | date: 'medium' }}
-          } @else {
-            {{ 'dashboard.subtitle' | transloco }}
-          }
-        </p>
-      </div>
+    <kh-page-header
+      [heading]="'dashboard.title' | transloco"
+      [subtitle]="
+        stats()
+          ? ('dashboard.computedAt' | transloco) + ' ' + (stats()!.computedAt | date: 'medium')
+          : ('dashboard.subtitle' | transloco)
+      "
+    >
       <button
+        khActions
         type="button"
         class="flex h-[var(--kh-control-height)] items-center gap-2 rounded-[var(--kh-radius-control)] border border-[var(--kh-color-border-strong)] bg-[var(--kh-color-surface)] px-[14px] text-[var(--kh-text-base)] font-medium text-[var(--kh-color-text-2)] shadow-[var(--kh-shadow-sm)] disabled:cursor-not-allowed disabled:opacity-60"
         [disabled]="loading()"
@@ -70,7 +67,7 @@ import { DashboardApiService } from './dashboard-api.service';
         </svg>
         {{ 'dashboard.refresh' | transloco }}
       </button>
-    </header>
+    </kh-page-header>
 
     @if (loading()) {
       <div class="flex justify-center py-16">

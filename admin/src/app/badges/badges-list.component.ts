@@ -5,6 +5,7 @@ import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import type { BadgeDefinition, LocaleCode } from '@knowhub/contracts';
 
 import { knowhubApiErrorCode } from '../api/knowhub-api-error';
+import { PageHeaderComponent } from '../shared/page-header/page-header.component';
 import { BadgesApiService } from './badges-api.service';
 
 const STATUS_CHIP_BASE =
@@ -31,24 +32,20 @@ const STATUS_CHIP_INACTIVE =
 @Component({
   selector: 'app-badges-list',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, TranslocoPipe],
+  imports: [RouterLink, TranslocoPipe, PageHeaderComponent],
   template: `
-    <header class="mb-5 flex flex-wrap items-center justify-between gap-4">
-      <div class="flex flex-col gap-1">
-        <h1 class="text-[var(--kh-text-xl)] font-semibold tracking-[-0.01em]">
-          {{ 'badgesAdmin.title' | transloco }}
-        </h1>
-        <p class="text-[var(--kh-text-sm)] text-[var(--kh-color-text-2)]">
-          {{ 'badgesAdmin.subtitle' | transloco }}
-        </p>
-      </div>
+    <kh-page-header
+      [heading]="'badgesAdmin.title' | transloco"
+      [subtitle]="'badgesAdmin.subtitle' | transloco"
+    >
       <a
+        khActions
         routerLink="/badges/new"
         class="flex h-[var(--kh-control-height)] items-center rounded-[var(--kh-radius-control)] bg-[var(--kh-color-accent)] px-4 text-[var(--kh-text-base)] font-medium text-white hover:bg-[var(--kh-color-accent-hover)]"
       >
         {{ 'badgesAdmin.addBadge' | transloco }}
       </a>
-    </header>
+    </kh-page-header>
 
     @if (loading()) {
       <div class="flex justify-center py-16">

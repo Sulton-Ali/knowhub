@@ -1,0 +1,42 @@
+/**
+ * KnowHub admin dialog — global panel/backdrop styles (Phase 7.5 E2).
+ *
+ * These target `.kh-dialog-panel` / `.kh-dialog-backdrop` (CDK `Dialog`'s `panelClass` /
+ * `backdropClass`, set by `KhDialogService.open`). CDK attaches the overlay pane and
+ * backdrop OUTSIDE any component's view — appended straight to `.cdk-overlay-container`
+ * on `<body>` — so these rules must live in a global stylesheet (loaded via
+ * `admin/angular.json`'s "styles" array), not a component's own `styles`/`styleUrls`.
+ *
+ * `--kh-shadow-sm` is the only shadow token `tokens.css` defines; there is no separate
+ * "modal" elevation token yet, so this reuses it rather than inventing a one-off value.
+ * The backdrop tint has no token either — it is a literal derived from `--kh-color-ink`
+ * (#101828) at reduced opacity, matching how the color token itself reads.
+ */
+
+.kh-dialog-backdrop {
+  background: rgba(16, 24, 40, 0.45);
+}
+
+.kh-dialog-panel {
+  display: flex;
+  flex-direction: column;
+  width: min(100vw - 2rem, 560px);
+  max-width: 560px;
+  max-height: calc(100vh - 4rem);
+  overflow: hidden;
+  border-radius: var(--kh-radius-card);
+  border: 1px solid var(--kh-color-border);
+  background: var(--kh-color-surface);
+  box-shadow: var(--kh-shadow-sm);
+}
+
+/* Near-full-screen below 640px, per the brief's mobile behaviour for the dialog panel. */
+@media (max-width: 640px) {
+  .kh-dialog-panel {
+    width: 100vw;
+    max-width: 100vw;
+    height: 100vh;
+    max-height: 100vh;
+    border-radius: 0;
+  }
+}
