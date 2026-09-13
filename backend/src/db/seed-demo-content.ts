@@ -37,7 +37,7 @@ function doc(paragraphs: string[]) {
 }
 
 /**
- * 34 items spanning every `content_status` the schema has, both teachers, all three
+ * 33 items spanning every `content_status` the schema has, both teachers, all three
  * `content_type`s, and mixed locale coverage (several uz-only, to exercise the fallback
  * path `docs/04-DATA-MODEL.md` calls out). 21 are `published` so the public feed pages
  * paginate past a single page.
@@ -765,7 +765,6 @@ export type DemoContentItem = {
 
 export type DemoContentResult = {
   items: DemoContentItem[];
-  publishedCount: number;
 };
 
 /**
@@ -782,7 +781,6 @@ export async function seedDemoContent(
 ): Promise<DemoContentResult> {
   const repo = new ContentRepository(client, new SearchOutboxWriter());
   const items: DemoContentItem[] = [];
-  let publishedCount = 0;
 
   for (const spec of CONTENT_SPECS) {
     const localeEntries = Object.entries(spec.locales) as [LocaleCode, ContentLocaleSpec][];
@@ -831,6 +829,18 @@ export async function seedDemoContent(
     const createdAt = new Date(Date.now() - spec.createdDaysAgo * 24 * 60 * 60 * 1000);
     await client.db.update(content_items).set({ createdAt }).where(eq(content_items.id, item.id));
 
+    // Tags are attached BEFORE any publish transition, never after: `publishItem`
+    // enqueues the `search_outbox` row for THIS item as part of the same transition, and
+    // `ContentRepository#attachContentTag`/`publishItem` both read `content_tags` live —
+    // attaching afterward would let the outbox row get drained (indexed) before the tags
+    // exist, producing a tagless search document for an item that does have tags.
+    for (const tagSlug of spec.tagSlugs) {
+      const tagId = tags[tagSlug];
+      if (tagId) {
+        await repo.attachContentTag(item.id, tagId);
+      }
+    }
+
     let finalStatus: ContentStatus = 'draft';
     if (spec.status === 'in_review') {
       await repo.updateItem(item.id, { status: 'in_review' });
@@ -842,7 +852,6 @@ export async function seedDemoContent(
         throw new Error(`seedDemoContent: publish failed for ${spec.key}`);
       }
       finalStatus = 'published';
-      publishedCount += 1;
     } else if (spec.status === 'rejected') {
       await repo.updateItem(item.id, { status: 'in_review' });
       const rejected = await repo.rejectItem(item.id);
@@ -856,20 +865,11 @@ export async function seedDemoContent(
       if (!published) {
         throw new Error(`seedDemoContent: publish-before-archive failed for ${spec.key}`);
       }
-      publishedCount += 1;
       const archived = await repo.archiveItem(item.id);
       if (!archived) {
         throw new Error(`seedDemoContent: archive failed for ${spec.key}`);
       }
-      publishedCount -= 1;
       finalStatus = 'archived';
-    }
-
-    for (const tagSlug of spec.tagSlugs) {
-      const tagId = tags[tagSlug];
-      if (tagId) {
-        await repo.attachContentTag(item.id, tagId);
-      }
     }
 
     items.push({
@@ -881,5 +881,5 @@ export async function seedDemoContent(
     });
   }
 
-  return { items, publishedCount };
+  return { items };
 }

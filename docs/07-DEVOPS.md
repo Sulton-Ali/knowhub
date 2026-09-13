@@ -59,23 +59,31 @@ pnpm --filter mobile start           # Expo — later phase; shell only until Ph
 categories/tags, content and library items in every status, moderation history and
 reports, question banks and tests (single/multi choice, true/false, short answer), a
 learning path, and a graded attempt with a certificate. It runs **after** `db:seed` and
-reuses its default category, badge catalogue and system certificate template. It is
-idempotent (a second run changes nothing) and never touches `auth_*` columns directly —
-every account is created through better-auth's own signup/verify API.
+reuses its default category, badge catalogue and system certificate template. It never
+touches `auth_*` columns directly — every account you can log in as is created through
+better-auth's own signup/verify API (a handful of extra leaderboard-filler accounts are
+insert-only and never log in). Running it twice, back to back, is a no-op the second
+time; it is not safe to re-run after a crash mid-way through the first run — restore from
+a fresh `db:migrate` before re-seeding in that case.
+
+The demo certificate's PDF is rendered asynchronously by the `certificate.render` worker
+sweep (`docs/04-DATA-MODEL.md` § 8), not by the seed itself — until `dev:worker` has run
+at least one sweep, `GET /certificates/{id}/download` for it returns `409
+CERTIFICATE_NOT_RENDERED`.
 
 Every account below shares the password **`Knowhub-Test-2026!`**.
 
-| Email                      | Role(s)                                                             |
-| -------------------------- | ------------------------------------------------------------------- |
-| `superadmin@knowhub.local` | `super_admin`                                                       |
-| `moderator@knowhub.local`  | `moderator`                                                         |
-| `teacher@knowhub.local`    | `teacher` (approved, verified, owns most demo content)              |
-| `teacher2@knowhub.local`   | `teacher` (approved, verified)                                      |
-| `applicant@knowhub.local`  | `student` (pending teacher application)                             |
-| `rejected@knowhub.local`   | `student` (rejected teacher application)                            |
-| `student@knowhub.local`    | `student` (attempts, points, a badge, a certificate, notifications) |
-| `student2@knowhub.local`   | `student` (no activity)                                             |
-| `unverified@knowhub.local` | `student` (email NOT verified)                                      |
+| Email                      | Role(s)                                                               |
+| -------------------------- | --------------------------------------------------------------------- |
+| `superadmin@knowhub.local` | `super_admin`                                                         |
+| `moderator@knowhub.local`  | `moderator`                                                           |
+| `teacher@knowhub.local`    | `teacher` (approved, verified, owns most demo content, notifications) |
+| `teacher2@knowhub.local`   | `teacher` (approved, verified)                                        |
+| `applicant@knowhub.local`  | `student` (pending teacher application)                               |
+| `rejected@knowhub.local`   | `student` (rejected teacher application, notification)                |
+| `student@knowhub.local`    | `student` (attempts, points, a badge, a certificate)                  |
+| `student2@knowhub.local`   | `student` (no activity)                                               |
+| `unverified@knowhub.local` | `student` (email NOT verified)                                        |
 
 ### Phase 3 search latency (seeded)
 

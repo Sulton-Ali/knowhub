@@ -103,6 +103,13 @@ describe('seedDemoDatabase (Testcontainers)', () => {
     await expect(seedDemoDatabase(client)).resolves.toBeUndefined();
     const afterFirstRun = await snapshotCounts(client);
 
+    for (const table of KEY_TABLES) {
+      expect(
+        afterFirstRun[table],
+        `expected ${table} to be non-empty after the first run`,
+      ).toBeGreaterThan(0);
+    }
+
     await expect(seedDemoDatabase(client)).resolves.toBeUndefined();
     const afterSecondRun = await snapshotCounts(client);
 

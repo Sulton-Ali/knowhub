@@ -12,50 +12,88 @@ import { teacher_applications } from './schema/identity.schema';
  * set. `applicant`/`rejected` are left `pending`/`rejected` respectively — the live queue
  * and its history both need at least one row.
  */
+/** Application ids, returned so `seed-demo-notifications.ts` can build the exact
+ * `{ applicationId }` payload `TeacherApplicationsService#notifyApplicant` sends for
+ * real, without re-deriving these rows. */
+export type DemoTeacherApplications = {
+  teacherApplicationId: string;
+  teacher2ApplicationId: string;
+  applicantApplicationId: string;
+  rejectedApplicationId: string;
+};
+
 export async function seedDemoTeacherApplications(
   client: DbClient,
   accounts: DemoAccounts,
-): Promise<void> {
+): Promise<DemoTeacherApplications> {
   const now = new Date();
 
-  await client.db.insert(teacher_applications).values({
-    userId: accounts.teacher.userId,
-    motivation:
-      "10 yildan ortiq maktabda matematika va fizika o'qitganman, bilimlarimni KnowHub orqali ko'proq talabalarga yetkazmoqchiman.",
-    credentials: 'Toshkent davlat pedagogika universiteti, matematika o‘qituvchisi diplomi.',
-    subjectIds: [],
-    status: 'verified',
-    reviewedBy: accounts.superadmin.userId,
-    reviewedAt: now,
-  });
+  const [teacherApplication] = await client.db
+    .insert(teacher_applications)
+    .values({
+      userId: accounts.teacher.userId,
+      motivation:
+        "10 yildan ortiq maktabda matematika va fizika o'qitganman, bilimlarimni KnowHub orqali ko'proq talabalarga yetkazmoqchiman.",
+      credentials: 'Toshkent davlat pedagogika universiteti, matematika o‘qituvchisi diplomi.',
+      subjectIds: [],
+      status: 'verified',
+      reviewedBy: accounts.superadmin.userId,
+      reviewedAt: now,
+    })
+    .returning({ id: teacher_applications.id });
 
-  await client.db.insert(teacher_applications).values({
-    userId: accounts.teacher2.userId,
-    motivation: 'Adabiyot va ona tili darslarini onlayn formatda ham davom ettirishni xohlayman.',
-    credentials: 'Nizomiy nomidagi TDPU, filologiya fakulteti bitiruvchisi.',
-    subjectIds: [],
-    status: 'verified',
-    reviewedBy: accounts.superadmin.userId,
-    reviewedAt: now,
-  });
+  const [teacher2Application] = await client.db
+    .insert(teacher_applications)
+    .values({
+      userId: accounts.teacher2.userId,
+      motivation: 'Adabiyot va ona tili darslarini onlayn formatda ham davom ettirishni xohlayman.',
+      credentials: 'Nizomiy nomidagi TDPU, filologiya fakulteti bitiruvchisi.',
+      subjectIds: [],
+      status: 'verified',
+      reviewedBy: accounts.superadmin.userId,
+      reviewedAt: now,
+    })
+    .returning({ id: teacher_applications.id });
 
-  await client.db.insert(teacher_applications).values({
-    userId: accounts.applicant.userId,
-    motivation:
-      'Kimyo fanidan qo‘shimcha darslar berishni xohlayman, maktabda 3 yillik tajribam bor.',
-    credentials: 'Milliy universitet, kimyo yo‘nalishi, 3-kurs.',
-    subjectIds: [],
-    status: 'pending',
-  });
+  const [applicantApplication] = await client.db
+    .insert(teacher_applications)
+    .values({
+      userId: accounts.applicant.userId,
+      motivation:
+        'Kimyo fanidan qo‘shimcha darslar berishni xohlayman, maktabda 3 yillik tajribam bor.',
+      credentials: 'Milliy universitet, kimyo yo‘nalishi, 3-kurs.',
+      subjectIds: [],
+      status: 'pending',
+    })
+    .returning({ id: teacher_applications.id });
 
-  await client.db.insert(teacher_applications).values({
-    userId: accounts.rejected.userId,
-    motivation: 'Tarix fanidan darslar tayyorlamoqchiman.',
-    credentials: 'Diplom nusxasi ilova qilinmagan.',
-    subjectIds: [],
-    status: 'rejected',
-    reviewedBy: accounts.moderator.userId,
-    reviewedAt: now,
-    reason: 'Malakani tasdiqlovchi hujjat (diplom yoki sertifikat) ilova qilinmagan.',
-  });
+  const [rejectedApplication] = await client.db
+    .insert(teacher_applications)
+    .values({
+      userId: accounts.rejected.userId,
+      motivation: 'Tarix fanidan darslar tayyorlamoqchiman.',
+      credentials: 'Diplom nusxasi ilova qilinmagan.',
+      subjectIds: [],
+      status: 'rejected',
+      reviewedBy: accounts.moderator.userId,
+      reviewedAt: now,
+      reason: 'Malakani tasdiqlovchi hujjat (diplom yoki sertifikat) ilova qilinmagan.',
+    })
+    .returning({ id: teacher_applications.id });
+
+  if (
+    !teacherApplication ||
+    !teacher2Application ||
+    !applicantApplication ||
+    !rejectedApplication
+  ) {
+    throw new Error('seedDemoTeacherApplications: an insert returned no row');
+  }
+
+  return {
+    teacherApplicationId: teacherApplication.id,
+    teacher2ApplicationId: teacher2Application.id,
+    applicantApplicationId: applicantApplication.id,
+    rejectedApplicationId: rejectedApplication.id,
+  };
 }

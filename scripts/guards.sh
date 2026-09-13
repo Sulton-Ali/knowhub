@@ -369,10 +369,13 @@ done
 # over the whole tree (P7-T14 PR report has the exact command/output) turned up four more
 # files outside attempts/assessment/moderation — `db/schema/assessment.schema.ts`,
 # `db/schema/attempts.schema.ts`, `db/schema/attempts.schema.integration.test.ts`,
-# `db/seed-assessment.ts`. All four are schema DECLARATIONS or seed FIXTURES, not response-
+# `db/seed-assessment.ts`. `db/seed-demo-attempts.ts` (phase-7.5/e1-demo-seed) is the same
+# case: it freezes a demo `test_attempts` paper directly against the schema for seed data,
+# module-private, returns void, and sits behind no request path — nothing outside this
+# file ever calls it. All five are schema DECLARATIONS or seed FIXTURES, not response-
 # serving code: a schema file naming its own column is not a read path that could ever
 # leak the value to a client, and seeding is the same authoring-write trust boundary this
-# guard already exempts elsewhere. Scanning them would cost four more allow-list entries
+# guard already exempts elsewhere. Scanning them would cost five more allow-list entries
 # for zero coverage of the hole class this task exists to close (a MODERATOR- or ATTEMPT-
 # facing read path outside the two directories already watched) — pure noise, the exact
 # problem the guard's original attempts/assessment scoping already avoids for the rest of

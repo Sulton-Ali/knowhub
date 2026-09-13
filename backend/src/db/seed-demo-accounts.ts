@@ -123,14 +123,16 @@ async function ensureAccount(
     return { userId: existingId, email: spec.email };
   }
 
+  // `firstName`/`lastName` are deliberately NOT in this body: better-auth's own signup
+  // hook (`create-better-auth.ts`'s `databaseHooks.user.create.after`) is the only thing
+  // that would ever read them, and this seed stubs that hook to a no-op below — passing
+  // them here would be dead input. `user_profiles` gets the real names directly.
   const signUp = await authHandle.auth.api.signUpEmail({
     body: {
       name: `${spec.firstName} ${spec.lastName}`,
       email: spec.email,
       password: DEMO_PASSWORD,
-      firstName: spec.firstName,
-      lastName: spec.lastName,
-    } as never,
+    },
     headers: new Headers(),
   });
   const userId = signUp.user.id;

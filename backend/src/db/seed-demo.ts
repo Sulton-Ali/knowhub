@@ -1,8 +1,9 @@
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 
 import { loadInfraEnvFiles } from '../config/infra-env';
 import { closeDbClient, createDbClient, type DbClient } from './client';
 import { auth_user } from './schema/auth.schema';
+import { notifications } from './schema/notifications.schema';
 import {
   ensureDemoTeacherProfiles,
   seedDemoAccounts,
@@ -18,25 +19,40 @@ import { seedDemoCategories, seedDemoTags } from './seed-demo-taxonomy';
 import { seedDemoTeacherApplications } from './seed-demo-teacher-applications';
 import { seedDemoTests } from './seed-demo-tests';
 
-const SENTINEL_EMAIL = 'student@knowhub.local';
+const SENTINEL_EMAIL = 'rejected@knowhub.local';
+const SENTINEL_NOTIFICATION_TYPE = 'application.rejected';
 
 /**
- * Whole-script idempotency guard (`docs/07-DEVOPS.md` § Local development,
- * `AGENTS.md` hard rule #2's sibling for seed scripts: no schema DDL is ever at stake
- * here, but a re-run must still be safe). One sentinel check, not a per-row check in
- * every sub-file below: `student@knowhub.local` only ever exists once this whole demo
- * seed has already completed a run, so a second invocation returns immediately and
- * writes nothing — every table's row count is therefore byte-identical after a second
- * run, which is what `seed-demo.integration.test.ts` asserts. This is the same "check
- * once at the top, skip the whole body" shape `seed-search-corpus.ts`
- * (`corpusAlreadySeeded`) and `seed-assessment.ts` (`assessmentDemoAlreadySeeded`)
- * already use, just scoped to the whole demo script rather than one table.
+ * Whole-script idempotency guard (`docs/07-DEVOPS.md` § Local development). One sentinel
+ * check, not a per-row check in every sub-file below — the same "check once at the top,
+ * skip the whole body" shape `seed-search-corpus.ts` (`corpusAlreadySeeded`) and
+ * `seed-assessment.ts` (`assessmentDemoAlreadySeeded`) already use, just scoped to the
+ * whole demo script rather than one table.
+ *
+ * The sentinel is `rejected@knowhub.local`'s `application.rejected` notification — the
+ * VERY LAST row `seedDemoDatabase` writes (`seed-demo-notifications.ts`'s own header
+ * repeats this constraint at the write site), not an early one. An early sentinel (a
+ * prior version of this file used `student@knowhub.local`'s existence, created near the
+ * start of the run) is unsound in both directions: a crash AFTER it but before the run
+ * finishes leaves a silently incomplete database that a second run would skip entirely
+ * (the sentinel already reads `true`); a crash before ANY sentinel exists yet still
+ * leaves whatever partial rows the crashed run managed to write, and — because none of
+ * this script's inserts are individually idempotent by natural key — a naive retry from
+ * scratch can collide with them (e.g. `content_translations`' `UNIQUE (locale, slug)`).
+ * Moving the sentinel to the last write only fixes the FIRST failure mode: it guarantees
+ * "sentinel present" means "the run truly finished," so a completed run is safely
+ * skippable forever after. It does not make a crash MID-run safe to retry — recovering
+ * from that requires restoring the database from a fresh `db:migrate` before re-seeding,
+ * which is exactly what `docs/07-DEVOPS.md`'s demo-data section now says.
  */
 async function demoAlreadySeeded(client: DbClient): Promise<boolean> {
   const [row] = await client.db
-    .select({ id: auth_user.id })
-    .from(auth_user)
-    .where(eq(auth_user.email, SENTINEL_EMAIL))
+    .select({ id: notifications.id })
+    .from(notifications)
+    .innerJoin(auth_user, eq(auth_user.id, notifications.userId))
+    .where(
+      and(eq(auth_user.email, SENTINEL_EMAIL), eq(notifications.type, SENTINEL_NOTIFICATION_TYPE)),
+    )
     .limit(1);
   return row !== undefined;
 }
@@ -61,17 +77,33 @@ export async function seedDemoDatabase(client: DbClient): Promise<void> {
 
   const content = await seedDemoContent(client, accounts, categories, tags);
   const library = await seedDemoLibrary(client, accounts, categories);
-  await seedDemoModeration(client, accounts, content.items, library);
-  await seedDemoTeacherApplications(client, accounts);
+  const moderation = await seedDemoModeration(client, accounts, content.items, library);
+  const applications = await seedDemoTeacherApplications(client, accounts);
 
   const tests = await seedDemoTests(client, accounts, categories);
   await seedDemoPaths(client, accounts, categories, content.items, tests);
   await seedDemoAttempts(client, accounts, tests, leaderboardFillerIds);
-  await seedDemoNotifications(client, accounts, tests);
+
+  // MUST stay the last call — its own last write is this whole function's completion
+  // sentinel (`demoAlreadySeeded` above).
+  await seedDemoNotifications(client, accounts, moderation, applications);
 }
 
 async function main(): Promise<void> {
   loadInfraEnvFiles();
+
+  // A super_admin account with a published, documented password (`DEMO_PASSWORD` in
+  // `seed-demo-accounts.ts`) must never be created against a real database. This check is
+  // in `main()` only — `seedDemoDatabase` itself stays callable from
+  // `seed-demo.integration.test.ts`, which runs against an ephemeral Testcontainers
+  // Postgres with no `NODE_ENV` set to `production`.
+  if (process.env['NODE_ENV'] === 'production') {
+    console.error(
+      'seed-demo: refusing to run with NODE_ENV=production — this creates a super_admin ' +
+        'account with a published, documented password.',
+    );
+    process.exit(1);
+  }
 
   const url = process.env['DATABASE_URL'];
   if (!url) {

@@ -1,5 +1,3 @@
-import { eq } from 'drizzle-orm';
-
 import { ModerationRepository } from '../moderation/moderation.repository';
 import { ReportsRepository } from '../reports/reports.repository';
 import type { DbClient } from './client';
@@ -12,6 +10,9 @@ function daysAgo(days: number): Date {
   return new Date(Date.now() - days * 24 * 60 * 60 * 1000);
 }
 
+/** `createdAt` is passed straight into the insert `values()` — `audit_log.created_at`
+ * only DEFAULTs to `now()` when the caller omits it, so backdating never needs a
+ * follow-up `UPDATE`. */
 async function writeAudit(
   client: DbClient,
   entry: {
@@ -24,32 +25,36 @@ async function writeAudit(
     createdAt?: Date;
   },
 ): Promise<void> {
-  const [row] = await client.db
-    .insert(audit_log)
-    .values({
-      actorId: entry.actorId,
-      action: entry.action,
-      targetType: entry.targetType,
-      targetId: entry.targetId,
-      before: entry.before ?? null,
-      after: entry.after ?? null,
-    })
-    .returning({ id: audit_log.id });
-  if (entry.createdAt && row) {
-    await client.db
-      .update(audit_log)
-      .set({ createdAt: entry.createdAt })
-      .where(eq(audit_log.id, row.id));
-  }
+  await client.db.insert(audit_log).values({
+    actorId: entry.actorId,
+    action: entry.action,
+    targetType: entry.targetType,
+    targetId: entry.targetId,
+    before: entry.before ?? null,
+    after: entry.after ?? null,
+    ...(entry.createdAt ? { createdAt: entry.createdAt } : {}),
+  });
 }
+
+export type DemoModerationResult = {
+  /** The `teacher@` content item this file decided `approved`/`rejected`/
+   * `changes_requested` on — `seed-demo-notifications.ts` sends `content.*` notifications
+   * for the SAME items, so the review history and the inbox agree with each other. */
+  teacherContentApprovedId: string;
+  teacherContentRejectedId: string;
+  teacherContentChangesRequestedId: string;
+};
 
 /**
  * Moderation history for content already decided (published/rejected specs from
  * `seed-demo-content.ts`), a handful of content/library reports in every `report_status`,
- * and `audit_log` rows for the moderator/super-admin actions this file simulates
- * (`docs/04-DATA-MODEL.md` § 9 — "every insert or delete [on `user_roles`] writes an
- * audit_log row"; this covers the equivalent for moderation decisions, since those
- * decisions are being written directly rather than through `ModerationService#decide`).
+ * and `audit_log` rows using the SAME action vocabulary the real controllers emit
+ * (`grep "action: '" backend/src/moderation backend/src/reports`) — `moderation.approve`
+ * / `moderation.reject` (target type `moderation_decision`, target id the decided item's
+ * own id — `ModerationController`'s `@Audited` on `approve`/`reject`) and `report.resolve`
+ * (target type `report`, target id the report's own id — `ModerationReportsController`).
+ * Filing a report is NOT `@Audited` anywhere in the real code (only resolving one is), so
+ * this file does not invent an audit row for it either.
  * `content_items`/`library_items` already sitting `in_review` (from
  * `seed-demo-content.ts`/`seed-demo-library.ts`) are deliberately left WITHOUT a review
  * row — they are the live queue, not history.
@@ -59,13 +64,14 @@ export async function seedDemoModeration(
   accounts: DemoAccounts,
   content: DemoContentItem[],
   library: DemoLibraryItem[],
-): Promise<void> {
+): Promise<DemoModerationResult> {
   const moderationRepo = new ModerationRepository(client);
   const reportsRepo = new ReportsRepository(client);
 
   const publishedContent = content.filter((item) => item.status === 'published');
   const rejectedContent = content.filter((item) => item.status === 'rejected');
   const archivedContent = content.filter((item) => item.status === 'archived');
+  const inReviewContent = content.filter((item) => item.status === 'in_review');
 
   for (const item of [...publishedContent.slice(0, 4), ...archivedContent]) {
     await moderationRepo.insertReview({
@@ -78,8 +84,8 @@ export async function seedDemoModeration(
     });
     await writeAudit(client, {
       actorId: accounts.moderator.userId,
-      action: 'content.published',
-      targetType: 'content',
+      action: 'moderation.approve',
+      targetType: 'moderation_decision',
       targetId: item.id,
     });
   }
@@ -95,10 +101,39 @@ export async function seedDemoModeration(
     });
     await writeAudit(client, {
       actorId: accounts.moderator.userId,
-      action: 'content.rejected',
-      targetType: 'content',
+      action: 'moderation.reject',
+      targetType: 'moderation_decision',
       targetId: item.id,
     });
+  }
+
+  // One `changes_requested` decision — the third `moderation_decision` enum member,
+  // folded into the same reject endpoint/action in the real API
+  // (`packages/contracts/src/moderation.ts`'s reject-request `decision` field). Left on
+  // an item still `in_review` — the teacher resubmitted and it is back in the queue.
+  const teacherChangesRequestedTarget = inReviewContent.find((item) => item.author === 'teacher');
+  if (!teacherChangesRequestedTarget) {
+    throw new Error('seedDemoModeration: no teacher-authored in_review item for changes_requested');
+  }
+  await moderationRepo.insertReview({
+    targetType: 'content',
+    targetId: teacherChangesRequestedTarget.id,
+    revisionNo: null,
+    reviewerId: accounts.moderator.userId,
+    decision: 'changes_requested',
+    reason: 'Manbalarni yangilang va misollarni kengaytiring, so‘ng qayta yuboring.',
+  });
+  await writeAudit(client, {
+    actorId: accounts.moderator.userId,
+    action: 'moderation.reject',
+    targetType: 'moderation_decision',
+    targetId: teacherChangesRequestedTarget.id,
+  });
+
+  const teacherContentApproved = publishedContent.find((item) => item.author === 'teacher');
+  const teacherContentRejected = rejectedContent.find((item) => item.author === 'teacher');
+  if (!teacherContentApproved || !teacherContentRejected) {
+    throw new Error('seedDemoModeration: missing teacher-authored approved/rejected content');
   }
 
   const publishedLibrary = library.filter((item) => item.status === 'published');
@@ -124,10 +159,10 @@ export async function seedDemoModeration(
     });
   }
 
-  // --- Reports (open / resolved / dismissed) ---
+  // --- Reports (open / resolved / dismissed) — filing itself is never audited ---
   const reportTargets = publishedContent.slice(0, 3);
   if (reportTargets[0]) {
-    const report = await reportsRepo.insert({
+    await reportsRepo.insert({
       reporterId: accounts.student.userId,
       targetType: 'content',
       targetId: reportTargets[0].id,
@@ -135,12 +170,6 @@ export async function seedDemoModeration(
       details: 'Ushbu maqolada bir nechta faktik xato bor deb o‘ylayman.',
     });
     // Left `open` — the live queue needs at least one row to show.
-    await writeAudit(client, {
-      actorId: accounts.student.userId,
-      action: 'content.reported',
-      targetType: 'content',
-      targetId: report.targetId,
-    });
   }
   if (reportTargets[1]) {
     const report = await reportsRepo.insert({
@@ -158,9 +187,9 @@ export async function seedDemoModeration(
     });
     await writeAudit(client, {
       actorId: accounts.moderator.userId,
-      action: 'report.resolved',
-      targetType: 'content',
-      targetId: report.targetId,
+      action: 'report.resolve',
+      targetType: 'report',
+      targetId: report.id,
     });
   }
   if (reportTargets[2]) {
@@ -176,6 +205,12 @@ export async function seedDemoModeration(
       status: 'dismissed',
       resolvedBy: accounts.moderator.userId,
       resolvedAt: new Date(),
+    });
+    await writeAudit(client, {
+      actorId: accounts.moderator.userId,
+      action: 'report.resolve',
+      targetType: 'report',
+      targetId: report.id,
     });
   }
   if (publishedLibrary[0]) {
@@ -206,4 +241,10 @@ export async function seedDemoModeration(
       createdAt: daysAgo(grant.daysAgo),
     });
   }
+
+  return {
+    teacherContentApprovedId: teacherContentApproved.id,
+    teacherContentRejectedId: teacherContentRejected.id,
+    teacherContentChangesRequestedId: teacherChangesRequestedTarget.id,
+  };
 }

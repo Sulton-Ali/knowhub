@@ -1,45 +1,100 @@
 import { eq } from 'drizzle-orm';
 
 import { NotificationsInboxRepository } from '../notifications/notifications-inbox.repository';
+import { NotificationsProducer } from '../notifications/notifications-producer.service';
 import type { DbClient } from './client';
 import { notifications } from './schema/notifications.schema';
 import type { DemoAccounts } from './seed-demo-accounts';
-import type { DemoTests } from './seed-demo-tests';
+import type { DemoModerationResult } from './seed-demo-moderation';
+import type { DemoTeacherApplications } from './seed-demo-teacher-applications';
 
-type NotificationSpec = {
-  type: string;
-  payload: Record<string, unknown>;
-  read: boolean;
-};
-
-/** `student@`'s inbox — a mix of read/unread, IDs/counts only in `payload`
- * (`docs/04-DATA-MODEL.md` § 9: "never sentences"). */
+/**
+ * `packages/contracts/src/notifications.ts` allows exactly five `type`s:
+ * `content.approved`/`content.rejected`/`content.changes_requested` (payload
+ * `{ targetType, targetId }`, sent to the content's AUTHOR —
+ * `ModerationService#decide`) and `application.approved`/`application.rejected`
+ * (payload `{ applicationId }`, sent to the APPLICANT —
+ * `TeacherApplicationsService#notifyApplicant`). None of the five ever reaches
+ * `student@` — a plain student authors no content and files no teacher application — so
+ * this seed's inbox coverage lives on `teacher@`/`teacher2@`/`rejected@` instead
+ * (documented in `docs/07-DEVOPS.md`'s demo-data table). Built through
+ * `NotificationsProducer.create` — the only writer of `notifications` rows
+ * (`notifications-producer.service.ts`'s own header) — so a typo'd `type` is a compiler
+ * error, not a row `GET /me/notifications` 500s on later.
+ *
+ * The LAST call in this function is the whole demo seed's completion sentinel
+ * (`seed-demo.ts#demoAlreadySeeded`) — it must stay last if this file is ever reordered.
+ */
 export async function seedDemoNotifications(
   client: DbClient,
   accounts: DemoAccounts,
-  tests: DemoTests,
+  moderation: DemoModerationResult,
+  applications: DemoTeacherApplications,
 ): Promise<void> {
-  const repo = new NotificationsInboxRepository(client);
+  const producer = new NotificationsProducer(new NotificationsInboxRepository(client));
 
-  const specs: NotificationSpec[] = [
-    { type: 'attempt.graded', payload: { testId: tests.certTest.id, passed: false }, read: true },
-    { type: 'attempt.graded', payload: { testId: tests.certTest.id, passed: true }, read: true },
-    { type: 'certificate.issued', payload: { testId: tests.certTest.id }, read: false },
-    { type: 'badge.awarded', payload: { badgeSlug: 'first-pass' }, read: false },
-    { type: 'path.item_completed', payload: {}, read: true },
-  ];
-
-  for (const spec of specs) {
-    const row = await repo.insert({
-      userId: accounts.student.userId,
-      type: spec.type,
-      payload: spec.payload,
-    });
-    if (spec.read) {
+  async function createAndMark(
+    input: Parameters<NotificationsProducer['create']>[0],
+    read: boolean,
+  ): Promise<void> {
+    const row = await producer.create(input);
+    if (read) {
       await client.db
         .update(notifications)
         .set({ readAt: new Date() })
         .where(eq(notifications.id, row.id));
     }
   }
+
+  await createAndMark(
+    {
+      userId: accounts.teacher.userId,
+      type: 'content.approved',
+      payload: { targetType: 'content', targetId: moderation.teacherContentApprovedId },
+    },
+    true,
+  );
+  await createAndMark(
+    {
+      userId: accounts.teacher.userId,
+      type: 'content.rejected',
+      payload: { targetType: 'content', targetId: moderation.teacherContentRejectedId },
+    },
+    false,
+  );
+  await createAndMark(
+    {
+      userId: accounts.teacher.userId,
+      type: 'content.changes_requested',
+      payload: { targetType: 'content', targetId: moderation.teacherContentChangesRequestedId },
+    },
+    false,
+  );
+  await createAndMark(
+    {
+      userId: accounts.teacher.userId,
+      type: 'application.approved',
+      payload: { applicationId: applications.teacherApplicationId },
+    },
+    true,
+  );
+  await createAndMark(
+    {
+      userId: accounts.teacher2.userId,
+      type: 'application.approved',
+      payload: { applicationId: applications.teacher2ApplicationId },
+    },
+    true,
+  );
+
+  // Whole-seed completion sentinel — MUST be the last write `seedDemoDatabase` performs.
+  // See `seed-demo.ts#demoAlreadySeeded`.
+  await createAndMark(
+    {
+      userId: accounts.rejected.userId,
+      type: 'application.rejected',
+      payload: { applicationId: applications.rejectedApplicationId },
+    },
+    false,
+  );
 }

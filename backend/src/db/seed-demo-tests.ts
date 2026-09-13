@@ -70,18 +70,21 @@ export async function seedDemoTests(
   });
 
   const certQuestionIds: string[] = [];
-  const arithmetic: Array<{ prompt: [string, string, string] }> = [
-    { prompt: ['2 + 3 nechaga teng?', 'Чему равно 2 + 3?', 'What is 2 + 3?'] },
-    { prompt: ['5 + 7 nechaga teng?', 'Чему равно 5 + 7?', 'What is 5 + 7?'] },
-    { prompt: ['9 - 4 nechaga teng?', 'Чему равно 9 - 4?', 'What is 9 - 4?'] },
-    { prompt: ['6 × 3 nechaga teng?', 'Чему равно 6 × 3?', 'What is 6 × 3?'] },
-    { prompt: ['12 / 4 nechaga teng?', 'Чему равно 12 / 4?', 'What is 12 / 4?'] },
+  // `answer` is the real result of the arithmetic in `prompt` — the option values below
+  // are derived from it, never an unrelated counter, so a question never shows a
+  // "correct" answer that does not actually answer its own prompt.
+  const arithmetic: Array<{ prompt: [string, string, string]; answer: number }> = [
+    { prompt: ['2 + 3 nechaga teng?', 'Чему равно 2 + 3?', 'What is 2 + 3?'], answer: 5 },
+    { prompt: ['5 + 7 nechaga teng?', 'Чему равно 5 + 7?', 'What is 5 + 7?'], answer: 12 },
+    { prompt: ['9 - 4 nechaga teng?', 'Чему равно 9 - 4?', 'What is 9 - 4?'], answer: 5 },
+    { prompt: ['6 × 3 nechaga teng?', 'Чему равно 6 × 3?', 'What is 6 × 3?'], answer: 18 },
+    { prompt: ['12 / 4 nechaga teng?', 'Чему равно 12 / 4?', 'What is 12 / 4?'], answer: 3 },
   ];
   for (let i = 0; i < 12; i += 1) {
     const base = arithmetic[i % arithmetic.length]!;
     const correctIndex = (i % 2) as 0 | 1;
-    const correctValue = String(10 + i);
-    const wrongValue = String(10 + i + 1);
+    const correctValue = String(base.answer);
+    const wrongValue = String(base.answer + 1);
     const question = await repo.insertQuestionWithNested(
       {
         bankId: certBank.id,
