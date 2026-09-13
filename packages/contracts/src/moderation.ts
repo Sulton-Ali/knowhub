@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { cursorPaginationMetaSchema } from './cursor-pagination.js';
+import { personSummarySchema } from './people.js';
 
 /**
  * The unified moderation queue and its two decision endpoints (docs/05-API.md §
@@ -51,6 +52,10 @@ export type ModerationDecision = z.infer<typeof moderationDecisionSchema>;
  * column each target uses to record who owns it: `content.author_id`, `tests.author_id`
  * and `learning_paths.author_id` directly, but `library_items.submitted_by` (that table
  * has no `author_id` column).
+ *
+ * `author` (`personSummarySchema`, `./people.js`) is the SAME user `authorId` names,
+ * resolved to a display name (docs/05-API.md § Moderation "Person summaries" — owner
+ * finding, 2026-09-13). Additive: `authorId` is unchanged.
  */
 export const moderationQueueItemSchema = z.object({
   targetType: moderationTargetTypeSchema,
@@ -58,6 +63,7 @@ export const moderationQueueItemSchema = z.object({
   title: z.string(),
   locale: z.string(),
   authorId: z.string(),
+  author: personSummarySchema,
   submittedAt: z.iso.datetime(),
   revisionNo: z.number().int().nonnegative().nullable(),
 });

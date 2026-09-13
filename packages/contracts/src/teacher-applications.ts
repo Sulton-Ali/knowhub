@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { cursorPaginationMetaSchema } from './cursor-pagination.js';
+import { personSummarySchema } from './people.js';
 
 /**
  * Teacher application shapes (docs/05-API.md § Moderation (admin panel) — apply, list,
@@ -24,10 +25,16 @@ export type TeacherApplicationStatus = z.infer<typeof teacherApplicationStatusSc
  * secret field on this table (unlike attempts/questions), so one shape serves both `GET
  * /moderation/applications` and the applicant's own `POST /me/teacher-application`
  * response.
+ *
+ * `applicant` (`personSummarySchema`, `./people.js`) is the SAME user `userId` names,
+ * resolved to a display name (docs/05-API.md § Moderation "Person summaries" — owner
+ * finding, 2026-09-13). Additive: `userId` is unchanged. On the self-apply/decide-response
+ * paths this is simply the caller's/applicant's own summary.
  */
 export const teacherApplicationSchema = z.object({
   id: z.uuid(),
   userId: z.string(),
+  applicant: personSummarySchema,
   motivation: z.string(),
   credentials: z.string(),
   subjectIds: z.array(z.uuid()),
