@@ -45,7 +45,7 @@ const TAB_INACTIVE = 'text-[var(--kh-color-text-2)] hover:text-[var(--kh-color-i
     >
       <div
         khActions
-        class="flex gap-1 rounded-[9px] bg-[var(--kh-color-subtle)] p-[3px]"
+        class="flex flex-wrap gap-1 rounded-[9px] bg-[var(--kh-color-subtle)] p-[3px]"
         role="tablist"
         aria-label="target type filter"
       >
@@ -94,51 +94,55 @@ const TAB_INACTIVE = 'text-[var(--kh-color-text-2)] hover:text-[var(--kh-color-i
       <div
         class="overflow-hidden rounded-[var(--kh-radius-card)] border border-[var(--kh-color-border)] bg-[var(--kh-color-surface)] shadow-[var(--kh-shadow-sm)]"
       >
-        <div
-          class="grid grid-cols-[minmax(0,3fr)_1.2fr_1.6fr_1.3fr_0.8fr_0.9fr] gap-2 border-b border-[var(--kh-color-border)] bg-[var(--kh-color-page)] px-5 py-[10px] text-[12px] font-medium tracking-[0.04em] text-[var(--kh-color-text-2)] uppercase"
-        >
-          <div>{{ 'moderation.columnTitle' | transloco }}</div>
-          <div>{{ 'moderation.columnTargetType' | transloco }}</div>
-          <div>{{ 'moderation.columnAuthor' | transloco }}</div>
-          <div>{{ 'moderation.columnSubmitted' | transloco }}</div>
-          <div>{{ 'moderation.columnRevision' | transloco }}</div>
-          <div></div>
-        </div>
+        <div class="overflow-x-auto" data-table-scroll>
+          <div class="min-w-[700px]">
+            <div
+              class="grid grid-cols-[minmax(0,3fr)_1.2fr_1.6fr_1.3fr_0.8fr_0.9fr] gap-2 border-b border-[var(--kh-color-border)] bg-[var(--kh-color-page)] px-5 py-[10px] text-[12px] font-medium tracking-[0.04em] text-[var(--kh-color-text-2)] uppercase"
+            >
+              <div>{{ 'moderation.columnTitle' | transloco }}</div>
+              <div>{{ 'moderation.columnTargetType' | transloco }}</div>
+              <div>{{ 'moderation.columnAuthor' | transloco }}</div>
+              <div>{{ 'moderation.columnSubmitted' | transloco }}</div>
+              <div>{{ 'moderation.columnRevision' | transloco }}</div>
+              <div></div>
+            </div>
 
-        @for (row of items(); track row.targetId) {
-          <div
-            class="grid grid-cols-[minmax(0,3fr)_1.2fr_1.6fr_1.3fr_0.8fr_0.9fr] items-center gap-2 border-b border-[var(--kh-color-subtle)] px-5 py-[13px] text-[14px]"
-            [attr.data-target-id]="row.targetId"
-          >
-            <div class="truncate font-medium">{{ row.title }}</div>
-            <div>
-              <span [class]="typeChipClass(row.targetType)">
-                {{ 'moderation.targetType.' + row.targetType | transloco }}
-              </span>
-            </div>
-            <div class="text-[var(--kh-color-text-2)]">{{ row.authorId }}</div>
-            <div
-              class="text-[13px] text-[var(--kh-color-text-2)]"
-              style="font-family: var(--kh-font-mono)"
-            >
-              {{ row.submittedAt | date: 'MMM d, HH:mm' }}
-            </div>
-            <div
-              class="text-[13px] text-[var(--kh-color-text-2)]"
-              style="font-family: var(--kh-font-mono)"
-            >
-              {{ row.revisionNo !== null ? 'v' + row.revisionNo : '—' }}
-            </div>
-            <div class="text-right">
-              <a
-                [routerLink]="['/moderation', row.targetType, row.targetId]"
-                class="text-[13px] font-medium text-[var(--kh-color-accent)] hover:text-[var(--kh-color-accent-hover)]"
+            @for (row of items(); track row.targetId) {
+              <div
+                class="grid grid-cols-[minmax(0,3fr)_1.2fr_1.6fr_1.3fr_0.8fr_0.9fr] items-center gap-2 border-b border-[var(--kh-color-subtle)] px-5 py-[13px] text-[14px]"
+                [attr.data-target-id]="row.targetId"
               >
-                {{ 'moderation.viewLink' | transloco }}
-              </a>
-            </div>
+                <div class="truncate font-medium">{{ row.title }}</div>
+                <div>
+                  <span [class]="typeChipClass(row.targetType)">
+                    {{ 'moderation.targetType.' + row.targetType | transloco }}
+                  </span>
+                </div>
+                <div class="text-[var(--kh-color-text-2)]">{{ row.authorId }}</div>
+                <div
+                  class="text-[13px] text-[var(--kh-color-text-2)]"
+                  style="font-family: var(--kh-font-mono)"
+                >
+                  {{ row.submittedAt | date: 'MMM d, HH:mm' }}
+                </div>
+                <div
+                  class="text-[13px] text-[var(--kh-color-text-2)]"
+                  style="font-family: var(--kh-font-mono)"
+                >
+                  {{ row.revisionNo !== null ? 'v' + row.revisionNo : '—' }}
+                </div>
+                <div class="text-right">
+                  <a
+                    [routerLink]="['/moderation', row.targetType, row.targetId]"
+                    class="text-[13px] font-medium text-[var(--kh-color-accent)] hover:text-[var(--kh-color-accent-hover)]"
+                  >
+                    {{ 'moderation.viewLink' | transloco }}
+                  </a>
+                </div>
+              </div>
+            }
           </div>
-        }
+        </div>
 
         @if (hasMore()) {
           <div class="flex justify-center border-t border-[var(--kh-color-subtle)] p-3">

@@ -138,7 +138,7 @@ import type { ModerationDetailItem } from '@knowhub/contracts';
           <dt class="text-[var(--kh-color-text-3)]">
             {{ 'moderation.detailView.libraryItem.url' | transloco }}
           </dt>
-          <dd class="truncate">
+          <dd class="min-w-0 truncate">
             <a
               [href]="l.url"
               target="_blank"

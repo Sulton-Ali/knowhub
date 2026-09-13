@@ -246,14 +246,14 @@ import { DashboardApiService } from './dashboard-api.service';
       </div>
 
       <div
-        class="flex items-center justify-between rounded-[var(--kh-radius-card)] border border-[var(--kh-color-border)] bg-[var(--kh-color-surface)] p-5 px-6 shadow-[var(--kh-shadow-sm)]"
+        class="flex flex-wrap items-center justify-between gap-3 rounded-[var(--kh-radius-card)] border border-[var(--kh-color-border)] bg-[var(--kh-color-surface)] p-5 px-6 shadow-[var(--kh-shadow-sm)]"
       >
         <p class="text-[var(--kh-text-base)] font-semibold" data-stat="review-prompt-body">
           {{ 'dashboard.reviewPrompt.body' | transloco: { count: row.moderationQueueDepth } }}
         </p>
         <a
           routerLink="/moderation"
-          class="flex h-[var(--kh-control-height)] items-center rounded-[var(--kh-radius-control)] bg-[var(--kh-color-accent)] px-4 text-[var(--kh-text-base)] font-medium text-white hover:bg-[var(--kh-color-accent-hover)]"
+          class="flex h-[var(--kh-control-height)] shrink-0 items-center rounded-[var(--kh-radius-control)] bg-[var(--kh-color-accent)] px-4 text-[var(--kh-text-base)] font-medium text-white hover:bg-[var(--kh-color-accent-hover)]"
         >
           {{ 'dashboard.reviewPrompt.action' | transloco }}
         </a>

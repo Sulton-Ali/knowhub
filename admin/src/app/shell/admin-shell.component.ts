@@ -1,11 +1,51 @@
-import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
-import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  type ElementRef,
+  Injector,
+  afterNextRender,
+  computed,
+  effect,
+  inject,
+  signal,
+  viewChild,
+} from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { TranslocoPipe } from '@jsverse/transloco';
+import { filter } from 'rxjs';
 
 import { LanguageSwitcherComponent } from './language-switcher.component';
 import { userInitials } from './user-initials.util';
 import { AuthSessionService } from '../auth/auth-session.service';
 import { RolesService } from '../auth/roles.service';
+
+/** DOM id for the sidebar/drawer `<nav>` — referenced by the mobile menu button's
+ * `aria-controls` (`docs/06-ROADMAP.md` Phase 7.5 E5). */
+const SIDEBAR_ID = 'admin-shell-sidebar';
+
+/** Tailwind's `lg` breakpoint, as a real media query — kept in sync with `SIDEBAR_BASE`'s
+ * `lg:` utilities via `matchMedia`, not a one-off `window.innerWidth` read: a media query
+ * is the same mechanism the CSS itself uses, so there is no risk of the two disagreeing at
+ * the boundary. The test bed stubs `window.matchMedia` (`admin-shell.component.spec.ts`)
+ * rather than the component falling back to a different, weaker signal for tests. */
+const LG_MEDIA_QUERY = '(min-width: 1024px)';
+
+/** Below `lg` (1024px) the sidebar is an off-canvas drawer, translated fully out of view
+ * and slid in with `translate-x-0`; at `lg`+ it reverts to the original static, always
+ * visible sidebar (`lg:static lg:translate-x-0`) exactly as it rendered before this
+ * responsive pass — see this component's own header comment. Built as one computed class
+ * string, not `[class.x]` bindings, for the same reason `navRowClass()` is (see the
+ * `NAV_ROW_*` comment above): two `[class.x]` bindings toggling the same `transform`
+ * property (`translate-x-0` / `-translate-x-full`) would fight over cascade order instead
+ * of being mutually exclusive. */
+const SIDEBAR_BASE =
+  'fixed inset-y-0 left-0 z-50 box-border flex w-[232px] shrink-0 flex-col border-r ' +
+  'border-[var(--kh-color-border)] bg-[var(--kh-color-sidebar)] p-3 shadow-xl ' +
+  'transition-transform duration-200 ease-in-out lg:static lg:z-auto lg:translate-x-0 lg:shadow-none';
+const SIDEBAR_OPEN = 'translate-x-0';
+const SIDEBAR_CLOSED = '-translate-x-full';
 
 /** Shared classes for every sidebar nav row — active vs. inactive only differs in the
  * trailing color/weight classes appended by `navRowClass()`. Kept as a plain string
@@ -45,9 +85,20 @@ const NAV_ROW_INACTIVE =
   imports: [RouterLink, RouterLinkActive, RouterOutlet, TranslocoPipe, LanguageSwitcherComponent],
   template: `
     @if (session(); as activeSession) {
-      <div class="flex min-h-screen">
+      <div class="flex min-h-screen" (document:keydown.escape)="closeDrawer()">
+        @if (drawerOpen()) {
+          <div
+            class="fixed inset-0 z-40 bg-black/30 lg:hidden"
+            data-drawer-backdrop
+            aria-hidden="true"
+            (click)="closeDrawer()"
+          ></div>
+        }
         <nav
-          class="box-border flex w-[232px] shrink-0 flex-col border-r border-[var(--kh-color-border)] bg-[var(--kh-color-sidebar)] p-3"
+          [id]="sidebarId"
+          [class]="sidebarClass()"
+          [attr.inert]="sidebarInert() ? '' : null"
+          [attr.aria-hidden]="sidebarInert() ? 'true' : null"
         >
           <div class="flex items-center gap-[10px] px-[10px] pt-1 pb-5">
             <div
@@ -78,6 +129,7 @@ const NAV_ROW_INACTIVE =
 
           <div class="flex flex-col gap-[2px]">
             <a
+              #firstDrawerLink
               routerLink="/"
               routerLinkActive
               [routerLinkActiveOptions]="{ exact: true }"
@@ -291,9 +343,41 @@ const NAV_ROW_INACTIVE =
           </div>
         </nav>
 
-        <main class="flex flex-1 flex-col overflow-y-auto bg-[var(--kh-color-page)] p-8">
-          <router-outlet />
-        </main>
+        <div class="flex min-w-0 flex-1 flex-col overflow-y-auto bg-[var(--kh-color-page)]">
+          <div
+            class="flex items-center gap-3 border-b border-[var(--kh-color-border)] bg-[var(--kh-color-surface)] px-4 py-3 lg:hidden"
+          >
+            <button
+              #menuButtonEl
+              type="button"
+              data-menu-toggle
+              [attr.aria-expanded]="drawerOpen()"
+              [attr.aria-controls]="sidebarId"
+              [attr.aria-label]="'adminShell.menuButton' | transloco"
+              class="flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--kh-radius-control)] text-[var(--kh-color-text-2)] hover:bg-[var(--kh-color-subtle)]"
+              (click)="toggleDrawer()"
+            >
+              <svg
+                width="20"
+                height="20"
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.5"
+                aria-hidden="true"
+              >
+                <path d="M3 6 H17 M3 10 H17 M3 14 H17"></path>
+              </svg>
+            </button>
+            <span class="text-[15px] font-semibold tracking-[-0.01em]">
+              {{ 'common.appName' | transloco }}
+            </span>
+          </div>
+
+          <main class="flex flex-1 flex-col px-4 py-8 sm:px-6 lg:px-8">
+            <router-outlet />
+          </main>
+        </div>
       </div>
     } @else {
       <router-outlet />
@@ -302,15 +386,94 @@ const NAV_ROW_INACTIVE =
 })
 export class AdminShellComponent {
   private readonly auth = inject(AuthSessionService);
+  private readonly router = inject(Router);
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly injector = inject(Injector);
   protected readonly roles = inject(RolesService);
+
+  protected readonly sidebarId = SIDEBAR_ID;
+
+  private readonly menuButtonEl = viewChild<ElementRef<HTMLButtonElement>>('menuButtonEl');
+  private readonly firstDrawerLink = viewChild<ElementRef<HTMLAnchorElement>>('firstDrawerLink');
 
   readonly session = this.auth.session;
   readonly signingOut = signal(false);
 
+  /** Off-canvas drawer open state, `lg`-and-below only — see `SIDEBAR_BASE`'s comment.
+   * Always closed on a route change, so navigating from a nav link doesn't leave the
+   * drawer covering the newly-loaded page. */
+  protected readonly drawerOpen = signal(false);
+
+  private readonly lgMediaQuery: MediaQueryList | null =
+    typeof window === 'undefined' ? null : window.matchMedia(LG_MEDIA_QUERY);
+
+  /** `true` below the `lg` breakpoint — see `LG_MEDIA_QUERY`'s comment. Read at
+   * construction and kept in sync via the media query's own `change` event. */
+  private readonly isBelowLg = signal(this.lgMediaQuery ? !this.lgMediaQuery.matches : false);
+
+  /** The drawer is only ever `inert` (and hidden from the a11y tree) while it is BOTH
+   * closed AND off-canvas — at `lg`+ the sidebar is the static, always-visible one and
+   * must stay reachable regardless of `drawerOpen`'s (irrelevant, at that width) value. */
+  protected readonly sidebarInert = computed(() => !this.drawerOpen() && this.isBelowLg());
+
   readonly initials = () => userInitials(this.session()?.user.name ?? '');
+
+  constructor() {
+    this.router.events
+      .pipe(
+        filter((event) => event instanceof NavigationEnd),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe(() => this.closeDrawer());
+
+    if (this.lgMediaQuery) {
+      const onLgChange = (event: MediaQueryListEvent): void => this.isBelowLg.set(!event.matches);
+      this.lgMediaQuery.addEventListener('change', onLgChange);
+      this.destroyRef.onDestroy(() => this.lgMediaQuery?.removeEventListener('change', onLgChange));
+    }
+
+    // Focus management (WAI-ARIA dialog pattern, applied to this off-canvas nav): opening
+    // moves focus into the drawer so a keyboard/screen-reader user isn't left focused on
+    // a now-inert menu button; closing — however it happens (Escape, backdrop click, a nav
+    // link's own navigation) — returns focus to the control that owns the drawer's open
+    // state, never leaving focus stranded on an element `sidebarInert` just made `inert`.
+    //
+    // The actual `.focus()` call is deferred to `afterNextRender` (house pattern:
+    // `auth/verify-email.component.ts`), not called straight from this `effect()` — an
+    // `effect()` callback can run before Angular has finished WRITING this same tick's
+    // `[attr.inert]` change to the DOM (review finding, live-probed with a real Enter
+    // keypress: `.focus()` was a silent no-op because the target was still `inert` at the
+    // moment it ran). `afterNextRender` only fires once that render has actually landed.
+    let wasOpen = false;
+    effect(() => {
+      const isOpen = this.drawerOpen();
+      if (isOpen && !wasOpen) {
+        afterNextRender(() => this.firstDrawerLink()?.nativeElement.focus(), {
+          injector: this.injector,
+        });
+      } else if (!isOpen && wasOpen) {
+        afterNextRender(() => this.menuButtonEl()?.nativeElement.focus(), {
+          injector: this.injector,
+        });
+      }
+      wasOpen = isOpen;
+    });
+  }
 
   protected navRowClass(active: boolean): string {
     return `${NAV_ROW_BASE} ${active ? NAV_ROW_ACTIVE : NAV_ROW_INACTIVE}`;
+  }
+
+  protected sidebarClass(): string {
+    return `${SIDEBAR_BASE} ${this.drawerOpen() ? SIDEBAR_OPEN : SIDEBAR_CLOSED}`;
+  }
+
+  protected toggleDrawer(): void {
+    this.drawerOpen.update((open) => !open);
+  }
+
+  protected closeDrawer(): void {
+    this.drawerOpen.set(false);
   }
 
   async signOut(): Promise<void> {

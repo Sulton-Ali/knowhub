@@ -8,7 +8,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { provideRouter, Router } from '@angular/router';
 import { TranslocoService } from '@jsverse/transloco';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { provideKnowhubI18n } from '../i18n/provide-knowhub-i18n';
 import { AuthSessionService, type AuthSessionState } from '../auth/auth-session.service';
@@ -22,7 +22,50 @@ const SESSION: AuthSessionState = {
   user: { id: 'u1', email: 'aziza@example.com', name: 'Aziza Karimova', emailVerified: true },
 };
 
-async function setup(options: { session: AuthSessionState | null; isSuperAdmin: boolean }) {
+/** Minimal `MediaQueryList` stand-in for `AdminShellComponent`'s `(min-width: 1024px)`
+ * query — the test bed's DOM shim has no real `matchMedia` (confirmed empirically: it is
+ * `undefined`), so the component's `lg`-breakpoint signal is entirely untested unless the
+ * spec supplies one itself, rather than the component falling back to a weaker,
+ * production-untrue signal (`window.innerWidth`) just to make the test bed happy. */
+class FakeMediaQueryList {
+  private readonly listeners = new Set<(event: MediaQueryListEvent) => void>();
+
+  constructor(public matches: boolean) {}
+
+  addEventListener(type: string, listener: EventListenerOrEventListenerObject): void {
+    if (type === 'change') {
+      this.listeners.add(listener as (event: MediaQueryListEvent) => void);
+    }
+  }
+
+  removeEventListener(type: string, listener: EventListenerOrEventListenerObject): void {
+    if (type === 'change') {
+      this.listeners.delete(listener as (event: MediaQueryListEvent) => void);
+    }
+  }
+}
+
+const REAL_MATCH_MEDIA: typeof window.matchMedia | undefined = window.matchMedia;
+
+/**
+ * Stubs `window.matchMedia` for the `(min-width: 1024px)` query only, defaulting to
+ * `desktop: true` (i.e. `lg`+, matching this app's real default screen) — pass
+ * `{ mobile: true }` to flip it below `lg` for a test. Every caller is a `setup()` in this
+ * file, so `afterEach` below always restores the original (`undefined`, per the test bed's
+ * DOM shim) rather than leaking a stub into another spec file's run.
+ */
+function stubMatchMedia(mobile: boolean): void {
+  const mediaQueryList = new FakeMediaQueryList(!mobile);
+  window.matchMedia = (() =>
+    mediaQueryList as unknown as MediaQueryList) as typeof window.matchMedia;
+}
+
+async function setup(options: {
+  session: AuthSessionState | null;
+  isSuperAdmin: boolean;
+  mobile?: boolean;
+}) {
+  stubMatchMedia(options.mobile ?? false);
   await TestBed.configureTestingModule({
     imports: [AdminShellComponent],
     providers: [
@@ -56,6 +99,10 @@ async function setup(options: { session: AuthSessionState | null; isSuperAdmin: 
 }
 
 describe('AdminShellComponent', () => {
+  afterEach(() => {
+    window.matchMedia = REAL_MATCH_MEDIA as typeof window.matchMedia;
+  });
+
   it('renders the 232px sidebar with the moderator baseline nav when signed in', async () => {
     const { fixture } = await setup({ session: SESSION, isSuperAdmin: false });
 
@@ -124,5 +171,159 @@ describe('AdminShellComponent', () => {
     const root = fixture.nativeElement as HTMLElement;
     const dashboardLink = root.querySelector('a[href="/"]');
     expect(dashboardLink?.className ?? '').not.toContain('kh-nav-active');
+  });
+
+  it('toggles the off-canvas drawer via the menu button, flipping aria-expanded', async () => {
+    const { fixture } = await setup({ session: SESSION, isSuperAdmin: false });
+
+    const root = fixture.nativeElement as HTMLElement;
+    const menuButton = root.querySelector<HTMLButtonElement>('[data-menu-toggle]');
+    expect(menuButton).toBeTruthy();
+    expect(menuButton?.getAttribute('aria-expanded')).toBe('false');
+    expect(menuButton?.getAttribute('aria-controls')).toBe('admin-shell-sidebar');
+    expect(menuButton?.getAttribute('aria-label')).toBe('Open menu');
+
+    const nav = root.querySelector('nav');
+    expect(nav?.className).toContain('-translate-x-full');
+
+    menuButton?.click();
+    fixture.detectChanges();
+
+    expect(menuButton?.getAttribute('aria-expanded')).toBe('true');
+    expect(nav?.className).toContain('translate-x-0');
+    expect(nav?.className).not.toContain('-translate-x-full');
+  });
+
+  it('closes the drawer on Escape', async () => {
+    const { fixture } = await setup({ session: SESSION, isSuperAdmin: false });
+
+    const root = fixture.nativeElement as HTMLElement;
+    const menuButton = root.querySelector<HTMLButtonElement>('[data-menu-toggle]');
+    menuButton?.click();
+    fixture.detectChanges();
+    expect(menuButton?.getAttribute('aria-expanded')).toBe('true');
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    fixture.detectChanges();
+
+    expect(menuButton?.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('closes the drawer on navigation', async () => {
+    const { fixture, router } = await setup({ session: SESSION, isSuperAdmin: false });
+
+    const root = fixture.nativeElement as HTMLElement;
+    const menuButton = root.querySelector<HTMLButtonElement>('[data-menu-toggle]');
+    menuButton?.click();
+    fixture.detectChanges();
+    expect(menuButton?.getAttribute('aria-expanded')).toBe('true');
+
+    await router.navigateByUrl('/moderation');
+    fixture.detectChanges();
+
+    expect(menuButton?.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('closes the drawer on a backdrop click', async () => {
+    const { fixture } = await setup({ session: SESSION, isSuperAdmin: false });
+
+    const root = fixture.nativeElement as HTMLElement;
+    const menuButton = root.querySelector<HTMLButtonElement>('[data-menu-toggle]');
+    menuButton?.click();
+    fixture.detectChanges();
+    expect(menuButton?.getAttribute('aria-expanded')).toBe('true');
+
+    root.querySelector<HTMLElement>('[data-drawer-backdrop]')?.click();
+    fixture.detectChanges();
+
+    expect(menuButton?.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('marks the closed drawer inert and hidden from the a11y tree below lg, and clears both when open', async () => {
+    const { fixture } = await setup({ session: SESSION, isSuperAdmin: false, mobile: true });
+
+    const root = fixture.nativeElement as HTMLElement;
+    const nav = root.querySelector('nav')!;
+    const menuButton = root.querySelector<HTMLButtonElement>('[data-menu-toggle]');
+    expect(nav.hasAttribute('inert')).toBe(true);
+    expect(nav.getAttribute('aria-hidden')).toBe('true');
+
+    menuButton?.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(nav.hasAttribute('inert')).toBe(false);
+    expect(nav.getAttribute('aria-hidden')).toBeNull();
+  });
+
+  it('never marks the sidebar inert at lg width, open or closed', async () => {
+    const { fixture } = await setup({ session: SESSION, isSuperAdmin: false });
+
+    const root = fixture.nativeElement as HTMLElement;
+    const nav = root.querySelector('nav')!;
+    expect(nav.hasAttribute('inert')).toBe(false);
+
+    root.querySelector<HTMLButtonElement>('[data-menu-toggle]')?.click();
+    fixture.detectChanges();
+
+    expect(nav.hasAttribute('inert')).toBe(false);
+  });
+
+  it('defers focusing the first drawer link until inert has actually been cleared from the DOM', async () => {
+    // jsdom does not implement `inert`'s focus-blocking behaviour, so asserting
+    // `document.activeElement === firstNavLink` alone would pass even if `.focus()` ran
+    // too early — the real bug a live-browser probe caught (`effect()` can run before
+    // Angular finishes WRITING this tick's `[attr.inert]` removal to the DOM, making
+    // `.focus()` a silent no-op in a real browser). Assert the ordering directly instead:
+    // by the moment `.focus()` is actually called, `inert` must already be gone.
+    const { fixture } = await setup({ session: SESSION, isSuperAdmin: false, mobile: true });
+
+    const root = fixture.nativeElement as HTMLElement;
+    const nav = root.querySelector('nav')!;
+    const menuButton = root.querySelector<HTMLButtonElement>('[data-menu-toggle]');
+    const firstNavLink = root.querySelector<HTMLAnchorElement>('a[href="/"]')!;
+
+    let inertWhenFocused: boolean | null = null;
+    const focusSpy = vi.spyOn(firstNavLink, 'focus').mockImplementation(() => {
+      inertWhenFocused = nav.hasAttribute('inert');
+    });
+
+    menuButton?.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(focusSpy).toHaveBeenCalled();
+    expect(inertWhenFocused).toBe(false);
+
+    focusSpy.mockRestore();
+  });
+
+  it('returns focus to the menu button after Escape closes the drawer', async () => {
+    const { fixture } = await setup({ session: SESSION, isSuperAdmin: false, mobile: true });
+
+    const root = fixture.nativeElement as HTMLElement;
+    const menuButton = root.querySelector<HTMLButtonElement>('[data-menu-toggle]');
+
+    menuButton?.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(document.activeElement).toBe(menuButton);
+  });
+
+  it('keeps the desktop sidebar/topbar classes that make lg+ identical to the pre-drawer shell', async () => {
+    const { fixture } = await setup({ session: SESSION, isSuperAdmin: false });
+
+    const root = fixture.nativeElement as HTMLElement;
+    const nav = root.querySelector('nav');
+    const topBar = root.querySelector<HTMLElement>('[data-menu-toggle]')?.parentElement;
+
+    expect(nav?.className).toContain('lg:static');
+    expect(nav?.className).toContain('lg:translate-x-0');
+    expect(topBar?.className).toContain('lg:hidden');
   });
 });

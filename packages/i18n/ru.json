@@ -1021,7 +1021,8 @@
   "adminShell": {
     "brandSuffix": "Admin",
     "sectionPeople": "Люди",
-    "sectionCatalog": "Каталог"
+    "sectionCatalog": "Каталог",
+    "menuButton": "Открыть меню"
   },
   "errors": {
     "VALIDATION_FAILED": "Данные запроса неверны.",

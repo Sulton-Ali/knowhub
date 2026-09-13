@@ -103,10 +103,10 @@ const BTN_DANGER_FLAT =
         >
           {{ userInitials(row.name) }}
         </span>
-        <div class="flex flex-col gap-1">
-          <h1 class="text-[var(--kh-text-lg)] font-semibold">{{ row.email }}</h1>
+        <div class="flex min-w-0 flex-col gap-1">
+          <h1 class="text-[var(--kh-text-lg)] font-semibold break-words">{{ row.email }}</h1>
           <div
-            class="flex items-center gap-3 text-[var(--kh-text-sm)] text-[var(--kh-color-text-2)]"
+            class="flex flex-wrap items-center gap-3 text-[var(--kh-text-sm)] text-[var(--kh-color-text-2)]"
           >
             <span>{{ row.name }}</span>
             <span [class]="statusChipClass(row.status)">

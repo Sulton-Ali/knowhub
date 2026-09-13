@@ -83,10 +83,10 @@ const ROLE_CHIP_TOKENS: Record<UserRole, string> = {
         </p>
       </div>
 
-      <form [formGroup]="searchForm" (ngSubmit)="onSearch()">
+      <form class="w-full sm:w-auto" [formGroup]="searchForm" (ngSubmit)="onSearch()">
         <label class="sr-only" for="roles-search">{{ 'roles.searchLabel' | transloco }}</label>
         <div
-          class="flex h-[var(--kh-control-height)] w-[280px] items-center gap-2 rounded-[var(--kh-radius-control)] border border-[var(--kh-color-border-strong)] bg-[var(--kh-color-surface)] px-3"
+          class="flex h-[var(--kh-control-height)] w-full items-center gap-2 rounded-[var(--kh-radius-control)] border border-[var(--kh-color-border-strong)] bg-[var(--kh-color-surface)] px-3 sm:w-[280px]"
         >
           <svg
             width="16"
@@ -114,7 +114,7 @@ const ROLE_CHIP_TOKENS: Record<UserRole, string> = {
 
     <div class="mb-4 flex flex-wrap items-center gap-4">
       <div
-        class="flex gap-1 rounded-[9px] bg-[var(--kh-color-subtle)] p-[3px]"
+        class="flex flex-wrap gap-1 rounded-[9px] bg-[var(--kh-color-subtle)] p-[3px]"
         role="group"
         aria-label="role filter"
       >
@@ -139,7 +139,7 @@ const ROLE_CHIP_TOKENS: Record<UserRole, string> = {
       </div>
 
       <div
-        class="flex gap-1 rounded-[9px] bg-[var(--kh-color-subtle)] p-[3px]"
+        class="flex flex-wrap gap-1 rounded-[9px] bg-[var(--kh-color-subtle)] p-[3px]"
         role="group"
         aria-label="account status filter"
       >
@@ -186,56 +186,63 @@ const ROLE_CHIP_TOKENS: Record<UserRole, string> = {
       <div
         class="overflow-hidden rounded-[var(--kh-radius-card)] border border-[var(--kh-color-border)] bg-[var(--kh-color-surface)] shadow-[var(--kh-shadow-sm)]"
       >
-        <div
-          class="grid grid-cols-[2.4fr_1.8fr_1fr_1.8fr_1fr] border-b border-[var(--kh-color-border)] bg-[var(--kh-color-page)] px-5 py-[10px] text-[11px] font-medium tracking-[0.04em] text-[var(--kh-color-text-2)] uppercase"
-        >
-          <div>{{ 'roles.columnEmail' | transloco }}</div>
-          <div>{{ 'roles.columnName' | transloco }}</div>
-          <div>{{ 'roles.columnStatus' | transloco }}</div>
-          <div>{{ 'roles.columnRoles' | transloco }}</div>
-          <div class="text-right">{{ 'roles.columnManage' | transloco }}</div>
-        </div>
+        <div class="overflow-x-auto" data-table-scroll>
+          <div class="min-w-[700px]">
+            <div
+              class="grid grid-cols-[2.4fr_1.8fr_1fr_1.8fr_1fr] border-b border-[var(--kh-color-border)] bg-[var(--kh-color-page)] px-5 py-[10px] text-[11px] font-medium tracking-[0.04em] text-[var(--kh-color-text-2)] uppercase"
+            >
+              <div>{{ 'roles.columnEmail' | transloco }}</div>
+              <div>{{ 'roles.columnName' | transloco }}</div>
+              <div>{{ 'roles.columnStatus' | transloco }}</div>
+              <div>{{ 'roles.columnRoles' | transloco }}</div>
+              <div class="text-right">{{ 'roles.columnManage' | transloco }}</div>
+            </div>
 
-        @for (row of items(); track row.id) {
-          <div
-            class="grid grid-cols-[2.4fr_1.8fr_1fr_1.8fr_1fr] items-center border-b border-[var(--kh-color-border)] px-5 py-3 text-[var(--kh-text-base)] last:border-b-0"
-            [attr.data-user-id]="row.id"
-          >
-            <div class="flex items-center gap-[10px]">
-              <span
-                class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--kh-color-accent-avatar-bg)] text-[11px] font-semibold text-[var(--kh-color-accent-hover)]"
+            @for (row of items(); track row.id) {
+              <div
+                class="grid grid-cols-[2.4fr_1.8fr_1fr_1.8fr_1fr] items-center border-b border-[var(--kh-color-border)] px-5 py-3 text-[var(--kh-text-base)] last:border-b-0"
+                [attr.data-user-id]="row.id"
               >
-                {{ userInitials(row.name) }}
-              </span>
-              <span class="text-[var(--kh-text-sm)] [font-family:var(--kh-font-mono)]">{{
-                row.email
-              }}</span>
-            </div>
-            <div>{{ row.name }}</div>
-            <div>
-              <span [class]="statusChipClass(row.status)">
-                {{ 'roles.accountStatus.' + row.status | transloco }}
-              </span>
-            </div>
-            <div class="flex flex-wrap gap-[6px]">
-              @if (row.roles.length === 0) {
-                <span class="text-[var(--kh-color-text-3)]">—</span>
-              } @else {
-                @for (role of row.roles; track role) {
-                  <span [class]="roleChipClass(role)">{{ 'roles.role.' + role | transloco }}</span>
-                }
-              }
-            </div>
-            <div class="text-right">
-              <a
-                [routerLink]="['/people/users', row.id]"
-                class="text-[var(--kh-text-sm)] font-medium text-[var(--kh-color-accent)] hover:text-[var(--kh-color-accent-hover)]"
-              >
-                {{ 'roles.viewLink' | transloco }}
-              </a>
-            </div>
+                <div class="flex min-w-0 items-center gap-[10px]">
+                  <span
+                    class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--kh-color-accent-avatar-bg)] text-[11px] font-semibold text-[var(--kh-color-accent-hover)]"
+                  >
+                    {{ userInitials(row.name) }}
+                  </span>
+                  <span
+                    class="min-w-0 break-words text-[var(--kh-text-sm)] [font-family:var(--kh-font-mono)]"
+                    >{{ row.email }}</span
+                  >
+                </div>
+                <div>{{ row.name }}</div>
+                <div>
+                  <span [class]="statusChipClass(row.status)">
+                    {{ 'roles.accountStatus.' + row.status | transloco }}
+                  </span>
+                </div>
+                <div class="flex flex-wrap gap-[6px]">
+                  @if (row.roles.length === 0) {
+                    <span class="text-[var(--kh-color-text-3)]">—</span>
+                  } @else {
+                    @for (role of row.roles; track role) {
+                      <span [class]="roleChipClass(role)">{{
+                        'roles.role.' + role | transloco
+                      }}</span>
+                    }
+                  }
+                </div>
+                <div class="text-right">
+                  <a
+                    [routerLink]="['/people/users', row.id]"
+                    class="text-[var(--kh-text-sm)] font-medium text-[var(--kh-color-accent)] hover:text-[var(--kh-color-accent-hover)]"
+                  >
+                    {{ 'roles.viewLink' | transloco }}
+                  </a>
+                </div>
+              </div>
+            }
           </div>
-        }
+        </div>
 
         @if (hasMore()) {
           <div class="flex justify-center border-t border-[var(--kh-color-border)] p-3">

@@ -51,6 +51,22 @@ describe('AdminUsersListComponent', () => {
     fixture.detectChanges();
 
     expect(fixture.nativeElement.textContent as string).toContain('teacher@example.com');
+
+    const scroller = (fixture.nativeElement as HTMLElement).querySelector('[data-table-scroll]');
+    expect(scroller?.className).toContain('overflow-x-auto');
+    expect(scroller?.querySelector(':scope > div')?.className).toMatch(/min-w-\[/);
+
+    // The email cell wraps (`break-words`) instead of clipping (`truncate`) — and, since
+    // `overflow-wrap: break-word` alone does not shrink a flex item, `min-w-0` sits
+    // directly on the span too, not just its flex-row parent (review finding, MAJOR: a
+    // `break-words`-only span with no natural break point, e.g. an email with no hyphen,
+    // grew past its grid cell and overlapped the Name column instead of wrapping).
+    const emailSpan = (fixture.nativeElement as HTMLElement).querySelector(
+      '[data-user-id="user-1"] > div:first-child > span:last-child',
+    );
+    expect(emailSpan?.className).toContain('break-words');
+    expect(emailSpan?.className).toContain('min-w-0');
+    expect(emailSpan?.className).not.toContain('truncate');
   });
 
   it('re-fetches filtered by role when the filter changes', async () => {

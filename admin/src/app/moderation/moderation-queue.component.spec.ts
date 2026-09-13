@@ -65,6 +65,10 @@ describe('ModerationQueueComponent', () => {
     const text = fixture.nativeElement.textContent as string;
     expect(text).toContain('A content submission');
     expect(text).toContain('A test submission');
+
+    const scroller = (fixture.nativeElement as HTMLElement).querySelector('[data-table-scroll]');
+    expect(scroller?.className).toContain('overflow-x-auto');
+    expect(scroller?.querySelector(':scope > div')?.className).toMatch(/min-w-\[/);
   });
 
   it('re-fetches filtered by the selected targetType when the filter changes', async () => {
