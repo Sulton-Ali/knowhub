@@ -3,7 +3,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { ApplicationInitStatus, provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import type { AdminCategoryRow, CategoryTreeNode } from '@knowhub/contracts';
-import { of, throwError } from 'rxjs';
+import { Subject, of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { provideKnowhubI18n } from '../i18n/provide-knowhub-i18n';
@@ -255,6 +255,34 @@ describe('CategoryFormDialogComponent', () => {
     root.querySelector<HTMLButtonElement>('[data-kh-category-delete-confirm]')?.click();
 
     await vi.waitFor(() => expect(deleteCategory).toHaveBeenCalledWith(ROW.id));
+    await vi.waitFor(() => expect(dialogRef.close).toHaveBeenCalledWith(true));
+  });
+
+  it('disables the shell close (X) button while a save is pending, and closes normally once it resolves', async () => {
+    // Left unresolved until the test drives it — proves the disabled state holds for the
+    // entire in-flight window, not just synchronously right after clicking Save.
+    const pending = new Subject<CategoryTreeNode>();
+    const patchCategory = vi.fn(() => pending.asObservable());
+    const { fixture, dialogRef } = await setup(
+      { mode: 'edit', row: ROW, parentId: ROW.parentId, parentOptions: PARENT_OPTIONS },
+      { patchCategory },
+    );
+
+    const root: HTMLElement = fixture.nativeElement;
+    root.querySelector<HTMLButtonElement>('[data-kh-category-save]')?.click();
+    fixture.detectChanges();
+
+    await vi.waitFor(() => expect(patchCategory).toHaveBeenCalledTimes(1));
+    const closeButton = root.querySelector<HTMLButtonElement>('[data-kh-dialog-close]');
+    expect(closeButton?.disabled).toBe(true);
+    closeButton?.click();
+    expect(dialogRef.close).not.toHaveBeenCalled();
+
+    pending.next(CATEGORY_TREE_NODE);
+    pending.complete();
+    fixture.detectChanges();
+
+    await vi.waitFor(() => expect(closeButton?.disabled).toBe(false));
     await vi.waitFor(() => expect(dialogRef.close).toHaveBeenCalledWith(true));
   });
 

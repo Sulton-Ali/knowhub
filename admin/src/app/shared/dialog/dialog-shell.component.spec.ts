@@ -28,6 +28,16 @@ class TestHostWithFooterComponent {}
 })
 class TestHostWithoutFooterComponent {}
 
+@Component({
+  imports: [DialogShellComponent],
+  template: `
+    <kh-dialog-shell heading="Close disabled" [closeDisabled]="true">
+      <p data-testid="body">body content</p>
+    </kh-dialog-shell>
+  `,
+})
+class TestHostCloseDisabledComponent {}
+
 async function setup(): Promise<KhDialogService> {
   await TestBed.configureTestingModule({
     providers: [provideZonelessChangeDetection(), ...provideKnowhubI18n()],
@@ -85,5 +95,26 @@ describe('DialogShellComponent', () => {
     await vi.waitFor(() => expect(root.querySelector('h2')?.textContent?.trim()).toBe('No footer'));
 
     expect(root.querySelector('[data-kh-dialog-footer]')).toBeNull();
+  });
+
+  it('disables the close button when closeDisabled is true, and clicking it does not close', async () => {
+    const service = await setup();
+    const ref = service.open<TestHostCloseDisabledComponent>(TestHostCloseDisabledComponent);
+
+    const root = document.body;
+    await vi.waitFor(() =>
+      expect(root.querySelector('h2')?.textContent?.trim()).toBe('Close disabled'),
+    );
+
+    let closed = false;
+    ref.closed.subscribe(() => {
+      closed = true;
+    });
+
+    const closeButton = root.querySelector<HTMLButtonElement>('[data-kh-dialog-close]');
+    expect(closeButton?.disabled).toBe(true);
+    closeButton?.click();
+
+    expect(closed).toBe(false);
   });
 });

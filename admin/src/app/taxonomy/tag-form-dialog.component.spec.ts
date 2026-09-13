@@ -5,7 +5,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { provideRouter } from '@angular/router';
 import type { AdminTagRow, Tag } from '@knowhub/contracts';
-import { of, throwError } from 'rxjs';
+import { Subject, of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { provideKnowhubI18n } from '../i18n/provide-knowhub-i18n';
@@ -226,6 +226,33 @@ describe('TagFormDialogComponent', () => {
     expect(input?.getAttribute('aria-describedby')).toBe('tag-slug-error');
     expect(createTag).not.toHaveBeenCalled();
     expect(fixture.componentInstance.submitting()).toBe(false);
+  });
+
+  it('disables the shell close (X) button while a save is pending, and closes normally once it resolves', async () => {
+    // Left unresolved until the test drives it — proves the disabled state holds for the
+    // entire in-flight window, not just synchronously right after clicking Save.
+    const pending = new Subject<Tag>();
+    const createTag = vi.fn(() => pending.asObservable());
+    const { fixture, close } = await setup({ mode: 'create' }, { createTag });
+
+    fixture.componentInstance.form.controls.slug.setValue('chemistry');
+    clickButtonWithText(fixture, 'Saqlash');
+    fixture.detectChanges();
+
+    await vi.waitFor(() => expect(createTag).toHaveBeenCalledTimes(1));
+    const closeButton = (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>(
+      '[data-kh-dialog-close]',
+    );
+    expect(closeButton?.disabled).toBe(true);
+    closeButton?.click();
+    expect(close).not.toHaveBeenCalled();
+
+    pending.next(TAG_RESPONSE);
+    pending.complete();
+    fixture.detectChanges();
+
+    await vi.waitFor(() => expect(closeButton?.disabled).toBe(false));
+    await vi.waitFor(() => expect(close).toHaveBeenCalledWith(true));
   });
 
   it('delete requires arm then confirm — a single click does not call the API, and arming moves focus to Confirm', async () => {

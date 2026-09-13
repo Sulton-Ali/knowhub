@@ -26,8 +26,11 @@ export class KhDialogFooterDirective {}
  * Standard chrome for content opened via `KhDialogService` — a title row with a close
  * button, a projected body, and a projected `[khFooter]` action row (rendered only when
  * footer content is actually projected, see `KhDialogFooterDirective`). The close button
- * always closes with no result (cancel semantics); a dialog's own save/submit action
- * lives in `[khFooter]` and closes with its own result via its own injected `DialogRef`.
+ * closes with no result (cancel semantics) unless `closeDisabled` is true, in which case
+ * it is inert — a consumer sets that while a save/delete is in flight, so closing mid-save
+ * can't abort the request client-side while the server may still apply the change. A
+ * dialog's own save/submit action lives in `[khFooter]` and closes with its own result via
+ * its own injected `DialogRef`.
  *
  * The `<h2>`'s `id` is bound to `dialogRef.config.ariaLabelledBy` — `KhDialogService.open`
  * generates that id and hands it to CDK as the dialog's `aria-labelledby` up front, so
@@ -54,8 +57,9 @@ export class KhDialogFooterDirective {}
       <button
         type="button"
         data-kh-dialog-close
-        class="flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--kh-radius-control)] text-[var(--kh-color-text-2)] hover:bg-[var(--kh-color-subtle)]"
+        class="flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--kh-radius-control)] text-[var(--kh-color-text-2)] hover:bg-[var(--kh-color-subtle)] disabled:cursor-not-allowed disabled:opacity-60"
         [attr.aria-label]="'common.close' | transloco"
+        [disabled]="closeDisabled()"
         (click)="dialogRef.close()"
       >
         <svg
@@ -86,6 +90,11 @@ export class KhDialogFooterDirective {}
 })
 export class DialogShellComponent {
   readonly heading = input.required<string>();
+  /** Disables the close (X) button — set by a consumer while a save/delete request is in
+   * flight, so closing mid-save can't destroy the component and abort the HTTP request
+   * client-side while the server may still apply the change. Mirrors the disabled styling
+   * consumers already apply to their own Cancel/Save/Delete footer buttons. */
+  readonly closeDisabled = input(false);
   protected readonly dialogRef = inject(DialogRef);
   protected readonly footerContent = contentChild(KhDialogFooterDirective);
 }

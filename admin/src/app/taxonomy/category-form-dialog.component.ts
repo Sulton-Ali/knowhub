@@ -88,7 +88,7 @@ const BTN_DANGER_FLAT =
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [ReactiveFormsModule, TranslocoPipe, DialogShellComponent, KhDialogFooterDirective],
   template: `
-    <kh-dialog-shell [heading]="headingKey() | transloco">
+    <kh-dialog-shell [heading]="headingKey() | transloco" [closeDisabled]="submitting()">
       @if (formErrorKey()) {
         <p [class]="ERROR_BANNER_CLASS + ' mb-4'" role="alert">
           {{ formErrorKey()! | transloco }}
