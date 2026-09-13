@@ -68,7 +68,7 @@ const BTN_DANGER_FLAT =
   imports: [ReactiveFormsModule, TranslocoPipe, DialogShellComponent, KhDialogFooterDirective],
   template: `
     <kh-dialog-shell
-      [title]="
+      [heading]="
         (data.mode === 'edit'
           ? 'taxonomyAdmin.tags.editHeading'
           : 'taxonomyAdmin.tags.createHeading'

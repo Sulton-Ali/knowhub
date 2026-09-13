@@ -35,10 +35,10 @@ const TAG_RESPONSE: Tag = {
 
 async function setup(data: TagFormDialogData, api: Partial<TaxonomyApiService>) {
   const close = vi.fn();
-  // `DialogShellComponent` registers/unregisters its title id on `dialogRef.containerInstance`
-  // (`dialog-shell.component.ts`) — a real `Dialog.open` always sets this; this fake must
-  // stub it too or the shell throws reading `_removeAriaLabelledBy` off `undefined` on destroy.
-  const containerInstance = { _addAriaLabelledBy: vi.fn(), _removeAriaLabelledBy: vi.fn() };
+  // `DialogShellComponent` binds its `<h2>` id straight to `dialogRef.config.ariaLabelledBy`
+  // (`dialog-shell.component.ts`) — a real `Dialog.open` always sets `config`, so this fake
+  // must too or the shell throws reading `.ariaLabelledBy` off `undefined`.
+  const config = { ariaLabelledBy: 'test-dialog-title' };
   await TestBed.configureTestingModule({
     imports: [TagFormDialogComponent],
     providers: [
@@ -48,7 +48,7 @@ async function setup(data: TagFormDialogData, api: Partial<TaxonomyApiService>) 
       ...provideKnowhubI18n(),
       { provide: TaxonomyApiService, useValue: api },
       { provide: DIALOG_DATA, useValue: data },
-      { provide: DialogRef, useValue: { close, containerInstance } },
+      { provide: DialogRef, useValue: { close, config } },
     ],
   }).compileComponents();
   await TestBed.inject(ApplicationInitStatus).donePromise;
