@@ -10,6 +10,7 @@ import {
 } from '@knowhub/contracts';
 
 import { knowhubApiErrorCode } from '../api/knowhub-api-error';
+import { PageHeaderComponent } from '../shared/page-header/page-header.component';
 import { TeacherApplicationsApiService } from './teacher-applications-api.service';
 import { TeacherApplicationsStore } from './teacher-applications-store.service';
 
@@ -46,19 +47,14 @@ const STATUS_CHIP_TOKENS: Record<TeacherApplicationStatus, string> = {
 @Component({
   selector: 'app-teacher-applications-list',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DatePipe, RouterLink, TranslocoPipe],
+  imports: [DatePipe, RouterLink, TranslocoPipe, PageHeaderComponent],
   template: `
-    <header class="mb-5 flex flex-wrap items-end justify-between gap-4">
-      <div class="flex flex-col gap-1">
-        <h1 class="text-[var(--kh-text-xl)] font-semibold tracking-[-0.01em]">
-          {{ 'teacherApplications.title' | transloco }}
-        </h1>
-        <p class="text-[var(--kh-text-sm)] text-[var(--kh-color-text-2)]">
-          {{ 'teacherApplications.subtitle' | transloco }}
-        </p>
-      </div>
-
+    <kh-page-header
+      [title]="'teacherApplications.title' | transloco"
+      [subtitle]="'teacherApplications.subtitle' | transloco"
+    >
       <div
+        khActions
         class="flex gap-1 rounded-[9px] bg-[var(--kh-color-subtle)] p-[3px]"
         role="tablist"
         aria-label="status filter"
@@ -84,7 +80,7 @@ const STATUS_CHIP_TOKENS: Record<TeacherApplicationStatus, string> = {
           </button>
         }
       </div>
-    </header>
+    </kh-page-header>
 
     @if (loading()) {
       <div class="flex justify-center py-16">

@@ -10,6 +10,7 @@ import {
 } from '@knowhub/contracts';
 
 import { knowhubApiErrorCode } from '../api/knowhub-api-error';
+import { PageHeaderComponent } from '../shared/page-header/page-header.component';
 import { ModerationApiService } from './moderation-api.service';
 import { ModerationQueueStore } from './moderation-queue-store.service';
 import { targetTypeChipClass } from './target-type-chip.util';
@@ -36,19 +37,14 @@ const TAB_INACTIVE = 'text-[var(--kh-color-text-2)] hover:text-[var(--kh-color-i
 @Component({
   selector: 'app-moderation-queue',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DatePipe, RouterLink, TranslocoPipe],
+  imports: [DatePipe, RouterLink, TranslocoPipe, PageHeaderComponent],
   template: `
-    <header class="mb-5 flex flex-wrap items-end justify-between gap-4">
-      <div class="flex flex-col gap-1">
-        <h1 class="text-[var(--kh-text-xl)] font-semibold tracking-[-0.01em]">
-          {{ 'moderation.title' | transloco }}
-        </h1>
-        <p class="text-[var(--kh-text-sm)] text-[var(--kh-color-text-2)]">
-          {{ 'moderation.subtitle' | transloco }}
-        </p>
-      </div>
-
+    <kh-page-header
+      [title]="'moderation.title' | transloco"
+      [subtitle]="'moderation.subtitle' | transloco"
+    >
       <div
+        khActions
         class="flex gap-1 rounded-[9px] bg-[var(--kh-color-subtle)] p-[3px]"
         role="tablist"
         aria-label="target type filter"
@@ -74,7 +70,7 @@ const TAB_INACTIVE = 'text-[var(--kh-color-text-2)] hover:text-[var(--kh-color-i
           </button>
         }
       </div>
-    </header>
+    </kh-page-header>
 
     @if (loading()) {
       <div class="flex justify-center py-16">

@@ -2,6 +2,7 @@
   "common": {
     "appName": "KnowHub",
     "backHome": "На главную",
+    "close": "Закрыть",
     "languageSwitcher": {
       "label": "Язык",
       "uz": "Oʻzbekcha",

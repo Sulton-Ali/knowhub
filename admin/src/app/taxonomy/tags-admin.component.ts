@@ -5,6 +5,7 @@ import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { LOCALE_CODES, type AdminTagRow, type LocaleCode } from '@knowhub/contracts';
 
 import { knowhubApiErrorCode } from '../api/knowhub-api-error';
+import { PageHeaderComponent } from '../shared/page-header/page-header.component';
 import { TaxonomyApiService } from './taxonomy-api.service';
 
 type NameFormGroup = FormGroup<{ name: FormControl<string> }>;
@@ -51,16 +52,18 @@ const BTN_DANGER_FLAT =
 @Component({
   selector: 'app-tags-admin',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ReactiveFormsModule, TranslocoPipe],
+  imports: [ReactiveFormsModule, TranslocoPipe, PageHeaderComponent],
   template: `
-    <header class="mb-5 flex flex-col gap-1">
-      <h1 class="text-[var(--kh-text-xl)] font-semibold tracking-[-0.01em]">
-        {{ 'taxonomyAdmin.tags.title' | transloco }}
-      </h1>
-      <p class="text-[var(--kh-text-sm)] text-[var(--kh-color-text-2)]">
-        {{ 'taxonomyAdmin.tags.subtitle' | transloco }}
-      </p>
-    </header>
+    <kh-page-header
+      [title]="'taxonomyAdmin.tags.title' | transloco"
+      [subtitle]="'taxonomyAdmin.tags.subtitle' | transloco"
+    >
+      @if (!loading() && !loadErrorKey()) {
+        <button khActions type="button" [class]="BTN_SECONDARY" (click)="openCreate()">
+          {{ 'taxonomyAdmin.tags.addTag' | transloco }}
+        </button>
+      }
+    </kh-page-header>
 
     @if (loading()) {
       <div class="flex justify-center py-16">
@@ -72,12 +75,6 @@ const BTN_DANGER_FLAT =
     } @else if (loadErrorKey()) {
       <p [class]="ERROR_BANNER_CLASS" role="alert">{{ loadErrorKey()! | transloco }}</p>
     } @else {
-      <div class="mb-5">
-        <button type="button" [class]="BTN_SECONDARY" (click)="openCreate()">
-          {{ 'taxonomyAdmin.tags.addTag' | transloco }}
-        </button>
-      </div>
-
       @if (displayTags().length === 0) {
         <div
           class="flex flex-col items-center gap-3 rounded-[var(--kh-radius-card)] border border-[var(--kh-color-border)] bg-[var(--kh-color-surface)] px-6 py-16 text-center"
