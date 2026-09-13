@@ -8,7 +8,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { provideRouter, Router } from '@angular/router';
 import { TranslocoService } from '@jsverse/transloco';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { provideKnowhubI18n } from '../i18n/provide-knowhub-i18n';
 import { AuthSessionService, type AuthSessionState } from '../auth/auth-session.service';
@@ -22,15 +22,50 @@ const SESSION: AuthSessionState = {
   user: { id: 'u1', email: 'aziza@example.com', name: 'Aziza Karimova', emailVerified: true },
 };
 
-/** The test bed's DOM shim defaults `window.innerWidth` to `1024` — the `lg` breakpoint
- * itself, i.e. "desktop". Tests that need the off-canvas (below-`lg`) drawer behaviour set
- * a narrower width BEFORE `setup()` creates the component, since `AdminShellComponent`
- * reads `window.innerWidth` once at construction. */
-function setViewportWidth(px: number): void {
-  Object.defineProperty(window, 'innerWidth', { value: px, configurable: true });
+/** Minimal `MediaQueryList` stand-in for `AdminShellComponent`'s `(min-width: 1024px)`
+ * query — the test bed's DOM shim has no real `matchMedia` (confirmed empirically: it is
+ * `undefined`), so the component's `lg`-breakpoint signal is entirely untested unless the
+ * spec supplies one itself, rather than the component falling back to a weaker,
+ * production-untrue signal (`window.innerWidth`) just to make the test bed happy. */
+class FakeMediaQueryList {
+  private readonly listeners = new Set<(event: MediaQueryListEvent) => void>();
+
+  constructor(public matches: boolean) {}
+
+  addEventListener(type: string, listener: EventListenerOrEventListenerObject): void {
+    if (type === 'change') {
+      this.listeners.add(listener as (event: MediaQueryListEvent) => void);
+    }
+  }
+
+  removeEventListener(type: string, listener: EventListenerOrEventListenerObject): void {
+    if (type === 'change') {
+      this.listeners.delete(listener as (event: MediaQueryListEvent) => void);
+    }
+  }
 }
 
-async function setup(options: { session: AuthSessionState | null; isSuperAdmin: boolean }) {
+const REAL_MATCH_MEDIA: typeof window.matchMedia | undefined = window.matchMedia;
+
+/**
+ * Stubs `window.matchMedia` for the `(min-width: 1024px)` query only, defaulting to
+ * `desktop: true` (i.e. `lg`+, matching this app's real default screen) — pass
+ * `{ mobile: true }` to flip it below `lg` for a test. Every caller is a `setup()` in this
+ * file, so `afterEach` below always restores the original (`undefined`, per the test bed's
+ * DOM shim) rather than leaking a stub into another spec file's run.
+ */
+function stubMatchMedia(mobile: boolean): void {
+  const mediaQueryList = new FakeMediaQueryList(!mobile);
+  window.matchMedia = (() =>
+    mediaQueryList as unknown as MediaQueryList) as typeof window.matchMedia;
+}
+
+async function setup(options: {
+  session: AuthSessionState | null;
+  isSuperAdmin: boolean;
+  mobile?: boolean;
+}) {
+  stubMatchMedia(options.mobile ?? false);
   await TestBed.configureTestingModule({
     imports: [AdminShellComponent],
     providers: [
@@ -65,7 +100,7 @@ async function setup(options: { session: AuthSessionState | null; isSuperAdmin: 
 
 describe('AdminShellComponent', () => {
   afterEach(() => {
-    setViewportWidth(1024);
+    window.matchMedia = REAL_MATCH_MEDIA as typeof window.matchMedia;
   });
 
   it('renders the 232px sidebar with the moderator baseline nav when signed in', async () => {
@@ -205,8 +240,7 @@ describe('AdminShellComponent', () => {
   });
 
   it('marks the closed drawer inert and hidden from the a11y tree below lg, and clears both when open', async () => {
-    setViewportWidth(375);
-    const { fixture } = await setup({ session: SESSION, isSuperAdmin: false });
+    const { fixture } = await setup({ session: SESSION, isSuperAdmin: false, mobile: true });
 
     const root = fixture.nativeElement as HTMLElement;
     const nav = root.querySelector('nav')!;
@@ -223,7 +257,6 @@ describe('AdminShellComponent', () => {
   });
 
   it('never marks the sidebar inert at lg width, open or closed', async () => {
-    setViewportWidth(1280);
     const { fixture } = await setup({ session: SESSION, isSuperAdmin: false });
 
     const root = fixture.nativeElement as HTMLElement;
@@ -236,19 +269,44 @@ describe('AdminShellComponent', () => {
     expect(nav.hasAttribute('inert')).toBe(false);
   });
 
-  it('moves focus into the drawer on open and back to the menu button on Escape', async () => {
-    setViewportWidth(375);
-    const { fixture } = await setup({ session: SESSION, isSuperAdmin: false });
+  it('defers focusing the first drawer link until inert has actually been cleared from the DOM', async () => {
+    // jsdom does not implement `inert`'s focus-blocking behaviour, so asserting
+    // `document.activeElement === firstNavLink` alone would pass even if `.focus()` ran
+    // too early — the real bug a live-browser probe caught (`effect()` can run before
+    // Angular finishes WRITING this tick's `[attr.inert]` removal to the DOM, making
+    // `.focus()` a silent no-op in a real browser). Assert the ordering directly instead:
+    // by the moment `.focus()` is actually called, `inert` must already be gone.
+    const { fixture } = await setup({ session: SESSION, isSuperAdmin: false, mobile: true });
 
     const root = fixture.nativeElement as HTMLElement;
+    const nav = root.querySelector('nav')!;
     const menuButton = root.querySelector<HTMLButtonElement>('[data-menu-toggle]');
-    const firstNavLink = root.querySelector<HTMLAnchorElement>('a[href="/"]');
+    const firstNavLink = root.querySelector<HTMLAnchorElement>('a[href="/"]')!;
+
+    let inertWhenFocused: boolean | null = null;
+    const focusSpy = vi.spyOn(firstNavLink, 'focus').mockImplementation(() => {
+      inertWhenFocused = nav.hasAttribute('inert');
+    });
 
     menuButton?.click();
     fixture.detectChanges();
     await fixture.whenStable();
 
-    expect(document.activeElement).toBe(firstNavLink);
+    expect(focusSpy).toHaveBeenCalled();
+    expect(inertWhenFocused).toBe(false);
+
+    focusSpy.mockRestore();
+  });
+
+  it('returns focus to the menu button after Escape closes the drawer', async () => {
+    const { fixture } = await setup({ session: SESSION, isSuperAdmin: false, mobile: true });
+
+    const root = fixture.nativeElement as HTMLElement;
+    const menuButton = root.querySelector<HTMLButtonElement>('[data-menu-toggle]');
+
+    menuButton?.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
 
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     fixture.detectChanges();

@@ -3,6 +3,8 @@ import {
   Component,
   DestroyRef,
   type ElementRef,
+  Injector,
+  afterNextRender,
   computed,
   effect,
   inject,
@@ -23,12 +25,12 @@ import { RolesService } from '../auth/roles.service';
  * `aria-controls` (`docs/06-ROADMAP.md` Phase 7.5 E5). */
 const SIDEBAR_ID = 'admin-shell-sidebar';
 
-/** Tailwind's `lg` breakpoint (`min-width: 1024px`) — kept as a plain number, read off
- * `window.innerWidth` on construction and on `resize`, rather than `matchMedia`: this
- * component's test bed runs under a DOM shim with no `matchMedia` implementation, and
- * `window.innerWidth` needs no feature-detection. `< LG_BREAKPOINT_PX` mirrors the CSS
- * exactly — at 1024 itself the `lg:` utilities are already active. */
-const LG_BREAKPOINT_PX = 1024;
+/** Tailwind's `lg` breakpoint, as a real media query — kept in sync with `SIDEBAR_BASE`'s
+ * `lg:` utilities via `matchMedia`, not a one-off `window.innerWidth` read: a media query
+ * is the same mechanism the CSS itself uses, so there is no risk of the two disagreeing at
+ * the boundary. The test bed stubs `window.matchMedia` (`admin-shell.component.spec.ts`)
+ * rather than the component falling back to a different, weaker signal for tests. */
+const LG_MEDIA_QUERY = '(min-width: 1024px)';
 
 /** Below `lg` (1024px) the sidebar is an off-canvas drawer, translated fully out of view
  * and slid in with `translate-x-0`; at `lg`+ it reverts to the original static, always
@@ -83,11 +85,7 @@ const NAV_ROW_INACTIVE =
   imports: [RouterLink, RouterLinkActive, RouterOutlet, TranslocoPipe, LanguageSwitcherComponent],
   template: `
     @if (session(); as activeSession) {
-      <div
-        class="flex min-h-screen"
-        (document:keydown.escape)="closeDrawer()"
-        (window:resize)="onResize()"
-      >
+      <div class="flex min-h-screen" (document:keydown.escape)="closeDrawer()">
         @if (drawerOpen()) {
           <div
             class="fixed inset-0 z-40 bg-black/30 lg:hidden"
@@ -390,6 +388,7 @@ export class AdminShellComponent {
   private readonly auth = inject(AuthSessionService);
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly injector = inject(Injector);
   protected readonly roles = inject(RolesService);
 
   protected readonly sidebarId = SIDEBAR_ID;
@@ -405,11 +404,12 @@ export class AdminShellComponent {
    * drawer covering the newly-loaded page. */
   protected readonly drawerOpen = signal(false);
 
-  /** `true` below the `lg` breakpoint — see `LG_BREAKPOINT_PX`'s comment. Read at
-   * construction and kept in sync on `(window:resize)`. */
-  private readonly isBelowLg = signal(
-    typeof window === 'undefined' ? false : window.innerWidth < LG_BREAKPOINT_PX,
-  );
+  private readonly lgMediaQuery: MediaQueryList | null =
+    typeof window === 'undefined' ? null : window.matchMedia(LG_MEDIA_QUERY);
+
+  /** `true` below the `lg` breakpoint — see `LG_MEDIA_QUERY`'s comment. Read at
+   * construction and kept in sync via the media query's own `change` event. */
+  private readonly isBelowLg = signal(this.lgMediaQuery ? !this.lgMediaQuery.matches : false);
 
   /** The drawer is only ever `inert` (and hidden from the a11y tree) while it is BOTH
    * closed AND off-canvas — at `lg`+ the sidebar is the static, always-visible one and
@@ -426,18 +426,35 @@ export class AdminShellComponent {
       )
       .subscribe(() => this.closeDrawer());
 
+    if (this.lgMediaQuery) {
+      const onLgChange = (event: MediaQueryListEvent): void => this.isBelowLg.set(!event.matches);
+      this.lgMediaQuery.addEventListener('change', onLgChange);
+      this.destroyRef.onDestroy(() => this.lgMediaQuery?.removeEventListener('change', onLgChange));
+    }
+
     // Focus management (WAI-ARIA dialog pattern, applied to this off-canvas nav): opening
     // moves focus into the drawer so a keyboard/screen-reader user isn't left focused on
     // a now-inert menu button; closing — however it happens (Escape, backdrop click, a nav
     // link's own navigation) — returns focus to the control that owns the drawer's open
     // state, never leaving focus stranded on an element `sidebarInert` just made `inert`.
+    //
+    // The actual `.focus()` call is deferred to `afterNextRender` (house pattern:
+    // `auth/verify-email.component.ts`), not called straight from this `effect()` — an
+    // `effect()` callback can run before Angular has finished WRITING this same tick's
+    // `[attr.inert]` change to the DOM (review finding, live-probed with a real Enter
+    // keypress: `.focus()` was a silent no-op because the target was still `inert` at the
+    // moment it ran). `afterNextRender` only fires once that render has actually landed.
     let wasOpen = false;
     effect(() => {
       const isOpen = this.drawerOpen();
       if (isOpen && !wasOpen) {
-        this.firstDrawerLink()?.nativeElement.focus();
+        afterNextRender(() => this.firstDrawerLink()?.nativeElement.focus(), {
+          injector: this.injector,
+        });
       } else if (!isOpen && wasOpen) {
-        this.menuButtonEl()?.nativeElement.focus();
+        afterNextRender(() => this.menuButtonEl()?.nativeElement.focus(), {
+          injector: this.injector,
+        });
       }
       wasOpen = isOpen;
     });
@@ -457,10 +474,6 @@ export class AdminShellComponent {
 
   protected closeDrawer(): void {
     this.drawerOpen.set(false);
-  }
-
-  protected onResize(): void {
-    this.isBelowLg.set(window.innerWidth < LG_BREAKPOINT_PX);
   }
 
   async signOut(): Promise<void> {
