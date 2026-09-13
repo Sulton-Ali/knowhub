@@ -10,7 +10,7 @@ import {
 } from '@knowhub/contracts';
 
 import { knowhubApiErrorCode } from '../api/knowhub-api-error';
-import { BTN_GHOST, BTN_SM } from '../shared/buttons';
+import { BTN_GHOST, BTN_SECONDARY } from '../shared/buttons';
 import { PageHeaderComponent } from '../shared/page-header/page-header.component';
 import { ModerationApiService } from './moderation-api.service';
 import { ModerationQueueStore } from './moderation-queue-store.service';
@@ -132,7 +132,7 @@ const TAB_INACTIVE = 'text-[var(--kh-color-text-2)] hover:text-[var(--kh-color-i
                 >
                   {{ row.revisionNo !== null ? 'v' + row.revisionNo : '—' }}
                 </div>
-                <div class="text-right">
+                <div class="flex items-center justify-end gap-2">
                   <a
                     [routerLink]="['/moderation', row.targetType, row.targetId]"
                     [class]="BTN_GHOST"
@@ -147,7 +147,12 @@ const TAB_INACTIVE = 'text-[var(--kh-color-text-2)] hover:text-[var(--kh-color-i
 
         @if (hasMore()) {
           <div class="flex justify-center border-t border-[var(--kh-color-subtle)] p-3">
-            <button type="button" [class]="BTN_SM" [disabled]="loadingMore()" (click)="loadMore()">
+            <button
+              type="button"
+              [class]="BTN_SECONDARY"
+              [disabled]="loadingMore()"
+              (click)="loadMore()"
+            >
               {{ 'moderation.loadMore' | transloco }}
             </button>
           </div>
@@ -166,7 +171,7 @@ export class ModerationQueueComponent {
   private readonly destroyRef = inject(DestroyRef);
 
   protected readonly BTN_GHOST = BTN_GHOST;
-  protected readonly BTN_SM = BTN_SM;
+  protected readonly BTN_SECONDARY = BTN_SECONDARY;
 
   readonly targetTypes = MODERATION_TARGET_TYPES;
 

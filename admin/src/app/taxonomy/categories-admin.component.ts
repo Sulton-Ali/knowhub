@@ -170,9 +170,9 @@ const ERROR_BANNER_CLASS =
         class="overflow-hidden rounded-[var(--kh-radius-card)] border border-[var(--kh-color-border)] bg-[var(--kh-color-surface)] shadow-[var(--kh-shadow-sm)]"
       >
         <div class="overflow-x-auto">
-          <div class="min-w-[860px]">
+          <div class="min-w-[960px]">
             <div
-              class="grid grid-cols-[2.2fr_1fr_1fr_0.7fr_0.9fr_1.4fr] gap-2 border-b border-[var(--kh-color-border)] bg-[var(--kh-color-page)] px-5 py-[10px] text-[12px] font-medium tracking-[0.04em] text-[var(--kh-color-text-2)] uppercase"
+              class="grid grid-cols-[2.2fr_1fr_1fr_0.7fr_0.9fr_minmax(300px,1.6fr)] gap-2 border-b border-[var(--kh-color-border)] bg-[var(--kh-color-page)] px-5 py-[10px] text-[12px] font-medium tracking-[0.04em] text-[var(--kh-color-text-2)] uppercase"
             >
               <div>{{ 'taxonomyAdmin.categories.columnName' | transloco }}</div>
               <div>{{ 'taxonomyAdmin.categories.columnSlug' | transloco }}</div>
@@ -186,7 +186,7 @@ const ERROR_BANNER_CLASS =
 
             @for (row of tableRows(); track row.id) {
               <div
-                class="grid grid-cols-[2.2fr_1fr_1fr_0.7fr_0.9fr_1.4fr] items-center gap-2 border-b border-[var(--kh-color-subtle)] px-5 py-[13px] text-[14px] last:border-b-0 hover:bg-[var(--kh-color-page)]"
+                class="grid grid-cols-[2.2fr_1fr_1fr_0.7fr_0.9fr_minmax(300px,1.6fr)] items-center gap-2 border-b border-[var(--kh-color-subtle)] px-5 py-[13px] text-[14px] last:border-b-0 hover:bg-[var(--kh-color-page)]"
                 [attr.data-category-id]="row.id"
                 [attr.data-depth]="row.depth"
               >

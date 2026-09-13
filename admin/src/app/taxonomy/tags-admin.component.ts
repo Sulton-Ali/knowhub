@@ -119,7 +119,7 @@ const ERROR_BANNER_CLASS =
                   {{ row.slug }}
                 </div>
                 <div style="font-family: var(--kh-font-mono)">{{ row.usageCount }}</div>
-                <div class="text-right">
+                <div class="flex items-center justify-end gap-2">
                   <button type="button" [class]="BTN_SECONDARY" (click)="openEditById(row.id)">
                     {{ 'taxonomyAdmin.tags.edit' | transloco }}
                   </button>

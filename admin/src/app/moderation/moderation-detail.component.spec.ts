@@ -121,6 +121,20 @@ describe('ModerationDetailComponent', () => {
     expect(fixture.componentInstance.item()).toMatchObject({ targetId: 'lib-1', title: ROW.title });
   });
 
+  it('Approve is BTN_PRIMARY and "Send decision" is BTN_DANGER (a one-step destructive submit, not the arming click of a two-step flow)', async () => {
+    const { fixture } = await setup({});
+    const root = fixture.nativeElement as HTMLElement;
+
+    const approveButton = root.querySelector<HTMLButtonElement>('button[type="button"]');
+    const sendDecisionButton = root.querySelector<HTMLButtonElement>('button[type="submit"]');
+
+    expect(approveButton?.className).toContain('bg-[var(--kh-color-accent)]');
+    expect(sendDecisionButton?.className).toContain('bg-[var(--kh-status-rejected-text)]');
+    expect(sendDecisionButton?.className).not.toContain(
+      'border-[var(--kh-status-rejected-border)]',
+    );
+  });
+
   it("approve() calls the API with the row's targetType/targetId and clears the cache entry", async () => {
     const approve = vi.fn(() =>
       of(review({ decision: 'approved' })),

@@ -7,25 +7,25 @@ import {
   BTN_ICON,
   BTN_PRIMARY,
   BTN_SECONDARY,
-  BTN_SM,
 } from './buttons';
 
-/** Full-size variants — every one of these MUST share the exact same box (height, radius,
- * font size, transition, focus-visible ring, disabled state) so that swapping the variant
- * on a button only ever changes its colour, never its size or shape (`buttons.ts` header
- * comment, rule 1). `BTN_SM` is deliberately excluded — see `buttons.ts`. */
-const FULL_SIZE_VARIANTS: Record<string, string> = {
-  BTN_PRIMARY,
-  BTN_SECONDARY,
-  BTN_DANGER,
-  BTN_DANGER_STROKED,
-  BTN_GHOST,
-};
-
-const SHARED_BASE_TOKENS = [
+/** The frozen shared box every full-size variant MUST carry, as a SET (order-independent).
+ * `checkVariant` below asserts each variant's classes split into exactly this set plus a
+ * colour-only remainder — so an appended override (e.g. a stray `h-8`/`px-3` that Tailwind
+ * might or might not let win, depending on generation order) fails the test instead of
+ * silently doing nothing or silently winning. */
+const BASE_TOKENS = [
+  'flex',
+  'items-center',
+  'justify-center',
+  'gap-2',
   'h-[var(--kh-control-height)]',
   'rounded-[var(--kh-radius-control)]',
-  'text-[var(--kh-text-sm)]',
+  'px-4',
+  'text-[var(--kh-text-base)]',
+  'font-medium',
+  'whitespace-nowrap',
+  'cursor-pointer',
   'transition-colors',
   'focus-visible:outline-2',
   'focus-visible:outline-offset-2',
@@ -34,49 +34,59 @@ const SHARED_BASE_TOKENS = [
   'disabled:opacity-60',
 ];
 
-describe('shared button styles', () => {
-  it.each(Object.entries(FULL_SIZE_VARIANTS))(
-    '%s carries every shared base token',
-    (_name, classes) => {
-      for (const token of SHARED_BASE_TOKENS) {
-        expect(classes).toContain(token);
-      }
-    },
-  );
+/** A remainder token is allowed to be a colour/hover-colour class only — anything that
+ * looks like a box/spacing/typography override (the exact mistake this guard exists to
+ * catch) is rejected. */
+const ALLOWED_REMAINDER_PATTERN =
+  /^(border$|border-\[var\(--kh-|bg-\[var\(--kh-|text-white$|text-\[var\(--kh-(color|status)|hover:bg-\[var\(--kh-|hover:text-\[var\(--kh-)/;
 
-  it('BTN_ICON shares height, radius, focus-visible and disabled state, but is square', () => {
+function checkVariant(name: string, classes: string): void {
+  const tokens = classes.split(' ');
+  const baseTokenSet = new Set(BASE_TOKENS);
+  const present = tokens.filter((token) => baseTokenSet.has(token));
+  const remainder = tokens.filter((token) => !baseTokenSet.has(token));
+
+  // Every base token is present exactly once, and nothing else claims to be one (set
+  // equality against the frozen list, not just "contains").
+  expect(new Set(present), `${name}: shared base tokens`).toEqual(baseTokenSet);
+  expect(present.length, `${name}: no duplicate base tokens`).toBe(BASE_TOKENS.length);
+
+  // Anything left over is colour, not a box/spacing/typography override.
+  for (const token of remainder) {
+    expect(token, `${name}: "${token}" is not a colour-only class`).toMatch(
+      ALLOWED_REMAINDER_PATTERN,
+    );
+  }
+}
+
+describe('shared button styles', () => {
+  it('BTN_PRIMARY carries exactly the shared base plus colour-only classes', () => {
+    checkVariant('BTN_PRIMARY', BTN_PRIMARY);
+  });
+
+  it('BTN_SECONDARY carries exactly the shared base plus colour-only classes', () => {
+    checkVariant('BTN_SECONDARY', BTN_SECONDARY);
+  });
+
+  it('BTN_DANGER carries exactly the shared base plus colour-only classes', () => {
+    checkVariant('BTN_DANGER', BTN_DANGER);
+  });
+
+  it('BTN_DANGER_STROKED carries exactly the shared base plus colour-only classes', () => {
+    checkVariant('BTN_DANGER_STROKED', BTN_DANGER_STROKED);
+  });
+
+  it('BTN_GHOST carries exactly the shared base plus colour-only classes', () => {
+    checkVariant('BTN_GHOST', BTN_GHOST);
+  });
+
+  it('BTN_ICON shares height, radius, cursor, focus-visible and disabled state, but is square', () => {
     expect(BTN_ICON).toContain('h-[var(--kh-control-height)]');
     expect(BTN_ICON).toContain('w-[var(--kh-control-height)]');
     expect(BTN_ICON).toContain('rounded-[var(--kh-radius-control)]');
+    expect(BTN_ICON).toContain('cursor-pointer');
     expect(BTN_ICON).toContain('focus-visible:outline-2');
     expect(BTN_ICON).toContain('disabled:cursor-not-allowed');
     expect(BTN_ICON).toContain('disabled:opacity-60');
-  });
-
-  it('BTN_SM stays a small, self-contained button with its own accessible states', () => {
-    expect(BTN_SM).toContain('rounded-[var(--kh-radius-control)]');
-    expect(BTN_SM).toContain('focus-visible:outline-2');
-    expect(BTN_SM).toContain('disabled:cursor-not-allowed');
-    expect(BTN_SM).toContain('disabled:opacity-60');
-  });
-
-  it('variants differ only in colour-related classes, not in the shared base', () => {
-    const withoutColor = (classes: string): string =>
-      classes
-        .split(' ')
-        .filter((cls) => !SHARED_BASE_TOKENS.includes(cls))
-        .sort()
-        .join(' ');
-    // Strip each variant's own colour classes are the ONLY remaining difference: every
-    // variant, once colour classes are set aside, still contains the identical shared
-    // layout classes (flex/items-center/justify-center/gap-2/px-4/font-medium).
-    for (const classes of Object.values(FULL_SIZE_VARIANTS)) {
-      const remaining = withoutColor(classes);
-      expect(remaining).toContain('flex');
-      expect(remaining).toContain('items-center');
-      expect(remaining).toContain('justify-center');
-      expect(remaining).toContain('px-4');
-      expect(remaining).toContain('font-medium');
-    }
   });
 });

@@ -12,7 +12,7 @@ import {
 } from '@knowhub/contracts';
 
 import { knowhubApiErrorCode } from '../api/knowhub-api-error';
-import { BTN_GHOST, BTN_SM } from '../shared/buttons';
+import { BTN_GHOST, BTN_SECONDARY } from '../shared/buttons';
 import { userInitials } from '../shell/user-initials.util';
 import { AdminUsersApiService } from './admin-users-api.service';
 import { AdminUsersStore } from './admin-users-store.service';
@@ -232,7 +232,7 @@ const ROLE_CHIP_TOKENS: Record<UserRole, string> = {
                     }
                   }
                 </div>
-                <div class="text-right">
+                <div class="flex items-center justify-end gap-2">
                   <a [routerLink]="['/people/users', row.id]" [class]="BTN_GHOST">
                     {{ 'roles.viewLink' | transloco }}
                   </a>
@@ -244,7 +244,12 @@ const ROLE_CHIP_TOKENS: Record<UserRole, string> = {
 
         @if (hasMore()) {
           <div class="flex justify-center border-t border-[var(--kh-color-border)] p-3">
-            <button type="button" [class]="BTN_SM" [disabled]="loadingMore()" (click)="loadMore()">
+            <button
+              type="button"
+              [class]="BTN_SECONDARY"
+              [disabled]="loadingMore()"
+              (click)="loadMore()"
+            >
               {{ 'roles.loadMore' | transloco }}
             </button>
           </div>
@@ -260,7 +265,7 @@ export class AdminUsersListComponent {
 
   protected readonly userInitials = userInitials;
   protected readonly BTN_GHOST = BTN_GHOST;
-  protected readonly BTN_SM = BTN_SM;
+  protected readonly BTN_SECONDARY = BTN_SECONDARY;
 
   readonly roles = USER_ROLES;
   readonly accountStatuses = ACCOUNT_STATUSES;

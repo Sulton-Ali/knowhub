@@ -13,7 +13,7 @@ import {
 } from '@knowhub/contracts';
 
 import { knowhubApiErrorCode } from '../api/knowhub-api-error';
-import { BTN_DANGER_STROKED, BTN_PRIMARY } from '../shared/buttons';
+import { BTN_DANGER, BTN_PRIMARY } from '../shared/buttons';
 import { ContentDiffViewComponent } from './content-diff-view.component';
 import { computeContentDiff, type ContentDiffResult } from './content-diff.util';
 import { ModerationApiService, type RejectDecision } from './moderation-api.service';
@@ -243,7 +243,7 @@ const ERROR_BANNER_CLASS =
 
               <button
                 type="submit"
-                [class]="BTN_DANGER_STROKED"
+                [class]="BTN_DANGER"
                 [disabled]="rejectForm.invalid || deciding()"
               >
                 {{ 'moderation.detail.sendDecision' | transloco }}
@@ -267,7 +267,7 @@ export class ModerationDetailComponent {
 
   protected readonly ERROR_BANNER_CLASS = ERROR_BANNER_CLASS;
   protected readonly BTN_PRIMARY = BTN_PRIMARY;
-  protected readonly BTN_DANGER_STROKED = BTN_DANGER_STROKED;
+  protected readonly BTN_DANGER = BTN_DANGER;
 
   readonly item = signal<ModerationQueueItem | null>(null);
   readonly itemLoading = signal(true);

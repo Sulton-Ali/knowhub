@@ -50,7 +50,7 @@ import { DashboardApiService } from './dashboard-api.service';
       <button
         khActions
         type="button"
-        [class]="BTN_SECONDARY + ' shadow-[var(--kh-shadow-sm)]'"
+        [class]="BTN_SECONDARY"
         [disabled]="loading()"
         (click)="refresh()"
       >
@@ -235,7 +235,7 @@ import { DashboardApiService } from './dashboard-api.service';
             {{ row.moderationQueueDepth }}
           </p>
           <p class="text-[var(--kh-text-sm)]">
-            <a routerLink="/moderation" [class]="BTN_GHOST + ' w-fit'">
+            <a routerLink="/moderation" [class]="BTN_GHOST + ' w-fit -ml-4'">
               {{ 'dashboard.queueDepth.openQueue' | transloco }}
               <span aria-hidden="true">→</span>
             </a>

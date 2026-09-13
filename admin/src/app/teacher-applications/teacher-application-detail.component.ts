@@ -8,7 +8,7 @@ import type { TeacherApplication, TeacherApplicationStatus } from '@knowhub/cont
 
 import { knowhubApiErrorCode } from '../api/knowhub-api-error';
 import { trimmedMinLength } from '../moderation/trimmed-min-length.validator';
-import { BTN_DANGER_STROKED, BTN_PRIMARY } from '../shared/buttons';
+import { BTN_DANGER, BTN_PRIMARY } from '../shared/buttons';
 import {
   TeacherApplicationSubjectsService,
   type SubjectDisplayItem,
@@ -208,7 +208,7 @@ const ERROR_BANNER_CLASS =
 
                 <button
                   type="submit"
-                  [class]="BTN_DANGER_STROKED"
+                  [class]="BTN_DANGER"
                   [disabled]="rejectForm.invalid || deciding()"
                 >
                   {{ 'teacherApplications.detail.reject' | transloco }}
@@ -234,7 +234,7 @@ export class TeacherApplicationDetailComponent {
 
   protected readonly ERROR_BANNER_CLASS = ERROR_BANNER_CLASS;
   protected readonly BTN_PRIMARY = BTN_PRIMARY;
-  protected readonly BTN_DANGER_STROKED = BTN_DANGER_STROKED;
+  protected readonly BTN_DANGER = BTN_DANGER;
 
   readonly item = signal<TeacherApplication | null>(null);
   readonly itemLoading = signal(true);

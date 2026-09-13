@@ -13,7 +13,7 @@ import {
 
 import { knowhubApiErrorCode } from '../api/knowhub-api-error';
 import { targetTypeChipClass } from '../moderation/target-type-chip.util';
-import { BTN_GHOST, BTN_SM } from '../shared/buttons';
+import { BTN_GHOST, BTN_SECONDARY } from '../shared/buttons';
 import { PageHeaderComponent } from '../shared/page-header/page-header.component';
 import { ReportsApiService } from './reports-api.service';
 import { ReportsStore } from './reports-store.service';
@@ -194,7 +194,7 @@ const STATUS_CHIP_TOKENS: Record<ReportStatus, string> = {
                 >
                   {{ row.createdAt | date: 'MMM d, HH:mm' }}
                 </div>
-                <div class="text-right">
+                <div class="flex items-center justify-end gap-2">
                   <a [routerLink]="['/people/reports', row.id]" [class]="BTN_GHOST">
                     {{ 'reports.viewLink' | transloco }}
                   </a>
@@ -206,7 +206,12 @@ const STATUS_CHIP_TOKENS: Record<ReportStatus, string> = {
 
         @if (hasMore()) {
           <div class="flex justify-center border-t border-[var(--kh-color-subtle)] p-3">
-            <button type="button" [class]="BTN_SM" [disabled]="loadingMore()" (click)="loadMore()">
+            <button
+              type="button"
+              [class]="BTN_SECONDARY"
+              [disabled]="loadingMore()"
+              (click)="loadMore()"
+            >
               {{ 'reports.loadMore' | transloco }}
             </button>
           </div>
@@ -221,7 +226,7 @@ export class ReportsListComponent {
   private readonly destroyRef = inject(DestroyRef);
 
   protected readonly BTN_GHOST = BTN_GHOST;
-  protected readonly BTN_SM = BTN_SM;
+  protected readonly BTN_SECONDARY = BTN_SECONDARY;
 
   readonly statuses = REPORT_STATUSES;
   readonly targetTypes = REPORT_TARGET_TYPES;

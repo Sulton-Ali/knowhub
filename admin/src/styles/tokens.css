@@ -51,6 +51,10 @@
   --kh-status-rejected-border: #fecdca;
   --kh-status-rejected-text: #b42318;
   --kh-status-rejected-dot: #f04438;
+  /* One shade darker than `--kh-status-rejected-text` (same red family, next step down —
+   * the error-800 the mockup's error-700 belongs to), for a solid danger button's hover
+   * state, same "-hover" pattern as `--kh-color-accent-hover`. Phase 7.5 F6 review. */
+  --kh-status-rejected-hover: #912018;
 
   /* Draft and archived share one tinted-neutral palette in the mockup; draft additionally
    * shows a dot, archived does not — that is a per-page display choice, not a token. */
