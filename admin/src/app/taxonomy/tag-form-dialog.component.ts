@@ -92,6 +92,7 @@ const BTN_DANGER_FLAT =
           : 'taxonomyAdmin.tags.createHeading'
         ) | transloco
       "
+      [closeDisabled]="submitting()"
     >
       @if (formErrorKey()) {
         <p [class]="ERROR_BANNER_CLASS + ' mb-4'" role="alert">

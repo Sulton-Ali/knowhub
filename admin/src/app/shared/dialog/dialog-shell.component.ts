@@ -54,8 +54,9 @@ export class KhDialogFooterDirective {}
       <button
         type="button"
         data-kh-dialog-close
-        class="flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--kh-radius-control)] text-[var(--kh-color-text-2)] hover:bg-[var(--kh-color-subtle)]"
+        class="flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--kh-radius-control)] text-[var(--kh-color-text-2)] hover:bg-[var(--kh-color-subtle)] disabled:cursor-not-allowed disabled:opacity-60"
         [attr.aria-label]="'common.close' | transloco"
+        [disabled]="closeDisabled()"
         (click)="dialogRef.close()"
       >
         <svg
@@ -86,6 +87,11 @@ export class KhDialogFooterDirective {}
 })
 export class DialogShellComponent {
   readonly heading = input.required<string>();
+  /** Disables the close (X) button — set by a consumer while a save/delete request is in
+   * flight, so closing mid-save can't destroy the component and abort the HTTP request
+   * client-side while the server may still apply the change. Mirrors the disabled styling
+   * consumers already apply to their own Cancel/Save/Delete footer buttons. */
+  readonly closeDisabled = input(false);
   protected readonly dialogRef = inject(DialogRef);
   protected readonly footerContent = contentChild(KhDialogFooterDirective);
 }
