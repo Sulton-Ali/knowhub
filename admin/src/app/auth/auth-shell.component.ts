@@ -35,7 +35,7 @@ const PAGE_BACKGROUND_STYLE =
   imports: [TranslocoPipe, LanguageSwitcherComponent],
   template: `
     <div
-      class="flex min-h-screen items-center justify-center px-4 py-10"
+      class="flex min-h-dvh items-center justify-center px-4 py-10"
       [style]="pageBackgroundStyle"
     >
       <div
