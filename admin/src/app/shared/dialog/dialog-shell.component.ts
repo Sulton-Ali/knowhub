@@ -9,6 +9,8 @@ import {
 } from '@angular/core';
 import { TranslocoPipe } from '@jsverse/transloco';
 
+import { BTN_ICON } from '../buttons';
+
 /**
  * Marker for `kh-dialog-shell`'s footer action row — apply directly to the footer's
  * projected content (e.g. `<button khFooter>Save</button>`). A component that projects a
@@ -57,7 +59,7 @@ export class KhDialogFooterDirective {}
       <button
         type="button"
         data-kh-dialog-close
-        class="flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--kh-radius-control)] text-[var(--kh-color-text-2)] hover:bg-[var(--kh-color-subtle)] disabled:cursor-not-allowed disabled:opacity-60"
+        [class]="BTN_ICON"
         [attr.aria-label]="'common.close' | transloco"
         [disabled]="closeDisabled()"
         (click)="dialogRef.close()"
@@ -97,4 +99,5 @@ export class DialogShellComponent {
   readonly closeDisabled = input(false);
   protected readonly dialogRef = inject(DialogRef);
   protected readonly footerContent = contentChild(KhDialogFooterDirective);
+  protected readonly BTN_ICON = BTN_ICON;
 }

@@ -20,6 +20,7 @@ import { LanguageSwitcherComponent } from './language-switcher.component';
 import { userInitials } from './user-initials.util';
 import { AuthSessionService } from '../auth/auth-session.service';
 import { RolesService } from '../auth/roles.service';
+import { BTN_ICON } from '../shared/buttons';
 
 /** DOM id for the sidebar/drawer `<nav>` — referenced by the mobile menu button's
  * `aria-controls` (`docs/06-ROADMAP.md` Phase 7.5 E5). */
@@ -354,7 +355,7 @@ const NAV_ROW_INACTIVE =
               [attr.aria-expanded]="drawerOpen()"
               [attr.aria-controls]="sidebarId"
               [attr.aria-label]="'adminShell.menuButton' | transloco"
-              class="flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--kh-radius-control)] text-[var(--kh-color-text-2)] hover:bg-[var(--kh-color-subtle)]"
+              [class]="BTN_ICON"
               (click)="toggleDrawer()"
             >
               <svg
@@ -392,6 +393,7 @@ export class AdminShellComponent {
   protected readonly roles = inject(RolesService);
 
   protected readonly sidebarId = SIDEBAR_ID;
+  protected readonly BTN_ICON = BTN_ICON;
 
   private readonly menuButtonEl = viewChild<ElementRef<HTMLButtonElement>>('menuButtonEl');
   private readonly firstDrawerLink = viewChild<ElementRef<HTMLAnchorElement>>('firstDrawerLink');

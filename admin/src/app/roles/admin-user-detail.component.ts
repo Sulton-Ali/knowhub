@@ -7,6 +7,7 @@ import { USER_ROLES, type AccountStatus, type AdminUser, type UserRole } from '@
 
 import { AuthSessionService } from '../auth/auth-session.service';
 import { knowhubApiErrorCode } from '../api/knowhub-api-error';
+import { BTN_DANGER, BTN_DANGER_STROKED, BTN_PRIMARY, BTN_SECONDARY } from '../shared/buttons';
 import { userInitials } from '../shell/user-initials.util';
 import { AdminUsersApiService } from './admin-users-api.service';
 import { AdminUsersStore } from './admin-users-store.service';
@@ -38,15 +39,6 @@ const ROLE_CHIP_TOKENS: Record<UserRole, string> = {
   moderator: 'bg-[#f4f3ff] text-[#5925dc]',
   super_admin: 'bg-[#fdf2fa] text-[#c11574]',
 };
-
-const BTN_PRIMARY =
-  'flex h-[var(--kh-control-height)] items-center justify-center rounded-[var(--kh-radius-control)] bg-[var(--kh-color-accent)] px-4 text-[var(--kh-text-base)] font-medium text-white hover:bg-[var(--kh-color-accent-hover)] disabled:cursor-not-allowed disabled:opacity-60';
-const BTN_SECONDARY =
-  'flex h-[var(--kh-control-height)] items-center justify-center rounded-[var(--kh-radius-control)] border border-[var(--kh-color-border-strong)] bg-[var(--kh-color-surface)] px-4 text-[var(--kh-text-base)] font-medium text-[var(--kh-color-text-2)] disabled:cursor-not-allowed disabled:opacity-60';
-const BTN_DANGER_STROKED =
-  'flex h-8 items-center justify-center rounded-[var(--kh-radius-control)] border border-[var(--kh-status-rejected-border)] bg-[var(--kh-color-surface)] px-3 text-[var(--kh-text-sm)] font-medium text-[var(--kh-status-rejected-text)] hover:bg-[var(--kh-status-rejected-bg)] disabled:cursor-not-allowed disabled:opacity-60';
-const BTN_DANGER_FLAT =
-  'flex h-8 items-center justify-center rounded-[var(--kh-radius-control)] bg-[var(--kh-status-rejected-text)] px-3 text-[var(--kh-text-sm)] font-medium text-white disabled:cursor-not-allowed disabled:opacity-60';
 
 /**
  * Role management for one user: `POST /admin/users/{id}/roles` (grant) and
@@ -150,7 +142,7 @@ const BTN_DANGER_FLAT =
                   </span>
                   <button
                     type="button"
-                    [class]="btnDangerFlat"
+                    [class]="btnDanger"
                     [disabled]="busy()"
                     (click)="confirmRevoke(row, role)"
                   >
@@ -273,7 +265,7 @@ export class AdminUserDetailComponent {
   protected readonly btnPrimary = BTN_PRIMARY;
   protected readonly btnSecondary = BTN_SECONDARY;
   protected readonly btnDangerStroked = BTN_DANGER_STROKED;
-  protected readonly btnDangerFlat = BTN_DANGER_FLAT;
+  protected readonly btnDanger = BTN_DANGER;
 
   readonly item = signal<AdminUser | null>(null);
   readonly itemLoading = signal(true);

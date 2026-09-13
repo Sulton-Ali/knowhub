@@ -7,6 +7,7 @@ import type { Report, ReportStatus } from '@knowhub/contracts';
 
 import { knowhubApiErrorCode } from '../api/knowhub-api-error';
 import { targetTypeChipClass } from '../moderation/target-type-chip.util';
+import { BTN_PRIMARY, BTN_SECONDARY } from '../shared/buttons';
 import { ReportsApiService } from './reports-api.service';
 import { ReportsStore } from './reports-store.service';
 
@@ -149,7 +150,7 @@ const ERROR_BANNER_CLASS =
 
               <button
                 type="button"
-                class="h-10 cursor-pointer rounded-[var(--kh-radius-control)] bg-[var(--kh-color-accent)] text-[14px] font-medium text-white disabled:cursor-not-allowed disabled:opacity-60"
+                [class]="BTN_PRIMARY"
                 [disabled]="resolving()"
                 (click)="resolve(row, 'resolved')"
               >
@@ -158,7 +159,7 @@ const ERROR_BANNER_CLASS =
 
               <button
                 type="button"
-                class="h-[38px] cursor-pointer rounded-[var(--kh-radius-control)] border border-[var(--kh-color-border-strong)] bg-[var(--kh-color-surface)] text-[14px] font-medium text-[var(--kh-color-text-2)] disabled:cursor-not-allowed disabled:opacity-60"
+                [class]="BTN_SECONDARY"
                 [disabled]="resolving()"
                 (click)="resolve(row, 'dismissed')"
               >
@@ -182,6 +183,8 @@ export class ReportDetailComponent {
   private readonly destroyRef = inject(DestroyRef);
 
   protected readonly ERROR_BANNER_CLASS = ERROR_BANNER_CLASS;
+  protected readonly BTN_PRIMARY = BTN_PRIMARY;
+  protected readonly BTN_SECONDARY = BTN_SECONDARY;
 
   readonly item = signal<Report | null>(null);
   readonly itemLoading = signal(true);

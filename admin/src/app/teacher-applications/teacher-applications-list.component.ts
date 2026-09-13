@@ -10,6 +10,7 @@ import {
 } from '@knowhub/contracts';
 
 import { knowhubApiErrorCode } from '../api/knowhub-api-error';
+import { BTN_GHOST, BTN_SECONDARY } from '../shared/buttons';
 import { PageHeaderComponent } from '../shared/page-header/page-header.component';
 import { TeacherApplicationsApiService } from './teacher-applications-api.service';
 import { TeacherApplicationsStore } from './teacher-applications-store.service';
@@ -160,11 +161,8 @@ const STATUS_CHIP_TOKENS: Record<TeacherApplicationStatus, string> = {
                 >
                   {{ row.createdAt | date: 'MMM d, HH:mm' }}
                 </div>
-                <div class="text-right">
-                  <a
-                    [routerLink]="['/people/applications', row.id]"
-                    class="text-[13px] font-medium text-[var(--kh-color-accent)] hover:text-[var(--kh-color-accent-hover)]"
-                  >
+                <div class="flex items-center justify-end gap-2">
+                  <a [routerLink]="['/people/applications', row.id]" [class]="BTN_GHOST">
                     {{ 'teacherApplications.viewLink' | transloco }}
                   </a>
                 </div>
@@ -177,7 +175,7 @@ const STATUS_CHIP_TOKENS: Record<TeacherApplicationStatus, string> = {
           <div class="flex justify-center border-t border-[var(--kh-color-subtle)] p-3">
             <button
               type="button"
-              class="h-8 cursor-pointer rounded-[var(--kh-radius-control)] border border-[var(--kh-color-border-strong)] bg-[var(--kh-color-surface)] px-[14px] text-[13px] font-medium text-[var(--kh-color-text-2)] disabled:cursor-not-allowed disabled:opacity-60"
+              [class]="BTN_SECONDARY"
               [disabled]="loadingMore()"
               (click)="loadMore()"
             >
@@ -193,6 +191,9 @@ export class TeacherApplicationsListComponent {
   private readonly api = inject(TeacherApplicationsApiService);
   private readonly store = inject(TeacherApplicationsStore);
   private readonly destroyRef = inject(DestroyRef);
+
+  protected readonly BTN_GHOST = BTN_GHOST;
+  protected readonly BTN_SECONDARY = BTN_SECONDARY;
 
   readonly statuses = TEACHER_APPLICATION_STATUSES;
 

@@ -8,6 +8,7 @@ import type { TeacherApplication, TeacherApplicationStatus } from '@knowhub/cont
 
 import { knowhubApiErrorCode } from '../api/knowhub-api-error';
 import { trimmedMinLength } from '../moderation/trimmed-min-length.validator';
+import { BTN_DANGER, BTN_PRIMARY } from '../shared/buttons';
 import {
   TeacherApplicationSubjectsService,
   type SubjectDisplayItem,
@@ -170,7 +171,7 @@ const ERROR_BANNER_CLASS =
 
               <button
                 type="button"
-                class="h-10 cursor-pointer rounded-[var(--kh-radius-control)] bg-[var(--kh-color-accent)] text-[14px] font-medium text-white disabled:cursor-not-allowed disabled:opacity-60"
+                [class]="BTN_PRIMARY"
                 [disabled]="deciding()"
                 (click)="approve(row)"
               >
@@ -207,7 +208,7 @@ const ERROR_BANNER_CLASS =
 
                 <button
                   type="submit"
-                  class="h-[38px] cursor-pointer rounded-[var(--kh-radius-control)] border border-[var(--kh-status-rejected-border)] bg-[var(--kh-color-surface)] text-[14px] font-medium text-[var(--kh-status-rejected-text)] disabled:cursor-not-allowed disabled:opacity-60"
+                  [class]="BTN_DANGER"
                   [disabled]="rejectForm.invalid || deciding()"
                 >
                   {{ 'teacherApplications.detail.reject' | transloco }}
@@ -232,6 +233,8 @@ export class TeacherApplicationDetailComponent {
   private readonly destroyRef = inject(DestroyRef);
 
   protected readonly ERROR_BANNER_CLASS = ERROR_BANNER_CLASS;
+  protected readonly BTN_PRIMARY = BTN_PRIMARY;
+  protected readonly BTN_DANGER = BTN_DANGER;
 
   readonly item = signal<TeacherApplication | null>(null);
   readonly itemLoading = signal(true);

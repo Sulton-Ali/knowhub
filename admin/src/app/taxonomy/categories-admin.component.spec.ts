@@ -335,4 +335,26 @@ describe('CategoriesAdminComponent', () => {
     expect(open).toHaveBeenCalledTimes(1);
     expect(getAdminCategories).toHaveBeenCalledTimes(1);
   });
+
+  it('maps each row action to the shared button variant the owner ruled for its action type', async () => {
+    const getAdminCategories = vi.fn(() => of(ALL_ROWS));
+    const fixture = await setup({ getAdminCategories });
+
+    const root = fixture.nativeElement as HTMLElement;
+    const addRoot = root.querySelector<HTMLButtonElement>('[khActions]');
+    const edit = row(fixture.nativeElement, 'a').querySelector<HTMLButtonElement>(
+      '[data-kh-category-edit]',
+    );
+    const deleteArm = row(fixture.nativeElement, 'a').querySelector<HTMLButtonElement>(
+      '[data-kh-category-delete]',
+    );
+
+    // Add root — a Create action — is BTN_PRIMARY (solid accent fill).
+    expect(addRoot?.className).toContain('bg-[var(--kh-color-accent)]');
+    // Edit is BTN_SECONDARY (bordered, neutral text).
+    expect(edit?.className).toContain('border-[var(--kh-color-border-strong)]');
+    // Delete is the arming click of a two-step confirm — BTN_DANGER_STROKED, not solid.
+    expect(deleteArm?.className).toContain('border-[var(--kh-status-rejected-border)]');
+    expect(deleteArm?.className).not.toContain('bg-[var(--kh-status-rejected-text)]');
+  });
 });

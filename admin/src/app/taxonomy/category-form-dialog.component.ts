@@ -6,6 +6,7 @@ import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { LOCALE_CODES, type AdminCategoryRow, type LocaleCode } from '@knowhub/contracts';
 
 import { knowhubApiErrorCode } from '../api/knowhub-api-error';
+import { BTN_DANGER, BTN_DANGER_STROKED, BTN_PRIMARY, BTN_SECONDARY } from '../shared/buttons';
 import {
   DialogShellComponent,
   KhDialogFooterDirective,
@@ -65,15 +66,6 @@ const ERROR_BANNER_CLASS =
   'rounded-[var(--kh-radius-control)] border border-[var(--kh-status-rejected-border)] bg-[var(--kh-status-rejected-bg)] px-3 py-2 text-[var(--kh-text-sm)] text-[var(--kh-status-rejected-text)]';
 const WARNING_TEXT_CLASS = 'mt-1 text-[var(--kh-text-xs)] text-[var(--kh-status-in-review-text)]';
 const HINT_TEXT_CLASS = 'text-[var(--kh-text-xs)] text-[var(--kh-color-text-3)]';
-const BTN_PRIMARY =
-  'flex h-[var(--kh-control-height)] items-center justify-center rounded-[var(--kh-radius-control)] bg-[var(--kh-color-accent)] px-4 text-[var(--kh-text-base)] font-medium text-white hover:bg-[var(--kh-color-accent-hover)] disabled:cursor-not-allowed disabled:opacity-60';
-const BTN_SECONDARY =
-  'flex h-[var(--kh-control-height)] items-center justify-center rounded-[var(--kh-radius-control)] border border-[var(--kh-color-border-strong)] bg-[var(--kh-color-surface)] px-4 text-[var(--kh-text-base)] font-medium text-[var(--kh-color-text-2)] disabled:cursor-not-allowed disabled:opacity-60';
-const BTN_DANGER_STROKED =
-  'flex h-8 items-center justify-center rounded-[var(--kh-radius-control)] border border-[var(--kh-status-rejected-border)] bg-[var(--kh-color-surface)] px-3 text-[var(--kh-text-sm)] font-medium text-[var(--kh-status-rejected-text)] hover:bg-[var(--kh-status-rejected-bg)] disabled:cursor-not-allowed disabled:opacity-60';
-const BTN_DANGER_FLAT =
-  'flex h-8 items-center justify-center rounded-[var(--kh-radius-control)] bg-[var(--kh-status-rejected-text)] px-3 text-[var(--kh-text-sm)] font-medium text-white disabled:cursor-not-allowed disabled:opacity-60';
-
 /**
  * Create/edit category form, opened via `KhDialogService.open` (Phase 7.5 E3, owner
  * feedback 2026-09-13 — "create/edit forms should open in a dialog/modal, not under the
@@ -203,7 +195,7 @@ const BTN_DANGER_FLAT =
                 <button
                   type="button"
                   data-kh-category-delete-confirm
-                  [class]="BTN_DANGER_FLAT"
+                  [class]="BTN_DANGER"
                   [disabled]="submitting()"
                   (click)="confirmDelete()"
                 >
@@ -273,7 +265,7 @@ export class CategoryFormDialogComponent {
   protected readonly BTN_PRIMARY = BTN_PRIMARY;
   protected readonly BTN_SECONDARY = BTN_SECONDARY;
   protected readonly BTN_DANGER_STROKED = BTN_DANGER_STROKED;
-  protected readonly BTN_DANGER_FLAT = BTN_DANGER_FLAT;
+  protected readonly BTN_DANGER = BTN_DANGER;
 
   readonly locales = LOCALE_CODES;
   readonly submitting = signal(false);

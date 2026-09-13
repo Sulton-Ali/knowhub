@@ -12,6 +12,7 @@ import {
 } from '@knowhub/contracts';
 
 import { knowhubApiErrorCode } from '../api/knowhub-api-error';
+import { BTN_GHOST, BTN_SECONDARY } from '../shared/buttons';
 import { userInitials } from '../shell/user-initials.util';
 import { AdminUsersApiService } from './admin-users-api.service';
 import { AdminUsersStore } from './admin-users-store.service';
@@ -231,11 +232,8 @@ const ROLE_CHIP_TOKENS: Record<UserRole, string> = {
                     }
                   }
                 </div>
-                <div class="text-right">
-                  <a
-                    [routerLink]="['/people/users', row.id]"
-                    class="text-[var(--kh-text-sm)] font-medium text-[var(--kh-color-accent)] hover:text-[var(--kh-color-accent-hover)]"
-                  >
+                <div class="flex items-center justify-end gap-2">
+                  <a [routerLink]="['/people/users', row.id]" [class]="BTN_GHOST">
                     {{ 'roles.viewLink' | transloco }}
                   </a>
                 </div>
@@ -248,7 +246,7 @@ const ROLE_CHIP_TOKENS: Record<UserRole, string> = {
           <div class="flex justify-center border-t border-[var(--kh-color-border)] p-3">
             <button
               type="button"
-              class="flex h-8 items-center rounded-[var(--kh-radius-control)] border border-[var(--kh-color-border-strong)] bg-[var(--kh-color-surface)] px-[14px] text-[var(--kh-text-sm)] font-medium text-[var(--kh-color-text-2)] disabled:cursor-not-allowed disabled:opacity-60"
+              [class]="BTN_SECONDARY"
               [disabled]="loadingMore()"
               (click)="loadMore()"
             >
@@ -266,6 +264,8 @@ export class AdminUsersListComponent {
   private readonly destroyRef = inject(DestroyRef);
 
   protected readonly userInitials = userInitials;
+  protected readonly BTN_GHOST = BTN_GHOST;
+  protected readonly BTN_SECONDARY = BTN_SECONDARY;
 
   readonly roles = USER_ROLES;
   readonly accountStatuses = ACCOUNT_STATUSES;
