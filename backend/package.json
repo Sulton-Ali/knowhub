@@ -14,7 +14,8 @@
     "test:live": "vitest run live.test",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
-    "db:seed": "nest build && node dist/db/seed.js"
+    "db:seed": "nest build && node dist/db/seed.js",
+    "db:seed:demo": "nest build && node dist/db/seed-demo.js"
   },
   "dependencies": {
     "@knowhub/contracts": "workspace:*",
