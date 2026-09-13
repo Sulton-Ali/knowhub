@@ -4,6 +4,7 @@ import { testAuthoringDetailResponseSchema } from './assessment.js';
 import { contentMineDetailResponseSchema, contentStatusSchema } from './content.js';
 import { pathDetailResponseSchema } from './learning-paths.js';
 import { libraryDetailResponseSchema } from './library.js';
+import { personSummarySchema } from './people.js';
 
 /**
  * `GET /moderation/{targetType}/{id}` (docs/05-API.md § Moderation (admin panel), Phase 7
@@ -42,17 +43,35 @@ import { libraryDetailResponseSchema } from './library.js';
  * from them, nothing imports it back — so no cycle exists. `index.ts` exports it after
  * `./learning-paths.js` (the last of its five dependencies) for the same module-evaluation-
  * order reason `index.ts`'s own "content-before-moderation" note already documents.
+ *
+ * `author` (`personSummarySchema`, `./people.js`) is a TOP-LEVEL sibling of `item`, the
+ * same target-owning user each variant's own `authorId`/`submittedBy` field already names,
+ * resolved to a display name (docs/05-API.md § Moderation "Person summaries" — owner
+ * finding, 2026-09-13). Deliberately not folded into `item` itself: `item` is reused
+ * verbatim from each module's own authoring/public schema, and those schemas serve
+ * endpoints far outside moderation — adding a person summary inside `item` would put it on
+ * every one of those unrelated reads too.
  */
 export const moderationDetailItemSchema = z.discriminatedUnion('targetType', [
-  z.object({ targetType: z.literal('content'), item: contentMineDetailResponseSchema }),
-  z.object({ targetType: z.literal('test'), item: testAuthoringDetailResponseSchema }),
+  z.object({
+    targetType: z.literal('content'),
+    item: contentMineDetailResponseSchema,
+    author: personSummarySchema,
+  }),
+  z.object({
+    targetType: z.literal('test'),
+    item: testAuthoringDetailResponseSchema,
+    author: personSummarySchema,
+  }),
   z.object({
     targetType: z.literal('library_item'),
     item: libraryDetailResponseSchema.extend({ status: contentStatusSchema }),
+    author: personSummarySchema,
   }),
   z.object({
     targetType: z.literal('path'),
     item: pathDetailResponseSchema.extend({ status: contentStatusSchema }),
+    author: personSummarySchema,
   }),
 ]);
 export type ModerationDetailItem = z.infer<typeof moderationDetailItemSchema>;

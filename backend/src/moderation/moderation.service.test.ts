@@ -53,6 +53,12 @@ describe('ModerationService', () => {
       transitionPath: vi.fn(async () => true),
       findLatestContentRevisionNo: vi.fn(async () => null),
       findLatestReviewRevisionNos: vi.fn(async () => new Map()),
+      // A generic stand-in for `auth_user.name` keyed by whatever id is requested — good
+      // enough for every test below, which only checks `author.id`/`authorId` line up, not
+      // a specific name string.
+      findDisplayNames: vi.fn(
+        async (ids: string[]) => new Map(ids.map((id) => [id, `Name ${id}`])),
+      ),
       insertReview: vi.fn(),
     } as unknown as ModerationRepository;
 
@@ -154,6 +160,47 @@ describe('ModerationService', () => {
       expect(vi.mocked(repository.fetchCandidates)).toHaveBeenCalledTimes(4);
     });
 
+    it('resolves each row its own author, batched in exactly one findDisplayNames call for the whole page', async () => {
+      vi.mocked(repository.fetchCandidates).mockImplementation(async (targetType) => {
+        if (targetType === 'content') {
+          return [
+            candidate({
+              targetId: 'aaaaaaaa-0000-4000-8000-000000000009',
+              authorId: 'author-9',
+              submittedAt: new Date('2026-08-29T11:00:00Z'),
+            }),
+          ];
+        }
+        if (targetType === 'library_item') {
+          return [
+            candidate({
+              targetType: 'library_item',
+              targetId: 'bbbbbbbb-0000-4000-8000-000000000011',
+              authorId: 'author-11',
+              submittedAt: new Date('2026-08-29T10:00:00Z'),
+            }),
+          ];
+        }
+        return [];
+      });
+
+      const result = await service.getQueue({});
+
+      expect(result.data).toHaveLength(2);
+      const byAuthorId = new Map(result.data.map((item) => [item.authorId, item]));
+      expect(byAuthorId.get('author-9')).toMatchObject({
+        author: { id: 'author-9', displayName: 'Name author-9' },
+      });
+      expect(byAuthorId.get('author-11')).toMatchObject({
+        author: { id: 'author-11', displayName: 'Name author-11' },
+      });
+      // One batch call for the whole page, carrying BOTH distinct ids — never one call
+      // per row.
+      expect(vi.mocked(repository.findDisplayNames)).toHaveBeenCalledTimes(1);
+      const requestedIds = vi.mocked(repository.findDisplayNames).mock.calls[0]?.[0];
+      expect(new Set(requestedIds)).toEqual(new Set(['author-9', 'author-11']));
+    });
+
     it('queries only the requested type when targetType filter is given', async () => {
       await service.getQueue({ targetType: 'test' });
       expect(vi.mocked(repository.fetchCandidates)).toHaveBeenCalledTimes(1);
@@ -215,6 +262,7 @@ describe('ModerationService', () => {
       }
       expect(result.item.status).toBe('draft');
       expect(result.item.gallery).toHaveLength(1);
+      expect(result.author).toEqual({ id: 'author-1', displayName: 'Name author-1' });
     });
 
     it('content — throws NOT_FOUND when the item does not exist (or is soft-deleted)', async () => {

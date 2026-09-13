@@ -21,6 +21,7 @@ export {
   type SearchPaginationMeta,
 } from './cursor-pagination.js';
 export { LOCALE_CODES, localeCodeSchema, type LocaleCode } from './locale.js';
+export { personSummarySchema, type PersonSummary } from './people.js';
 export {
   MEDIA_MAX_UPLOAD_BYTES,
   MEDIA_CLAIMED_MIME_TYPES,

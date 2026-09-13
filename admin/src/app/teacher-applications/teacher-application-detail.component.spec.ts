@@ -20,6 +20,7 @@ import {
 const ROW: TeacherApplication = {
   id: 'app-1',
   userId: 'user-1',
+  applicant: { id: 'user-1', displayName: 'User One' },
   motivation: 'I want to teach.',
   credentials: 'BSc Physics.',
   subjectIds: [],

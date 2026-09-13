@@ -11,6 +11,7 @@ import type {
 import type { DbExecutor } from '../audit/audit.repository';
 import type { DbClient } from '../db/client';
 import { DRIZZLE } from '../db/db.constants';
+import { auth_user } from '../db/schema/auth.schema';
 import {
   content_items,
   content_revisions,
@@ -83,6 +84,26 @@ function pickTitle(
     }
   }
   return translations[0];
+}
+
+/**
+ * `personSummarySchema.displayName` (`05-API.md` § Moderation "Person summaries",
+ * owner ruling 2026-09-13) — `auth_user.name` is `NOT NULL` but carries no non-blank
+ * CHECK, so an empty or whitespace-only name falls back to the LOCAL PART of
+ * `auth_user.email` (the substring before `@`) rather than surfacing a blank
+ * `displayName`, which `personSummarySchema`'s own `z.string().min(1)` would reject.
+ * Duplicated verbatim in `TeacherApplicationsRepository` (module-local repositories, the
+ * same convention `CertificatesRepository`/`LeaderboardReadRepository` already follow for
+ * their own `displayName` reads) — not shared, so keep any future change to this rule in
+ * sync across both call sites.
+ */
+function resolveDisplayName(name: string, email: string): string {
+  const trimmed = name.trim();
+  if (trimmed.length > 0) {
+    return trimmed;
+  }
+  const at = email.indexOf('@');
+  return at === -1 ? email : email.slice(0, at);
 }
 
 @Injectable()
@@ -611,6 +632,29 @@ export class ModerationRepository {
       result.set(k, latestByTarget.get(k)?.revisionNo ?? null);
     }
     return result;
+  }
+
+  /**
+   * `authorId`/`personSummarySchema.author` — batch `auth_user.name` lookup (`05-API.md` §
+   * Moderation "Person summaries", owner finding 2026-09-13), one query per queue page or
+   * detail read, never one per row. Same source `CertificatesRepository.findDisplayName`/
+   * `LeaderboardReadRepository`/`ContentRepository.listVerifiedTeachers` already read for
+   * the same purpose. Every id this method is called with comes from `content_items
+   * .author_id`, `tests.author_id`, `library_items.submitted_by` or `learning_paths
+   * .author_id`, all four `references(() => auth_user.id, { onDelete: 'restrict' })` — an
+   * author account can never be hard-deleted while it still owns a row — so a returned map
+   * missing a requested id is an invariant violation, not an expected gap; callers throw on
+   * it (same posture `CertificatesRepository`'s own callers already take).
+   */
+  async findDisplayNames(userIds: string[]): Promise<Map<string, string>> {
+    if (userIds.length === 0) {
+      return new Map();
+    }
+    const rows = await this.dbClient.db
+      .select({ id: auth_user.id, name: auth_user.name, email: auth_user.email })
+      .from(auth_user)
+      .where(inArray(auth_user.id, [...new Set(userIds)]));
+    return new Map(rows.map((row) => [row.id, resolveDisplayName(row.name, row.email)]));
   }
 
   /**

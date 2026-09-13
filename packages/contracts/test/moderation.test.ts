@@ -20,6 +20,7 @@ describe('moderationQueueItemSchema', () => {
     title: 'Introduction to Contract Law',
     locale: 'uz',
     authorId: 'usr_01927e1a0000700080000000001a',
+    author: { id: 'usr_01927e1a0000700080000000001a', displayName: 'Aziza Karimova' },
     submittedAt: '2026-08-29T10:00:00Z',
     revisionNo: null,
   };
@@ -39,6 +40,13 @@ describe('moderationQueueItemSchema', () => {
       ...validItem,
       targetType: 'teacher_application',
     });
+    expect(parsed.success).toBe(false);
+  });
+
+  it('rejects a row with no author summary — additive to authorId, not optional', () => {
+    const withoutAuthor = { ...validItem } as Record<string, unknown>;
+    delete withoutAuthor.author;
+    const parsed = moderationQueueItemSchema.safeParse(withoutAuthor);
     expect(parsed.success).toBe(false);
   });
 });

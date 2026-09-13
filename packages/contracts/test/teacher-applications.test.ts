@@ -11,6 +11,7 @@ import {
 const userId = 'usr_01927e1a0000700080000000001a';
 const applicationId = '01927e1a-0000-7000-8000-000000000040';
 const subjectId = '01927e1a-0000-7000-8000-000000000041';
+const applicant = { id: userId, displayName: 'Bekzod Yusupov' };
 
 describe('applyTeacherRequestSchema', () => {
   const valid = {
@@ -49,6 +50,7 @@ describe('teacherApplicationSchema', () => {
     const parsed = teacherApplicationSchema.safeParse({
       id: applicationId,
       userId,
+      applicant,
       motivation: 'Motivation text',
       credentials: 'Credentials text',
       subjectIds: [subjectId],
@@ -65,10 +67,27 @@ describe('teacherApplicationSchema', () => {
     const parsed = teacherApplicationSchema.safeParse({
       id: applicationId,
       userId,
+      applicant,
       motivation: 'Motivation text',
       credentials: 'Credentials text',
       subjectIds: [subjectId],
       status: 'none',
+      reviewedBy: null,
+      reviewedAt: null,
+      reason: null,
+      createdAt: '2026-08-29T09:00:00Z',
+    });
+    expect(parsed.success).toBe(false);
+  });
+
+  it('rejects an application with no applicant summary — additive to userId, not optional', () => {
+    const parsed = teacherApplicationSchema.safeParse({
+      id: applicationId,
+      userId,
+      motivation: 'Motivation text',
+      credentials: 'Credentials text',
+      subjectIds: [subjectId],
+      status: 'pending',
       reviewedBy: null,
       reviewedAt: null,
       reason: null,

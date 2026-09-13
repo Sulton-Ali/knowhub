@@ -20,6 +20,7 @@ import type { KnowHubAuth } from '../auth/create-better-auth';
 import { AppConfigModule } from '../config/app-config.module';
 import { validEnvFixture } from '../config/env.schema';
 import { closeDbClient, createDbClient, type DbClient } from '../db/client';
+import { auth_user } from '../db/schema/auth.schema';
 import {
   audit_log,
   teacher_applications,
@@ -169,9 +170,9 @@ describe('Teacher applications — apply, list, decide (Testcontainers)', () => 
     await db.db.insert(user_roles).values({ userId, role: 'moderator' });
   }
 
-  async function signUpStudent(email: string): Promise<[string, string]> {
+  async function signUpStudent(email: string, name = 'Student'): Promise<[string, string]> {
     await auth.api.signUpEmail({
-      body: { name: 'Student', email, password: 'ValidPass123!' } as never,
+      body: { name, email, password: 'ValidPass123!' } as never,
       headers: new Headers(),
     });
     const signIn = await auth.api.signInEmail({
@@ -241,6 +242,10 @@ describe('Teacher applications — apply, list, decide (Testcontainers)', () => 
     const created = teacherApplicationSchema.parse(applyRes.body);
     expect(created.status).toBe('pending');
     expect(created.userId).toBe(studentId);
+    // `applicant` — additive to `userId`, resolved to the SAME `auth_user.name` the
+    // student signed up with (`05-API.md` § Moderation "Person summaries", owner finding
+    // 2026-09-13).
+    expect(created.applicant).toEqual({ id: studentId, displayName: 'Student' });
 
     // `teacher.applied` — no route `:id` to key `target_id` from (Phase 7 T31), so this
     // reads by `action` + `actorId` instead of `targetId`, and checks the created
@@ -257,7 +262,9 @@ describe('Teacher applications — apply, list, decide (Testcontainers)', () => 
     const listRes = await listApplications(moderatorToken, { status: 'pending' });
     expect(listRes.status).toBe(200);
     const listBody = teacherApplicationsResponseSchema.parse(listRes.body);
-    expect(listBody.data.some((a) => a.id === created.id)).toBe(true);
+    const listedApplication = listBody.data.find((a) => a.id === created.id);
+    expect(listedApplication).toBeDefined();
+    expect(listedApplication?.applicant).toEqual({ id: studentId, displayName: 'Student' });
 
     const decideRes = await decide(moderatorToken, created.id, { decision: 'approved' });
     expect(decideRes.status).toBe(200);
@@ -265,6 +272,7 @@ describe('Teacher applications — apply, list, decide (Testcontainers)', () => 
     expect(decided.status).toBe('verified');
     expect(decided.reviewedBy).toBe(moderatorId);
     expect(decided.reviewedAt).not.toBeNull();
+    expect(decided.applicant).toEqual({ id: studentId, displayName: 'Student' });
 
     const roleRows = await db.db
       .select()
@@ -305,6 +313,57 @@ describe('Teacher applications — apply, list, decide (Testcontainers)', () => 
     expect(auditRows.length).toBeGreaterThan(0);
     expect(auditRows.every((row) => row.actorId === moderatorId)).toBe(true);
     expect(auditRows.every((row) => row.targetType === 'teacher_application')).toBe(true);
+  });
+
+  it('GET /moderation/applications resolves each row its own applicant name, not the wrong row of a batched lookup', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+
+    const [firstToken, firstId] = await signUpStudent(
+      'teacher-apps-list-batch-1@example.com',
+      'First Applicant',
+    );
+    const [secondToken, secondId] = await signUpStudent(
+      'teacher-apps-list-batch-2@example.com',
+      'Second Applicant',
+    );
+
+    const firstApplyRes = await apply(firstToken, applyBody());
+    expect(firstApplyRes.status).toBe(201);
+    const firstCreated = teacherApplicationSchema.parse(firstApplyRes.body);
+
+    const secondApplyRes = await apply(secondToken, applyBody());
+    expect(secondApplyRes.status).toBe(201);
+    const secondCreated = teacherApplicationSchema.parse(secondApplyRes.body);
+
+    const listRes = await listApplications(moderatorToken, { status: 'pending' });
+    expect(listRes.status).toBe(200);
+    const listBody = teacherApplicationsResponseSchema.parse(listRes.body);
+
+    const firstListed = listBody.data.find((a) => a.id === firstCreated.id);
+    const secondListed = listBody.data.find((a) => a.id === secondCreated.id);
+    expect(firstListed?.applicant).toEqual({ id: firstId, displayName: 'First Applicant' });
+    expect(secondListed?.applicant).toEqual({ id: secondId, displayName: 'Second Applicant' });
+  });
+
+  it('applicant.displayName falls back to the email local-part when auth_user.name is blank (owner ruling, 2026-09-13)', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+      return;
+    }
+
+    const [studentToken, studentId] = await signUpStudent('teacher-apps-blank-name@example.com');
+    // No HTTP path produces a blank `auth_user.name` — better-auth's signup requires one.
+    // Reaching into the row directly for this fixture is the same pattern this file
+    // already uses for states with no HTTP path (e.g. `setAccountStatus` above).
+    await db.db.update(auth_user).set({ name: '' }).where(eq(auth_user.id, studentId));
+
+    const applyRes = await apply(studentToken, applyBody());
+    expect(applyRes.status).toBe(201);
+    const created = teacherApplicationSchema.parse(applyRes.body);
+    expect(created.applicant).toEqual({ id: studentId, displayName: 'teacher-apps-blank-name' });
   });
 
   it('reject flow: reason ≥10 chars sets application rejected and notifies; a too-short reason is 400; a second decide is ALREADY_DECIDED with no state change', async (context) => {

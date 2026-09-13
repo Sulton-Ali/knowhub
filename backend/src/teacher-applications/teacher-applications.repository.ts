@@ -1,9 +1,10 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, desc, eq, lt, or } from 'drizzle-orm';
+import { and, desc, eq, inArray, lt, or } from 'drizzle-orm';
 
 import type { DbExecutor } from '../audit/audit.repository';
 import type { DbClient } from '../db/client';
 import { DRIZZLE } from '../db/db.constants';
+import { auth_user } from '../db/schema/auth.schema';
 import {
   teacher_applications,
   teacher_profiles,
@@ -65,6 +66,26 @@ function pgError(error: unknown): { code?: string; constraint?: string } | undef
     code: typeof record.code === 'string' ? record.code : undefined,
     constraint: typeof record.constraint === 'string' ? record.constraint : undefined,
   };
+}
+
+/**
+ * `personSummarySchema.displayName` (`05-API.md` § Moderation "Person summaries",
+ * owner ruling 2026-09-13) — `auth_user.name` is `NOT NULL` but carries no non-blank
+ * CHECK, so an empty or whitespace-only name falls back to the LOCAL PART of
+ * `auth_user.email` (the substring before `@`) rather than surfacing a blank
+ * `displayName`, which `personSummarySchema`'s own `z.string().min(1)` would reject.
+ * Duplicated verbatim in `ModerationRepository` (module-local repositories, the same
+ * convention `CertificatesRepository`/`LeaderboardReadRepository` already follow for
+ * their own `displayName` reads) — not shared, so keep any future change to this rule in
+ * sync across both call sites.
+ */
+function resolveDisplayName(name: string, email: string): string {
+  const trimmed = name.trim();
+  if (trimmed.length > 0) {
+    return trimmed;
+  }
+  const at = email.indexOf('@');
+  return at === -1 ? email : email.slice(0, at);
 }
 
 /**
@@ -227,6 +248,27 @@ export class TeacherApplicationsRepository {
       .where(and(eq(teacher_applications.id, input.id), eq(teacher_applications.status, 'pending')))
       .returning();
     return rows[0];
+  }
+
+  /**
+   * `applicant`/`personSummarySchema` — batch `auth_user.name` lookup (`05-API.md` §
+   * Moderation "Person summaries", owner finding 2026-09-13), one query per page or per
+   * caller, never one per row. Same source `CertificatesRepository.findDisplayName`/
+   * `LeaderboardReadRepository`/`ModerationRepository.findDisplayNames` already read for
+   * the same purpose. `teacher_applications.user_id` is `references(() => auth_user.id,
+   * { onDelete: 'cascade' })` — the application row disappears with its applicant's
+   * account — so a returned map missing a requested id is an invariant violation, not an
+   * expected gap; callers throw on it.
+   */
+  async findDisplayNames(userIds: string[]): Promise<Map<string, string>> {
+    if (userIds.length === 0) {
+      return new Map();
+    }
+    const rows = await this.dbClient.db
+      .select({ id: auth_user.id, name: auth_user.name, email: auth_user.email })
+      .from(auth_user)
+      .where(inArray(auth_user.id, [...new Set(userIds)]));
+    return new Map(rows.map((row) => [row.id, resolveDisplayName(row.name, row.email)]));
   }
 
   /**

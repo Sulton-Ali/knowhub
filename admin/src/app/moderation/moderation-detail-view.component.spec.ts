@@ -38,6 +38,7 @@ const CONTENT_DETAIL: ModerationDetailItem = {
     latestReview: null,
     gallery: [],
   },
+  author: { id: 'author-1', displayName: 'Author One' },
 };
 
 const TEST_DETAIL: ModerationDetailItem = {
@@ -72,6 +73,7 @@ const TEST_DETAIL: ModerationDetailItem = {
     // (nullable, never optional) — same shape as content's field of the same name.
     latestReview: null,
   },
+  author: { id: 'author-1', displayName: 'Author One' },
 };
 
 const LIBRARY_DETAIL: ModerationDetailItem = {
@@ -96,6 +98,7 @@ const LIBRARY_DETAIL: ModerationDetailItem = {
     createdAt: '2026-08-04T10:00:00.000Z',
     updatedAt: '2026-08-04T10:00:00.000Z',
   },
+  author: { id: 'author-1', displayName: 'Author One' },
 };
 
 const PATH_DETAIL: ModerationDetailItem = {
@@ -126,6 +129,7 @@ const PATH_DETAIL: ModerationDetailItem = {
       },
     ],
   },
+  author: { id: 'author-1', displayName: 'Author One' },
 };
 
 async function setup(detail: ModerationDetailItem) {

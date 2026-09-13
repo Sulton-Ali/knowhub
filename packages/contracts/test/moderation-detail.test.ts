@@ -5,6 +5,7 @@ import { moderationDetailItemSchema } from '../src/index.js';
 const contentId = '01927e1a-0000-7000-8000-000000000001';
 const categoryId = '01927e1a-0000-7000-8000-000000000002';
 const authorId = '01927e1a-0000-7000-8000-000000000003';
+const author = { id: authorId, displayName: 'Aziza Karimova' };
 
 const contentItem = {
   id: contentId,
@@ -116,12 +117,25 @@ describe('moderationDetailItemSchema', () => {
     const parsed = moderationDetailItemSchema.safeParse({
       targetType: 'content',
       item: { ...contentItem, status: 'draft' },
+      author,
     });
     expect(parsed.success).toBe(true);
   });
 
+  it('rejects a content variant with no author summary — additive, not optional', () => {
+    const parsed = moderationDetailItemSchema.safeParse({
+      targetType: 'content',
+      item: contentItem,
+    });
+    expect(parsed.success).toBe(false);
+  });
+
   it('parses a test variant carrying only the bare pool — no options/keys/explanation fields', () => {
-    const parsed = moderationDetailItemSchema.safeParse({ targetType: 'test', item: testItem });
+    const parsed = moderationDetailItemSchema.safeParse({
+      targetType: 'test',
+      item: testItem,
+      author,
+    });
     expect(parsed.success).toBe(true);
     const item = parsed.data?.targetType === 'test' ? parsed.data.item : undefined;
     expect(item).not.toBeUndefined();
@@ -140,6 +154,7 @@ describe('moderationDetailItemSchema', () => {
           createdAt: '2026-08-04T10:05:00Z',
         },
       },
+      author,
     });
     expect(parsed.success).toBe(true);
     const item = parsed.data?.targetType === 'test' ? parsed.data.item : undefined;
@@ -154,6 +169,7 @@ describe('moderationDetailItemSchema', () => {
     const parsed = moderationDetailItemSchema.safeParse({
       targetType: 'test',
       item: { ...testItem, pool: [{ ...testItem.pool[0], isCorrect: true }] },
+      author,
     });
     expect(parsed.success).toBe(true);
     const item = parsed.data?.targetType === 'test' ? parsed.data.item : undefined;
@@ -164,6 +180,7 @@ describe('moderationDetailItemSchema', () => {
     const parsed = moderationDetailItemSchema.safeParse({
       targetType: 'library_item',
       item: libraryItem,
+      author,
     });
     expect(parsed.success).toBe(true);
     expect(parsed.data?.targetType === 'library_item' ? parsed.data.item.status : undefined).toBe(
@@ -177,12 +194,17 @@ describe('moderationDetailItemSchema', () => {
     const parsed = moderationDetailItemSchema.safeParse({
       targetType: 'library_item',
       item: withoutStatus,
+      author,
     });
     expect(parsed.success).toBe(false);
   });
 
   it('parses a path variant, carrying status — moderation-only, not on the public shape', () => {
-    const parsed = moderationDetailItemSchema.safeParse({ targetType: 'path', item: pathItem });
+    const parsed = moderationDetailItemSchema.safeParse({
+      targetType: 'path',
+      item: pathItem,
+      author,
+    });
     expect(parsed.success).toBe(true);
     expect(parsed.data?.targetType === 'path' ? parsed.data.item.status : undefined).toBe('draft');
   });
@@ -193,7 +215,13 @@ describe('moderationDetailItemSchema', () => {
     const parsed = moderationDetailItemSchema.safeParse({
       targetType: 'path',
       item: withoutStatus,
+      author,
     });
+    expect(parsed.success).toBe(false);
+  });
+
+  it('rejects a path variant with no author summary — additive, not optional', () => {
+    const parsed = moderationDetailItemSchema.safeParse({ targetType: 'path', item: pathItem });
     expect(parsed.success).toBe(false);
   });
 
@@ -201,12 +229,17 @@ describe('moderationDetailItemSchema', () => {
     const parsed = moderationDetailItemSchema.safeParse({
       targetType: 'teacher_application',
       item: contentItem,
+      author,
     });
     expect(parsed.success).toBe(false);
   });
 
   it('rejects a content targetType paired with a test item — the union is discriminated', () => {
-    const parsed = moderationDetailItemSchema.safeParse({ targetType: 'content', item: testItem });
+    const parsed = moderationDetailItemSchema.safeParse({
+      targetType: 'content',
+      item: testItem,
+      author,
+    });
     expect(parsed.success).toBe(false);
   });
 });

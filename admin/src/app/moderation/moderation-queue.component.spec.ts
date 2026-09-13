@@ -17,6 +17,7 @@ const CONTENT_ROW: ModerationQueueItem = {
   title: 'A content submission',
   locale: 'uz',
   authorId: 'author-1',
+  author: { id: 'author-1', displayName: 'Author One' },
   submittedAt: '2026-08-04T10:00:00.000Z',
   revisionNo: null,
 };
@@ -27,6 +28,7 @@ const TEST_ROW: ModerationQueueItem = {
   title: 'A test submission',
   locale: 'uz',
   authorId: 'author-2',
+  author: { id: 'author-2', displayName: 'Author Two' },
   submittedAt: '2026-08-04T11:00:00.000Z',
   revisionNo: null,
 };

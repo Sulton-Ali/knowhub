@@ -14,6 +14,7 @@ const USER_ID = '0192b2e0-0000-7000-8000-0000000000f2';
 const applicationBody: TeacherApplication = {
   id: APPLICATION_ID,
   userId: USER_ID,
+  applicant: { id: USER_ID, displayName: 'Applicant User' },
   motivation: 'I want to teach math to high schoolers.',
   credentials: 'MSc Mathematics, 5 years tutoring.',
   subjectIds: ['0192b2e0-0000-7000-8000-0000000000f3'],
