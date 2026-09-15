@@ -8,7 +8,6 @@ describe('app routes', () => {
     expect(paths).toContain('content');
     expect(paths).toContain('content/:slug');
     expect(paths).toContain('search');
-    expect(paths).toContain('categories');
     expect(paths).toContain('library');
     expect(paths).toContain('library/:id');
     expect(paths).toContain('teachers/:id');
@@ -22,5 +21,10 @@ describe('app routes', () => {
     expect(paths).toContain('author/paths');
     expect(paths).toContain('author/paths/new');
     expect(paths).toContain('author/paths/:id/edit');
+  });
+
+  it('redirects the retired categories browse page to the library instead of a dead route', () => {
+    const categoriesRoute = routes.find((r) => r.path === 'categories');
+    expect(categoriesRoute?.redirectTo).toBe('library');
   });
 });

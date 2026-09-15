@@ -39,14 +39,6 @@
             {{ 'nav.library' | transloco }}
           </a>
           <a
-            routerLink="/categories"
-            [queryParams]="null | langQueryParams"
-            routerLinkActive="text-ink font-medium"
-            class="hover:text-ink"
-          >
-            {{ 'nav.categories' | transloco }}
-          </a>
-          <a
             routerLink="/leaderboard"
             [queryParams]="null | langQueryParams"
             routerLinkActive="text-ink font-medium"
@@ -92,9 +84,6 @@
         </a>
         <a routerLink="/library" [queryParams]="null | langQueryParams" class="hover:text-muted">
           {{ 'nav.library' | transloco }}
-        </a>
-        <a routerLink="/categories" [queryParams]="null | langQueryParams" class="hover:text-muted">
-          {{ 'nav.categories' | transloco }}
         </a>
         <a
           routerLink="/leaderboard"

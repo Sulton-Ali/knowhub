@@ -26,11 +26,11 @@ export const routes: Routes = [
       import('./features/search/search.component').then((m) => m.SearchComponent),
   },
   {
+    // The browse page is gone (owner ruling 2026-09-15); categories now live as filters
+    // inside content/library. Keep the path so an old bookmark lands somewhere, not on
+    // NG04002 (there is no `**` fallback route in this config).
     path: 'categories',
-    loadComponent: () =>
-      import('./features/categories/categories-browser.component').then(
-        (m) => m.CategoriesBrowserComponent,
-      ),
+    redirectTo: 'library',
   },
   {
     path: 'library',
