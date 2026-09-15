@@ -97,6 +97,36 @@ describe('startAttempt', () => {
 
     await expect(startAttempt(TEST_ID, 'uz')).rejects.toBeInstanceOf(AttemptsApiError);
   });
+
+  // MAJOR 3a (fix round on 48fcba2): `paper-secrecy.test.ts` proves the CONTRACT schema
+  // rejects a leaked secret. These prove THIS CLIENT's own fetch wrapper actually uses
+  // that schema — a future edit that swapped `attemptsFetch`'s `.safeParse` for a loose
+  // `.parse`/cast, or pointed it at the wrong schema, would silently hand a leaked
+  // secret straight to a screen and none of the tests above would catch it.
+  it('rejects a 2xx body whose option carries isCorrect — never hands the leak to a screen', async () => {
+    const leaking = {
+      ...START_BODY,
+      questions: [
+        {
+          ...START_BODY.questions[0],
+          options: [{ id: OPT_ID, text: 'Tashkent', isCorrect: true }],
+        },
+      ],
+    };
+    mockedApiFetch.mockResolvedValue(jsonResponse(201, leaking));
+
+    await expect(startAttempt(TEST_ID, 'uz')).rejects.toBeInstanceOf(AttemptsApiError);
+  });
+
+  it('rejects a 2xx body whose question carries explanation — never hands the leak to a screen', async () => {
+    const leaking = {
+      ...START_BODY,
+      questions: [{ ...START_BODY.questions[0], explanation: 'Because it is the capital.' }],
+    };
+    mockedApiFetch.mockResolvedValue(jsonResponse(201, leaking));
+
+    await expect(startAttempt(TEST_ID, 'uz')).rejects.toBeInstanceOf(AttemptsApiError);
+  });
 });
 
 describe('resumeAttempt', () => {
@@ -107,6 +137,23 @@ describe('resumeAttempt', () => {
 
     expect(mockedApiFetch).toHaveBeenCalledWith(`/v1/attempts/${ATTEMPT_ID}`, {});
     expect(result.answers).toEqual([]);
+  });
+
+  // See `startAttempt`'s identical MAJOR 3a comment — resume carries the same paper.
+  it('rejects a resumed paper whose option carries isCorrect', async () => {
+    const leaking = {
+      ...START_BODY,
+      answers: [],
+      questions: [
+        {
+          ...START_BODY.questions[0],
+          options: [{ id: OPT_ID, text: 'Tashkent', isCorrect: false }],
+        },
+      ],
+    };
+    mockedApiFetch.mockResolvedValue(jsonResponse(200, leaking));
+
+    await expect(resumeAttempt(ATTEMPT_ID)).rejects.toBeInstanceOf(AttemptsApiError);
   });
 });
 
@@ -202,7 +249,15 @@ describe('fetchAttemptReview', () => {
 });
 
 function createWrapper() {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+  // MINOR 6 (fix round on 48fcba2): `gcTime: 0` on `mutations` too, not just `queries` —
+  // `useSubmitAttempt` is a mutation, and TanStack Query's mutation cache runs its OWN
+  // 5-minute GC timer independent of the query cache's. Left at the query-only default,
+  // that timer outlived the test (`queryClient.unmount()` below stops the QUERY cache's
+  // garbage collection, not a still-running mutation's), which is what left a Jest
+  // worker unable to exit gracefully (reproduced 3/3 before this fix).
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { gcTime: 0 } },
+  });
   function Wrapper({ children }: { children: ReactNode }) {
     return (
       <I18nextProvider i18n={i18n}>
@@ -230,7 +285,7 @@ describe('useSubmitAttempt — idempotency key reuse on retry', () => {
         }),
       );
     const { Wrapper, queryClient } = createWrapper();
-    const { result } = await renderHook(() => useSubmitAttempt(`retry-${ATTEMPT_ID}`), {
+    const { result, unmount } = await renderHook(() => useSubmitAttempt(`retry-${ATTEMPT_ID}`), {
       wrapper: Wrapper,
     });
 
@@ -250,6 +305,7 @@ describe('useSubmitAttempt — idempotency key reuse on retry', () => {
 
     queryClient.clear();
     queryClient.unmount();
+    unmount();
     await waitFor(() => expect(result.current.isPending).toBe(false));
   });
 });

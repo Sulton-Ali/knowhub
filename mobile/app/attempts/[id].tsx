@@ -77,6 +77,17 @@ export default function TakeAttemptScreen() {
    * Monotonic on purpose, same reasoning as `web/`'s `sessionExpired` signal: a submit
    * right after an autosave 401 must not race the redirect by resetting this. */
   const [sessionExpired, setSessionExpired] = useState(false);
+  /**
+   * Re-entrancy guard for `doSubmit` — a plain ref, not `useState`, because it must be
+   * readable-and-settable SYNCHRONOUSLY, before any `await`: two confirmed submit taps
+   * fired back to back both read `submitMutation.isPending === false` (it only flips
+   * once the mutation's own fetch starts, well after `flushText()`/`settle()` have
+   * already run, which can take real time offline) — `useState` would lag the same way.
+   * Set as the very first statement inside the guard, mirroring `web/`'s
+   * `take-attempt.component.ts` (a `signal`, which — unlike React state — also updates
+   * synchronously).
+   */
+  const submittingRef = useRef(false);
 
   const saveQueue = useSaveAnswer(attemptId, (code) => {
     if (code === 'UNAUTHENTICATED') {
@@ -158,6 +169,11 @@ export default function TakeAttemptScreen() {
   );
   const remainingLabel = remainingMs === null ? null : formatRemaining(remainingMs);
   const countdownDanger = remainingMs !== null && remainingMs < COUNTDOWN_DANGER_MS;
+  /** Display only, like the rest of the countdown — nothing branches on this except the
+   * banner below. The paper stays fully editable and submittable at zero (AGENTS.md
+   * hard rule 4); the server's own `410 ATTEMPT_DEADLINE_PASSED` is what actually closes
+   * it, via `onTerminalFailure`/`doSubmit`'s catch above. */
+  const timeUp = remainingMs === 0;
 
   function draftFor(question: AttemptQuestion): AnswerDraft {
     return answers[question.attemptQuestionId] ?? EMPTY_DRAFT;
@@ -213,36 +229,45 @@ export default function TakeAttemptScreen() {
   }
 
   async function doSubmit(): Promise<void> {
-    if (submitMutation.isPending || sessionExpired) {
+    if (submittingRef.current || sessionExpired) {
       return;
     }
-    setUnsavedBlocked(false);
-    setSubmitErrorCode(null);
-    // Anything typed but not yet queued goes out first, then the queue gets one more
-    // pass, so submit never grades a paper the server has not fully received.
-    await flushText();
-    saveQueue.retryNow();
-    await saveQueue.settle();
-    if (saveQueue.hasUnsaved()) {
-      setUnsavedBlocked(true);
-      return;
-    }
+    submittingRef.current = true;
     try {
-      // The graded body is deliberately not kept: the review screen re-reads `GET
-      // /attempts/{id}/review`, so no answer key ever lands in this screen's state.
-      await submitMutation.mutateAsync();
-      router.replace({ pathname: '/attempts/[id]/review', params: { id: attemptId } });
-    } catch (error) {
-      const code = error instanceof AttemptsApiError ? error.code : 'INTERNAL_ERROR';
-      if (code === 'UNAUTHENTICATED') {
-        setSessionExpired(true);
-        router.push('/sign-in');
-      } else if (ATTEMPT_CLOSED_CODES.includes(code)) {
-        setAttemptClosedCode(code);
-      } else {
-        setSubmitErrorCode(code);
+      setUnsavedBlocked(false);
+      setSubmitErrorCode(null);
+      // Anything typed but not yet queued goes out first, then the queue gets one more
+      // pass, so submit never grades a paper the server has not fully received.
+      await flushText();
+      saveQueue.retryNow();
+      await saveQueue.settle();
+      if (saveQueue.hasUnsaved()) {
+        setUnsavedBlocked(true);
+        return;
       }
+      try {
+        // The graded body is deliberately not kept: the review screen re-reads `GET
+        // /attempts/{id}/review`, so no answer key ever lands in this screen's state.
+        await submitMutation.mutateAsync();
+        router.replace({ pathname: '/attempts/[id]/review', params: { id: attemptId } });
+      } catch (error) {
+        const code = error instanceof AttemptsApiError ? error.code : 'INTERNAL_ERROR';
+        if (code === 'UNAUTHENTICATED') {
+          setSessionExpired(true);
+          router.push('/sign-in');
+        } else if (ATTEMPT_CLOSED_CODES.includes(code)) {
+          setAttemptClosedCode(code);
+        } else {
+          setSubmitErrorCode(code);
+        }
+      }
+    } finally {
+      submittingRef.current = false;
     }
+  }
+
+  function retrySaves(): void {
+    saveQueue.retryNow();
   }
 
   if (attemptId.length === 0) {
@@ -345,10 +370,30 @@ export default function TakeAttemptScreen() {
             {remainingLabel ?? t('attempt.untimed')}
           </Text>
         </View>
-        <Text className="text-muted text-xs" testID="save-state">
-          {t(`attempt.saveState.${saveQueue.overallState}`)}
-        </Text>
+        <View className="flex-row items-center gap-3">
+          <Text className="text-muted text-xs" testID="save-state">
+            {t(`attempt.saveState.${saveQueue.overallState}`)}
+          </Text>
+          {(saveQueue.overallState === 'failed' || saveQueue.overallState === 'retrying') &&
+          !sessionExpired ? (
+            <Pressable onPress={retrySaves} testID="retry-save">
+              <Text className="text-accent text-xs font-medium underline">
+                {t('attempt.retrySave')}
+              </Text>
+            </Pressable>
+          ) : null}
+        </View>
       </View>
+
+      {timeUp ? (
+        <Text
+          className="mx-4 mt-3 rounded-card border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950"
+          accessibilityRole="alert"
+          testID="time-up"
+        >
+          {t('attempt.timeUp')}
+        </Text>
+      ) : null}
 
       <ScrollView
         horizontal

@@ -31,6 +31,10 @@ let capturedOnTerminalFailure: ((code: string) => void) | undefined;
 const mockEnqueue = jest.fn();
 const mockSettle = jest.fn().mockResolvedValue(undefined);
 const mockHasUnsaved = jest.fn().mockReturnValue(false);
+const mockRetryNow = jest.fn();
+/** Controllable per test (MINOR 8 — the retry-save button only shows for 'failed'/
+ * 'retrying'); reset to 'idle' in `beforeEach`. */
+let mockSaveQueueOverallState: 'idle' | 'saving' | 'retrying' | 'saved' | 'failed' = 'idle';
 
 jest.mock('../api/attempts', () => ({
   ...jest.requireActual('../api/attempts'),
@@ -40,11 +44,11 @@ jest.mock('../api/attempts', () => ({
     capturedOnTerminalFailure = onTerminalFailure;
     return {
       states: {},
-      overallState: 'idle',
+      overallState: mockSaveQueueOverallState,
       failureCode: null,
       stateOf: () => 'idle',
       enqueue: mockEnqueue,
-      retryNow: jest.fn(),
+      retryNow: mockRetryNow,
       settle: mockSettle,
       hasUnsaved: mockHasUnsaved,
     };
@@ -117,6 +121,7 @@ function renderScreen() {
 beforeEach(() => {
   jest.clearAllMocks();
   jest.useRealTimers();
+  mockSaveQueueOverallState = 'idle';
   mockUseLocalSearchParams.mockReturnValue({ id: 'attempt-1' });
   mockUseAttempt.mockReturnValue({
     data: baseData(),
@@ -127,6 +132,15 @@ beforeEach(() => {
   });
   mockUseSubmitAttempt.mockReturnValue({ isPending: false, mutateAsync: jest.fn() });
 });
+
+/** Auto-confirms the `attempt.submitConfirmTitle` `Alert.alert`, same as every submit
+ * test below does inline — factored out once the fix round added a few more. */
+function autoConfirmSubmitAlert(): void {
+  jest.spyOn(Alert, 'alert').mockImplementation((_title, _message, buttons) => {
+    const confirm = buttons?.find((button) => button.text === i18n.t('common.yes'));
+    confirm?.onPress?.();
+  });
+}
 
 describe('TakeAttemptScreen', () => {
   it('renders the first question as single_choice options', async () => {
@@ -249,10 +263,7 @@ describe('TakeAttemptScreen', () => {
   });
 
   it('submit confirms, then on a successful submit replaces to the review screen', async () => {
-    jest.spyOn(Alert, 'alert').mockImplementation((_title, _message, buttons) => {
-      const confirm = buttons?.find((button) => button.text === i18n.t('common.yes'));
-      confirm?.onPress?.();
-    });
+    autoConfirmSubmitAlert();
     const mutateAsync = jest.fn().mockResolvedValue({ status: 'submitted' });
     mockUseSubmitAttempt.mockReturnValue({ isPending: false, mutateAsync });
     await renderScreen();
@@ -269,10 +280,7 @@ describe('TakeAttemptScreen', () => {
   });
 
   it('a 410 on submit shows the closed state instead of the review screen', async () => {
-    jest.spyOn(Alert, 'alert').mockImplementation((_title, _message, buttons) => {
-      const confirm = buttons?.find((button) => button.text === i18n.t('common.yes'));
-      confirm?.onPress?.();
-    });
+    autoConfirmSubmitAlert();
     const mutateAsync = jest
       .fn()
       .mockRejectedValue(new AttemptsApiError('ATTEMPT_DEADLINE_PASSED', 410));
@@ -286,10 +294,7 @@ describe('TakeAttemptScreen', () => {
   });
 
   it('blocks submit and shows a banner when an answer has not reached the server', async () => {
-    jest.spyOn(Alert, 'alert').mockImplementation((_title, _message, buttons) => {
-      const confirm = buttons?.find((button) => button.text === i18n.t('common.yes'));
-      confirm?.onPress?.();
-    });
+    autoConfirmSubmitAlert();
     mockHasUnsaved.mockReturnValueOnce(true);
     const mutateAsync = jest.fn();
     mockUseSubmitAttempt.mockReturnValue({ isPending: false, mutateAsync });
@@ -299,5 +304,203 @@ describe('TakeAttemptScreen', () => {
 
     await waitFor(() => expect(screen.getByTestId('unsaved-blocked')).toBeTruthy());
     expect(mutateAsync).not.toHaveBeenCalled();
+  });
+
+  // --- Fix round (Opus/Sonnet review of 48fcba2) ---
+
+  it('at/past the deadline: shows "time is up" but the paper stays fully usable — hard rule 4', async () => {
+    // The deadline is already behind `serverTime` at load, so `remainingMs` clamps to
+    // zero on the FIRST render — no timer to advance, no open-handle risk (see
+    // `debounces a short_answer draft…`'s comment on why fake timers are avoided here).
+    const pastDeadline = new Date(Date.parse(NOW) - 1_000).toISOString();
+    mockUseAttempt.mockReturnValue({
+      data: baseData(pastDeadline),
+      isLoading: false,
+      isError: false,
+      error: null,
+      refetch: jest.fn(),
+    });
+    autoConfirmSubmitAlert();
+    const mutateAsync = jest.fn().mockResolvedValue({ status: 'submitted' });
+    mockUseSubmitAttempt.mockReturnValue({ isPending: false, mutateAsync });
+    await renderScreen();
+
+    // "Time is up" shown…
+    expect(screen.getByTestId('time-up')).toBeTruthy();
+    // …but the paper is still the paper, not the closed state — AGENTS.md hard rule 4:
+    // only the server's 410 closes it, never the countdown.
+    expect(screen.queryByTestId('attempt-closed')).toBeNull();
+    expect(screen.getByTestId('answer-single-choice')).toBeTruthy();
+
+    // Inputs still enqueue…
+    await fireEvent.press(screen.getByTestId(`answer-option-${OPT_A}`));
+    expect(mockEnqueue).toHaveBeenCalledWith('question-single', {
+      selectedOptionIds: [OPT_A],
+      textAnswer: null,
+    });
+
+    // …and Submit still reaches the server (only its `410` response would close the
+    // paper — the countdown reaching zero must never do that itself).
+    await fireEvent.press(screen.getByTestId('attempt-submit'));
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(1));
+  });
+
+  it('flushes a pending short_answer draft to the server before the submit POST fires', async () => {
+    autoConfirmSubmitAlert();
+    let enqueueCallArgsWhenSubmitFired: unknown;
+    const mutateAsync = jest.fn().mockImplementation(async () => {
+      // Captured INSIDE the mutation's own mock, so this runs at the exact moment the
+      // submit POST would fire — proving the flush already landed by then, not just
+      // that it eventually happens.
+      enqueueCallArgsWhenSubmitFired = mockEnqueue.mock.calls.at(-1);
+      return { status: 'submitted' };
+    });
+    mockUseSubmitAttempt.mockReturnValue({ isPending: false, mutateAsync });
+    await renderScreen();
+    await fireEvent.press(screen.getByTestId('attempt-next'));
+    await fireEvent.press(screen.getByTestId('attempt-next'));
+
+    // Typed, then Submit pressed immediately — well inside the 800ms debounce window,
+    // so nothing but `doSubmit`'s own pre-submit flush can have queued this draft.
+    await fireEvent.changeText(screen.getByTestId('answer-text-input'), 'Volga');
+    await fireEvent.press(screen.getByTestId('attempt-submit'));
+
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(1));
+    expect(enqueueCallArgsWhenSubmitFired).toEqual([
+      'question-short',
+      { selectedOptionIds: [], textAnswer: 'Volga' },
+    ]);
+  });
+
+  it('never renders the graded submit response on the paper — no answer key lands here', async () => {
+    autoConfirmSubmitAlert();
+    const mutateAsync = jest.fn().mockResolvedValue({
+      status: 'submitted',
+      scorePercent: 100,
+      pointsAwarded: 3,
+      pointsPossible: 3,
+      passed: true,
+      pointsEarned: 10,
+      review: [
+        {
+          attemptQuestionId: 'question-single',
+          prompt: 'Capital of Uzbekistan?',
+          yourAnswer: [OPT_A],
+          correctAnswer: [OPT_A],
+          isCorrect: true,
+          pointsAwarded: 1,
+          explanation: 'Tashkent is the capital of Uzbekistan.',
+        },
+      ],
+    });
+    mockUseSubmitAttempt.mockReturnValue({ isPending: false, mutateAsync });
+    await renderScreen();
+
+    await fireEvent.press(screen.getByTestId('attempt-submit'));
+
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(1));
+    // `router.replace` is mocked (no real navigation), so the screen stays mounted with
+    // whatever it kept from the graded body — which must be nothing.
+    expect(screen.queryByText('Tashkent is the capital of Uzbekistan.')).toBeNull();
+    expect(screen.queryByTestId('correct-answer')).toBeNull();
+    expect(screen.queryByTestId('explanation')).toBeNull();
+  });
+
+  it('prefills a selected option from the resume response', async () => {
+    mockUseAttempt.mockReturnValue({
+      data: {
+        ...baseData(),
+        answers: [{ attemptQuestionId: 'question-single', selectedOptionIds: [OPT_B], textAnswer: null }],
+      },
+      isLoading: false,
+      isError: false,
+      error: null,
+      refetch: jest.fn(),
+    });
+    await renderScreen();
+
+    expect(screen.getByTestId(`answer-option-${OPT_B}`).props.accessibilityState).toEqual({
+      selected: true,
+    });
+    expect(screen.getByTestId('question-chip-0').props.accessibilityLabel).toBe(
+      i18n.t('attempt.legend.answered'),
+    );
+  });
+
+  it('prefills a short_answer textAnswer from the resume response', async () => {
+    mockUseAttempt.mockReturnValue({
+      data: {
+        ...baseData(),
+        answers: [{ attemptQuestionId: 'question-short', selectedOptionIds: [], textAnswer: 'Zarafshon' }],
+      },
+      isLoading: false,
+      isError: false,
+      error: null,
+      refetch: jest.fn(),
+    });
+    await renderScreen();
+    await fireEvent.press(screen.getByTestId('attempt-next'));
+    await fireEvent.press(screen.getByTestId('attempt-next'));
+
+    expect(screen.getByTestId('answer-text-input').props.value).toBe('Zarafshon');
+  });
+
+  it('a second confirmed submit tap while the first is still in flight does not submit twice', async () => {
+    autoConfirmSubmitAlert();
+    const mutateAsync = jest.fn().mockResolvedValue({ status: 'submitted' });
+    mockUseSubmitAttempt.mockReturnValue({ isPending: false, mutateAsync });
+    await renderScreen();
+    const submitButton = screen.getByTestId('attempt-submit');
+
+    // Both fired inside one `act` scope, unawaited between them, to reproduce two rapid
+    // taps landing before either has resolved — `fireEvent.press` opens its own nested
+    // `act()` per call, so React logs a harmless "overlapping act()" warning here; the
+    // calls themselves still land synchronously, which is what this test needs.
+    // `doSubmit`'s re-entrancy guard is a plain ref set synchronously as its first
+    // statement (`submitMutation.isPending`, which only flips once the mutation's own
+    // fetch starts, would still read `false` for both at this point and let it through
+    // twice).
+    await act(async () => {
+      fireEvent.press(submitButton);
+      fireEvent.press(submitButton);
+    });
+
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(1));
+    expect(mockReplace).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows a retry-save button once autosave has failed, and it calls retryNow', async () => {
+    mockSaveQueueOverallState = 'failed';
+    await renderScreen();
+
+    expect(screen.getByTestId('retry-save')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('retry-save'));
+    expect(mockRetryNow).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows a retry-save button while autosave is retrying too', async () => {
+    mockSaveQueueOverallState = 'retrying';
+    await renderScreen();
+
+    expect(screen.getByTestId('retry-save')).toBeTruthy();
+  });
+
+  it('shows no retry-save button once autosave is saved', async () => {
+    mockSaveQueueOverallState = 'saved';
+    await renderScreen();
+
+    expect(screen.queryByTestId('retry-save')).toBeNull();
+  });
+
+  it('a 401 on submit marks the session expired, redirects to sign-in, and disables Submit', async () => {
+    autoConfirmSubmitAlert();
+    const mutateAsync = jest.fn().mockRejectedValue(new AttemptsApiError('UNAUTHENTICATED', 401));
+    mockUseSubmitAttempt.mockReturnValue({ isPending: false, mutateAsync });
+    await renderScreen();
+
+    await fireEvent.press(screen.getByTestId('attempt-submit'));
+
+    await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/sign-in'));
+    expect(screen.getByTestId('attempt-submit').props.accessibilityState.disabled).toBe(true);
   });
 });

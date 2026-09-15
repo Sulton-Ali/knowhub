@@ -170,4 +170,47 @@ describe('AnswerSaveQueue', () => {
 
     expect(listener).toHaveBeenCalled();
   });
+
+  describe('retry policy — which HTTP statuses are retryable', () => {
+    it.each([408, 429, 500])(
+      'retries a %i response with backoff and eventually saves',
+      async (status) => {
+        const clock = controllableSleep();
+        const save = jest
+          .fn<Promise<void>, [string, AnswerDraft]>()
+          .mockRejectedValueOnce(apiError(status, 'INTERNAL_ERROR'))
+          .mockResolvedValueOnce(undefined);
+        const queue = new AnswerSaveQueue({ save, sleep: clock.sleep });
+
+        queue.enqueue(Q1, draft(OPTION_A));
+        await queue.settle();
+
+        // Retrying, not failed — a retryable status must never reach the terminal state.
+        expect(queue.stateOf(Q1)).toBe('retrying');
+        expect(clock.waits[0]?.ms).toBe(1_000);
+
+        await clock.releaseNext();
+        await queue.settle();
+
+        expect(save).toHaveBeenCalledTimes(2);
+        expect(queue.stateOf(Q1)).toBe('saved');
+      },
+    );
+
+    it.each([400, 401, 403, 404, 409, 410, 422])(
+      'does not retry a %i response — it is the server\'s considered verdict',
+      async (status) => {
+        const save = jest
+          .fn<Promise<void>, [string, AnswerDraft]>()
+          .mockRejectedValue(apiError(status, 'VALIDATION_FAILED'));
+        const queue = new AnswerSaveQueue({ save });
+
+        queue.enqueue(Q1, draft(OPTION_A));
+        await queue.settle();
+
+        expect(queue.stateOf(Q1)).toBe('failed');
+        expect(save).toHaveBeenCalledTimes(1);
+      },
+    );
+  });
 });
