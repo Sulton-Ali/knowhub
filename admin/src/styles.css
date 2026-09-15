@@ -1,5 +1,21 @@
 @import 'tailwindcss';
 
+/* KnowHub type scale as first-class Tailwind utilities (`text-kh-*`).
+ * An arbitrary `text-[ ... ]` value that contains a bare `var(...)` is ambiguous to
+ * Tailwind 4.3 and gets resolved as a *colour*, not a font-size — so no size ever
+ * reached the DOM, and the invalid colour reset text color to `inherit`. Values are
+ * copied from `--kh-text-*` in `src/styles/tokens.css`, which stays the single source
+ * of truth for the numbers. */
+@theme {
+  --text-kh-xs: 12px;
+  --text-kh-sm: 13px;
+  --text-kh-base: 14px;
+  --text-kh-md: 16px;
+  --text-kh-lg: 20px;
+  --text-kh-xl: 24px;
+  --text-kh-2xl: 32px;
+}
+
 body {
   margin: 0;
   background: var(--kh-color-page);

@@ -55,7 +55,7 @@ const SIDEBAR_CLOSED = '-translate-x-full';
  * Angular `[class.name]` binding name. */
 const NAV_ROW_BASE =
   'flex items-center gap-[10px] rounded-[var(--kh-radius-control)] px-[10px] py-2 ' +
-  'text-[var(--kh-text-base)] transition-colors';
+  'text-kh-base transition-colors';
 const NAV_ROW_ACTIVE =
   'kh-nav-active bg-[var(--kh-color-accent-subtle)] text-[var(--kh-color-accent)] font-medium';
 const NAV_ROW_INACTIVE =

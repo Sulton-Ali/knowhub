@@ -17,7 +17,7 @@ import { TaxonomyApiService } from './taxonomy-api.service';
 type DisplayTagRow = { id: string; slug: string; usageCount: number; displayName: string };
 
 const ERROR_BANNER_CLASS =
-  'rounded-[var(--kh-radius-control)] border border-[var(--kh-status-rejected-border)] bg-[var(--kh-status-rejected-bg)] px-3 py-2 text-[var(--kh-text-sm)] text-[var(--kh-status-rejected-text)]';
+  'rounded-[var(--kh-radius-control)] border border-[var(--kh-status-rejected-border)] bg-[var(--kh-status-rejected-bg)] px-3 py-2 text-kh-sm text-[var(--kh-status-rejected-text)]';
 
 /**
  * Tag management — `GET /admin/tags` (flat rows, every locale it has a real translation
@@ -84,10 +84,10 @@ const ERROR_BANNER_CLASS =
             </svg>
           </span>
           <div class="flex flex-col gap-1">
-            <p class="text-[var(--kh-text-base)] font-semibold">
+            <p class="text-kh-base font-semibold">
               {{ 'taxonomyAdmin.tags.empty' | transloco }}
             </p>
-            <p class="text-[var(--kh-text-sm)] text-[var(--kh-color-text-2)]">
+            <p class="text-kh-sm text-[var(--kh-color-text-2)]">
               {{ 'taxonomyAdmin.tags.emptyHint' | transloco }}
             </p>
           </div>

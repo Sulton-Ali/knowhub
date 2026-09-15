@@ -92,7 +92,7 @@ const STATUS_CHIP_TOKENS: Record<TeacherApplicationStatus, string> = {
       </div>
     } @else if (errorKey()) {
       <p
-        class="rounded-[var(--kh-radius-control)] border border-[var(--kh-status-rejected-border)] bg-[var(--kh-status-rejected-bg)] px-3 py-2 text-[var(--kh-text-sm)] text-[var(--kh-status-rejected-text)]"
+        class="rounded-[var(--kh-radius-control)] border border-[var(--kh-status-rejected-border)] bg-[var(--kh-status-rejected-bg)] px-3 py-2 text-kh-sm text-[var(--kh-status-rejected-text)]"
         role="alert"
       >
         {{ errorKey()! | transloco }}
@@ -119,10 +119,10 @@ const STATUS_CHIP_TOKENS: Record<TeacherApplicationStatus, string> = {
           </svg>
         </span>
         <div class="flex flex-col gap-1">
-          <p class="text-[var(--kh-text-base)] font-semibold">
+          <p class="text-kh-base font-semibold">
             {{ 'teacherApplications.empty' | transloco }}
           </p>
-          <p class="text-[var(--kh-text-sm)] text-[var(--kh-color-text-2)]">
+          <p class="text-kh-sm text-[var(--kh-color-text-2)]">
             {{ 'teacherApplications.emptyHint' | transloco }}
           </p>
         </div>

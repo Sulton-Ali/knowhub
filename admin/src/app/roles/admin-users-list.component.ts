@@ -19,7 +19,7 @@ import { AdminUsersStore } from './admin-users-store.service';
 
 /** Segmented-tab pill — shared base for both filter rows, active state adds the white
  * "raised" pill (AdminUsers.dc.html § filter rows). */
-const TAB_BASE = 'rounded-[7px] px-3 py-[5px] text-[var(--kh-text-sm)] font-medium';
+const TAB_BASE = 'rounded-[7px] px-3 py-[5px] text-kh-sm font-medium';
 const TAB_ACTIVE =
   'bg-[var(--kh-color-surface)] text-[var(--kh-color-ink)] shadow-[var(--kh-shadow-sm)]';
 const TAB_INACTIVE = 'text-[var(--kh-color-text-2)]';
@@ -28,7 +28,7 @@ const TAB_INACTIVE = 'text-[var(--kh-color-text-2)]';
  * as the C1 status-chip tokens (border + tint + text), just a smaller, borderless variant
  * for roles since AdminUsers.dc.html draws role chips without a border. */
 const STATUS_CHIP_BASE =
-  'inline-flex items-center rounded-[var(--kh-radius-chip)] border px-2 py-[2px] text-[var(--kh-text-xs)] font-medium';
+  'inline-flex items-center rounded-[var(--kh-radius-chip)] border px-2 py-[2px] text-kh-xs font-medium';
 const STATUS_CHIP_TOKENS: Record<AccountStatus, string> = {
   active:
     'border-[var(--kh-status-published-border)] bg-[var(--kh-status-published-bg)] text-[var(--kh-status-published-text)]',
@@ -39,7 +39,7 @@ const STATUS_CHIP_TOKENS: Record<AccountStatus, string> = {
 };
 
 const ROLE_CHIP_BASE =
-  'inline-flex items-center rounded-[var(--kh-radius-chip)] px-2 py-[2px] text-[var(--kh-text-xs)] font-medium';
+  'inline-flex items-center rounded-[var(--kh-radius-chip)] px-2 py-[2px] text-kh-xs font-medium';
 /** Teacher/student reuse existing `--kh-*` tokens; moderator/super_admin are one-off hexes
  * lifted verbatim from AdminUsers.dc.html — nothing in tokens.css covers a role palette
  * yet, and this restyle's scope is this feature, not extending the shared token file. */
@@ -70,16 +70,16 @@ const ROLE_CHIP_TOKENS: Record<UserRole, string> = {
     <header class="mb-5 flex flex-wrap items-end justify-between gap-4">
       <div class="flex flex-col gap-1">
         <div class="flex items-center gap-[10px]">
-          <h1 class="text-[var(--kh-text-xl)] font-semibold tracking-[-0.01em]">
+          <h1 class="text-kh-xl font-semibold tracking-[-0.01em]">
             {{ 'roles.title' | transloco }}
           </h1>
           <span
-            class="rounded-[var(--kh-radius-chip)] border border-[#d9d6fe] bg-[#f4f3ff] px-[10px] py-[3px] text-[var(--kh-text-xs)] font-medium text-[#5925dc]"
+            class="rounded-[var(--kh-radius-chip)] border border-[#d9d6fe] bg-[#f4f3ff] px-[10px] py-[3px] text-kh-xs font-medium text-[#5925dc]"
           >
             {{ 'roles.superAdminChip' | transloco }}
           </span>
         </div>
-        <p class="text-[var(--kh-text-sm)] text-[var(--kh-color-text-2)]">
+        <p class="text-kh-sm text-[var(--kh-color-text-2)]">
           {{ 'roles.subtitle' | transloco }}
         </p>
       </div>
@@ -107,7 +107,7 @@ const ROLE_CHIP_TOKENS: Record<UserRole, string> = {
             type="search"
             formControlName="q"
             [placeholder]="'roles.searchLabel' | transloco"
-            class="w-full border-0 bg-transparent text-[var(--kh-text-base)] text-[var(--kh-color-ink)] outline-none placeholder:text-[var(--kh-color-text-3)]"
+            class="w-full border-0 bg-transparent text-kh-base text-[var(--kh-color-ink)] outline-none placeholder:text-[var(--kh-color-text-3)]"
           />
         </div>
       </form>
@@ -174,13 +174,13 @@ const ROLE_CHIP_TOKENS: Record<UserRole, string> = {
       </div>
     } @else if (errorKey()) {
       <p
-        class="rounded-[var(--kh-radius-control)] border border-[var(--kh-status-rejected-border)] bg-[var(--kh-status-rejected-bg)] px-3 py-2 text-[var(--kh-text-sm)] text-[var(--kh-status-rejected-text)]"
+        class="rounded-[var(--kh-radius-control)] border border-[var(--kh-status-rejected-border)] bg-[var(--kh-status-rejected-bg)] px-3 py-2 text-kh-sm text-[var(--kh-status-rejected-text)]"
         role="alert"
       >
         {{ errorKey()! | transloco }}
       </p>
     } @else if (items().length === 0) {
-      <p class="text-[var(--kh-text-sm)] text-[var(--kh-color-text-2)]">
+      <p class="text-kh-sm text-[var(--kh-color-text-2)]">
         {{ 'roles.empty' | transloco }}
       </p>
     } @else {
@@ -201,7 +201,7 @@ const ROLE_CHIP_TOKENS: Record<UserRole, string> = {
 
             @for (row of items(); track row.id) {
               <div
-                class="grid grid-cols-[2.4fr_1.8fr_1fr_1.8fr_1fr] items-center border-b border-[var(--kh-color-border)] px-5 py-3 text-[var(--kh-text-base)] last:border-b-0"
+                class="grid grid-cols-[2.4fr_1.8fr_1fr_1.8fr_1fr] items-center border-b border-[var(--kh-color-border)] px-5 py-3 text-kh-base last:border-b-0"
                 [attr.data-user-id]="row.id"
               >
                 <div class="flex min-w-0 items-center gap-[10px]">
@@ -210,10 +210,9 @@ const ROLE_CHIP_TOKENS: Record<UserRole, string> = {
                   >
                     {{ userInitials(row.name) }}
                   </span>
-                  <span
-                    class="min-w-0 break-words text-[var(--kh-text-sm)] [font-family:var(--kh-font-mono)]"
-                    >{{ row.email }}</span
-                  >
+                  <span class="min-w-0 break-words text-kh-sm [font-family:var(--kh-font-mono)]">{{
+                    row.email
+                  }}</span>
                 </div>
                 <div>{{ row.name }}</div>
                 <div>

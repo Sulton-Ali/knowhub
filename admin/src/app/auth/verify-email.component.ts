@@ -16,9 +16,9 @@ import { AuthSessionService } from './auth-session.service';
 import { interpretVerifyEmailQuery } from './verify-email-query';
 
 const SUCCESS_BANNER_CLASS =
-  'rounded-[var(--kh-radius-control)] border border-[var(--kh-status-published-border)] bg-[var(--kh-status-published-bg)] px-3 py-2 text-[var(--kh-text-sm)] text-[var(--kh-status-published-text)]';
+  'rounded-[var(--kh-radius-control)] border border-[var(--kh-status-published-border)] bg-[var(--kh-status-published-bg)] px-3 py-2 text-kh-sm text-[var(--kh-status-published-text)]';
 const ERROR_BANNER_CLASS =
-  'rounded-[var(--kh-radius-control)] border border-[var(--kh-status-rejected-border)] bg-[var(--kh-status-rejected-bg)] px-3 py-2 text-[var(--kh-text-sm)] text-[var(--kh-status-rejected-text)]';
+  'rounded-[var(--kh-radius-control)] border border-[var(--kh-status-rejected-border)] bg-[var(--kh-status-rejected-bg)] px-3 py-2 text-kh-sm text-[var(--kh-status-rejected-text)]';
 
 @Component({
   selector: 'app-verify-email',
@@ -26,21 +26,19 @@ const ERROR_BANNER_CLASS =
   imports: [RouterLink, TranslocoPipe, AuthShellComponent],
   template: `
     <app-auth-shell>
-      <h1
-        class="mb-5 text-center text-[var(--kh-text-lg)] font-semibold text-[var(--kh-color-ink)]"
-      >
+      <h1 class="mb-5 text-center text-kh-lg font-semibold text-[var(--kh-color-ink)]">
         {{ 'auth.verifyEmail.title' | transloco }}
       </h1>
 
       @if (pending()) {
-        <p class="text-center text-[var(--kh-text-sm)] text-[var(--kh-color-text-2)]">
+        <p class="text-center text-kh-sm text-[var(--kh-color-text-2)]">
           {{ 'auth.verifyEmail.pending' | transloco }}
         </p>
       } @else if (success()) {
         <p [class]="SUCCESS_BANNER_CLASS" role="status">
           {{ 'auth.verifyEmail.success' | transloco }}
         </p>
-        <p class="mt-4 text-center text-[var(--kh-text-sm)]">
+        <p class="mt-4 text-center text-kh-sm">
           <a
             routerLink="/auth/sign-in"
             class="font-medium text-[var(--kh-color-accent)] hover:text-[var(--kh-color-accent-hover)]"

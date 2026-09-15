@@ -22,7 +22,7 @@ const BASE_TOKENS = [
   'h-[var(--kh-control-height)]',
   'rounded-[var(--kh-radius-control)]',
   'px-4',
-  'text-[var(--kh-text-base)]',
+  'text-kh-base',
   'font-medium',
   'whitespace-nowrap',
   'cursor-pointer',

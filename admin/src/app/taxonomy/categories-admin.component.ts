@@ -96,7 +96,7 @@ const TRANSLATION_CHIP_MUTED =
   'border border-dashed border-[var(--kh-color-border)] text-[var(--kh-color-text-3)]';
 
 const ERROR_BANNER_CLASS =
-  'rounded-[var(--kh-radius-control)] border border-[var(--kh-status-rejected-border)] bg-[var(--kh-status-rejected-bg)] px-3 py-2 text-[var(--kh-text-sm)] text-[var(--kh-status-rejected-text)]';
+  'rounded-[var(--kh-radius-control)] border border-[var(--kh-status-rejected-border)] bg-[var(--kh-status-rejected-bg)] px-3 py-2 text-kh-sm text-[var(--kh-status-rejected-text)]';
 
 /**
  * Category table — `GET /admin/categories` (flat rows, every locale's translation map,
@@ -157,10 +157,10 @@ const ERROR_BANNER_CLASS =
           </svg>
         </span>
         <div class="flex flex-col gap-1">
-          <p class="text-[var(--kh-text-base)] font-semibold">
+          <p class="text-kh-base font-semibold">
             {{ 'taxonomyAdmin.categories.empty' | transloco }}
           </p>
-          <p class="text-[var(--kh-text-sm)] text-[var(--kh-color-text-2)]">
+          <p class="text-kh-sm text-[var(--kh-color-text-2)]">
             {{ 'taxonomyAdmin.categories.emptyHint' | transloco }}
           </p>
         </div>
