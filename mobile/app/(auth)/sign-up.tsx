@@ -1,21 +1,22 @@
 import { useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
-import { Link } from 'expo-router';
+import { Link, router } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 
 import { resolveAuthErrorKey } from '../../src/auth/auth-error-code';
 import { signUpEmail } from '../../src/auth/session';
+import { WEB_URL } from '../../src/config';
 
 export default function SignUpScreen() {
   const { t } = useTranslation();
 
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
+  const [dateOfBirth, setDateOfBirth] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [errorKey, setErrorKey] = useState<string | null>(null);
-  const [completed, setCompleted] = useState(false);
 
   const canSubmit =
     firstName.trim().length > 0 &&
@@ -36,26 +37,23 @@ export default function SignUpScreen() {
         password,
         firstName: firstName.trim(),
         lastName: lastName.trim(),
+        ...(dateOfBirth.trim() ? { dateOfBirth: dateOfBirth.trim() } : {}),
+        // Mobile has no verify-email screen of its own — sign-up auto-signs-in
+        // (`requireEmailVerification: false`, backend/src/auth/create-better-auth.ts),
+        // so this link only matters if the user later taps it from their inbox; it
+        // opens the web app's verify-email page (Phase 8 M4 reads the same `webUrl`
+        // config key).
+        callbackURL: `${WEB_URL}/auth/verify-email`,
       });
-      setCompleted(true);
+      // Signed in already (auto-sign-in on sign-up) — Profile shows the "check your
+      // email to verify" notice itself while `emailVerified` is false, so there is
+      // nothing left to show on this screen.
+      router.replace('/(tabs)/profile');
     } catch (error) {
       setErrorKey(resolveAuthErrorKey(error));
     } finally {
       setSubmitting(false);
     }
-  }
-
-  if (completed) {
-    return (
-      <View className="bg-page flex-1 justify-center px-6">
-        <Text className="text-ink mb-4 text-center text-base" testID="sign-up-success">
-          {t('auth.signUp.success')}
-        </Text>
-        <Link href="/sign-in" className="text-accent text-center text-sm font-medium">
-          {t('auth.signIn.title')}
-        </Link>
-      </View>
-    );
   }
 
   return (
@@ -78,6 +76,16 @@ export default function SignUpScreen() {
         value={lastName}
         onChangeText={setLastName}
         testID="sign-up-last-name"
+      />
+
+      <Text className="text-muted mb-1 text-sm font-medium">{t('auth.signUp.dateOfBirth')}</Text>
+      <TextInput
+        className="border-border bg-surface text-ink mb-4 rounded-control border px-3 py-2"
+        placeholder="YYYY-MM-DD"
+        keyboardType="numbers-and-punctuation"
+        value={dateOfBirth}
+        onChangeText={setDateOfBirth}
+        testID="sign-up-date-of-birth"
       />
 
       <Text className="text-muted mb-1 text-sm font-medium">{t('auth.signUp.email')}</Text>

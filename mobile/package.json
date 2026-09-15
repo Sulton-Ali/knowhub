@@ -12,7 +12,6 @@
     "test": "jest"
   },
   "dependencies": {
-    "@better-auth/expo": "1.6.25",
     "@knowhub/contracts": "workspace:*",
     "@knowhub/i18n": "workspace:*",
     "@tanstack/react-query": "5.101.4",
@@ -22,10 +21,8 @@
     "expo-image": "57.0.5",
     "expo-linking": "57.0.10",
     "expo-localization": "57.0.2",
-    "expo-network": "~57.0.2",
     "expo-router": "57.0.21",
-    "expo-secure-store": "~57.0.4",
-    "expo-web-browser": "~57.0.3",
+    "expo-secure-store": "57.0.4",
     "i18next": "26.3.6",
     "nativewind": "4.2.6",
     "react": "19.2.3",

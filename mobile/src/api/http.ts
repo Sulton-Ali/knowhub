@@ -1,11 +1,14 @@
 import { API_URL } from '../config';
-import { clearAuthToken, readAuthToken } from '../auth/token-storage';
+import { dropSession } from '../auth/session';
+import { readAuthToken } from '../auth/token-storage';
 
 /**
  * Fetch wrapper for `/v1/*` calls: attaches `Authorization: Bearer <token>` from
- * `expo-secure-store` (docs/05-API.md § Authentication) and clears the stored token on
- * a `401` so a stale or revoked session does not keep retrying with a dead token. Never
- * logs the token itself (AGENTS.md hard rule #10).
+ * `expo-secure-store` (docs/05-API.md § Authentication) and, on a `401`, drops the
+ * session through the SAME `dropSession` a user-initiated sign-out uses
+ * (`../auth/session.ts`) — one code path for "forget this session", not a second
+ * copy of the clearing logic here. Never logs the token itself (AGENTS.md hard rule
+ * #10).
  */
 export async function apiFetch(path: string, init: RequestInit = {}): Promise<Response> {
   const token = await readAuthToken();
@@ -17,7 +20,7 @@ export async function apiFetch(path: string, init: RequestInit = {}): Promise<Re
   const response = await fetch(`${API_URL}${path}`, { ...init, headers });
 
   if (response.status === 401) {
-    await clearAuthToken();
+    await dropSession();
   }
 
   return response;

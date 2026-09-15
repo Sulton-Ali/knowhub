@@ -11,13 +11,19 @@ jest.mock('../auth/session', () => ({
 }));
 
 const mockBack = jest.fn();
+const mockReplace = jest.fn();
+const mockCanGoBack = jest.fn(() => true);
 jest.mock('expo-router', () => {
   // jest.mock factories cannot reference out-of-scope imports; requiring react-native
   // here is the sanctioned way.
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const { Text } = require('react-native');
   return {
-    router: { back: (...args: unknown[]) => mockBack(...(args as [])) },
+    router: {
+      back: () => mockBack(),
+      replace: (href: string) => mockReplace(href),
+      canGoBack: () => mockCanGoBack(),
+    },
     // Minimal stand-in: SignInScreen only ever renders `Link` with text children.
     Link: ({ children }: { children: React.ReactNode }) => <Text>{children}</Text>,
   };
@@ -28,6 +34,7 @@ const mockedSignInEmail = signInEmail as jest.MockedFunction<typeof signInEmail>
 describe('SignInScreen', () => {
   beforeEach(async () => {
     jest.clearAllMocks();
+    mockCanGoBack.mockReturnValue(true);
     await i18n.changeLanguage('en');
   });
 
@@ -39,8 +46,9 @@ describe('SignInScreen', () => {
     );
   }
 
-  it('submits email and password and navigates back on success', async () => {
+  it('submits email and password and navigates back on success when there is a screen to go back to', async () => {
     mockedSignInEmail.mockResolvedValue(undefined);
+    mockCanGoBack.mockReturnValue(true);
     await renderScreen();
 
     await fireEvent.changeText(screen.getByTestId('sign-in-email'), 'student@knowhub.local');
@@ -56,6 +64,22 @@ describe('SignInScreen', () => {
     await waitFor(() => {
       expect(mockBack).toHaveBeenCalledTimes(1);
     });
+    expect(mockReplace).not.toHaveBeenCalled();
+  });
+
+  it('replaces with the Profile tab on success when there is nothing to go back to', async () => {
+    mockedSignInEmail.mockResolvedValue(undefined);
+    mockCanGoBack.mockReturnValue(false);
+    await renderScreen();
+
+    await fireEvent.changeText(screen.getByTestId('sign-in-email'), 'student@knowhub.local');
+    await fireEvent.changeText(screen.getByTestId('sign-in-password'), 'Knowhub-Test-2026!');
+    await fireEvent.press(screen.getByTestId('sign-in-submit'));
+
+    await waitFor(() => {
+      expect(mockReplace).toHaveBeenCalledWith('/(tabs)/profile');
+    });
+    expect(mockBack).not.toHaveBeenCalled();
   });
 
   it('shows the mapped error message on a failed sign-in', async () => {

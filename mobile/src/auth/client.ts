@@ -1,44 +1,38 @@
-import { expoClient } from '@better-auth/expo/client';
 import { createAuthClient } from 'better-auth/react';
-import * as SecureStore from 'expo-secure-store';
 
 import { API_URL } from '../config';
-import { writeAuthToken } from './token-storage';
+import { readAuthToken, writeAuthToken } from './token-storage';
 
 /**
- * better-auth's React client, wired for Expo (docs/02-TECH-STACK.md § Mobile,
- * docs/05-API.md § Authentication):
+ * better-auth's React client (docs/02-TECH-STACK.md § Mobile, docs/05-API.md §
+ * Authentication).
  *
- * - `expoClient` gives the `/auth/*` calls this client itself makes (sign-in, sign-up,
- *   sign-out, get-session) their own cookie-jar transport, persisted in
- *   `expo-secure-store` under `storagePrefix` keys. That transport is internal to this
- *   client and is NOT what `../api/http.ts` sends on `/v1/*` calls.
- * - `fetchOptions.onSuccess` separately captures the `set-auth-token` response header
- *   better-auth's `bearer` plugin echoes on sign-up, sign-in and every extension-on-use,
- *   storing it verbatim under its own secure-store key (`./token-storage.ts`) — that
- *   captured value is the actual `Authorization: Bearer <token>` `../api/http.ts` sends.
+ * Owner ruling 2026-09-15: **not** `@better-auth/expo`'s `expoClient`. Two review
+ * passes flagged the server-side `expo()` plugin it pairs with as a public open
+ * redirect (`/auth/expo-authorization-proxy`) that also plants OAuth state — dropped
+ * until real OAuth wiring needs it. Without that plugin, `expoClient` brings nothing
+ * email+password needs: its whole job is a SECOND, separate cookie-jar credential
+ * store (its own `storagePrefix` keys in secure storage) plus an OAuth browser-proxy
+ * flow. Keeping it would mean two local credential stores to keep in sync (the
+ * cookie jar AND `./token-storage.ts`'s bearer token) for no behavioural gain here.
+ *
+ * Instead: better-fetch's own `auth: { type: 'Bearer', token: () => … }` option
+ * attaches `Authorization: Bearer <token>` from `./token-storage.ts` — the SAME store
+ * `../api/http.ts` reads for `/v1/*` calls — to every request this client makes too
+ * (sign-in has no token yet, so the header is simply absent on the first call;
+ * get-session/sign-out pick up whatever `fetchOptions.onSuccess` last captured).
+ * `credentials: 'omit'`: the app never relies on a cookie jar, so there is nothing to
+ * send or accept as a cookie.
  */
 export const authClient = createAuthClient({
   baseURL: API_URL,
   basePath: '/auth',
-  plugins: [
-    // `expoClient(...)`'s return type is generically parameterized against a
-    // peer-qualified `@better-auth/core` instance that `createAuthClient`'s own
-    // `BetterAuthClientPlugin` parameter type structurally rejects, even though both
-    // resolve to the same 1.6.25 release satisfying `@better-auth/expo`'s declared peer
-    // range (`^1.6.25`) — a type-only mismatch between the two packages' plugin
-    // generics, not a runtime one (the plugin object's actual shape is exactly what the
-    // client expects). A single-item `any` cast, rather than casting the whole `plugins`
-    // array or client config, keeps `createAuthClient`'s generic inference of the base
-    // client (`signIn`, `signUp`, `signOut`, `useSession`) intact.
-    expoClient({
-      scheme: 'knowhub',
-      storagePrefix: 'knowhub',
-      storage: SecureStore,
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    }) as any,
-  ],
   fetchOptions: {
+    credentials: 'omit',
+    auth: {
+      type: 'Bearer',
+      token: async () => (await readAuthToken()) ?? undefined,
+    },
     onSuccess: async (context) => {
       const token = context.response.headers.get('set-auth-token');
       if (token) {

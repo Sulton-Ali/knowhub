@@ -24,7 +24,13 @@ export default function SignInScreen() {
     setErrorKey(null);
     try {
       await signInEmail({ email: email.trim(), password });
-      router.back();
+      // Sign-in is usually reached by tapping through from Profile, but a deep link or
+      // a fresh app launch on this route has nothing to go back to.
+      if (router.canGoBack()) {
+        router.back();
+      } else {
+        router.replace('/(tabs)/profile');
+      }
     } catch (error) {
       setErrorKey(resolveAuthErrorKey(error));
     } finally {

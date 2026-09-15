@@ -58,10 +58,11 @@ The backend must also be listening on that interface, not just `localhost` — s
 `docs/07-DEVOPS.md` § Local development for `pnpm --filter backend dev`.
 
 Same pattern, `extra.webUrl` / `EXPO_PUBLIC_WEB_URL` (default `http://localhost:4200`,
-`web/`'s own default dev port) — used only as the reading WebView's `baseUrl`, see
-§ Reading below. Physical devices need it overridden the same way as `EXPO_PUBLIC_API_URL`
-above, though a wrong `webUrl` only affects relative-link resolution inside post bodies,
-not the app's own data fetching.
+`web/`'s own default dev port) — used as the reading WebView's `baseUrl` (see § Reading
+below) and to build the sign-up `callbackURL` (there is no mobile-hosted verify-email
+page, so that link opens `web/`'s). Physical devices need it overridden the same way as
+`EXPO_PUBLIC_API_URL` above, though a wrong `webUrl` only affects relative-link
+resolution inside post bodies and that one email link, not the app's own data fetching.
 
 ## Locale behaviour
 

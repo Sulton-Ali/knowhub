@@ -46,6 +46,8 @@ export async function signUpEmail(input: {
   password: string;
   firstName: string;
   lastName: string;
+  dateOfBirth?: string;
+  callbackURL: string;
 }): Promise<void> {
   const name = `${input.firstName} ${input.lastName}`.trim();
   const result = await authClient.signUp.email({
@@ -54,17 +56,44 @@ export async function signUpEmail(input: {
     name,
     firstName: input.firstName,
     lastName: input.lastName,
+    ...(input.dateOfBirth ? { dateOfBirth: input.dateOfBirth } : {}),
+    callbackURL: input.callbackURL,
   } as never);
   throwIfAuthClientError(result);
 }
 
 /**
- * Revokes the session server-side (`authClient.signOut`) and clears the locally stored
- * bearer token — sign-out never returns a `set-auth-token` to overwrite it, so
- * `client.ts`'s capture hook cannot do this on its own.
+ * The ONE place that forgets a session locally: clears the stored bearer token
+ * (`./token-storage.ts`) and resets the client's own reactive session cache (the
+ * nanostore `session` atom `useAuthSession` reads) to signed-out, without a network
+ * round trip — mirrors the reset `@better-auth/expo`'s `expoClient` used to do
+ * internally (`clearSessionCache`) now that this app doesn't use that plugin. Both a
+ * user-initiated sign-out (below) and `../api/http.ts`'s 401 handling call this, so
+ * there is exactly one "drop the session" code path, never two that can drift.
+ */
+export async function dropSession(): Promise<void> {
+  await clearAuthToken();
+  const sessionAtom = authClient.$store.atoms['session'];
+  sessionAtom?.set({
+    ...sessionAtom.get(),
+    data: null,
+    error: null,
+    isPending: false,
+    isRefetching: false,
+  });
+}
+
+/**
+ * Revokes the session server-side. The credential is dropped in `finally`, so a
+ * network failure or a non-2xx response still leaves the device signed out locally —
+ * the caller (`app/(tabs)/profile.tsx`) still sees the thrown error to show a mapped
+ * `authErrors.*` message, but the stored token and cached session are gone either way.
  */
 export async function signOut(): Promise<void> {
-  const result = await authClient.signOut();
-  throwIfAuthClientError(result);
-  await clearAuthToken();
+  try {
+    const result = await authClient.signOut();
+    throwIfAuthClientError(result);
+  } finally {
+    await dropSession();
+  }
 }
