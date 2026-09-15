@@ -20,7 +20,10 @@
     "search": "Qidiruv",
     "library": "Kutubxona",
     "leaderboard": "Reyting",
-    "profile": "Profil"
+    "profile": "Profil",
+    "menuButton": "Menyuni ochish",
+    "closeMenu": "Menyuni yopish",
+    "mobileMenuLabel": "Sayt menyusi"
   },
   "home": {
     "heroBadge": "Bepul va ochiq · uz / ru / en",

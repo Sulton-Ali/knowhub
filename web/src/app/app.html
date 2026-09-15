@@ -1,9 +1,13 @@
-<div class="flex min-h-dvh flex-col bg-page text-ink">
+<div
+  class="flex min-h-dvh flex-col bg-page text-ink"
+  (document:keydown.escape)="closeMenu()"
+  (document:click)="onDocumentClick($event)"
+>
   <header class="sticky top-0 z-40 border-b border-subtle bg-surface">
     <div
       class="mx-auto flex h-16 max-w-6xl items-center justify-between gap-2 px-3 md:gap-6 md:px-6"
     >
-      <div class="flex items-center gap-10">
+      <div class="flex items-center gap-3 sm:gap-10">
         <a routerLink="/" [queryParams]="null | langQueryParams" class="flex items-center gap-2.5">
           <span class="flex h-7 w-7 items-center justify-center rounded-control bg-accent">
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -23,31 +27,31 @@
             {{ 'common.appName' | transloco }}
           </span>
         </a>
+        <button
+          #menuButtonEl
+          type="button"
+          data-menu-toggle
+          class="flex h-9 w-9 items-center justify-center rounded-control text-muted hover:bg-page hover:text-ink sm:hidden"
+          [attr.aria-expanded]="menuOpen()"
+          [attr.aria-controls]="mobileMenuId"
+          [attr.aria-label]="(menuOpen() ? 'nav.closeMenu' : 'nav.menuButton') | transloco"
+          (click)="toggleMenu()"
+        >
+          <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+            <path d="M3 6 H17 M3 10 H17 M3 14 H17" stroke="currentColor" stroke-width="1.5" />
+          </svg>
+        </button>
         <nav class="hidden items-center gap-7 text-sm text-muted sm:flex">
-          <a
-            routerLink="/content"
-            [queryParams]="null | langQueryParams"
-            routerLinkActive="text-ink font-medium"
-            class="hover:text-ink"
-          >
-            {{ 'nav.content' | transloco }}
-          </a>
-          <a
-            routerLink="/library"
-            [queryParams]="null | langQueryParams"
-            routerLinkActive="text-ink font-medium"
-            class="hover:text-ink"
-          >
-            {{ 'nav.library' | transloco }}
-          </a>
-          <a
-            routerLink="/leaderboard"
-            [queryParams]="null | langQueryParams"
-            routerLinkActive="text-ink font-medium"
-            class="hover:text-ink"
-          >
-            {{ 'nav.leaderboard' | transloco }}
-          </a>
+          @for (link of navLinks; track link.path) {
+            <a
+              [routerLink]="link.path"
+              [queryParams]="null | langQueryParams"
+              routerLinkActive="text-ink font-medium"
+              class="hover:text-ink"
+            >
+              {{ link.label | transloco }}
+            </a>
+          }
         </nav>
       </div>
 
@@ -80,6 +84,77 @@
         <app-auth-status />
       </div>
     </div>
+
+    <nav
+      #menuPanelEl
+      [id]="mobileMenuId"
+      [class]="menuPanelClass()"
+      [attr.inert]="menuInert() ? '' : null"
+      [attr.aria-hidden]="menuInert() ? 'true' : null"
+      [attr.aria-label]="'nav.mobileMenuLabel' | transloco"
+    >
+      @for (link of navLinks; track link.path) {
+        <a
+          [routerLink]="link.path"
+          [queryParams]="null | langQueryParams"
+          routerLinkActive="text-ink font-medium"
+          class="rounded-control px-2 py-2 text-muted hover:bg-page hover:text-ink"
+          (click)="closeMenu('navigate')"
+        >
+          {{ link.label | transloco }}
+        </a>
+      }
+      <a
+        routerLink="/search"
+        [queryParams]="null | langQueryParams"
+        class="rounded-control px-2 py-2 text-muted hover:bg-page hover:text-ink"
+        (click)="closeMenu('navigate')"
+      >
+        {{ 'nav.search' | transloco }}
+      </a>
+      @if (teacherVerified()) {
+        <a
+          routerLink="/author/content"
+          routerLinkActive="text-ink font-medium"
+          class="rounded-control px-2 py-2 text-muted hover:bg-page hover:text-ink"
+          (click)="closeMenu('navigate')"
+        >
+          {{ 'auth.status.authorLink' | transloco }}
+        </a>
+        <a
+          routerLink="/author/library"
+          routerLinkActive="text-ink font-medium"
+          class="rounded-control px-2 py-2 text-muted hover:bg-page hover:text-ink"
+          (click)="closeMenu('navigate')"
+        >
+          {{ 'auth.status.libraryLink' | transloco }}
+        </a>
+        <a
+          routerLink="/author/paths"
+          routerLinkActive="text-ink font-medium"
+          class="rounded-control px-2 py-2 text-muted hover:bg-page hover:text-ink"
+          (click)="closeMenu('navigate')"
+        >
+          {{ 'auth.status.pathsLink' | transloco }}
+        </a>
+      }
+      @if (!session()) {
+        <a
+          routerLink="/auth/sign-in"
+          class="rounded-control px-2 py-2 text-muted hover:bg-page hover:text-ink"
+          (click)="closeMenu('navigate')"
+        >
+          {{ 'auth.status.signIn' | transloco }}
+        </a>
+        <a
+          routerLink="/auth/sign-up"
+          class="rounded-control px-2 py-2 font-medium text-accent hover:text-accent-hover"
+          (click)="closeMenu('navigate')"
+        >
+          {{ 'auth.status.signUp' | transloco }}
+        </a>
+      }
+    </nav>
   </header>
 
   <main class="mx-auto w-full max-w-5xl flex-1 px-4 py-10">

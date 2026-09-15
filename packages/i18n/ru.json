@@ -20,7 +20,10 @@
     "search": "Поиск",
     "library": "Библиотека",
     "leaderboard": "Рейтинг",
-    "profile": "Профиль"
+    "profile": "Профиль",
+    "menuButton": "Открыть меню",
+    "closeMenu": "Закрыть меню",
+    "mobileMenuLabel": "Меню сайта"
   },
   "home": {
     "heroBadge": "Бесплатно и открыто · uz / ru / en",
