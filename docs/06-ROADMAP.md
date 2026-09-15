@@ -282,7 +282,7 @@ the approved design canvas and accepts.
 - [ ] Expo 57 app with Expo Router, NativeWind, i18next sharing `packages/i18n`
 - [ ] better-auth Expo client; tokens in `expo-secure-store`
 - [ ] Google and Apple OAuth (moved from Phase 1; needs real client secrets)
-- [ ] Mobile refresh/JWT rotation (deferred from Phase 1 T11; browser sessions use cookies)
+- [ ] Mobile session handling: bearer session token in secure store with server-side extension (owner ruling 2026-09-15 replaces the Phase 1 T11 JWT-rotation plan; browser sessions use cookies)
 - [ ] Browse content, read posts, watch embedded video, view galleries
 - [ ] Take a test with the same server-authoritative rules as web
 - [ ] Profile, points, badges, certificates

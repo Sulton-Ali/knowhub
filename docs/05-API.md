@@ -16,13 +16,24 @@ better-auth issues the session. Two transports, one session model:
 | Client                     | Transport                                                                                                                                    |
 | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
 | `web/`, `admin/` (browser) | `HttpOnly; Secure; SameSite=None` session cookie. Cross-site because the SPA is on `knowhub.app` and the API on `api.knowhub.app` (ADR-008). |
-| `mobile/` (Expo)           | `Authorization: Bearer <access token>`, tokens in `expo-secure-store`.                                                                       |
+| `mobile/` (Expo)           | `Authorization: Bearer <session token>`, stored only in `expo-secure-store`.                                                                 |
 
 Local HTTP uses `SameSite=Lax` with the Angular dev proxy; see `07-DEVOPS.md` § Local development.
 
-Access tokens live 15 minutes; refresh tokens rotate on every use with reuse detection —
-a replayed refresh token revokes the whole family. All of this is better-auth's, not
-hand-rolled (ADR-003).
+Mobile does not get a separate access/refresh token pair. better-auth's `bearer` plugin
+returns an opaque token — the signed session-cookie value, not the raw `auth_session.token`
+column — in a `set-auth-token` response header on every response that sets a session
+cookie: `POST /auth/sign-up/email` (sign-up auto-signs in, since `requireEmailVerification`
+is `false`), `POST /auth/sign-in/email`, social sign-in once wired, and again each time the
+session is extended. The Expo client must capture the header from all of those, store the
+value verbatim in `expo-secure-store`, and send it back as `Authorization: Bearer <token>`
+on every request; the plugin converts it to the session cookie internally for the rest of
+the request pipeline. The session lives 30 days (`session.expiresIn`). On the first use
+more than 1 day (`updateAge`, better-auth's default) after it was last issued or extended,
+better-auth extends it in place — same token value, `expiresAt` reset to a full 30 days
+out — and re-emits `set-auth-token` with that value; there is no token rotation and no
+separate refresh call. Signing out revokes the session server-side, which invalidates the
+stored token immediately. All of this is better-auth's, not hand-rolled (ADR-003).
 
 Endpoints under `/auth/*` are served by better-auth's own handler and are **not**
 redefined in NestJS controllers.
@@ -35,7 +46,6 @@ redefined in NestJS controllers.
 | `POST /auth/verify-email`                                  | Confirm the emailed token                                    |
 | `POST /auth/forget-password` / `POST /auth/reset-password` | Password reset                                               |
 | `GET /auth/sign-in/social/:provider`                       | Google, Apple                                                |
-| `POST /auth/refresh`                                       | Rotate the refresh token (mobile)                            |
 
 Registration returns `201` with an **unverified** account. Unverified users may read, but
 `POST /tests/{id}/attempts` returns `403 EMAIL_NOT_VERIFIED` — the gate sits exactly where
