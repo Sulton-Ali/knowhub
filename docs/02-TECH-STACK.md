@@ -136,15 +136,56 @@ project where agents rely on training-data density to write correct code).
 
 ## Mobile — Expo, students only
 
-| Concern      | Choice                  | Version                        | Rationale                                                                                                                                         |
-| ------------ | ----------------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Framework    | Expo SDK                | 57.0.9 (RN 0.86.2, React 19.2) | Managed workflow; EAS Build removes local Android/iOS toolchain setup entirely.                                                                   |
-| Routing      | Expo Router             | 57.0.9                         | File-based, matches the web mental model.                                                                                                         |
-| Styling      | NativeWind              | 4.2.6                          | The same Tailwind tokens as the web client — one design vocabulary, two platforms. v5 is in preview; do not adopt.                                |
-| Server state | TanStack Query          | 5.101.4                        | Shared query-key conventions with web. Its persisted cache is also the mechanism behind offline reading (Phase 8).                                |
-| i18n         | i18next + react-i18next | 26.3.6 / 17.0.11               | With `expo-localization` for device-locale detection. Same JSON translation files as Transloco consumes — one source of truth in `packages/i18n`. |
-| Auth         | better-auth Expo client | matches server                 | Tokens in `expo-secure-store`, never `AsyncStorage`.                                                                                              |
-| Push         | `expo-notifications`    | matches SDK                    | Phase 8.                                                                                                                                          |
+| Concern      | Choice                  | Version                        | Rationale                                                                                                                                                                                                                                                                                                                   |
+| ------------ | ----------------------- | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Framework    | Expo SDK                | 57.0.9 (RN 0.86.3, React 19.2) | Managed workflow; EAS Build removes local Android/iOS toolchain setup entirely. RN patch bumped from 0.86.2 to 0.86.3 (owner ruling, 2026-09-15) — 0.86.3 is what `expo install` resolves for SDK 57.0.9 today, and `@react-native/jest-preset` (a hard `jest-expo@57.0.5` peer) only publishes at the matching RN version. |
+| Routing      | Expo Router             | 57.0.21                        | File-based, matches the web mental model. Bumped from 57.0.9 (owner ruling, 2026-09-15) — 57.0.21 is Expo's current SDK-57 list entry, same reasoning as the RN bump above.                                                                                                                                                 |
+| Styling      | NativeWind              | 4.2.6                          | The same Tailwind tokens as the web client — one design vocabulary, two platforms. v5 is in preview; do not adopt.                                                                                                                                                                                                          |
+| Server state | TanStack Query          | 5.101.4                        | Shared query-key conventions with web. Its persisted cache is also the mechanism behind offline reading (Phase 8).                                                                                                                                                                                                          |
+| i18n         | i18next + react-i18next | 26.3.6 / 17.0.11               | With `expo-localization` for device-locale detection. Same JSON translation files as Transloco consumes — one source of truth in `packages/i18n`.                                                                                                                                                                           |
+| Auth         | better-auth Expo client | matches server                 | Tokens in `expo-secure-store`, never `AsyncStorage`.                                                                                                                                                                                                                                                                        |
+| Push         | `expo-notifications`    | matches SDK                    | Phase 8.                                                                                                                                                                                                                                                                                                                    |
+
+### Mobile toolchain (owner-approved 2026-09-15)
+
+Native-module and build-toolchain companions the table above doesn't itemise —
+installed via `expo install` (SDK-managed) or pinned exact where noted, all approved
+together with the Phase 8 M1 scaffold review:
+
+- `expo-constants` 57.0.18, `expo-linking` 57.0.10, `expo-localization` 57.0.2 — Expo
+  Router peers.
+- `react-native-gesture-handler` 2.32.0, `react-native-reanimated` 4.5.1,
+  `react-native-safe-area-context` 5.7.0, `react-native-screens` 4.26.2 — Expo Router
+  peers; root-level `GestureHandlerRootView`/`SafeAreaProvider` wrap the app.
+- `@react-native/metro-config` 0.86.3 (devDependency) — tracks the `react-native` patch
+  exactly. Pinned explicitly because `react-native-worklets` declares an exact
+  `@react-native/metro-config: 0.86.3` peer that pnpm's auto-peer-install otherwise
+  resolved to a stray `0.87.1` elsewhere in the graph — a root `pnpm.overrides` entry
+  does **not** fix this (confirmed empirically: overrides rewrite `dependencies`/
+  `devDependencies` resolution, not auto-installed peer resolution), the explicit pin
+  does.
+- `react-native-css-interop` 0.2.6 — NativeWind's own style-interop runtime; declared as
+  a **direct** dependency (not just transitive through `nativewind`) because it is what
+  actually resolves `className` props on RN components, and its own `jsx-runtime` entry
+  point is what `babel-preset-expo`'s `jsxImportSource: 'nativewind'` option imports.
+- `tailwindcss` 3.4.19 (mobile only) — NativeWind 4.2.6 runs on the Tailwind v3 engine;
+  `react-native-css-interop` declares a hard `tailwindcss: ~3` peer. This is independent
+  of `web/`'s Tailwind 4.3.3 (CSS-native `@theme`) — two different config mechanisms
+  behind the same design tokens.
+- `jest` 29.7.0 + `jest-expo` 57.0.5 (test runner — `jest-expo` is Expo's own SDK-matched
+  preset; Vitest has no reliable out-of-the-box transform for RN's Flow-typed source) +
+  `@react-native/jest-preset` (tracks the `react-native` patch exactly — currently
+  0.86.3) + `@testing-library/react-native` 14.0.1 + its own required peer
+  `test-renderer` 1.2.0 (replaces `react-test-renderer` as of that major) + `@types/jest`
+  29.5.9.
+- `@types/react` 19.2.3 — matches the `react` pin.
+- `babel-preset-expo` 57.0.9 — matches the Expo SDK; needed as an explicit dependency
+  because `babel.config.js` requires it directly and pnpm does not hoist phantom
+  dependencies.
+- `@babel/core` + `@babel/generator` 7.29.7 — pinned to force a consistent Babel 7
+  resolution. Without this, a Babel 8 package elsewhere in the monorepo's dependency
+  graph was reachable by `react-native-worklets`' Babel plugin (an undeclared dependency
+  of that package) and crashed `expo export` with a Babel-7-vs-8 API mismatch.
 
 ## Shared packages (`packages/`)
 
