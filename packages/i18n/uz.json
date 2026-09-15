@@ -863,7 +863,6 @@
       "tests_passed_in_category": "Kategoriyadagi oʻtilgan testlar"
     },
     "form": {
-      "backToList": "Nishonlarga qaytish",
       "createHeading": "Yangi nishon",
       "editHeading": "Nishonni tahrirlash",
       "slug": "Slug",
@@ -880,7 +879,7 @@
       "name": "Nomi",
       "description": "Tavsif",
       "save": "Saqlash",
-      "saved": "Saqlandi.",
+      "cancel": "Bekor qilish",
       "notFound": "Bu nishon topilmadi.",
       "delete": "Oʻchirish",
       "confirmDelete": "Bu nishon oʻchirilsinmi? Buni ortga qaytarib boʻlmaydi.",

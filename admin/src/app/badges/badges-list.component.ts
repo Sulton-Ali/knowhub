@@ -1,12 +1,17 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { RouterLink } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import type { BadgeDefinition, LocaleCode } from '@knowhub/contracts';
 
 import { knowhubApiErrorCode } from '../api/knowhub-api-error';
-import { BTN_GHOST, BTN_PRIMARY, BTN_SECONDARY } from '../shared/buttons';
+import { BTN_PRIMARY, BTN_SECONDARY } from '../shared/buttons';
+import { KhDialogService } from '../shared/dialog/kh-dialog.service';
 import { PageHeaderComponent } from '../shared/page-header/page-header.component';
+import {
+  BadgeFormDialogComponent,
+  type BadgeFormDialogData,
+  type BadgeFormDialogResult,
+} from './badge-form-dialog.component';
 import { BadgesApiService } from './badges-api.service';
 
 const STATUS_CHIP_BASE =
@@ -20,28 +25,38 @@ const STATUS_CHIP_INACTIVE =
  * `GET /admin/badges` — moderator, cursor "load more", **includes inactive badges**
  * (docs/05-API.md § Moderation (admin panel)). Mirrors `ReportsListComponent`
  * (`../reports`) / `AdminUsersListComponent` (`../roles`): browse-and-navigate only —
- * archiving (`PATCH … { isActive: false }`) and delete live on `BadgeFormComponent`
- * (`./badge-form.component.ts`), same posture as `AdminUserDetailComponent`'s grant/
- * revoke actions living on the detail screen, not the list.
+ * archiving (`PATCH … { isActive: false }`) and delete live on `BadgeFormDialogComponent`
+ * (`./badge-form-dialog.component.ts`), same posture as `AdminUserDetailComponent`'s
+ * grant/revoke actions living on the detail screen, not the list.
+ *
+ * Create/edit now opens in `BadgeFormDialogComponent` via `KhDialogService` (Phase 7.5
+ * F4, owner finding 2026-09-13 — "create and edit of badge are separate pages now; make
+ * them dialogs because other create/edit actions are dialogs") instead of the routed
+ * `/badges/new` and `/badges/:id` pages this list used to link to — both routes are
+ * removed with this change. This list owns only the table and the two dialog-opening
+ * calls; the dialog owns its own form state, load-for-edit, submit and delete. A `true`
+ * close result means the dialog changed the badge catalogue (saved or deleted), so the
+ * list reloads; any other result — Cancel or the close button, the only two ways out
+ * (`disableClose: true` below means Escape does NOT close it) — leaves the list untouched.
  *
  * Restyled to the design system (Phase 7.5 C5, `docs/06-ROADMAP.md`) — header with a
  * primary "Add badge" action, a card-wrapped table with an active/inactive status chip,
  * and a real empty state (icon + heading + hint), mirroring `ModerationQueueComponent`'s
  * layout. Angular Material is dropped, same posture as every other C2–C4 restyle. Data
- * fetching and cursor pagination are unchanged — this is a pure restyle.
+ * fetching and cursor pagination are unchanged.
  */
 @Component({
   selector: 'app-badges-list',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, TranslocoPipe, PageHeaderComponent],
+  imports: [TranslocoPipe, PageHeaderComponent],
   template: `
     <kh-page-header
       [heading]="'badgesAdmin.title' | transloco"
       [subtitle]="'badgesAdmin.subtitle' | transloco"
     >
-      <a khActions routerLink="/badges/new" [class]="BTN_PRIMARY">
+      <button khActions type="button" [class]="BTN_PRIMARY" (click)="openCreate()">
         {{ 'badgesAdmin.addBadge' | transloco }}
-      </a>
+      </button>
     </kh-page-header>
 
     @if (loading()) {
@@ -129,9 +144,9 @@ const STATUS_CHIP_INACTIVE =
                   </span>
                 </div>
                 <div class="flex items-center justify-end gap-2">
-                  <a [routerLink]="['/badges', row.id]" [class]="BTN_GHOST">
+                  <button type="button" [class]="BTN_SECONDARY" (click)="openEdit(row)">
                     {{ 'badgesAdmin.viewLink' | transloco }}
-                  </a>
+                  </button>
                 </div>
               </div>
             }
@@ -158,9 +173,9 @@ export class BadgesListComponent {
   private readonly api = inject(BadgesApiService);
   private readonly transloco = inject(TranslocoService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly dialogService = inject(KhDialogService);
 
   protected readonly BTN_PRIMARY = BTN_PRIMARY;
-  protected readonly BTN_GHOST = BTN_GHOST;
   protected readonly BTN_SECONDARY = BTN_SECONDARY;
 
   readonly items = signal<BadgeDefinition[]>([]);
@@ -176,6 +191,27 @@ export class BadgesListComponent {
 
   protected statusChipClass(isActive: boolean): string {
     return `${STATUS_CHIP_BASE} ${isActive ? STATUS_CHIP_ACTIVE : STATUS_CHIP_INACTIVE}`;
+  }
+
+  openCreate(): void {
+    this.openDialog({ mode: 'create' });
+  }
+
+  openEdit(badge: BadgeDefinition): void {
+    this.openDialog({ mode: 'edit', badge });
+  }
+
+  private openDialog(data: BadgeFormDialogData): void {
+    const ref = this.dialogService.open<
+      BadgeFormDialogComponent,
+      BadgeFormDialogData,
+      BadgeFormDialogResult
+    >(BadgeFormDialogComponent, { data, disableClose: true });
+    ref.closed.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((result) => {
+      if (result) {
+        this.fetchFirstPage();
+      }
+    });
   }
 
   loadMore(): void {

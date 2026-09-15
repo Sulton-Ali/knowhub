@@ -1,16 +1,17 @@
+import { DIALOG_DATA, DialogRef } from '@angular/cdk/dialog';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ApplicationInitStatus, provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
-import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angular/router';
+import { provideRouter } from '@angular/router';
 import type { AdminBadgesResponse, AdminCategoryRow, BadgeDefinition } from '@knowhub/contracts';
-import { of, throwError } from 'rxjs';
+import { Subject, of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { provideKnowhubI18n } from '../i18n/provide-knowhub-i18n';
 import { TaxonomyApiService } from '../taxonomy/taxonomy-api.service';
+import { BadgeFormDialogComponent, type BadgeFormDialogData } from './badge-form-dialog.component';
 import { BadgesApiService } from './badges-api.service';
-import { BadgeFormComponent } from './badge-form.component';
 
 const BADGE: BadgeDefinition = {
   id: '0192b2e0-0000-7000-8000-0000000000f9',
@@ -26,69 +27,79 @@ const BADGE: BadgeDefinition = {
   description: 'Tavsif (uz)',
 };
 
-async function setup(options: {
-  id?: string;
-  getBadges?: BadgesApiService['getBadges'];
-  createBadge?: BadgesApiService['createBadge'];
-  patchBadge?: BadgesApiService['patchBadge'];
-  deleteBadge?: BadgesApiService['deleteBadge'];
-  getAdminCategories?: TaxonomyApiService['getAdminCategories'];
-}) {
+async function setup(
+  data: BadgeFormDialogData,
+  api: Partial<BadgesApiService> = {},
+  taxonomy: Partial<TaxonomyApiService> = {},
+) {
+  const close = vi.fn();
+  // `DialogShellComponent` binds its `<h2>` id straight to `dialogRef.config.ariaLabelledBy`
+  // (`dialog-shell.component.ts`) — a real `Dialog.open` always sets `config`, so this fake
+  // must too or the shell throws reading `.ariaLabelledBy` off `undefined`.
+  const config = { ariaLabelledBy: 'test-dialog-title' };
   await TestBed.configureTestingModule({
-    imports: [BadgeFormComponent],
+    imports: [BadgeFormDialogComponent],
     providers: [
       provideZonelessChangeDetection(),
       provideRouter([]),
       provideNoopAnimations(),
       ...provideKnowhubI18n(),
       {
-        provide: ActivatedRoute,
-        useValue: {
-          snapshot: { paramMap: convertToParamMap(options.id ? { id: options.id } : {}) },
-        },
-      },
-      {
         provide: BadgesApiService,
         useValue: {
-          getBadges: options.getBadges ?? vi.fn(() => of({ data: [], meta: { hasMore: false } })),
-          createBadge: options.createBadge ?? vi.fn(),
-          patchBadge: options.patchBadge ?? vi.fn(),
-          deleteBadge: options.deleteBadge ?? vi.fn(),
+          getBadges: api.getBadges ?? vi.fn(() => of({ data: [], meta: { hasMore: false } })),
+          createBadge: api.createBadge ?? vi.fn(),
+          patchBadge: api.patchBadge ?? vi.fn(),
+          deleteBadge: api.deleteBadge ?? vi.fn(),
         },
       },
       {
         provide: TaxonomyApiService,
         useValue: {
           getAdminCategories:
-            options.getAdminCategories ??
+            taxonomy.getAdminCategories ??
             vi.fn((): ReturnType<TaxonomyApiService['getAdminCategories']> => of([])),
         },
       },
+      { provide: DIALOG_DATA, useValue: data },
+      { provide: DialogRef, useValue: { close, config } },
     ],
   }).compileComponents();
   await TestBed.inject(ApplicationInitStatus).donePromise;
-  const fixture = TestBed.createComponent(BadgeFormComponent);
-  const router = TestBed.inject(Router);
+  const fixture = TestBed.createComponent(BadgeFormDialogComponent);
   fixture.detectChanges();
-  return { fixture, router };
+  // `TranslocoPipe` resolves its first value asynchronously — poll rather than assert
+  // straight after the initial `detectChanges()` (same reason `tag-form-dialog.component
+  // .spec.ts` polls).
+  await vi.waitFor(() => {
+    fixture.detectChanges();
+    expect(
+      (fixture.nativeElement as HTMLElement).querySelector('h2')?.textContent?.trim(),
+    ).not.toBe('');
+  });
+  return { fixture, close };
 }
 
-describe('BadgeFormComponent', () => {
-  it('create mode: starts with a blank form and no badgeId', async () => {
-    const { fixture } = await setup({});
+function query<T extends Element>(
+  fixture: { nativeElement: HTMLElement },
+  selector: string,
+): T | null {
+  return fixture.nativeElement.querySelector<T>(selector);
+}
 
-    await vi.waitFor(() => expect(fixture.componentInstance.loading()).toBe(false));
+describe('BadgeFormDialogComponent', () => {
+  it('create mode: starts with a blank form, ready immediately (no async load)', async () => {
+    const { fixture } = await setup({ mode: 'create' });
 
-    expect(fixture.componentInstance.badgeId).toBeNull();
+    expect(fixture.componentInstance.loading()).toBe(false);
     expect(fixture.componentInstance.form.controls.slug.value).toBe('');
     expect(fixture.componentInstance.form.controls.kind.value).toBe('manual');
+    expect(query(fixture, '[data-kh-badge-save]')).not.toBeNull();
   });
 
-  it('submit() creates a badge with only complete (name+description) locales, and navigates to the new id', async () => {
+  it('submit() creates a badge with only complete (name+description) locales, and closes with true', async () => {
     const createBadge = vi.fn(() => of(BADGE));
-    const { fixture, router } = await setup({ createBadge });
-    const navigate = vi.spyOn(router, 'navigate').mockResolvedValue(true);
-    await vi.waitFor(() => expect(fixture.componentInstance.loading()).toBe(false));
+    const { fixture, close } = await setup({ mode: 'create' }, { createBadge });
 
     const form = fixture.componentInstance.form;
     form.controls.slug.setValue('first-pass');
@@ -115,13 +126,12 @@ describe('BadgeFormComponent', () => {
       },
       'uz',
     );
-    await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith(['/badges', BADGE.id]));
+    await vi.waitFor(() => expect(close).toHaveBeenCalledWith(true));
   });
 
   it('submit() is blocked and never calls the API when tests_passed_in_category has no category selected', async () => {
     const createBadge = vi.fn(() => of(BADGE));
-    const { fixture } = await setup({ createBadge });
-    await vi.waitFor(() => expect(fixture.componentInstance.loading()).toBe(false));
+    const { fixture } = await setup({ mode: 'create' }, { createBadge });
 
     const form = fixture.componentInstance.form;
     form.controls.slug.setValue('cat-badge');
@@ -143,9 +153,7 @@ describe('BadgeFormComponent', () => {
 
   it('submit() nulls the rule after kind is switched back to manual, even with a stale automatic rule selection', async () => {
     const createBadge = vi.fn(() => of(BADGE));
-    const { fixture, router } = await setup({ createBadge });
-    vi.spyOn(router, 'navigate').mockResolvedValue(true);
-    await vi.waitFor(() => expect(fixture.componentInstance.loading()).toBe(false));
+    const { fixture } = await setup({ mode: 'create' }, { createBadge });
 
     const form = fixture.componentInstance.form;
     form.controls.slug.setValue('was-automatic');
@@ -177,7 +185,7 @@ describe('BadgeFormComponent', () => {
           meta: { hasMore: false },
         } satisfies AdminBadgesResponse),
     ) as unknown as BadgesApiService['getBadges'];
-    const { fixture } = await setup({ id: BADGE.id, getBadges });
+    const { fixture } = await setup({ mode: 'edit', badge: BADGE }, { getBadges });
 
     await vi.waitFor(() => expect(fixture.componentInstance.loading()).toBe(false));
 
@@ -197,9 +205,6 @@ describe('BadgeFormComponent', () => {
   });
 
   it('edit mode: a locale resolved via server-side fallback (translationFallback / mismatched locale) prefills EMPTY, never the borrowed text', async () => {
-    // uz and en genuinely have their own translation; the `ru` request comes back
-    // resolved through the server's OWN locale-fallback onto `uz` content —
-    // `translationFallback: true` and `locale: 'uz'` even though `ru` was requested.
     const getBadges = vi.fn(
       (_query: unknown, locale: string): ReturnType<BadgesApiService['getBadges']> => {
         if (locale === 'ru') {
@@ -216,7 +221,7 @@ describe('BadgeFormComponent', () => {
         } satisfies AdminBadgesResponse);
       },
     ) as unknown as BadgesApiService['getBadges'];
-    const { fixture } = await setup({ id: BADGE.id, getBadges });
+    const { fixture } = await setup({ mode: 'edit', badge: BADGE }, { getBadges });
 
     await vi.waitFor(() => expect(fixture.componentInstance.loading()).toBe(false));
 
@@ -246,7 +251,7 @@ describe('BadgeFormComponent', () => {
       },
     ) as unknown as BadgesApiService['getBadges'];
     const patchBadge = vi.fn(() => of(BADGE));
-    const { fixture } = await setup({ id: BADGE.id, getBadges, patchBadge });
+    const { fixture } = await setup({ mode: 'edit', badge: BADGE }, { getBadges, patchBadge });
     await vi.waitFor(() => expect(fixture.componentInstance.loading()).toBe(false));
 
     // Touch an unrelated field only — never re-type any translation.
@@ -270,24 +275,31 @@ describe('BadgeFormComponent', () => {
     );
   });
 
-  it('edit mode: shows notFound when the badge id turns up in none of the three locale walks', async () => {
+  it('edit mode: shows notFound when the badge id turns up in none of the three locale walks, and hides the footer', async () => {
     const getBadges = vi.fn((): ReturnType<BadgesApiService['getBadges']> =>
       of({ data: [], meta: { hasMore: false } }),
     ) as unknown as BadgesApiService['getBadges'];
-    const { fixture } = await setup({ id: 'missing-id', getBadges });
+    const { fixture } = await setup(
+      { mode: 'edit', badge: { ...BADGE, id: 'missing-id' } },
+      { getBadges },
+    );
 
     await vi.waitFor(() => expect(fixture.componentInstance.loading()).toBe(false));
     fixture.detectChanges();
 
     expect(fixture.componentInstance.notFound()).toBe(true);
+    expect(query(fixture, '[data-kh-badge-save]')).toBeNull();
   });
 
-  it('submit() in edit mode patches the badge by id', async () => {
+  it('submit() in edit mode patches the badge by id and closes with true', async () => {
     const getBadges = vi.fn((): ReturnType<BadgesApiService['getBadges']> =>
       of({ data: [BADGE], meta: { hasMore: false } } satisfies AdminBadgesResponse),
     ) as unknown as BadgesApiService['getBadges'];
     const patchBadge = vi.fn(() => of(BADGE));
-    const { fixture } = await setup({ id: BADGE.id, getBadges, patchBadge });
+    const { fixture, close } = await setup(
+      { mode: 'edit', badge: BADGE },
+      { getBadges, patchBadge },
+    );
     await vi.waitFor(() => expect(fixture.componentInstance.loading()).toBe(false));
 
     fixture.componentInstance.submit();
@@ -298,26 +310,103 @@ describe('BadgeFormComponent', () => {
       expect.objectContaining({ slug: 'first-pass' }),
       'uz',
     );
+    await vi.waitFor(() => expect(close).toHaveBeenCalledWith(true));
   });
 
-  it('delete requires arm then confirm, then navigates back to the list', async () => {
+  it('clicking the footer Save button (outside the <form>, via form="badge-form") also submits', async () => {
+    const createBadge = vi.fn(() => of(BADGE));
+    const { fixture } = await setup({ mode: 'create' }, { createBadge });
+
+    fixture.componentInstance.form.controls.slug.setValue('chemistry');
+    fixture.componentInstance.translationGroup('uz').controls.name.setValue('Kimyo');
+    fixture.componentInstance.translationGroup('uz').controls.description.setValue('Fan');
+    query<HTMLButtonElement>(fixture, '[data-kh-badge-save]')?.click();
+
+    await vi.waitFor(() => expect(createBadge).toHaveBeenCalledTimes(1));
+  });
+
+  it('Cancel closes the dialog and never calls the API', async () => {
+    const createBadge = vi.fn(() => of(BADGE));
+    const patchBadge = vi.fn(() => of(BADGE));
+    const { fixture, close } = await setup(
+      { mode: 'edit', badge: BADGE },
+      {
+        createBadge,
+        patchBadge,
+        getBadges: vi.fn(() =>
+          of({ data: [BADGE], meta: { hasMore: false } }),
+        ) as unknown as BadgesApiService['getBadges'],
+      },
+    );
+    await vi.waitFor(() => expect(fixture.componentInstance.loading()).toBe(false));
+
+    query<HTMLButtonElement>(fixture, '[data-kh-badge-cancel]')?.click();
+
+    expect(close).toHaveBeenCalledWith();
+    expect(createBadge).not.toHaveBeenCalled();
+    expect(patchBadge).not.toHaveBeenCalled();
+  });
+
+  it('disables the shell close (X) button while a save is pending, and closes normally once it resolves', async () => {
+    // Left unresolved until the test drives it — proves the disabled state holds for the
+    // entire in-flight window, not just synchronously right after clicking Save.
+    const pending = new Subject<BadgeDefinition>();
+    const createBadge = vi.fn(() => pending.asObservable());
+    const { fixture, close } = await setup({ mode: 'create' }, { createBadge });
+
+    fixture.componentInstance.form.controls.slug.setValue('chemistry');
+    fixture.componentInstance.translationGroup('uz').controls.name.setValue('Kimyo');
+    fixture.componentInstance.translationGroup('uz').controls.description.setValue('Fan');
+    query<HTMLButtonElement>(fixture, '[data-kh-badge-save]')?.click();
+    fixture.detectChanges();
+
+    await vi.waitFor(() => expect(createBadge).toHaveBeenCalledTimes(1));
+    const closeButton = query<HTMLButtonElement>(fixture, '[data-kh-dialog-close]');
+    expect(closeButton?.disabled).toBe(true);
+    closeButton?.click();
+    expect(close).not.toHaveBeenCalled();
+
+    pending.next(BADGE);
+    pending.complete();
+    fixture.detectChanges();
+
+    await vi.waitFor(() => expect(closeButton?.disabled).toBe(false));
+    await vi.waitFor(() => expect(close).toHaveBeenCalledWith(true));
+  });
+
+  it('delete requires arm then confirm — a single click does not call the API, and arming moves focus to Confirm', async () => {
     const getBadges = vi.fn((): ReturnType<BadgesApiService['getBadges']> =>
       of({ data: [BADGE], meta: { hasMore: false } } satisfies AdminBadgesResponse),
     ) as unknown as BadgesApiService['getBadges'];
     const deleteBadge = vi.fn(() => of(undefined));
-    const { fixture, router } = await setup({ id: BADGE.id, getBadges, deleteBadge });
-    const navigate = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+    const { fixture, close } = await setup(
+      { mode: 'edit', badge: BADGE },
+      { getBadges, deleteBadge },
+    );
     await vi.waitFor(() => expect(fixture.componentInstance.loading()).toBe(false));
+    fixture.detectChanges();
 
-    expect(fixture.componentInstance.deleteArmed()).toBe(false);
-    fixture.componentInstance.deleteArmed.set(true);
-    fixture.componentInstance.confirmDelete(BADGE.id);
+    query<HTMLButtonElement>(fixture, '[data-kh-badge-delete-arm]')?.click();
+    expect(deleteBadge).not.toHaveBeenCalled();
+    fixture.detectChanges();
+
+    await vi.waitFor(() => {
+      const confirmButton = query<HTMLButtonElement>(fixture, '[data-kh-badge-delete-confirm]');
+      expect(confirmButton).not.toBeNull();
+      expect(document.activeElement).toBe(confirmButton);
+    });
+    const warning = query(fixture, '[role="alert"]');
+    expect(warning?.textContent?.trim()).toBe(
+      'Bu nishon oʻchirilsinmi? Buni ortga qaytarib boʻlmaydi.',
+    );
+
+    query<HTMLButtonElement>(fixture, '[data-kh-badge-delete-confirm]')?.click();
 
     await vi.waitFor(() => expect(deleteBadge).toHaveBeenCalledWith(BADGE.id));
-    await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith(['/badges']));
+    await vi.waitFor(() => expect(close).toHaveBeenCalledWith(true));
   });
 
-  it('surfaces a translated BADGE_IN_USE error when delete fails', async () => {
+  it('surfaces a translated BADGE_IN_USE error when delete fails, and does not close', async () => {
     const getBadges = vi.fn((): ReturnType<BadgesApiService['getBadges']> =>
       of({ data: [BADGE], meta: { hasMore: false } } satisfies AdminBadgesResponse),
     ) as unknown as BadgesApiService['getBadges'];
@@ -326,14 +415,18 @@ describe('BadgeFormComponent', () => {
         () => new HttpErrorResponse({ status: 409, error: { error: { code: 'BADGE_IN_USE' } } }),
       ),
     );
-    const { fixture } = await setup({ id: BADGE.id, getBadges, deleteBadge });
+    const { fixture, close } = await setup(
+      { mode: 'edit', badge: BADGE },
+      { getBadges, deleteBadge },
+    );
     await vi.waitFor(() => expect(fixture.componentInstance.loading()).toBe(false));
 
-    fixture.componentInstance.confirmDelete(BADGE.id);
+    fixture.componentInstance.confirmDelete();
 
     await vi.waitFor(() =>
-      expect(fixture.componentInstance.deleteErrorKey()).toBe('errors.BADGE_IN_USE'),
+      expect(fixture.componentInstance.formErrorKey()).toBe('errors.BADGE_IN_USE'),
     );
+    expect(close).not.toHaveBeenCalled();
   });
 
   it('offers rule-category select options from GET /admin/categories via TaxonomyApiService, depth-indented', async () => {
@@ -350,9 +443,27 @@ describe('BadgeFormComponent', () => {
     const getAdminCategories = vi.fn((): ReturnType<TaxonomyApiService['getAdminCategories']> =>
       of([category]),
     ) as unknown as TaxonomyApiService['getAdminCategories'];
-    const { fixture } = await setup({ getAdminCategories });
+    const { fixture } = await setup({ mode: 'create' }, {}, { getAdminCategories });
 
     await vi.waitFor(() => expect(fixture.componentInstance.categoryOptions().length).toBe(1));
     expect(fixture.componentInstance.categoryOptions()).toEqual([{ id: 'cat-1', label: '— Fan' }]);
+  });
+
+  it('maps the footer buttons to the shared variant the owner ruled for each action type', async () => {
+    const getBadges = vi.fn((): ReturnType<BadgesApiService['getBadges']> =>
+      of({ data: [BADGE], meta: { hasMore: false } } satisfies AdminBadgesResponse),
+    ) as unknown as BadgesApiService['getBadges'];
+    const { fixture } = await setup({ mode: 'edit', badge: BADGE }, { getBadges });
+    await vi.waitFor(() => expect(fixture.componentInstance.loading()).toBe(false));
+    fixture.detectChanges();
+
+    const save = query<HTMLButtonElement>(fixture, '[data-kh-badge-save]');
+    const deleteArm = query<HTMLButtonElement>(fixture, '[data-kh-badge-delete-arm]');
+
+    // Save is BTN_PRIMARY (solid accent fill).
+    expect(save?.className).toContain('bg-[var(--kh-color-accent)]');
+    // Delete is the arming click of a two-step confirm — BTN_DANGER_STROKED, not solid.
+    expect(deleteArm?.className).toContain('border-[var(--kh-status-rejected-border)]');
+    expect(deleteArm?.className).not.toContain('bg-[var(--kh-status-rejected-text)]');
   });
 });
