@@ -204,6 +204,11 @@ for this. Route files under `app/` are Expo Router routes — test files live in
 scanner picks up every file under `app/` as a potential route/bundle input, which pulled a
 Node-only test dependency into the app bundle when a test briefly lived there.
 
+`@testing-library/react-native` 14.0.1's `fireEvent.*` helpers (`fireEvent.press`,
+`fireEvent.changeText`, ...) are `async` and must be `await`ed — an unawaited call fires
+the underlying handler outside the test's `act()` scope, so a following state read (or
+assertion) sees stale values instead of the update.
+
 ## Verify Metro resolves the monorepo
 
 ```bash

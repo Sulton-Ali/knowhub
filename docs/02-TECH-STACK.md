@@ -198,6 +198,11 @@ together with the Phase 8 M1 scaffold review:
   `mobile/` imports `@knowhub/contracts`' Zod schemas straight into its own fetch helper
   (`src/api/public.ts`) — pnpm's strict linking doesn't resolve `zod`'s own types
   transitively through `@knowhub/contracts` for a sibling workspace package.
+- `better-auth` 1.6.25 (mobile) — client core; `@better-auth/expo` 1.6.25 — the Expo
+  client plugin (server-side `expo()` plugin too — `03-ARCHITECTURE.md` ADR-003);
+  `expo-secure-store` 57.0.4 — secure token store, never `AsyncStorage`;
+  `expo-web-browser` 57.0.3 and `expo-network` 57.0.2 — mandatory peers of
+  `@better-auth/expo`'s client plugin. Phase 8 M2, owner-approved 2026-09-15.
 
 ## Shared packages (`packages/`)
 
