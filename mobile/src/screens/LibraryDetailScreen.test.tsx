@@ -64,7 +64,11 @@ describe('LibraryDetailScreen', () => {
     mockUseLibraryItem.mockReset();
     mockUseCategories.mockReset();
     mockUseCategories.mockReturnValue({ data: { data: [], meta: { hasMore: false } } });
-    jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
+    // `jest.spyOn` on an already-mocked method returns the SAME mock instance rather than
+    // a fresh one — without `.mockClear()` here, call history accumulates across tests in
+    // this file (confirmed empirically: the MAJOR 3 "blocked" test below was seeing the
+    // previous test's call).
+    jest.spyOn(Linking, 'openURL').mockClear().mockResolvedValue(true);
   });
 
   it('renders the item title, description and metadata', async () => {
@@ -107,5 +111,44 @@ describe('LibraryDetailScreen', () => {
     fireEvent.press(screen.getByTestId('library-open-link'));
 
     expect(Linking.openURL).toHaveBeenCalledWith('https://example.com/book');
+  });
+
+  it('blocks a non-allow-listed URL scheme instead of handing it to Linking.openURL (MAJOR 3)', async () => {
+    mockUseLibraryItem.mockReturnValue({
+      data: itemFixture({ url: 'javascript:alert(1)' }),
+      isLoading: false,
+      isError: false,
+      error: null,
+      refetch: jest.fn(),
+    });
+
+    await render(
+      <I18nextProvider i18n={i18n}>
+        <LibraryDetailScreen />
+      </I18nextProvider>,
+    );
+
+    fireEvent.press(screen.getByTestId('library-open-link'));
+
+    expect(Linking.openURL).not.toHaveBeenCalled();
+  });
+
+  it('keeps the category row (and its link back to the Library tab) when categories fail to load (MINOR 13)', async () => {
+    mockUseCategories.mockReturnValue({ data: undefined, isError: true });
+    mockUseLibraryItem.mockReturnValue({
+      data: itemFixture(),
+      isLoading: false,
+      isError: false,
+      error: null,
+      refetch: jest.fn(),
+    });
+
+    await render(
+      <I18nextProvider i18n={i18n}>
+        <LibraryDetailScreen />
+      </I18nextProvider>,
+    );
+
+    expect(screen.getByTestId('library-category-link')).toBeTruthy();
   });
 });

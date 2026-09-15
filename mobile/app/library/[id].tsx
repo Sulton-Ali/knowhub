@@ -6,6 +6,7 @@ import { ActivityIndicator, Linking, Pressable, ScrollView, Text, View } from 'r
 import { KnowHubApiError, useCategories, useLibraryItem } from '../../src/api/public';
 import { ErrorState } from '../../src/components/ErrorState';
 import { firstParam } from '../../src/content/route-params';
+import { isAllowedExternalUrl } from '../../src/library/is-allowed-external-url';
 import { flattenActiveCategories } from '../../src/taxonomy/flatten-categories';
 
 /**
@@ -67,7 +68,14 @@ export default function LibraryDetailScreen() {
 
           <Pressable
             testID="library-open-link"
-            onPress={() => void Linking.openURL(item.url)}
+            onPress={() => {
+              // `url` is `z.url()` on the wire — any grammar, not just http(s)
+              // (phase-8/m7 review, MAJOR 3). A non-allow-listed scheme never reaches
+              // `Linking.openURL` at all, same allow-list `decidePostBodyNavigation` uses.
+              if (isAllowedExternalUrl(item.url)) {
+                void Linking.openURL(item.url);
+              }
+            }}
             className="rounded-control bg-accent items-center px-4 py-3"
           >
             <Text className="text-sm font-medium text-white">{t('library.openExternal')}</Text>
@@ -99,9 +107,13 @@ export default function LibraryDetailScreen() {
                     : t('common.no')
               }
             />
+            {/* `value` falls back to the label itself, never `null`, so this row (and its
+                "back to Library filtered by category" link) stays visible even when
+                `useCategories()` hasn't resolved yet or failed — losing the name is fine,
+                losing the link isn't (phase-8/m7 review, MINOR 13). */}
             <MetaRow
               label={t('library.filterCategory')}
-              value={categoryName}
+              value={categoryName ?? t('library.filterCategory')}
               href={{ pathname: '/library', params: { categoryId: item.categoryId } }}
             />
           </View>

@@ -275,7 +275,10 @@ export function useCategories() {
   });
 }
 
-const SEARCH_MIN_QUERY_LENGTH = 2;
+/** Exported so the Search screen can gate its own "idle hint" branch on the exact same
+ * threshold this hook enables at, rather than a second hardcoded `2` (phase-8/m7 review,
+ * MINOR 7). */
+export const SEARCH_MIN_QUERY_LENGTH = 2;
 
 /** Facets `useSearch` accepts on top of `q` — only `categoryId`, the one facet the
  * Search tab's UI exposes (docs/05-API.md § Search also documents `type`/`tag`, not

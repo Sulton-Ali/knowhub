@@ -3,12 +3,16 @@ import { Link } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { Pressable, Text, View } from 'react-native';
 
+import { HighlightedText } from './HighlightedText';
+
 /**
  * Compact library-link card — used by both the Library tab's list and the Search tab's
  * library-hit results (docs/05-API.md § Library, § Search). `sourceName`/`authorName`/
  * `categoryName` are optional and simply omitted when absent, rather than a second
  * near-duplicate card: a `GET /search` library hit (`SearchLibraryResult`) carries only
  * `id`/`itemType`/`title`/`url`, none of the `GET /library` list row's extra fields.
+ * `highlight` — present only on a search hit — renders the title via `HighlightedText`
+ * instead of plain text (phase-8/m7 review, MINOR 5).
  */
 export function LibraryCard({
   id,
@@ -17,6 +21,7 @@ export function LibraryCard({
   sourceName,
   authorName,
   categoryName,
+  highlight,
   testID,
 }: {
   id: string;
@@ -25,6 +30,7 @@ export function LibraryCard({
   sourceName?: string | null;
   authorName?: string | null;
   categoryName?: string | null;
+  highlight?: string;
   testID?: string;
 }) {
   const { t } = useTranslation();
@@ -42,9 +48,12 @@ export function LibraryCard({
           <Text className="text-faint text-[11px] font-semibold uppercase tracking-wide">
             {t(`library.itemType.${itemType}`)}
           </Text>
-          <Text className="text-ink text-[15px] font-semibold leading-snug" numberOfLines={2}>
-            {title}
-          </Text>
+          <HighlightedText
+            text={title}
+            highlight={highlight}
+            className="text-ink text-[15px] font-semibold leading-snug"
+            numberOfLines={2}
+          />
           {meta.length > 0 ? (
             <Text className="text-muted text-[13px]" numberOfLines={1}>
               {meta.join(' · ')}

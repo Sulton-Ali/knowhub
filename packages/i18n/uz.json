@@ -59,6 +59,7 @@
     "empty": "Qidiruvga mos natija topilmadi.",
     "emptyHint": "Boshqa so‘z yoki filtrlarni sinab ko‘ring.",
     "resultCount": "{{count}} ta natija",
+    "showingCount": "{{total}} tadan {{count}} tasi ko‘rsatilmoqda",
     "loadMore": "Yana yuklash",
     "degradedBanner": "Qidiruv cheklangan rejimda ishlayapti. Natijalar to‘liq bo‘lmasligi va tartiblash aniq emas bo‘lishi mumkin.",
     "kindContent": "Faqat kontent",

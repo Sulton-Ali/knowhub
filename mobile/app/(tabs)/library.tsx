@@ -1,8 +1,8 @@
 import type { LibraryItemType } from '@knowhub/contracts';
 import { useLocalSearchParams } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ActivityIndicator, FlatList, RefreshControl, Text, View } from 'react-native';
+import { ActivityIndicator, FlatList, Pressable, RefreshControl, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { KnowHubApiError, useCategories, useLibraryList } from '../../src/api/public';
@@ -16,17 +16,27 @@ import { flattenActiveCategories } from '../../src/taxonomy/flatten-categories';
 /**
  * Library tab — curated external links (docs/05-API.md § Library, `GET /library`). No
  * auth, same public-read pattern as the Home tab (Phase 8 M4). `categoryId` can arrive
- * as an initial route param — `app/library/[id].tsx`'s "category" link navigates here
- * with `?categoryId=` set, read once at mount (the same way a deep link seeds a filter,
- * not re-read on every param change since this is a tab root).
+ * as a route param — `app/library/[id].tsx`'s "category" link navigates here with
+ * `?categoryId=` set. A tab root stays mounted across navigations (`expo-router`'s
+ * `Tabs` doesn't remount `library.tsx` on every visit), so reading the param into
+ * `useState` only once at mount missed every re-arrival with a different category
+ * (phase-8/m7 review, MAJOR 2) — an effect keyed on the param's actual value re-syncs
+ * `categoryId` whenever it changes, while a chip tap's own `setCategoryId` still wins
+ * until the param itself changes again (the effect's dependency is the param, not
+ * anything that fires on a chip tap).
  */
 export default function LibraryScreen() {
   const { t } = useTranslation();
   const params = useLocalSearchParams<{ categoryId?: string | string[] }>();
+  const paramCategoryId = firstParam(params.categoryId);
   const [itemType, setItemType] = useState<LibraryItemType | undefined>(undefined);
-  const [categoryId, setCategoryId] = useState<string | undefined>(() =>
-    firstParam(params.categoryId),
-  );
+  const [categoryId, setCategoryId] = useState<string | undefined>(paramCategoryId);
+
+  useEffect(() => {
+    if (paramCategoryId !== undefined) {
+      setCategoryId(paramCategoryId);
+    }
+  }, [paramCategoryId]);
 
   const query = useLibraryList({ itemType, categoryId });
   const categoriesQuery = useCategories();
@@ -104,7 +114,17 @@ export default function LibraryScreen() {
             }
           }}
           ListFooterComponent={
-            query.isFetchingNextPage ? <ActivityIndicator className="my-4" /> : null
+            query.isFetchingNextPage ? (
+              <ActivityIndicator className="my-4" />
+            ) : query.isFetchNextPageError ? (
+              <Pressable
+                testID="library-list-load-more-retry"
+                onPress={() => void query.fetchNextPage()}
+                className="my-4 items-center"
+              >
+                <Text className="text-accent text-sm font-medium">{t('common.retry')}</Text>
+              </Pressable>
+            ) : null
           }
         />
       )}

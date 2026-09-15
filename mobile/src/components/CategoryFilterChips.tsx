@@ -26,6 +26,7 @@ export function CategoryFilterChips({
       contentContainerStyle={{ gap: 8, paddingHorizontal: 16, paddingVertical: 8 }}
     >
       <Chip
+        testID="category-chip-any"
         label={t('search.facetAny')}
         active={value === undefined}
         onPress={() => onChange(undefined)}
@@ -33,6 +34,7 @@ export function CategoryFilterChips({
       {categories.map((cat) => (
         <Chip
           key={cat.id}
+          testID={`category-chip-${cat.id}`}
           label={cat.name}
           active={value === cat.id}
           onPress={() => onChange(cat.id)}
@@ -42,9 +44,20 @@ export function CategoryFilterChips({
   );
 }
 
-function Chip({ label, active, onPress }: { label: string; active: boolean; onPress: () => void }) {
+function Chip({
+  label,
+  active,
+  onPress,
+  testID,
+}: {
+  label: string;
+  active: boolean;
+  onPress: () => void;
+  testID?: string;
+}) {
   return (
     <Pressable
+      testID={testID}
       onPress={onPress}
       className={
         active

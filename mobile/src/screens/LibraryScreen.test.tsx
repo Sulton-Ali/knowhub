@@ -1,10 +1,6 @@
 import type { LibraryListItem } from '@knowhub/contracts';
-import { render, screen } from '@testing-library/react-native';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { I18nextProvider } from 'react-i18next';
-
-import i18n from '../i18n';
-import LibraryScreen from '../../app/(tabs)/library';
-import { useCategories, useLibraryList } from '../api/public';
 
 // `src/config.ts` reads `Constants.expoConfig.extra.apiUrl` (see `HomeScreen.test.tsx`'s
 // identical comment) — `../api/public` transitively imports it via `requireActual` below.
@@ -18,8 +14,23 @@ jest.mock('../api/public', () => ({
   useCategories: jest.fn(),
 }));
 
+// `useLocalSearchParams` is mocked so tests control the `categoryId` route param
+// directly (phase-8/m7 review, MAJOR 2) — everything else from `expo-router` (`Link`,
+// used by `LibraryCard`) stays real, same as `LibraryDetailScreen.test.tsx`.
+jest.mock('expo-router', () => ({
+  ...jest.requireActual('expo-router'),
+  useLocalSearchParams: jest.fn(),
+}));
+
+import { useLocalSearchParams } from 'expo-router';
+
+import i18n from '../i18n';
+import LibraryScreen from '../../app/(tabs)/library';
+import { useCategories, useLibraryList } from '../api/public';
+
 const mockUseLibraryList = useLibraryList as jest.Mock;
 const mockUseCategories = useCategories as jest.Mock;
+const mockUseLocalSearchParams = useLocalSearchParams as jest.Mock;
 
 function baseQueryResult(overrides: Partial<ReturnType<typeof useLibraryList>> = {}) {
   return {
@@ -31,6 +42,7 @@ function baseQueryResult(overrides: Partial<ReturnType<typeof useLibraryList>> =
     refetch: jest.fn(),
     hasNextPage: false,
     isFetchingNextPage: false,
+    isFetchNextPageError: false,
     fetchNextPage: jest.fn(),
     ...overrides,
   };
@@ -55,12 +67,20 @@ function itemFixture(overrides: Partial<LibraryListItem> = {}): LibraryListItem 
   };
 }
 
+function emptyListResult() {
+  return baseQueryResult({
+    data: { pages: [{ data: [], meta: { hasMore: false } }], pageParams: [undefined] },
+  });
+}
+
 describe('LibraryScreen', () => {
   beforeEach(async () => {
     await i18n.changeLanguage('uz');
     mockUseLibraryList.mockReset();
     mockUseCategories.mockReset();
+    mockUseLocalSearchParams.mockReset();
     mockUseCategories.mockReturnValue({ data: { data: [], meta: { hasMore: false } } });
+    mockUseLocalSearchParams.mockReturnValue({});
   });
 
   it('renders a card per library item', async () => {
@@ -93,11 +113,7 @@ describe('LibraryScreen', () => {
   });
 
   it('shows the empty state when the list has no items', async () => {
-    mockUseLibraryList.mockReturnValue(
-      baseQueryResult({
-        data: { pages: [{ data: [], meta: { hasMore: false } }], pageParams: [undefined] },
-      }),
-    );
+    mockUseLibraryList.mockReturnValue(emptyListResult());
 
     await render(
       <I18nextProvider i18n={i18n}>
@@ -121,5 +137,75 @@ describe('LibraryScreen', () => {
     );
 
     expect(screen.getByTestId('library-list-error')).toBeTruthy();
+  });
+
+  it('re-syncs categoryId from the route param when it changes after mount, without remounting (MAJOR 2)', async () => {
+    mockUseLibraryList.mockReturnValue(emptyListResult());
+    mockUseLocalSearchParams.mockReturnValue({ categoryId: 'cat-1' });
+
+    const { rerender } = await render(
+      <I18nextProvider i18n={i18n}>
+        <LibraryScreen />
+      </I18nextProvider>,
+    );
+
+    await waitFor(() =>
+      expect(mockUseLibraryList.mock.calls.at(-1)?.[0]).toMatchObject({ categoryId: 'cat-1' }),
+    );
+
+    // The tab stays mounted; only the route param changes (a fresh "back to Library
+    // filtered by category" navigation from the detail screen).
+    mockUseLocalSearchParams.mockReturnValue({ categoryId: 'cat-2' });
+    await rerender(
+      <I18nextProvider i18n={i18n}>
+        <LibraryScreen />
+      </I18nextProvider>,
+    );
+
+    await waitFor(() =>
+      expect(mockUseLibraryList.mock.calls.at(-1)?.[0]).toMatchObject({ categoryId: 'cat-2' }),
+    );
+  });
+
+  it('passes the pressed item-type chip to useLibraryList (MINOR 9)', async () => {
+    mockUseLibraryList.mockReturnValue(emptyListResult());
+
+    await render(
+      <I18nextProvider i18n={i18n}>
+        <LibraryScreen />
+      </I18nextProvider>,
+    );
+
+    fireEvent.press(screen.getByTestId('library-type-chip-book'));
+
+    await waitFor(() =>
+      expect(mockUseLibraryList.mock.calls.at(-1)?.[0]).toMatchObject({ itemType: 'book' }),
+    );
+  });
+
+  it('shows a retry control in the list footer (not a full-list error) when loading the next page fails (MINOR 11)', async () => {
+    const fetchNextPage = jest.fn();
+    mockUseLibraryList.mockReturnValue(
+      baseQueryResult({
+        data: {
+          pages: [{ data: [itemFixture()], meta: { hasMore: true } }],
+          pageParams: [undefined],
+        },
+        hasNextPage: true,
+        isFetchNextPageError: true,
+        fetchNextPage,
+      }),
+    );
+
+    await render(
+      <I18nextProvider i18n={i18n}>
+        <LibraryScreen />
+      </I18nextProvider>,
+    );
+
+    expect(screen.queryByTestId('library-list-error')).toBeNull();
+    const retry = screen.getByTestId('library-list-load-more-retry');
+    fireEvent.press(retry);
+    expect(fetchNextPage).toHaveBeenCalled();
   });
 });

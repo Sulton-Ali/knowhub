@@ -26,6 +26,7 @@ export function LibraryTypeFilterChips({
       {/* Reuses `search.facetAny` — same "no filter" semantics `TypeFilterChips` already
           uses, no new i18n key needed. */}
       <Chip
+        testID="library-type-chip-any"
         label={t('search.facetAny')}
         active={value === undefined}
         onPress={() => onChange(undefined)}
@@ -33,6 +34,7 @@ export function LibraryTypeFilterChips({
       {LIBRARY_ITEM_TYPES.map((type) => (
         <Chip
           key={type}
+          testID={`library-type-chip-${type}`}
           label={t(`library.itemType.${type}`)}
           active={value === type}
           onPress={() => onChange(type)}
@@ -42,9 +44,20 @@ export function LibraryTypeFilterChips({
   );
 }
 
-function Chip({ label, active, onPress }: { label: string; active: boolean; onPress: () => void }) {
+function Chip({
+  label,
+  active,
+  onPress,
+  testID,
+}: {
+  label: string;
+  active: boolean;
+  onPress: () => void;
+  testID?: string;
+}) {
   return (
     <Pressable
+      testID={testID}
       onPress={onPress}
       className={
         active
