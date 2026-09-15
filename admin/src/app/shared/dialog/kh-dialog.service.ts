@@ -27,6 +27,9 @@ export interface KhDialogOptions<D> {
  * reaching into the other's internals. A component opened WITHOUT `kh-dialog-shell` still
  * gets `ariaModal: true`, but has no element carrying that id, so it renders with no
  * accessible name — such a component must supply its own labelling if it skips the shell.
+ * It still becomes a `min-height: 0` flex column filling the panel (`height: 100%`)
+ * either way — `kh-dialog.css`'s `.kh-dialog-panel > .cdk-dialog-container > *` rule
+ * applies structurally, to whichever component CDK attaches, `kh-dialog-shell` or not.
  *
  * `closeOnNavigation: true` so an admin navigating away (e.g. back/forward) never leaves
  * a stale dialog open; `autoFocus: 'first-tabbable'` / `restoreFocus: true` are CDK's

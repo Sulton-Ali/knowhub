@@ -27,13 +27,63 @@
  * is actually left after the header/footer's natural size and scrolls the rest — no fixed
  * "header + footer" pixel guess needed, so it holds for any heading length, any footer
  * content (including a wrapped delete-confirm row), and any viewport height.
+ *
+ * Cascade order fix (owner finding 2026-09-15, F8): the height cap above did not hold in
+ * the real app, even though a `.kh-dialog-panel` rule with `max-height` looks like it
+ * should beat `@angular/cdk/overlay-prebuilt.css`'s `.cdk-overlay-pane { max-height: 100% }`
+ * just by being later in `admin/angular.json`'s "styles" array. It doesn't, because that
+ * prebuilt stylesheet is not the only place CDK sets `max-height: 100%` on the pane: CDK
+ * also ships an internal `_CdkOverlayStyleLoader` component
+ * (`@angular/cdk/fesm2022/_overlay-module-chunk.mjs`) whose `styles: [...]` metadata
+ * includes the identical `.cdk-overlay-pane { position: absolute; pointer-events: auto;
+ * box-sizing: border-box; display: flex; max-width: 100%; max-height: 100%; }` rule, with
+ * `encapsulation: ViewEncapsulation.None`. Angular components with inline `styles` get
+ * those styles inserted into `<head>` at RUNTIME, by the renderer, the first time the
+ * component is instantiated — which for `_CdkOverlayStyleLoader` is the first time
+ * `OverlayContainer.getContainerElement()` runs, i.e. the first time ANY overlay (a
+ * dialog, a menu, a tooltip) opens, well after the page's bundled `styles.css` (built from
+ * the "styles" array, prebuilt CSS included) has already loaded. A `<style>` tag appended
+ * later in `<head>` wins a same-specificity tie over one loaded earlier, regardless of
+ * source-order position in the static bundle — so this runtime tag's `.cdk-overlay-pane`
+ * (specificity 0-1-0) was beating `.kh-dialog-panel` (also 0-1-0) despite the array order.
+ * Every panel rule below is therefore written as the compound selector
+ * `.cdk-overlay-pane.kh-dialog-panel` (specificity 0-2-0) so it outranks that runtime rule
+ * unconditionally, instead of depending on load order that CDK does not actually respect.
+ * `KhDialogService.open` already sets `panelClass: 'kh-dialog-panel'` on a CDK overlay
+ * pane, so every `.kh-dialog-panel` element already has `.cdk-overlay-pane` too — the
+ * compound selector costs nothing at runtime, it only changes which rule wins.
+ *
+ * Fixing the cap alone was not enough: live-measuring against the real app (F8) showed
+ * `.kh-dialog-panel`'s `max-height` was correctly applied but the body still didn't
+ * scroll and the footer still rendered past the bottom of the panel (clipped by
+ * `overflow: hidden` instead of visible via a scrollbar) — the shrink chain the class
+ * comment above describes had a missing link. `CdkDialogContainer`'s template
+ * (`<ng-template cdkPortalOutlet />`) attaches the opened component's OWN root element —
+ * e.g. `<app-category-form-dialog>`, `<app-badge-form-dialog>` — as `cdk-dialog-container`'s
+ * direct DOM child; `kh-dialog-shell` (the thing with the `flex h-full min-h-0 flex-col`
+ * host class) is nested one level deeper still, inside that feature component's own
+ * template. That feature-component root has no styling of its own — it renders as a
+ * plain `display: block` element with `min-height: auto` (a flex item's automatic
+ * min-size default, which floors it at its *content* size and blocks shrinking below
+ * that) — so it never passed `cdk-dialog-container`'s available space down to
+ * `kh-dialog-shell` at all; it just grew to content height instead, and `overflow:
+ * hidden` on the panel above silently clipped everything past the cap. Because that root
+ * element belongs to whichever feature opened the dialog, not to this file, the rule
+ * below targets it structurally instead of by name — any and every direct child of
+ * `.cdk-dialog-container` gets turned into a `min-height: 0` flex column filling `100%`
+ * of the space `cdk-dialog-container` actually has, so it passes that space straight
+ * through to `kh-dialog-shell` regardless of which component is opened.
  */
 
 .kh-dialog-backdrop {
   background: rgba(16, 24, 40, 0.45);
 }
 
-.kh-dialog-panel {
+/* `.cdk-overlay-pane.kh-dialog-panel` (0-2-0), not just `.kh-dialog-panel` (0-1-0) — see
+   the class comment above: CDK's runtime-injected `.cdk-overlay-pane` rule is also 0-1-0
+   and lands in <head> after this stylesheet regardless of "styles" array order, so a bare
+   `.kh-dialog-panel` selector loses the max-height/max-width tie. */
+.cdk-overlay-pane.kh-dialog-panel {
   display: flex;
   flex-direction: column;
   width: min(100vw - 2rem, 560px);
@@ -48,16 +98,33 @@
 }
 
 /* First link in the shrink chain — see the class comment above. `max-height: inherit`
-   already ships on `cdk-dialog-container` itself; this only adds what CDK doesn't. */
+   already ships on `cdk-dialog-container` itself; this only adds what CDK doesn't. This
+   selector was already 0-2-0 before F8 and needs no change — CDK's runtime
+   `.cdk-dialog-container` rule (`display: block; ...; max-height: inherit`) is only
+   0-1-0, so it never contested this one. */
 .kh-dialog-panel > .cdk-dialog-container {
   display: flex;
   flex-direction: column;
   min-height: 0;
 }
 
-/* Near-full-screen below 640px, per the brief's mobile behaviour for the dialog panel. */
+/* Second link, added by F8 — see the class comment above. `cdk-dialog-container`'s only
+   DOM child is the opened feature component's own root element (an unstyled, unnamed
+   `display: block` host); this turns THAT element into the flex column the shrink chain
+   needs, whichever component it happens to be, so `kh-dialog-shell` (nested one level
+   deeper still) actually receives a real, shrinkable height to fill instead of just
+   growing to its content size inside an `overflow: hidden` box. */
+.kh-dialog-panel > .cdk-dialog-container > * {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+}
+
+/* Near-full-screen below 640px, per the brief's mobile behaviour for the dialog panel.
+   Same 0-2-0 compound selector as the base rule, for the same reason. */
 @media (max-width: 640px) {
-  .kh-dialog-panel {
+  .cdk-overlay-pane.kh-dialog-panel {
     width: 100vw;
     max-width: 100vw;
     height: 100vh;

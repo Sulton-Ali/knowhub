@@ -1,11 +1,58 @@
 import { Dialog } from '@angular/cdk/dialog';
 import { ApplicationInitStatus, Component, provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { provideKnowhubI18n } from '../../i18n/provide-knowhub-i18n';
 import { DialogShellComponent, KhDialogFooterDirective } from './dialog-shell.component';
 import { KhDialogService } from './kh-dialog.service';
+
+/**
+ * Reads `kh-dialog.css`'s own source text for the `kh-dialog.css source guard` describe
+ * block below (see its comment for why). Two more direct routes were tried first and
+ * both hit a wall this file's scope can't cross:
+ *  - A static `import khDialogCss from './kh-dialog.css?raw'` compiles, but Angular's own
+ *    Vite CSS plugin intercepts every `.css`-extension import before Vite's built-in
+ *    `?raw` handling runs, regardless of the query string — it returns an empty CSS
+ *    Modules-style object (`{}`), not the raw text, so there is nothing to assert against.
+ *  - A static `import { readFileSync } from 'node:fs'` needs `@types/node`, which is a
+ *    `backend`-only devDependency today — adding it to `admin` for one test is a new
+ *    dependency on a package that doesn't have it.
+ * A dynamic `import()` of a `string`-typed (not string-LITERAL-typed) module specifier
+ * sidesteps both: TypeScript can't statically resolve a non-literal specifier, so it
+ * types the result `Promise<any>` without needing `@types/node`'s ambient module
+ * declaration for `node:fs` at all — and a dynamic import bypasses Angular's
+ * static-analysis CSS plugin, so Vite/Vitest (which runs tests under real Node) resolves
+ * the Node built-in directly, not as a CSS asset. The path itself comes from
+ * `import.meta.dirname`, not `node:url`'s `fileURLToPath` — see the comment on that line.
+ */
+async function readKhDialogCssSource(): Promise<string> {
+  const fsModuleSpecifier: string = 'node:fs';
+  const fs = (await import(/* @vite-ignore */ fsModuleSpecifier)) as {
+    readFileSync: (path: string, encoding: string) => string;
+  };
+  // `import.meta.dirname` (real filesystem path, Vite-populated) rather than
+  // `new URL('./kh-dialog.css', import.meta.url)` — Vite specially recognizes that exact
+  // `new URL(literal, import.meta.url)` syntactic pattern as a static-asset reference and
+  // rewrites it to the dev-server's served URL (`http://localhost:.../kh-dialog.css`),
+  // not a real filesystem path, which `node:fs` can't read from.
+  const dirname = (import.meta as unknown as { dirname: string }).dirname;
+  return fs.readFileSync(`${dirname}/kh-dialog.css`, 'utf8');
+}
+
+/**
+ * F8 (2026-09-15): the height cap in `kh-dialog.css`'s class comment is real in the real
+ * app, but jsdom applies no CSS cascade at all — it can't tell `.kh-dialog-panel {
+ * max-height: 88dvh }` apart from CDK's runtime-injected `.cdk-overlay-pane { max-height:
+ * 100% }`, so a class-presence assertion on rendered DOM would pass whether or not the
+ * specificity fix actually outranks CDK. That fix (the compound
+ * `.cdk-overlay-pane.kh-dialog-panel` selector, see `kh-dialog.css`'s class comment) was
+ * verified live with Playwright against the running admin app, not here. The
+ * `kh-dialog.css source guard` suite below is the regression guard for it instead: it
+ * reads the stylesheet's own source text and pins the compound selector and the
+ * shrink-chain rule directly, since a cascade-dependent outcome can't be pinned any other
+ * way inside jsdom.
+ */
 
 @Component({
   imports: [DialogShellComponent, KhDialogFooterDirective],
@@ -155,5 +202,37 @@ describe('DialogShellComponent', () => {
     expect(body?.classList.contains('min-h-0')).toBe(true);
     expect(body?.classList.contains('overflow-y-auto')).toBe(true);
     expect(body?.querySelector('[data-testid="tall-body"]')?.textContent).toBe('tall body content');
+  });
+});
+
+describe('kh-dialog.css source guard (F8)', () => {
+  let khDialogCss: string;
+
+  beforeAll(async () => {
+    khDialogCss = await readKhDialogCssSource();
+  });
+
+  it('never styles the panel with the bare `.kh-dialog-panel` selector', () => {
+    // A rule that targets the panel with the bare `.kh-dialog-panel` selector (alone, or
+    // in a selector list) is 0-1-0 and loses a same-specificity tie against CDK's
+    // runtime-injected `.cdk-overlay-pane` rule (see the class comment above these
+    // rules) — every panel rule must use the compound `.cdk-overlay-pane.kh-dialog-panel`
+    // (0-2-0) selector instead. Descendant selectors like `.kh-dialog-panel >
+    // .cdk-dialog-container` are fine and NOT what this guards against — only a rule that
+    // opens on the panel itself, bare, is the regression.
+    expect(khDialogCss).not.toMatch(/^\s*\.kh-dialog-panel\s*\{/m);
+    expect(khDialogCss).not.toMatch(/\.kh-dialog-panel\s*,/);
+  });
+
+  it('keeps the compound .cdk-overlay-pane.kh-dialog-panel selector on the base and mobile panel rules', () => {
+    const panelRuleCount = (khDialogCss.match(/\.cdk-overlay-pane\.kh-dialog-panel\s*\{/g) ?? [])
+      .length;
+    expect(panelRuleCount).toBeGreaterThanOrEqual(2);
+  });
+
+  it('keeps the shrink-chain rule that turns the opened component into a min-height: 0 flex column', () => {
+    expect(khDialogCss).toMatch(
+      /\.kh-dialog-panel\s*>\s*\.cdk-dialog-container\s*>\s*\*\s*\{[^}]*min-height:\s*0/,
+    );
   });
 });
