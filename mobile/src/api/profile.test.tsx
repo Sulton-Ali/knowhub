@@ -83,6 +83,32 @@ function createWrapper() {
   return { Wrapper, queryClient };
 }
 
+/**
+ * `gcTime: Infinity` instead of `createWrapper()`'s `0` — for a test that `setQueryData`s
+ * an entry with no live `useQuery` observer and then checks it's still there a moment
+ * later, `gcTime: 0` races real garbage collection (an unobserved query with `gcTime: 0`
+ * schedules its own removal on the next tick, independent of anything this test does) —
+ * the exact flake `useMyCertificates` cross-user key test hit above. `Infinity` disables
+ * that scheduling outright, so only an explicit `removeQueries` call — not a timer —
+ * can account for the entry disappearing.
+ */
+function createNoGcWrapper() {
+  const queryClient = new QueryClient({
+    defaultOptions: {
+      queries: { retry: false, gcTime: Infinity },
+      mutations: { retry: false, gcTime: Infinity },
+    },
+  });
+  function Wrapper({ children }: { children: ReactNode }) {
+    return (
+      <I18nextProvider i18n={i18n}>
+        <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+      </I18nextProvider>
+    );
+  }
+  return { Wrapper, queryClient };
+}
+
 describe('useMyProfile — GET /me/roles + GET /me/stats', () => {
   let queryClient: QueryClient;
 
@@ -391,7 +417,6 @@ describe('user-scoped query keys (review MAJOR B item 1)', () => {
         .getAll()
         .map((query) => query.queryKey);
       expect(keys).toContainEqual(['me', 'user-2', 'certificates']);
-      expect(keys).not.toContainEqual(['me', SIGNED_IN_USER.id, 'certificates']);
     });
   });
 });
@@ -456,5 +481,31 @@ describe('useDropMeQueriesOnUserChange (review MAJOR B item 2)', () => {
     await rerender({});
 
     expect(removeQueriesSpy).not.toHaveBeenCalled();
+  });
+
+  it("actually removes the departing user's cached ['me', …] entry from the QueryClient on a user switch — not just a spy call (review round 3, item 3)", async () => {
+    mockedUseAuthSession.mockReturnValue({ user: SIGNED_IN_USER, isPending: false });
+    const wrapper = createNoGcWrapper();
+    queryClient = wrapper.queryClient;
+
+    const { rerender } = await renderHook(() => useDropMeQueriesOnUserChange(), {
+      wrapper: wrapper.Wrapper,
+    });
+
+    // Seed AFTER mount — the hook's own mount-time effect already ran once (against an
+    // empty cache, harmlessly); this is user 1's real cached data, the kind
+    // `useMyStats()` would have left behind.
+    queryClient.setQueryData(['me', SIGNED_IN_USER.id, 'stats'], { totalPoints: 42 });
+    expect(queryClient.getQueryData(['me', SIGNED_IN_USER.id, 'stats'])).toEqual({
+      totalPoints: 42,
+    });
+
+    mockedUseAuthSession.mockReturnValue({
+      user: { id: 'user-2', email: 'b@example.com', name: 'B', emailVerified: true },
+      isPending: false,
+    });
+    await rerender({});
+
+    expect(queryClient.getQueryData(['me', SIGNED_IN_USER.id, 'stats'])).toBeUndefined();
   });
 });

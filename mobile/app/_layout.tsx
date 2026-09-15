@@ -32,6 +32,12 @@ export default function RootLayout() {
       <SafeAreaProvider>
         <I18nextProvider i18n={i18n}>
           <QueryClientProvider client={queryClient}>
+            {/* Must render BEFORE <Stack> (review round 3, item 4): React commits
+                children top-to-bottom within one commit, so this runs its
+                user-change effect and any resulting `removeQueries` ahead of the
+                screens below mounting their own `['me', …]` query subscriptions in
+                that SAME commit — reversed, a just-started screen fetch could land
+                right as `removeQueries` clears it. */}
             <MeQueryCacheGuard />
             <Stack screenOptions={{ headerShown: false }} />
           </QueryClientProvider>

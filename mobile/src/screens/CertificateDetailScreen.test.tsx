@@ -138,6 +138,21 @@ describe('CertificateDetailScreen', () => {
     expect(screen.getByTestId('certificate-detail-error')).toBeTruthy();
   });
 
+  it('shows loading, NOT a NOT_FOUND flash, while the session is still restoring (review round 3, item 1)', async () => {
+    // `user` reads `null` while the session is pending, same as a genuine signed-out
+    // visit — without an explicit `isPending` check this collapses into the same
+    // `NOT_FOUND` branch a signed-out visit takes, for the split second before the
+    // session resolves.
+    mockedUseAuthSession.mockReturnValue({ user: null, isPending: true });
+    mockedUseMyCertificates.mockReturnValue(
+      certificatesQueryWith([]) as ReturnType<typeof useMyCertificates>,
+    );
+    await renderScreen();
+
+    expect(screen.getByTestId('certificate-detail-loading')).toBeTruthy();
+    expect(screen.queryByTestId('certificate-detail-error')).toBeNull();
+  });
+
   it('opens the resolved https URL via Linking.openURL after a successful download', async () => {
     const openURLSpy = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
     const mutateAsync = jest

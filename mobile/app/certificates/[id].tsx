@@ -40,7 +40,7 @@ export default function CertificateDetailScreen() {
   const params = useLocalSearchParams<{ id: string | string[] }>();
   const id = firstParam(params.id);
 
-  const { user } = useAuthSession();
+  const { user, isPending: isSessionPending } = useAuthSession();
   const certificatesQuery = useMyCertificates({ enabled: user !== null });
   const certificates = useMemo(
     () => certificatesQuery.data?.pages.flatMap((page) => page.data) ?? [],
@@ -75,14 +75,22 @@ export default function CertificateDetailScreen() {
     });
   }
 
-  const showLoading = user !== null && certificatesQuery.isLoading;
+  // `isSessionPending` (review round 3, item 1): while the better-auth session is still
+  // restoring, `user` reads `null` and `useMyCertificates({ enabled: false })` never
+  // fires — without this term the screen briefly renders the full-page `NOT_FOUND`
+  // before the session resolves, same trap `app/(tabs)/profile.tsx`'s own
+  // `isPending` check (lines 60-62) already guards against.
+  const showLoading = isSessionPending || (user !== null && certificatesQuery.isLoading);
   const showQueryError = !showLoading && certificatesQuery.isError;
 
   return (
     <>
       <Stack.Screen options={{ headerShown: true, title: certificate?.title ?? '' }} />
       {showLoading ? (
-        <View className="bg-page flex-1 items-center justify-center">
+        <View
+          className="bg-page flex-1 items-center justify-center"
+          testID="certificate-detail-loading"
+        >
           <ActivityIndicator />
         </View>
       ) : showQueryError ? (
