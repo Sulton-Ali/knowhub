@@ -13,13 +13,27 @@ describe('buildVerifyUrl', () => {
 });
 
 describe('isHttpUrl', () => {
-  it('accepts https and http URLs', () => {
+  it('accepts any https URL', () => {
     expect(isHttpUrl('https://minio.example.com/certs/abc.pdf?sig=xyz')).toBe(true);
+  });
+
+  it('accepts plain http only for a loopback/private dev host', () => {
     expect(isHttpUrl('http://localhost:9000/certs/abc.pdf')).toBe(true);
+    expect(isHttpUrl('http://127.0.0.1:9000/certs/abc.pdf')).toBe(true);
+    expect(isHttpUrl('http://10.0.2.2:9000/certs/abc.pdf')).toBe(true);
+    expect(isHttpUrl('http://192.168.1.23:9000/certs/abc.pdf')).toBe(true);
+  });
+
+  it('rejects plain http for a real (non-loopback) host — never trust an unencrypted redirect target in production', () => {
+    expect(isHttpUrl('http://minio.example.com/certs/abc.pdf?sig=xyz')).toBe(false);
   });
 
   it('rejects a non-http(s) scheme', () => {
     expect(isHttpUrl('javascript:alert(1)')).toBe(false);
     expect(isHttpUrl('file:///etc/passwd')).toBe(false);
+  });
+
+  it('rejects an unparseable string', () => {
+    expect(isHttpUrl('not a url')).toBe(false);
   });
 });

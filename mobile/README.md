@@ -227,16 +227,49 @@ running): the worker had already rendered it, so the download resolved a real si
 MinIO URL redirecting to an actual PDF — the `409` path exists but wasn't exercised by
 that particular seed row.
 
-`app/certificates/[id].tsx` has **no `GET /certificates/{id}` single-item read to call**
-— only `GET /me/certificates` (a list) and the public by-code verify. It reads its display
-fields (title, code, issued date, score, revoked state) from route params, passed by the
-certificate row that navigated here (`app/(tabs)/profile.tsx`); a direct deep link with
-missing params falls back to `ErrorState`. "Open PDF" runs the download flow above, guarded
-by `src/profile/certificate-links.ts`'s `isHttpUrl` before ever calling `Linking.openURL`
-(defense in depth — the resolved URL is always MinIO-signed in practice). "Share
-verification link" shares `buildVerifyUrl(code)` (`${WEB_URL}/verify/{code}`) via RN's
-`Share.share`, the same public page `app/certificates/verify/[code].tsx` and `web/`'s
-`certificate-verify.component.ts` both serve.
+**The `Authorization` header does not follow that redirect, and that's intentional
+platform behaviour, not something this code arranges** (review MINOR 3): iOS's
+`RCTHTTPRequestHandler` rebuilds the redirected request from the redirect response alone
+in `willPerformHTTPRedirection`, dropping the original headers, and Android's OkHttp
+strips `Authorization` on a cross-host redirect the same way. Harmless — the MinIO URL
+carries its own auth in the presigned query string — but it is React Native networking
+behaviour, not this module's, and worth re-checking after any RN upgrade that touches
+networking (see `useCertificateDownload`'s doc comment in `src/api/profile.ts`).
+
+`app/certificates/[id].tsx` takes **only an `id` route param — every displayed field
+(title, code, issued date, score, revoked state) is read back out of
+`useMyCertificates()`'s own TanStack Query cache, never trusted from the URL.** A crafted
+or edited deep link can put anything it likes into a route param before this screen ever
+runs; reading the fields the caller ACTUALLY owns out of the same cache
+`app/(tabs)/profile.tsx` populates closes that hole (review MAJOR C — the original design
+trusted the params directly). A non-owned/crafted id, or a signed-out visit, both collapse
+to the same `ErrorState` `NOT_FOUND` — the same existence-opaque posture the backend's own
+`GET /certificates/{id}/download` already takes for a wrong holder. Known gap: only the
+pages `useMyCertificates()` has actually loaded are searched, so a caller with enough
+certificates that the target sits past the first page and deep-links straight past the
+profile screen (which would have paged further) still sees `NOT_FOUND` — there remains no
+by-id backend read to fall back to.
+
+"Open PDF" runs the download flow above, guarded by `src/profile/certificate-links.ts`'s
+`isHttpUrl` before ever calling `Linking.openURL` — `https://` always allowed;
+`http://` only for a loopback/private dev host (`localhost`/`127.0.0.1`/`10.x`/`192.168.x`,
+review MINOR 4), since a real deployment's MinIO is always `https://` and accepting
+arbitrary `http://` would trust an unencrypted redirect target. "Share verification link"
+shares `buildVerifyUrl(code)` (`${WEB_URL}/verify/{code}`) via RN's `Share.share` — hidden
+for a revoked certificate (review MINOR 7: nothing legitimate to share once revoked), the
+same public page `app/certificates/verify/[code].tsx` and `web/`'s
+`certificate-verify.component.ts` both serve. That verify screen itself has no in-app
+entry point yet — it's pre-built plumbing for the OS-level deep-link box Phase 8 M8 wires
+up (review MINOR 5).
+
+**Cross-user cache safety on a shared device (review MAJOR B).** Every `['me', …]` query
+key (`useMyProfile`/`useMyBadges`/`useMyCertificates`) carries the signed-in user's id, so
+a second account signing in without an app restart can never read the first account's
+cached stats/badges/certificates under an identical key. `app/_layout.tsx` additionally
+mounts a `MeQueryCacheGuard` that runs `useDropMeQueriesOnUserChange()`
+(`src/api/profile.ts`): on every change of the signed-in user id — to `null` (sign-out) or
+to a different id — it calls `queryClient.removeQueries({ queryKey: ['me'] })`, clearing
+every cached `['me', …]` entry outright rather than waiting on `gcTime`.
 
 ## Design tokens
 

@@ -7,10 +7,12 @@ import { resolveAuthErrorKey } from '../../src/auth/auth-error-code';
 import { useAuthSession, signOut } from '../../src/auth/session';
 import {
   profileErrorCode,
+  useActiveLocale,
   useMyBadges,
   useMyCertificates,
   useMyProfile,
 } from '../../src/api/profile';
+import { ErrorState } from '../../src/components/ErrorState';
 
 /** Home tab, signed-in state — points/rank, earned badges and certificates
  * (docs/05-API.md § Scoring and gamification, § Certificates; Phase 8 M6). Section-level
@@ -19,6 +21,7 @@ import {
  * unchanged from Phase 8 M2. */
 export default function ProfileScreen() {
   const { t } = useTranslation();
+  const locale = useActiveLocale();
   const { user, isPending } = useAuthSession();
   const [signingOut, setSigningOut] = useState(false);
   const [errorKey, setErrorKey] = useState<string | null>(null);
@@ -132,21 +135,29 @@ export default function ProfileScreen() {
         </Link>
       </View>
 
-      <View className="flex-row gap-3" testID="profile-stats">
-        <StatCard
-          label={t('profile.stats.pointsLabel')}
-          value={profile.statsLoading ? '—' : String(profile.totalPoints ?? 0)}
-          testID="profile-points-total"
-        />
-        <StatCard
-          label={t('profile.stats.rankLabel')}
-          value={
-            profile.statsLoading
-              ? '—'
-              : (profile.rank?.toString() ?? t('profile.stats.rankPlaceholder'))
-          }
-          testID="profile-rank"
-        />
+      <View testID="profile-stats">
+        {profile.statsLoading ? (
+          <ActivityIndicator />
+        ) : profile.statsErrorCode ? (
+          <ErrorState
+            errorCode={profile.statsErrorCode}
+            onRetry={profile.refetchStats}
+            testID="profile-stats-error"
+          />
+        ) : (
+          <View className="flex-row gap-3">
+            <StatCard
+              label={t('profile.stats.pointsLabel')}
+              value={String(profile.totalPoints ?? 0)}
+              testID="profile-points-total"
+            />
+            <StatCard
+              label={t('profile.stats.rankLabel')}
+              value={profile.rank?.toString() ?? t('profile.stats.rankPlaceholder')}
+              testID="profile-rank"
+            />
+          </View>
+        )}
       </View>
 
       <View className="gap-3" testID="profile-badges-section">
@@ -176,7 +187,7 @@ export default function ProfileScreen() {
                   {badge.description}
                 </Text>
                 <Text className="text-faint text-xs">
-                  {new Date(badge.awardedAt).toLocaleDateString(undefined, {
+                  {new Date(badge.awardedAt).toLocaleDateString(locale, {
                     dateStyle: 'medium',
                   })}
                 </Text>
@@ -209,20 +220,12 @@ export default function ProfileScreen() {
         ) : (
           <View className="gap-2.5">
             {certificates.map((certificate) => (
+              // Route param carries ONLY `id` (review MAJOR C) — the detail screen
+              // trusts nothing from the URL beyond that; it reads the rest of the
+              // certificate's fields back out of `useMyCertificates()`'s own cache.
               <Link
                 key={certificate.id}
-                href={{
-                  pathname: '/certificates/[id]',
-                  params: {
-                    id: certificate.id,
-                    title: certificate.title,
-                    code: certificate.code,
-                    issuedAt: certificate.issuedAt,
-                    scorePercent: certificate.scorePercent?.toString() ?? '',
-                    revokedAt: certificate.revokedAt ?? '',
-                    revocationReason: certificate.revocationReason ?? '',
-                  },
-                }}
+                href={{ pathname: '/certificates/[id]', params: { id: certificate.id } }}
                 asChild
               >
                 <Pressable
@@ -234,7 +237,7 @@ export default function ProfileScreen() {
                   </Text>
                   <Text className="text-faint font-mono text-xs">
                     {certificate.code} ·{' '}
-                    {new Date(certificate.issuedAt).toLocaleDateString(undefined, {
+                    {new Date(certificate.issuedAt).toLocaleDateString(locale, {
                       dateStyle: 'medium',
                     })}
                   </Text>

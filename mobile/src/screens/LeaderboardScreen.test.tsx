@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react-native';
+import { render, screen, within } from '@testing-library/react-native';
 import { I18nextProvider } from 'react-i18next';
 
 // `src/config.ts` reads `Constants.expoConfig.extra`, unpopulated under `jest-expo`.
@@ -87,8 +87,15 @@ describe('LeaderboardScreen', () => {
 
     const rows = screen.getAllByTestId('leaderboard-row');
     expect(rows).toHaveLength(2);
-    // Only one "You" badge, and it renders — the caller's own row (`user-2` / "Me").
-    expect(screen.getByTestId('leaderboard-you-badge')).toBeTruthy();
-    expect(screen.getAllByTestId('leaderboard-you-badge')).toHaveLength(1);
+    // Review MINOR 6: assert the "You" badge is INSIDE the row whose displayName is the
+    // current user's ("Me"), and absent from the OTHER row ("Top Student") — a plain
+    // "exactly one badge renders somewhere" count does not catch `===` mutated to `!==`
+    // (with two rows, that mutation still yields exactly one badge, just on the wrong row).
+    const meRow = rows.find((row) => within(row).queryByText('Me') !== null);
+    const otherRow = rows.find((row) => within(row).queryByText('Top Student') !== null);
+    expect(meRow).toBeDefined();
+    expect(otherRow).toBeDefined();
+    expect(within(meRow!).getByTestId('leaderboard-you-badge')).toBeTruthy();
+    expect(within(otherRow!).queryByTestId('leaderboard-you-badge')).toBeNull();
   });
 });

@@ -2,7 +2,7 @@ import { Stack, useLocalSearchParams } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { ActivityIndicator, ScrollView, Text, View } from 'react-native';
 
-import { profileErrorCode, useVerifyCertificate } from '../../../src/api/profile';
+import { profileErrorCode, useActiveLocale, useVerifyCertificate } from '../../../src/api/profile';
 import { firstParam } from '../../../src/content/route-params';
 
 /**
@@ -11,9 +11,16 @@ import { firstParam } from '../../../src/content/route-params';
  * (`docs/03-ARCHITECTURE.md` § 5); mirrors `web/`'s `certificate-verify.component.ts`
  * field-for-field and derives the same three outcomes from `valid`/`revokedAt` alone,
  * never from comparing `expiresAt` against the device clock (hard rule 4).
+ *
+ * Review MINOR 5: this screen is pre-built plumbing for the OS-level deep-link box
+ * (Phase 8 M8 — `knowhub://verify/{code}` / a universal link opening straight into the
+ * app) — there is no in-app path to it yet (no `Link`/button anywhere navigates here);
+ * `app/certificates/[id].tsx`'s "Share verification link" shares a `WEB_URL` link, which
+ * opens `web/`'s verify page, not this screen. M8 wires the deep link itself.
  */
 export default function VerifyCertificateScreen() {
   const { t } = useTranslation();
+  const locale = useActiveLocale();
   const params = useLocalSearchParams<{ code: string | string[] }>();
   const code = firstParam(params.code);
   const query = useVerifyCertificate(code);
@@ -82,7 +89,7 @@ export default function VerifyCertificateScreen() {
             ) : null}
             <Field
               label={t('certificateVerify.valid.issuedLabel')}
-              value={new Date(query.data.issuedAt).toLocaleDateString(undefined, {
+              value={new Date(query.data.issuedAt).toLocaleDateString(locale, {
                 dateStyle: 'medium',
               })}
             />

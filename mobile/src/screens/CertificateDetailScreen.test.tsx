@@ -1,3 +1,4 @@
+import type { Certificate } from '@knowhub/contracts';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { I18nextProvider } from 'react-i18next';
 import { Linking, Share } from 'react-native';
@@ -18,28 +19,43 @@ jest.mock('expo-router', () => ({
 
 jest.mock('../api/profile', () => ({
   useCertificateDownload: jest.fn(),
+  useMyCertificates: jest.fn(),
+  useActiveLocale: jest.fn().mockReturnValue('en'),
   profileErrorCode: jest.requireActual('../api/profile').profileErrorCode,
 }));
+
+jest.mock('../auth/session', () => ({ useAuthSession: jest.fn() }));
 
 import { useLocalSearchParams } from 'expo-router';
 
 import i18n from '../i18n';
 import CertificateDetailScreen from '../../app/certificates/[id]';
-import { useCertificateDownload } from '../api/profile';
+import { useCertificateDownload, useMyCertificates } from '../api/profile';
+import { useAuthSession } from '../auth/session';
 
 const mockedUseLocalSearchParams = useLocalSearchParams as jest.Mock;
 const mockedUseCertificateDownload = useCertificateDownload as jest.MockedFunction<
   typeof useCertificateDownload
 >;
+const mockedUseMyCertificates = useMyCertificates as jest.MockedFunction<typeof useMyCertificates>;
+const mockedUseAuthSession = useAuthSession as jest.MockedFunction<typeof useAuthSession>;
 
-const BASE_PARAMS = {
+const SIGNED_IN_USER = { id: 'user-1', email: 'a@b.com', name: 'A', emailVerified: true };
+
+const OWNED_CERTIFICATE: Certificate = {
   id: 'cert-1',
-  title: 'Constitutional Law',
   code: 'K7H2M9QX4T3B',
+  testId: 'test-1',
+  attemptId: 'attempt-1',
+  holderName: 'A',
+  title: 'Constitutional Law',
+  issuerName: 'Prof. B',
+  scorePercent: 85,
   issuedAt: '2026-08-04T10:30:00.000Z',
-  scorePercent: '85',
-  revokedAt: '',
-  revocationReason: '',
+  expiresAt: null,
+  revokedAt: null,
+  revocationReason: null,
+  verificationCount: 0,
 };
 
 function idleMutation(): Partial<ReturnType<typeof useCertificateDownload>> {
@@ -48,6 +64,23 @@ function idleMutation(): Partial<ReturnType<typeof useCertificateDownload>> {
     isPending: false,
     isError: false,
     error: null,
+  };
+}
+
+/** `useMyCertificates()`'s own return shape — this screen reads certificates ONLY from
+ * here (review MAJOR C), never from route params. */
+function certificatesQueryWith(
+  certificates: Certificate[],
+): Partial<ReturnType<typeof useMyCertificates>> {
+  return {
+    data: {
+      pages: [{ data: certificates, meta: { hasMore: false, nextCursor: undefined } }],
+      pageParams: [undefined],
+    },
+    isLoading: false,
+    isError: false,
+    error: null,
+    refetch: jest.fn(),
   };
 }
 
@@ -63,10 +96,46 @@ describe('CertificateDetailScreen', () => {
   beforeEach(async () => {
     jest.clearAllMocks();
     await i18n.changeLanguage('en');
-    mockedUseLocalSearchParams.mockReturnValue(BASE_PARAMS);
+    mockedUseLocalSearchParams.mockReturnValue({ id: 'cert-1' });
+    mockedUseAuthSession.mockReturnValue({ user: SIGNED_IN_USER, isPending: false });
     mockedUseCertificateDownload.mockReturnValue(
       idleMutation() as ReturnType<typeof useCertificateDownload>,
     );
+    mockedUseMyCertificates.mockReturnValue(
+      certificatesQueryWith([OWNED_CERTIFICATE]) as ReturnType<typeof useMyCertificates>,
+    );
+  });
+
+  it('renders the certificate found by id in useMyCertificates() data — never from route params', async () => {
+    await renderScreen();
+
+    expect(screen.getByTestId('certificate-detail-title')).toHaveTextContent('Constitutional Law');
+    expect(screen.getByTestId('certificate-detail-code')).toHaveTextContent('K7H2M9QX4T3B');
+  });
+
+  it('shows ErrorState NOT_FOUND for a crafted/non-owned id, and renders no title at all', async () => {
+    // The route only ever carries `id` — a crafted or stale link pointing at an id the
+    // signed-in caller does not hold. `useMyCertificates()` legitimately has OTHER
+    // certificates, just not this one.
+    mockedUseLocalSearchParams.mockReturnValue({ id: 'not-mine' });
+    mockedUseMyCertificates.mockReturnValue(
+      certificatesQueryWith([OWNED_CERTIFICATE]) as ReturnType<typeof useMyCertificates>,
+    );
+    await renderScreen();
+
+    expect(screen.getByTestId('certificate-detail-error')).toBeTruthy();
+    expect(screen.queryByTestId('certificate-detail-title')).toBeNull();
+    expect(screen.queryByText('Constitutional Law')).toBeNull();
+  });
+
+  it('shows ErrorState NOT_FOUND when signed out — same existence-opaque posture as the backend', async () => {
+    mockedUseAuthSession.mockReturnValue({ user: null, isPending: false });
+    mockedUseMyCertificates.mockReturnValue(
+      certificatesQueryWith([]) as ReturnType<typeof useMyCertificates>,
+    );
+    await renderScreen();
+
+    expect(screen.getByTestId('certificate-detail-error')).toBeTruthy();
   });
 
   it('opens the resolved https URL via Linking.openURL after a successful download', async () => {
@@ -115,10 +184,15 @@ describe('CertificateDetailScreen', () => {
     });
   });
 
-  it('falls back to an error state when required route params are missing (no by-id endpoint)', async () => {
-    mockedUseLocalSearchParams.mockReturnValue({ id: 'cert-1' });
+  it('hides "Share verification link" for a revoked certificate (review MINOR 7)', async () => {
+    mockedUseMyCertificates.mockReturnValue(
+      certificatesQueryWith([
+        { ...OWNED_CERTIFICATE, revokedAt: '2026-09-01T00:00:00.000Z', revocationReason: 'Fraud' },
+      ]) as ReturnType<typeof useMyCertificates>,
+    );
     await renderScreen();
 
-    expect(screen.getByTestId('certificate-detail-error')).toBeTruthy();
+    expect(screen.getByTestId('certificate-detail-revoked')).toBeTruthy();
+    expect(screen.queryByTestId('certificate-share-link')).toBeNull();
   });
 });

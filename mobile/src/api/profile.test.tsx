@@ -12,22 +12,39 @@ jest.mock('../config', () => ({
 
 jest.mock('./http', () => ({ apiFetch: jest.fn() }));
 
+jest.mock('../auth/session', () => ({ useAuthSession: jest.fn() }));
+
 import i18n from '../i18n';
+import { useAuthSession } from '../auth/session';
 import { apiFetch } from './http';
 import { KnowHubApiError } from './public';
 import {
   useCertificateDownload,
+  useDropMeQueriesOnUserChange,
   useLeaderboard,
   useMyBadges,
+  useMyCertificates,
   useMyProfile,
   useVerifyCertificate,
 } from './profile';
 
 const mockedApiFetch = apiFetch as jest.MockedFunction<typeof apiFetch>;
+const mockedUseAuthSession = useAuthSession as jest.MockedFunction<typeof useAuthSession>;
+
+const SIGNED_IN_USER = {
+  id: 'user-1',
+  email: 'a@example.com',
+  name: 'A',
+  emailVerified: true,
+};
 
 beforeEach(async () => {
   jest.clearAllMocks();
   await i18n.changeLanguage('en');
+  // Default: signed in as `SIGNED_IN_USER` — every `['me', …]` query key now needs a
+  // user id (review MAJOR B); individual tests override this for a specific user or a
+  // signed-out state.
+  mockedUseAuthSession.mockReturnValue({ user: SIGNED_IN_USER, isPending: false });
 });
 
 function fakeResponse(input: {
@@ -102,7 +119,7 @@ describe('useMyProfile — GET /me/roles + GET /me/stats', () => {
     const { result } = await renderHook(() => useMyProfile(), { wrapper: wrapper.Wrapper });
 
     await waitFor(() => expect(result.current.statsLoading).toBe(false));
-    await waitFor(() => expect(result.current.rolesLoading).toBe(false));
+    await waitFor(() => expect(result.current.roles).toEqual(['student', 'teacher']));
 
     expect(result.current.totalPoints).toBe(120);
     expect(result.current.rank).toBe(5);
@@ -307,5 +324,131 @@ describe('useVerifyCertificate — GET /certificates/verify/{code} (public)', ()
     const [url] = (globalThis.fetch as jest.Mock).mock.calls[0] as [string];
     expect(url).toContain('/v1/certificates/verify/K7H2M9QX4T3B');
     expect(result.current.data?.holderName).toBe('Aziza Karimova');
+  });
+});
+
+describe('user-scoped query keys (review MAJOR B item 1)', () => {
+  let queryClient: QueryClient;
+
+  afterEach(() => {
+    queryClient.clear();
+    queryClient.unmount();
+  });
+
+  it("includes the signed-in user's id in the ['me', …] query key for stats/roles", async () => {
+    mockedApiFetch.mockResolvedValue(fakeResponse({ ok: true, body: { roles: [] } }));
+
+    const wrapper = createWrapper();
+    queryClient = wrapper.queryClient;
+    await renderHook(() => useMyProfile(), { wrapper: wrapper.Wrapper });
+
+    await waitFor(() => {
+      const keys = queryClient
+        .getQueryCache()
+        .getAll()
+        .map((query) => query.queryKey);
+      expect(keys).toContainEqual(['me', SIGNED_IN_USER.id, 'roles']);
+      expect(keys).toContainEqual(['me', SIGNED_IN_USER.id, 'stats']);
+    });
+  });
+
+  it("includes the signed-in user's id in the ['me', …] query key for certificates — a DIFFERENT user's identical query gets a DIFFERENT key, never the same cache entry", async () => {
+    mockedApiFetch.mockResolvedValue(
+      fakeResponse({
+        ok: true,
+        body: { data: [], meta: { hasMore: false, nextCursor: undefined } },
+      }),
+    );
+
+    const wrapper = createWrapper();
+    queryClient = wrapper.queryClient;
+    const { rerender } = await renderHook(() => useMyCertificates(), { wrapper: wrapper.Wrapper });
+
+    await waitFor(() => {
+      const keys = queryClient
+        .getQueryCache()
+        .getAll()
+        .map((query) => query.queryKey);
+      expect(keys).toContainEqual(['me', SIGNED_IN_USER.id, 'certificates']);
+    });
+
+    // Same query, DIFFERENT signed-in user: a fresh key, not a cache hit on user 1's entry.
+    mockedUseAuthSession.mockReturnValue({
+      user: { id: 'user-2', email: 'b@example.com', name: 'B', emailVerified: true },
+      isPending: false,
+    });
+    await rerender({});
+
+    await waitFor(() => {
+      const keys = queryClient
+        .getQueryCache()
+        .getAll()
+        .map((query) => query.queryKey);
+      expect(keys).toContainEqual(['me', 'user-2', 'certificates']);
+      expect(keys).toContainEqual(['me', SIGNED_IN_USER.id, 'certificates']);
+    });
+  });
+});
+
+describe('useDropMeQueriesOnUserChange (review MAJOR B item 2)', () => {
+  let queryClient: QueryClient;
+
+  afterEach(() => {
+    queryClient.clear();
+    queryClient.unmount();
+  });
+
+  it('removes every cached ["me", …] query when the signed-in user id changes to null (sign-out)', async () => {
+    mockedUseAuthSession.mockReturnValue({ user: SIGNED_IN_USER, isPending: false });
+    const wrapper = createWrapper();
+    queryClient = wrapper.queryClient;
+    const removeQueriesSpy = jest.spyOn(queryClient, 'removeQueries');
+
+    const { rerender } = await renderHook(() => useDropMeQueriesOnUserChange(), {
+      wrapper: wrapper.Wrapper,
+    });
+    expect(removeQueriesSpy).toHaveBeenCalledWith({ queryKey: ['me'] });
+    removeQueriesSpy.mockClear();
+
+    mockedUseAuthSession.mockReturnValue({ user: null, isPending: false });
+    await rerender({});
+
+    expect(removeQueriesSpy).toHaveBeenCalledWith({ queryKey: ['me'] });
+  });
+
+  it('removes every cached ["me", …] query when a DIFFERENT user signs in without an app restart', async () => {
+    mockedUseAuthSession.mockReturnValue({ user: SIGNED_IN_USER, isPending: false });
+    const wrapper = createWrapper();
+    queryClient = wrapper.queryClient;
+    const removeQueriesSpy = jest.spyOn(queryClient, 'removeQueries');
+
+    const { rerender } = await renderHook(() => useDropMeQueriesOnUserChange(), {
+      wrapper: wrapper.Wrapper,
+    });
+    removeQueriesSpy.mockClear();
+
+    mockedUseAuthSession.mockReturnValue({
+      user: { id: 'user-2', email: 'b@example.com', name: 'B', emailVerified: true },
+      isPending: false,
+    });
+    await rerender({});
+
+    expect(removeQueriesSpy).toHaveBeenCalledWith({ queryKey: ['me'] });
+  });
+
+  it('does not remove queries again on a re-render that keeps the same user id', async () => {
+    mockedUseAuthSession.mockReturnValue({ user: SIGNED_IN_USER, isPending: false });
+    const wrapper = createWrapper();
+    queryClient = wrapper.queryClient;
+    const removeQueriesSpy = jest.spyOn(queryClient, 'removeQueries');
+
+    const { rerender } = await renderHook(() => useDropMeQueriesOnUserChange(), {
+      wrapper: wrapper.Wrapper,
+    });
+    removeQueriesSpy.mockClear();
+
+    await rerender({});
+
+    expect(removeQueriesSpy).not.toHaveBeenCalled();
   });
 });

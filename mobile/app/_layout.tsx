@@ -7,9 +7,24 @@ import { I18nextProvider } from 'react-i18next';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
+import { useDropMeQueriesOnUserChange } from '../src/api/profile';
 import i18n from '../src/i18n';
 
 const queryClient = new QueryClient();
+
+/**
+ * No UI of its own — mounted once, inside `QueryClientProvider`, purely to run
+ * `useDropMeQueriesOnUserChange` (`src/api/profile.ts`, review MAJOR B item 2): clears
+ * every cached `['me', …]` query on sign-out or on a different account signing in on the
+ * same device, so a second user session can never read the first one's stats/badges/
+ * certificates cache. Needs to be a child of `QueryClientProvider` to call
+ * `useQueryClient()` — `RootLayout` itself renders that provider, so it can't call the
+ * hook at its own top level.
+ */
+function MeQueryCacheGuard() {
+  useDropMeQueriesOnUserChange();
+  return null;
+}
 
 export default function RootLayout() {
   return (
@@ -17,6 +32,7 @@ export default function RootLayout() {
       <SafeAreaProvider>
         <I18nextProvider i18n={i18n}>
           <QueryClientProvider client={queryClient}>
+            <MeQueryCacheGuard />
             <Stack screenOptions={{ headerShown: false }} />
           </QueryClientProvider>
         </I18nextProvider>

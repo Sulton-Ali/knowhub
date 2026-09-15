@@ -28,6 +28,7 @@ jest.mock('../api/profile', () => ({
   useMyProfile: jest.fn(),
   useMyBadges: jest.fn(),
   useMyCertificates: jest.fn(),
+  useActiveLocale: jest.fn().mockReturnValue('en'),
   profileErrorCode: jest.requireActual('../api/profile').profileErrorCode,
 }));
 
@@ -39,8 +40,6 @@ const mockedUseMyCertificates = useMyCertificates as jest.MockedFunction<typeof 
 
 const IDLE_PROFILE: ReturnType<typeof useMyProfile> = {
   roles: ['student'],
-  rolesLoading: false,
-  rolesErrorCode: null,
   totalPoints: 0,
   rank: null,
   statsLoading: false,
@@ -143,6 +142,31 @@ describe('ProfileScreen', () => {
 
     expect(screen.getByTestId('profile-points-total')).toHaveTextContent('240', { exact: false });
     expect(screen.getByTestId('profile-rank')).toHaveTextContent('7', { exact: false });
+  });
+
+  it('renders the stats error state (never a silent 0) when /me/stats fails, and retry calls refetchStats', async () => {
+    mockedUseAuthSession.mockReturnValue({
+      user: { id: '1', email: 'student@knowhub.local', name: 'Student One', emailVerified: true },
+      isPending: false,
+    });
+    const refetchStats = jest.fn();
+    mockedUseMyProfile.mockReturnValue({
+      ...IDLE_PROFILE,
+      totalPoints: null,
+      rank: null,
+      statsErrorCode: 'INTERNAL_ERROR',
+      refetchStats,
+    });
+    await renderScreen();
+
+    expect(screen.getByTestId('profile-stats-error')).toBeTruthy();
+    expect(screen.getByText(en.errors.INTERNAL_ERROR)).toBeTruthy();
+    expect(screen.queryByTestId('profile-points-total')).toBeNull();
+    expect(screen.queryByTestId('profile-rank')).toBeNull();
+    expect(screen.queryByText('0')).toBeNull();
+
+    await fireEvent.press(screen.getByTestId('profile-stats-error-retry'));
+    expect(refetchStats).toHaveBeenCalledTimes(1);
   });
 
   it('renders an earned badge in the badge grid', async () => {

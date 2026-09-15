@@ -17,12 +17,14 @@ import {
   type VerifyCertificateResponse,
 } from '@knowhub/contracts';
 import type { I18nLocale } from '@knowhub/i18n';
-import { useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ZodType } from 'zod';
 
 import { apiFetch } from './http';
 import { fetchPublicJson, KnowHubApiError } from './public';
+import { useAuthSession } from '../auth/session';
 import { SUPPORTED_LOCALES } from '../i18n-locales';
 
 /**
@@ -80,12 +82,26 @@ async function fetchAuthJson<T>(
 
 /** Same "resolve device locale, fall back to uz" rule as `./public.ts`'s private
  * `useActiveLocale` — duplicated locally rather than exported from that module, which is
- * outside this task's file scope (`mobile/src/api/public.ts` belongs to Phase 8 M4). */
-function useActiveLocale(): I18nLocale {
+ * outside this task's file scope (`mobile/src/api/public.ts` belongs to Phase 8 M4).
+ * Exported (review MINOR 1) so screens format dates with the app's resolved locale
+ * instead of `toLocaleDateString(undefined, …)`, which reads the DEVICE's OS locale —
+ * not necessarily what the user picked inside the app. */
+export function useActiveLocale(): I18nLocale {
   const { i18n } = useTranslation();
   const resolved = i18n.resolvedLanguage;
   const match = SUPPORTED_LOCALES.find((locale) => locale === resolved);
   return match ?? 'uz';
+}
+
+/** The signed-in caller's id, or `undefined` while signed out — folded into every
+ * `['me', …]` query key below (review MAJOR B) so a SECOND account signing in on the
+ * same device, without a full app restart, can never read the first account's cached
+ * `/me/*` data: TanStack Query only serves a cache hit for an EXACT key match, so
+ * `['me', userA, 'stats']` and `['me', userB, 'stats']` never collide. This alone does
+ * not clear userA's entries from the cache when userA signs out — see
+ * `useDropMeQueriesOnUserChange` below for that half. */
+function useCurrentUserId(): string | undefined {
+  return useAuthSession().user?.id;
 }
 
 /** `error.code` off any `KnowHubApiError` this module's hooks throw, or `INTERNAL_ERROR`
@@ -98,8 +114,9 @@ export function profileErrorCode(error: unknown): string {
 // ——— GET /me/roles ———
 
 function useMyRoles(options: { enabled?: boolean } = {}) {
+  const userId = useCurrentUserId();
   return useQuery({
-    queryKey: ['me', 'roles'],
+    queryKey: ['me', userId, 'roles'],
     queryFn: () => fetchAuthJson('/v1/me/roles', meRolesResponseSchema),
     enabled: options.enabled ?? true,
   });
@@ -108,8 +125,9 @@ function useMyRoles(options: { enabled?: boolean } = {}) {
 // ——— GET /me/stats ———
 
 function useMyStats(options: { enabled?: boolean } = {}) {
+  const userId = useCurrentUserId();
   return useQuery<MeStatsResponse>({
-    queryKey: ['me', 'stats'],
+    queryKey: ['me', userId, 'stats'],
     queryFn: () => fetchAuthJson('/v1/me/stats', meStatsResponseSchema),
     enabled: options.enabled ?? true,
   });
@@ -130,11 +148,15 @@ function useMyStats(options: { enabled?: boolean } = {}) {
  * posture `web/`'s `ProfileComponent` uses. `enabled` (default `true`) lets a signed-out
  * caller hold both queries off rather than firing a request that only 401s — same
  * `useContentList`/`useTeacher` precedent (`./public.ts`).
+ *
+ * Returns only what a caller actually reads (review MINOR 2): `roles`' own loading/error
+ * state isn't surfaced — the role-chip row in `app/(tabs)/profile.tsx` just renders
+ * nothing extra until `roles` arrives, no spinner/error UI of its own — so
+ * `rolesLoading`/`rolesErrorCode` aren't part of this return shape. `statsLoading`/
+ * `statsErrorCode`/`refetchStats` ARE used, by the stats card's own error+retry branch.
  */
 export function useMyProfile(options: { enabled?: boolean } = {}): {
   roles: UserRole[];
-  rolesLoading: boolean;
-  rolesErrorCode: string | null;
   totalPoints: number | null;
   rank: number | null;
   statsLoading: boolean;
@@ -146,8 +168,6 @@ export function useMyProfile(options: { enabled?: boolean } = {}): {
 
   return {
     roles: rolesQuery.data?.roles ?? [],
-    rolesLoading: rolesQuery.isLoading,
-    rolesErrorCode: rolesQuery.isError ? profileErrorCode(rolesQuery.error) : null,
     totalPoints: statsQuery.data?.totalPoints ?? null,
     rank: statsQuery.data?.rank ?? null,
     statsLoading: statsQuery.isLoading,
@@ -164,8 +184,9 @@ export function useMyProfile(options: { enabled?: boolean } = {}): {
  * "don't fire while signed out" gate `useMyProfile` takes. */
 export function useMyBadges(options: { enabled?: boolean } = {}) {
   const locale = useActiveLocale();
+  const userId = useCurrentUserId();
   return useInfiniteQuery<MeBadgesResponse>({
-    queryKey: ['me', 'badges', locale],
+    queryKey: ['me', userId, 'badges', locale],
     queryFn: ({ pageParam }) =>
       fetchAuthJson('/v1/me/badges', meBadgesResponseSchema, {
         locale,
@@ -183,8 +204,9 @@ export function useMyBadges(options: { enabled?: boolean } = {}) {
  * Certificates). Every `*_snapshot` field — never locale-resolved, no `Accept-Language`.
  * `enabled` — same "don't fire while signed out" gate `useMyProfile` takes. */
 export function useMyCertificates(options: { enabled?: boolean } = {}) {
+  const userId = useCurrentUserId();
   return useInfiniteQuery<MeCertificatesResponse>({
-    queryKey: ['me', 'certificates'],
+    queryKey: ['me', userId, 'certificates'],
     queryFn: ({ pageParam }) =>
       fetchAuthJson('/v1/me/certificates', meCertificatesResponseSchema, {
         searchParams: { cursor: pageParam as string | undefined },
@@ -215,6 +237,19 @@ export type CertificateDownload = { url: string };
  * into memory before this promise resolves either way, same as `web/`'s own
  * `responseType: 'blob'` download. Acceptable for a one-or-two-page certificate PDF;
  * not a concern this task's scope covers further.)
+ *
+ * **The `Authorization: Bearer <token>` header does NOT ride along on the followed
+ * redirect** (review MINOR 3) — and that is the safe outcome, not a bug to route around.
+ * The API's own host and MinIO's host differ, and both platforms' native networking
+ * layers strip `Authorization` on a cross-host redirect by default: iOS's
+ * `RCTHTTPRequestHandler` rebuilds the request in `willPerformHTTPRedirection` from the
+ * redirect response alone, dropping the original request's headers; Android's OkHttp
+ * (RN's underlying HTTP client there) has the same "strip auth headers across a
+ * different host" redirect policy. Harmless here because the MinIO URL carries its OWN
+ * auth in the query string (the presigned signature) — but this is platform networking
+ * behaviour, not anything this module controls, and it can change on a React Native
+ * version bump. Re-check this comment's claim after any RN upgrade that touches
+ * networking.
  */
 export function useCertificateDownload(certificateId: string) {
   return useMutation<CertificateDownload, KnowHubApiError>({
@@ -287,4 +322,34 @@ export function useVerifyCertificate(code: string | undefined) {
       ),
     enabled: code !== undefined && code.length > 0,
   });
+}
+
+// ——— User-scoped cache cleanup (review MAJOR B) ———
+
+/**
+ * The other half of the cross-user cache fix `useCurrentUserId` starts: folding the
+ * user id into every `['me', …]` query key stops a NEW session from reading the OLD
+ * session's cache under an identical key, but it does not by itself remove the old
+ * entries — `gcTime` would eventually do that, but "eventually" is not good enough on a
+ * shared device where a second student signs in right after the first signs out.
+ *
+ * Called exactly once, from `app/_layout.tsx` (the one place already inside both the
+ * `QueryClientProvider` and the auth session tree) — not per-screen, since one
+ * subscription for the whole app is what's needed, not one per mounted profile screen.
+ * Fires `queryClient.removeQueries({ queryKey: ['me'] })` — matches EVERY `['me', …]`
+ * key regardless of which user id it carries — on every change of the signed-in user id,
+ * including to `null` (sign-out) and from one id straight to a different one (a second
+ * account signing in without an app restart in between).
+ */
+export function useDropMeQueriesOnUserChange(): void {
+  const queryClient = useQueryClient();
+  const userId = useCurrentUserId() ?? null;
+
+  useEffect(() => {
+    queryClient.removeQueries({ queryKey: ['me'] });
+    // `queryClient` is the one instance `app/_layout.tsx` constructs for the app's whole
+    // lifetime (one `QueryClientProvider`) — intentionally not a dependency, so this
+    // effect re-fires on a `userId` change alone, not on every render (this project has
+    // no `eslint-plugin-react-hooks` configured to flag the omission either way).
+  }, [userId]);
 }
