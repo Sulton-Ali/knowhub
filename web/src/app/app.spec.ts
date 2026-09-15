@@ -72,6 +72,56 @@ describe('App', () => {
     expect(header?.className).toContain('bg-surface');
   });
 
+  it('shrinks the header row and right-hand cluster spacing below md, restoring it at md+ (phase-7.5/F13)', () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const host = fixture.nativeElement as HTMLElement;
+    const header = host.querySelector('header');
+    const row = header?.querySelector(':scope > div');
+    const rightCluster = row?.lastElementChild;
+
+    // The overall header row: tighter gap/padding below `md`, unchanged at `md` and up —
+    // the F13 fix for the signed-out cluster overflowing at 375px/320px, and its
+    // follow-up widening the compact range through the 640px boundary (the nav
+    // reappears at `sm` per its own unrelated `sm:flex`, so the cluster itself must
+    // stay compact until `md` to leave it room).
+    expect(row?.className).toContain('gap-2');
+    expect(row?.className).toContain('px-3');
+    expect(row?.className).toContain('md:gap-6');
+    expect(row?.className).toContain('md:px-6');
+
+    // The right-hand cluster (search / bell / switcher / auth-status) itself.
+    expect(rightCluster?.className).toContain('gap-1');
+    expect(rightCluster?.className).toContain('md:gap-4');
+  });
+
+  it('collapses the search affordance to an icon between md and lg (phase-7.5/F13)', async () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+    const host = fixture.nativeElement as HTMLElement;
+    const searchLinks = Array.from(host.querySelectorAll('header a')).filter((a) =>
+      a.getAttribute('href')?.startsWith('/search'),
+    );
+
+    // The full search box (input look, "Search…" label) only reappears at `lg` — below
+    // that (and down through the 768/900px range where the nav and auth cluster also
+    // need the room) it stays hidden.
+    const fullBox = searchLinks.find((a) => a.textContent?.trim().length);
+    expect(fullBox?.className).toContain('hidden');
+    expect(fullBox?.className).toContain('lg:flex');
+    expect(fullBox?.className).not.toContain('md:flex');
+
+    // Between md and lg, an icon-only link keeps search one tap away — same aria-label
+    // as the full box's own "Search" text, so it stays a real accessible name.
+    const iconLink = searchLinks.find((a) => a !== fullBox);
+    expect(iconLink?.className).toContain('hidden');
+    expect(iconLink?.className).toContain('md:flex');
+    expect(iconLink?.className).toContain('lg:hidden');
+    expect(iconLink?.getAttribute('aria-label')).toBeTruthy();
+  });
+
   it('marks the matching header nav link active and leaves siblings alone (phase-7.5/D1)', async () => {
     const router = TestBed.inject(Router);
     const fixture = TestBed.createComponent(App);

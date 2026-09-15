@@ -48,6 +48,27 @@ describe('LanguageSwitcher', () => {
     expect(fixture.componentInstance.activeLangCode()).toBe('EN');
   });
 
+  it('hides the active-lang text label below md, keeping only the icon trigger (phase-7.5/F13)', () => {
+    const fixture = TestBed.createComponent(LanguageSwitcher);
+    fixture.detectChanges();
+    const host = fixture.nativeElement as HTMLElement;
+    const label = host.querySelector('button span');
+
+    expect(label?.className).toContain('hidden');
+    expect(label?.className).toContain('md:inline');
+  });
+
+  it('keeps a non-empty aria-label on the trigger — the only accessible name once the text label is hidden (phase-7.5/F13)', async () => {
+    const fixture = TestBed.createComponent(LanguageSwitcher);
+    fixture.detectChanges();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+    const host = fixture.nativeElement as HTMLElement;
+    const button = host.querySelector('button');
+
+    expect(button?.getAttribute('aria-label')).toBeTruthy();
+  });
+
   it('merges lang into the router query params on select', () => {
     const fixture = TestBed.createComponent(LanguageSwitcher);
     const router = TestBed.inject(Router);

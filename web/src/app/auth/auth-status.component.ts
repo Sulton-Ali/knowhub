@@ -10,7 +10,7 @@ import { TeacherStatusService } from './teacher-status.service';
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [RouterLink, TranslocoPipe],
   template: `
-    <div class="flex items-center gap-3 text-sm">
+    <div class="flex items-center gap-2 text-sm md:gap-3">
       @if (session()?.user; as user) {
         <a
           routerLink="/profile"
@@ -33,22 +33,27 @@ import { TeacherStatusService } from './teacher-status.service';
         }
         <button
           type="button"
-          class="rounded-control border border-border px-3 py-1.5 text-muted hover:bg-page hover:text-ink"
+          class="rounded-control border border-border px-2 py-1.5 text-muted hover:bg-page hover:text-ink md:px-3"
           [disabled]="signingOut()"
           (click)="signOut()"
         >
           {{ 'auth.signOut' | transloco }}
         </button>
       } @else {
-        <a routerLink="/auth/sign-in" class="text-muted hover:text-ink">{{
-          'auth.status.signIn' | transloco
-        }}</a>
-        <a
-          routerLink="/auth/sign-up"
-          class="flex h-9 items-center rounded-control bg-accent px-3.5 font-medium text-white hover:bg-accent-hover"
-        >
-          {{ 'auth.status.signUp' | transloco }}
-        </a>
+        <div class="flex items-center gap-1 text-xs md:gap-3 md:text-sm">
+          <a
+            routerLink="/auth/sign-in"
+            class="whitespace-nowrap py-1.5 text-muted hover:text-ink md:py-0"
+          >
+            {{ 'auth.status.signIn' | transloco }}
+          </a>
+          <a
+            routerLink="/auth/sign-up"
+            class="flex h-9 items-center whitespace-nowrap rounded-control bg-accent px-1.5 font-medium text-white hover:bg-accent-hover md:px-3.5"
+          >
+            {{ 'auth.status.signUp' | transloco }}
+          </a>
+        </div>
       }
     </div>
   `,

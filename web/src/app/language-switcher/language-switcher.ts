@@ -13,7 +13,7 @@ import { persistLocale } from '../i18n/locale-persistence';
   template: `
     <button
       type="button"
-      class="inline-flex items-center gap-1.5 rounded-control px-2 py-1.5 text-sm font-medium text-muted hover:text-ink"
+      class="inline-flex items-center gap-1.5 rounded-control px-1.5 py-1.5 text-sm font-medium text-muted hover:text-ink md:px-2"
       [attr.aria-label]="'common.languageSwitcher.label' | transloco"
       [cdkMenuTriggerFor]="menu"
     >
@@ -26,7 +26,7 @@ import { persistLocale } from '../i18n/locale-persistence';
           stroke-width="1.5"
         />
       </svg>
-      <span>{{ activeLangCode() }}</span>
+      <span class="hidden md:inline">{{ activeLangCode() }}</span>
     </button>
 
     <ng-template #menu>
