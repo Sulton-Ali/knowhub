@@ -76,18 +76,6 @@ export const routes: Routes = [
           import('./badges/badges-list.component').then((m) => m.BadgesListComponent),
       },
       {
-        path: 'badges/new',
-        canActivate: [moderatorSessionGuard],
-        loadComponent: () =>
-          import('./badges/badge-form.component').then((m) => m.BadgeFormComponent),
-      },
-      {
-        path: 'badges/:id',
-        canActivate: [moderatorSessionGuard],
-        loadComponent: () =>
-          import('./badges/badge-form.component').then((m) => m.BadgeFormComponent),
-      },
-      {
         path: 'people/applications',
         // Moderator-level: server enforces `@Auth('moderator')` (docs/05-API.md § Moderation
         // (admin panel)); the guard, like `moderatorSessionGuard`'s own doc comment, only

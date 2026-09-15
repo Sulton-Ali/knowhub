@@ -863,7 +863,6 @@
       "tests_passed_in_category": "Tests passed in category"
     },
     "form": {
-      "backToList": "Back to badges",
       "createHeading": "New badge",
       "editHeading": "Edit badge",
       "slug": "Slug",
@@ -880,7 +879,7 @@
       "name": "Name",
       "description": "Description",
       "save": "Save",
-      "saved": "Saved.",
+      "cancel": "Cancel",
       "notFound": "This badge could not be found.",
       "delete": "Delete",
       "confirmDelete": "Delete this badge? This cannot be undone.",

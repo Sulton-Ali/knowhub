@@ -1,7 +1,18 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, inject, signal } from '@angular/core';
+import { DIALOG_DATA, DialogRef } from '@angular/cdk/dialog';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  ElementRef,
+  Injector,
+  afterNextRender,
+  effect,
+  inject,
+  signal,
+  viewChild,
+} from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
-import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import {
   BADGE_KINDS,
@@ -17,6 +28,10 @@ import { forkJoin, Observable, of, switchMap } from 'rxjs';
 
 import { knowhubApiErrorCode } from '../api/knowhub-api-error';
 import { BTN_DANGER, BTN_DANGER_STROKED, BTN_PRIMARY, BTN_SECONDARY } from '../shared/buttons';
+import {
+  DialogShellComponent,
+  KhDialogFooterDirective,
+} from '../shared/dialog/dialog-shell.component';
 import { TaxonomyApiService } from '../taxonomy/taxonomy-api.service';
 import { BadgesApiService } from './badges-api.service';
 
@@ -56,8 +71,24 @@ function flattenCategories(
   }));
 }
 
-/** Shared form-field control classes — plain elements, no Angular Material, matching
- * `AdminUserDetailComponent`'s (`../roles`) restyled form controls. */
+/** `KhDialogService.open`'s `data` — a discriminated union, same shape as
+ * `TagFormDialogData` (`../taxonomy/tag-form-dialog.component`). `'edit'` carries the
+ * `BadgeDefinition` row `BadgesListComponent` already has in memory (one locale resolved,
+ * same as `AdminTagRow`'s display row) purely to know WHICH badge to load — this dialog
+ * still redoes the bounded, all-locales walk itself on open (`loadForEdit`), since a
+ * single list row never carries every locale's translation (see the class doc comment). */
+export type BadgeFormDialogData = { mode: 'create' } | { mode: 'edit'; badge: BadgeDefinition };
+
+/** `true` when a save or a delete succeeded — the opener reloads its list on any truthy
+ * close result. Cancel and the shell's own close button are the only two ways to close
+ * with no result (`disableClose: true` on the opener's `KhDialogService.open` call means
+ * Escape does NOT close this dialog). */
+export type BadgeFormDialogResult = true | undefined;
+
+/** Shared form-field control classes — same constants `BadgeFormComponent` used to
+ * duplicate at its own file (this component replaces it), matching
+ * `CategoryFormDialogComponent`'s/`TagFormDialogComponent`'s own per-file duplication of
+ * the same set. */
 const LABEL_CLASS = 'text-[var(--kh-text-xs)] font-medium text-[var(--kh-color-text-2)]';
 const INPUT_CLASS =
   'h-[var(--kh-control-height)] w-full rounded-[var(--kh-radius-control)] border border-[var(--kh-color-border-strong)] bg-[var(--kh-color-surface)] px-3 text-[var(--kh-text-base)] text-[var(--kh-color-ink)] placeholder:text-[var(--kh-color-text-3)]';
@@ -67,94 +98,80 @@ const SELECT_CLASS = INPUT_CLASS;
 const FIELD_ERROR_CLASS = 'text-[var(--kh-text-xs)] text-[var(--kh-status-rejected-text)]';
 const ERROR_BANNER_CLASS =
   'rounded-[var(--kh-radius-control)] border border-[var(--kh-status-rejected-border)] bg-[var(--kh-status-rejected-bg)] px-3 py-2 text-[var(--kh-text-sm)] text-[var(--kh-status-rejected-text)]';
-const SUCCESS_BANNER_CLASS =
-  'rounded-[var(--kh-radius-control)] border border-[var(--kh-status-published-border)] bg-[var(--kh-status-published-bg)] px-3 py-2 text-[var(--kh-text-sm)] text-[var(--kh-status-published-text)]';
 
 /**
- * Create (`/badges/new`) and edit (`/badges/{id}`) in one component — `POST`/
- * `PATCH`/`DELETE /admin/badges` (docs/05-API.md § Moderation (admin panel);
- * `packages/contracts/src/badges.ts`). Archiving is the `isActive` checkbox plus Save
- * (`PATCH … { isActive: false }`); there is no separate quick-toggle action.
+ * Create/edit form for a single badge, opened via `KhDialogService.open` from
+ * `BadgesListComponent` — Phase 7.5 F4, owner finding 2026-09-13 ("create and edit of
+ * badge are separate pages now; make them dialogs because other create/edit actions are
+ * dialogs"). Replaces `BadgeFormComponent` (`/badges/new`, `/badges/:id`), which is
+ * deleted with this change. Fields, validators and the `POST`/`PATCH`/`DELETE
+ * /admin/badges` calls (docs/05-API.md § Moderation (admin panel)) are unchanged — this
+ * is a relocation, not a behaviour change, EXCEPT that a successful save now always
+ * closes the dialog (`dialogRef.close(true)`) in both modes, matching
+ * `CategoryFormDialogComponent`/`TagFormDialogComponent` — the old page's "stay open,
+ * show a 'Saved.' banner" behaviour for edit-mode saves doesn't fit a dialog: closing is
+ * the confirmation.
  *
- * There is no `GET /admin/badges/{id}` single-item read, and `GET /admin/badges` resolves
- * each row to ONE locale — so, in edit mode, prefilling all three locales' translations
- * means walking the cursor-paginated list up to `MAX_BADGE_SEARCH_PAGES` pages, once per
- * locale, in parallel (`searchBadgePage`/`loadForEdit`) — the same bounded-walk shape
- * `ModerationDetailComponent`/`AdminUserDetailComponent` already use for a cold cache,
- * just fanned out over `uz`/`ru`/`en` since there is no cache to hit first here.
+ * There is still no `GET /admin/badges/{id}` single-item read, and `GET /admin/badges`
+ * still resolves each row to ONE locale — so edit mode still walks the cursor-paginated
+ * list up to `MAX_BADGE_SEARCH_PAGES` pages, once per locale, in parallel
+ * (`searchBadgePage`/`loadForEdit`), now done INSIDE the dialog on open rather than by a
+ * routed page, with its own loading/error/not-found states gating the form and footer
+ * (`ready()`) until it resolves. The fallback-resurrection guard in `applyBadge` — a
+ * locale's `name`/`description` is only trusted when `translationFallback === false` AND
+ * `locale` matches the one requested — is unchanged (Phase 7 T11c fix pass).
  *
- * **Fallback resurrection fix (Phase 7 T11c fix pass)**: `GET /admin/badges?…` resolves
- * each row's `name`/`description` through the SAME locale-fallback logic the public read
- * uses for display, and flags it — `translationFallback: true` and/or `locale !==` the
- * `Accept-Language` that was requested means that locale borrowed another locale's text,
- * not its own. `applyBadge` only trusts a locale's `name`/`description` when the row for
- * that locale search came back with `translationFallback === false` AND `locale` matching
- * the one requested; otherwise the field prefills EMPTY, so a save can never write a
- * borrowed string back under a locale that never had a real translation.
+ * `iconMediaId` is still a raw UUID text field (no media picker yet); `ruleCategoryId`
+ * (for `tests_passed_in_category`) still uses a `<select>` fed by
+ * `TaxonomyApiService.getAdminCategories`, only required — and `rule` only ever sent —
+ * while `kind === 'automatic'`, with the same "switching back to manual nulls the rule
+ * regardless of stale hidden controls" behaviour.
  *
- * `iconMediaId` is a raw UUID text field — this app has no media picker yet (Phase 7 T11
- * scope did not include one); `ruleCategoryId` (for the `tests_passed_in_category` rule)
- * uses a proper `<select>` instead, fed by `TaxonomyApiService.getAdminCategories`,
- * since the categories screen this same task built never displays a category's raw id
- * anywhere an admin could copy it from. `ruleCategoryId` is only required — and `rule` is
- * only ever sent — while `kind === 'automatic'`; switching `kind` back to `manual` nulls
- * `rule` on submit regardless of whatever the (now-hidden) rule controls still hold.
+ * Delete (edit mode only) is the same two-step arm/confirm as
+ * `TagFormDialogComponent`/`CategoryFormDialogComponent`, living in the dialog's
+ * `[khFooter]` row: arming moves focus to Confirm and announces the warning via
+ * `role="alert"`. Save/Cancel/Delete carry `data-kh-badge-*` hooks, same pattern as
+ * `CategoryFormDialogComponent`'s `data-kh-category-*`.
  *
- * Restyled to the design system (Phase 7.5 C5, `docs/06-ROADMAP.md`) — breadcrumb, a
- * single card layout, plain form controls and the same two-step arm/confirm delete
- * pattern `AdminUserDetailComponent` (`../roles`) uses. Angular Material is dropped, same
- * posture as every other C2–C4 restyle. Form structure, validation and API calls are
- * unchanged — this is a pure restyle.
+ * `autoFocus` is left at the `KhDialogService` default (`'first-tabbable'`) rather than a
+ * field selector like `TagFormDialogComponent`'s `#tag-slug` — edit mode renders a
+ * loading spinner first (the async locale walk), so a fixed field selector would resolve
+ * to nothing at open time in that mode; `'first-tabbable'` works in both modes without a
+ * mode-dependent opener.
  */
 @Component({
-  selector: 'app-badge-form',
+  selector: 'app-badge-form-dialog',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ReactiveFormsModule, RouterLink, TranslocoPipe],
+  imports: [ReactiveFormsModule, TranslocoPipe, DialogShellComponent, KhDialogFooterDirective],
   template: `
-    <a
-      routerLink="/badges"
-      class="mb-4 inline-flex items-center gap-1 text-[var(--kh-text-sm)] font-medium text-[var(--kh-color-text-2)] hover:text-[var(--kh-color-accent)]"
+    <kh-dialog-shell
+      [heading]="
+        (data.mode === 'edit' ? 'badgesAdmin.form.editHeading' : 'badgesAdmin.form.createHeading')
+          | transloco
+      "
+      [closeDisabled]="submitting()"
     >
-      <span aria-hidden="true">←</span> {{ 'badgesAdmin.form.backToList' | transloco }}
-    </a>
-
-    @if (loading()) {
-      <div class="flex justify-center py-16">
-        <div
-          class="h-8 w-8 animate-spin rounded-full border-2 border-[var(--kh-color-border)] border-t-[var(--kh-color-accent)]"
-          role="status"
-        ></div>
-      </div>
-    } @else if (loadErrorKey()) {
-      <p [class]="ERROR_BANNER_CLASS" role="alert">{{ loadErrorKey()! | transloco }}</p>
-    } @else if (notFound()) {
-      <p class="text-[var(--kh-text-sm)] text-[var(--kh-color-text-2)]">
-        {{ 'badgesAdmin.form.notFound' | transloco }}
-      </p>
-    } @else {
-      <div
-        class="max-w-2xl rounded-[var(--kh-radius-card)] border border-[var(--kh-color-border)] bg-[var(--kh-color-surface)] p-5 shadow-[var(--kh-shadow-sm)]"
-      >
-        <h1 class="mb-4 text-[var(--kh-text-lg)] font-semibold">
-          {{
-            (badgeId ? 'badgesAdmin.form.editHeading' : 'badgesAdmin.form.createHeading')
-              | transloco
-          }}
-        </h1>
-
+      @if (data.mode === 'edit' && loading()) {
+        <div class="flex justify-center py-16">
+          <div
+            class="h-8 w-8 animate-spin rounded-full border-2 border-[var(--kh-color-border)] border-t-[var(--kh-color-accent)]"
+            role="status"
+          ></div>
+        </div>
+      } @else if (data.mode === 'edit' && loadErrorKey()) {
+        <p [class]="ERROR_BANNER_CLASS" role="alert">{{ loadErrorKey()! | transloco }}</p>
+      } @else if (data.mode === 'edit' && notFound()) {
+        <p class="text-[var(--kh-text-sm)] text-[var(--kh-color-text-2)]">
+          {{ 'badgesAdmin.form.notFound' | transloco }}
+        </p>
+      } @else {
         @if (formErrorKey()) {
-          <p [class]="ERROR_BANNER_CLASS + ' mb-4'" role="alert">
+          <p #errorBanner [class]="ERROR_BANNER_CLASS + ' mb-4'" role="alert">
             {{ formErrorKey()! | transloco }}
           </p>
         }
 
-        @if (saved()) {
-          <p role="status" [class]="SUCCESS_BANNER_CLASS + ' mb-4'">
-            {{ 'badgesAdmin.form.saved' | transloco }}
-          </p>
-        }
-
-        <form class="flex flex-col gap-4" [formGroup]="form" (ngSubmit)="submit()">
+        <form id="badge-form" class="flex flex-col gap-4" [formGroup]="form" (ngSubmit)="submit()">
           <div class="flex flex-col gap-1">
             <label for="badge-slug" [class]="LABEL_CLASS">{{
               'badgesAdmin.form.slug' | transloco
@@ -318,59 +335,86 @@ const SUCCESS_BANNER_CLASS =
               </div>
             </fieldset>
           }
-
-          <div class="flex flex-wrap items-center gap-3">
-            <button type="submit" [class]="BTN_PRIMARY" [disabled]="submitting()">
-              {{ 'badgesAdmin.form.save' | transloco }}
-            </button>
-          </div>
         </form>
+      }
 
-        @if (badgeId) {
-          <div class="mt-6 border-t border-[var(--kh-color-border)] pt-4">
-            @if (deleteErrorKey()) {
-              <p [class]="ERROR_BANNER_CLASS + ' mb-3'">{{ deleteErrorKey()! | transloco }}</p>
-            }
-            @if (deleteArmed()) {
-              <div class="flex items-center gap-3">
-                <span class="text-[var(--kh-text-sm)] text-[var(--kh-status-rejected-text)]">{{
-                  'badgesAdmin.form.confirmDelete' | transloco
-                }}</span>
-                <button
-                  type="button"
-                  [class]="BTN_DANGER"
-                  [disabled]="deleting()"
-                  (click)="confirmDelete(badgeId)"
-                >
-                  {{ 'badgesAdmin.form.confirmButton' | transloco }}
-                </button>
-                <button
-                  type="button"
-                  [class]="BTN_SECONDARY"
-                  [disabled]="deleting()"
-                  (click)="deleteArmed.set(false)"
-                >
-                  {{ 'badgesAdmin.form.cancelButton' | transloco }}
-                </button>
-              </div>
-            } @else {
-              <button type="button" [class]="BTN_DANGER_STROKED" (click)="deleteArmed.set(true)">
-                {{ 'badgesAdmin.form.delete' | transloco }}
-              </button>
-            }
-          </div>
-        }
-      </div>
-    }
+      @if (ready() && data.mode === 'edit') {
+        <div khFooter class="mr-auto flex items-center gap-3">
+          @if (deleteArmed()) {
+            <span [class]="FIELD_ERROR_CLASS" role="alert">{{
+              'badgesAdmin.form.confirmDelete' | transloco
+            }}</span>
+            <button
+              #confirmDeleteButton
+              type="button"
+              data-kh-badge-delete-confirm
+              [class]="BTN_DANGER"
+              [disabled]="submitting()"
+              (click)="confirmDelete()"
+            >
+              {{ 'badgesAdmin.form.confirmButton' | transloco }}
+            </button>
+            <button
+              type="button"
+              data-kh-badge-delete-cancel
+              [class]="BTN_SECONDARY"
+              [disabled]="submitting()"
+              (click)="deleteArmed.set(false)"
+            >
+              {{ 'badgesAdmin.form.cancelButton' | transloco }}
+            </button>
+          } @else {
+            <button
+              type="button"
+              data-kh-badge-delete-arm
+              [class]="BTN_DANGER_STROKED"
+              [disabled]="submitting()"
+              (click)="deleteArmed.set(true)"
+            >
+              {{ 'badgesAdmin.form.delete' | transloco }}
+            </button>
+          }
+        </div>
+      }
+      @if (ready()) {
+        <button
+          khFooter
+          type="button"
+          data-kh-badge-cancel
+          [class]="BTN_SECONDARY"
+          [disabled]="submitting()"
+          (click)="dialogRef.close()"
+        >
+          {{ 'badgesAdmin.form.cancel' | transloco }}
+        </button>
+      }
+      @if (ready()) {
+        <button
+          khFooter
+          type="submit"
+          form="badge-form"
+          data-kh-badge-save
+          [class]="BTN_PRIMARY"
+          [disabled]="submitting()"
+        >
+          {{ 'badgesAdmin.form.save' | transloco }}
+        </button>
+      }
+    </kh-dialog-shell>
   `,
 })
-export class BadgeFormComponent {
-  private readonly route = inject(ActivatedRoute);
-  private readonly router = inject(Router);
+export class BadgeFormDialogComponent {
+  protected readonly data = inject<BadgeFormDialogData>(DIALOG_DATA);
+  protected readonly dialogRef = inject(DialogRef<BadgeFormDialogResult, BadgeFormDialogComponent>);
   private readonly api = inject(BadgesApiService);
   private readonly taxonomy = inject(TaxonomyApiService);
   private readonly transloco = inject(TranslocoService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly injector = inject(Injector);
+
+  private readonly confirmDeleteButton =
+    viewChild<ElementRef<HTMLButtonElement>>('confirmDeleteButton');
+  private readonly errorBanner = viewChild<ElementRef<HTMLElement>>('errorBanner');
 
   protected readonly LABEL_CLASS = LABEL_CLASS;
   protected readonly INPUT_CLASS = INPUT_CLASS;
@@ -378,28 +422,23 @@ export class BadgeFormComponent {
   protected readonly SELECT_CLASS = SELECT_CLASS;
   protected readonly FIELD_ERROR_CLASS = FIELD_ERROR_CLASS;
   protected readonly ERROR_BANNER_CLASS = ERROR_BANNER_CLASS;
-  protected readonly SUCCESS_BANNER_CLASS = SUCCESS_BANNER_CLASS;
   protected readonly BTN_PRIMARY = BTN_PRIMARY;
   protected readonly BTN_SECONDARY = BTN_SECONDARY;
   protected readonly BTN_DANGER_STROKED = BTN_DANGER_STROKED;
   protected readonly BTN_DANGER = BTN_DANGER;
 
-  readonly badgeId: string | null;
   readonly locales = LOCALE_CODES;
   readonly kinds = BADGE_KINDS;
   readonly ruleTypes = RULE_TYPES;
 
-  readonly loading = signal(true);
+  readonly loading = signal(this.data.mode === 'edit');
   readonly loadErrorKey = signal<string | null>(null);
   readonly notFound = signal(false);
   readonly submitting = signal(false);
   readonly formErrorKey = signal<string | null>(null);
-  readonly saved = signal(false);
   readonly categoryOptions = signal<{ id: string; label: string }[]>([]);
 
   readonly deleteArmed = signal(false);
-  readonly deleting = signal(false);
-  readonly deleteErrorKey = signal<string | null>(null);
 
   readonly form = new FormGroup({
     slug: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
@@ -419,7 +458,6 @@ export class BadgeFormComponent {
   });
 
   constructor() {
-    this.badgeId = this.route.snapshot.paramMap.get('id');
     this.taxonomy
       .getAdminCategories()
       .pipe(takeUntilDestroyed(this.destroyRef))
@@ -448,15 +486,46 @@ export class BadgeFormComponent {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe(updateRuleCategoryValidator);
 
-    if (this.badgeId) {
-      this.loadForEdit(this.badgeId);
-    } else {
-      this.loading.set(false);
+    if (this.data.mode === 'edit') {
+      this.loadForEdit(this.data.badge.id);
     }
+
+    // Move focus to the Confirm button the moment delete is armed — nothing else in the
+    // footer visually flags the mode change, so a keyboard/screen-reader user landed on
+    // the (now-removed) "Delete" button would otherwise lose their place entirely.
+    effect(() => {
+      if (this.deleteArmed()) {
+        this.confirmDeleteButton()?.nativeElement.focus();
+      }
+    });
+
+    // Scroll a save/delete error banner into view — this form is long enough that a 409
+    // (e.g. `BADGE_IN_USE`) surfaced after clicking Save/Confirm near the bottom can land
+    // below the fold, with nothing visible telling the admin the click did anything.
+    // `afterNextRender` defers past the render that actually paints the banner (the effect
+    // itself only proves `formErrorKey()` flipped, not that `errorBanner()`'s element
+    // exists yet in this same tick).
+    effect(() => {
+      if (this.formErrorKey()) {
+        afterNextRender(
+          () => this.errorBanner()?.nativeElement.scrollIntoView({ block: 'nearest' }),
+          { injector: this.injector },
+        );
+      }
+    });
   }
 
   translationGroup(locale: LocaleCode): TranslationGroup {
     return this.form.controls.translations.controls[locale];
+  }
+
+  /** Gates both the body's form and the footer's Save/Cancel/Delete — `true` in create
+   * mode immediately, and in edit mode once the locale walk resolves to a real badge
+   * (never while loading, errored, or not found). */
+  ready(): boolean {
+    return (
+      this.data.mode === 'create' || (!this.loading() && !this.loadErrorKey() && !this.notFound())
+    );
   }
 
   submit(): void {
@@ -481,14 +550,13 @@ export class BadgeFormComponent {
     const activeLocale = this.activeLocale();
     this.submitting.set(true);
     this.formErrorKey.set(null);
-    this.saved.set(false);
 
     const body: CreateBadgeRequest = {
       slug: raw.slug,
       kind: raw.kind,
       iconMediaId: raw.iconMediaId.trim().length > 0 ? raw.iconMediaId.trim() : undefined,
       // Never send a rule for a `manual` badge, however stale the (hidden) rule controls
-      // still are from a previous `kind === 'automatic'` selection (review finding, MINOR).
+      // still are from a previous `kind === 'automatic'` selection.
       rule:
         raw.kind === 'automatic'
           ? this.buildRule(raw.ruleType, raw.ruleCount, raw.rulePoints, raw.ruleCategoryId)
@@ -498,17 +566,15 @@ export class BadgeFormComponent {
       translations,
     };
 
-    const request = this.badgeId
-      ? this.api.patchBadge(this.badgeId, body, activeLocale)
-      : this.api.createBadge(body, activeLocale);
+    const request =
+      this.data.mode === 'edit'
+        ? this.api.patchBadge(this.data.badge.id, body, activeLocale)
+        : this.api.createBadge(body, activeLocale);
 
     request.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: (row) => {
+      next: () => {
         this.submitting.set(false);
-        this.saved.set(true);
-        if (!this.badgeId) {
-          void this.router.navigate(['/badges', row.id]);
-        }
+        this.dialogRef.close(true);
       },
       error: (error: unknown) => {
         this.submitting.set(false);
@@ -517,24 +583,25 @@ export class BadgeFormComponent {
     });
   }
 
-  confirmDelete(id: string): void {
-    if (this.deleting()) {
+  confirmDelete(): void {
+    if (this.submitting() || this.data.mode !== 'edit') {
       return;
     }
-    this.deleting.set(true);
-    this.deleteErrorKey.set(null);
+    this.submitting.set(true);
+    this.formErrorKey.set(null);
     this.api
-      .deleteBadge(id)
+      .deleteBadge(this.data.badge.id)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: () => {
-          this.deleting.set(false);
-          void this.router.navigate(['/badges']);
+          this.submitting.set(false);
+          this.deleteArmed.set(false);
+          this.dialogRef.close(true);
         },
         error: (error: unknown) => {
-          this.deleting.set(false);
+          this.submitting.set(false);
           this.deleteArmed.set(false);
-          this.deleteErrorKey.set(`errors.${knowhubApiErrorCode(error)}`);
+          this.formErrorKey.set(`errors.${knowhubApiErrorCode(error)}`);
         },
       });
   }
@@ -604,9 +671,9 @@ export class BadgeFormComponent {
       // already proved it exists in at least one locale, but still checked defensively)
       // or came back resolved through the server's OWN locale-fallback: `translationFallback`
       // true, or `locale` not equal to the one requested, both mean "this text belongs to
-      // a DIFFERENT locale" — never trusted as this locale's own value (review finding,
-      // CRITICAL: the previous version treated fallback-borrowed text as real and a save
-      // wrote it back under this locale's key).
+      // a DIFFERENT locale" — never trusted as this locale's own value (Phase 7 T11c fix
+      // pass: the previous version treated fallback-borrowed text as real and a save wrote
+      // it back under this locale's key).
       const hasRealTranslation =
         row !== undefined && !row.translationFallback && row.locale === locale;
       this.translationGroup(locale).reset({
