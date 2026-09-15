@@ -52,6 +52,16 @@ describe('mobile bearer flow with no server-side expo() plugin and no Origin hea
       // Deliberately empty — proves this path never consults trustedOrigins at all.
       trustedOrigins: [],
       plugins: [bearer()],
+      advanced: {
+        // better-auth's own `create-context.mjs` defaults `skipOriginCheck` to `true`
+        // whenever `nodeENV === 'test'` (`@better-auth/core/env`'s `isTest()` —
+        // Vitest sets `NODE_ENV=test`), UNLESS `disableOriginCheck` is set explicitly.
+        // Left at that default, the origin check silently never runs under this test
+        // file at all — every request would pass regardless of headers, including the
+        // negative case below, defeating the point of testing it. `false` here
+        // restores real (production) origin-check behaviour for both tests.
+        disableOriginCheck: false,
+      },
     });
   }
 
@@ -94,5 +104,51 @@ describe('mobile bearer flow with no server-side expo() plugin and no Origin hea
     expect(sessionResponse.status).toBe(200);
     const body = (await sessionResponse.json()) as { user?: { email?: string } } | null;
     expect(body?.user?.email).toBe('native-client@knowhub.local');
+  });
+
+  /**
+   * The negative case that pins the invariant `mobile/src/auth/client.ts`'s
+   * `credentials: 'omit'` relies on: per the quoted `validateFormCsrf` above,
+   * `headers.has("cookie")` alone is enough to force `validateOrigin`, which then
+   * requires a non-null `Origin`/`Referer`. A request that carries a cookie but no
+   * Origin — exactly what RN's `fetch`/XHR would send if it defaulted to
+   * `withCredentials` and something had planted a `better-auth.session_token` cookie —
+   * is rejected outright, never silently accepted.
+   */
+  it('rejects a request that carries a Cookie header but no Origin (MISSING_OR_NULL_ORIGIN)', async () => {
+    const auth = buildAuth();
+
+    // A real, existing user — isolates the origin check from an unrelated
+    // "credentials don't exist" 401, so a regression that skips the origin check
+    // can't hide behind a coincidental auth failure.
+    await auth.handler(
+      new Request(`${baseURL}/auth/sign-up/email`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          email: 'cookie-no-origin@knowhub.local',
+          password: 'Knowhub-Test-2026!',
+          name: 'Cookie No Origin',
+        }),
+      }),
+    );
+
+    const response = await auth.handler(
+      new Request(`${baseURL}/auth/sign-in/email`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          cookie: 'better-auth.session_token=some-leftover-value',
+        },
+        body: JSON.stringify({
+          email: 'cookie-no-origin@knowhub.local',
+          password: 'Knowhub-Test-2026!',
+        }),
+      }),
+    );
+
+    expect(response.status).toBe(403);
+    const body = (await response.json()) as { code?: string } | null;
+    expect(body?.code).toBe('MISSING_OR_NULL_ORIGIN');
   });
 });

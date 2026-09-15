@@ -92,13 +92,28 @@ const envObjectSchema = z.object({
   GRAFANA_PASSWORD: z.string().min(1),
 });
 
-export const envSchema = envObjectSchema.refine(
-  (data) => !(data.NODE_ENV === 'production' && data.MOBILE_TRUSTED_ORIGINS.includes('exp://')),
-  {
-    message: 'MOBILE_TRUSTED_ORIGINS must not include exp:// (Expo Go, dev-only) in production',
-    path: ['MOBILE_TRUSTED_ORIGINS'],
-  },
-);
+/**
+ * `exp://` is Expo Go's own dev-only origin scheme — not just the literal `exp://`
+ * value, but any `exp://<host>:<port>` (e.g. `exp://192.168.1.23:8081`, the LAN address
+ * Expo Go actually sends when a physical device is on the dev machine's network), so
+ * this checks the prefix, not equality.
+ */
+const isExpoGoOrigin = (entry: string): boolean => entry.startsWith('exp://');
+
+export const envSchema = envObjectSchema.superRefine((data, ctx) => {
+  if (data.NODE_ENV !== 'production') {
+    return;
+  }
+  for (const field of ['CORS_ORIGINS', 'MOBILE_TRUSTED_ORIGINS'] as const) {
+    if (data[field].some(isExpoGoOrigin)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: [field],
+        message: `${field} must not include an exp:// origin (Expo Go, dev-only) in production`,
+      });
+    }
+  }
+});
 
 export type Env = z.infer<typeof envSchema>;
 

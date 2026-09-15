@@ -38,17 +38,47 @@ describe('envSchema', () => {
     ).toThrow(/MOBILE_TRUSTED_ORIGINS/);
   });
 
+  it('rejects MOBILE_TRUSTED_ORIGINS containing an exp:// LAN address (Expo Go, physical device) in production', () => {
+    expect(() =>
+      parseEnv({
+        ...validEnvFixture,
+        NODE_ENV: 'production',
+        MOBILE_TRUSTED_ORIGINS: 'knowhub://,exp://192.168.1.23:8081',
+      }),
+    ).toThrow(/MOBILE_TRUSTED_ORIGINS/);
+  });
+
+  it('rejects CORS_ORIGINS containing an exp:// origin in production', () => {
+    expect(() =>
+      parseEnv({
+        ...validEnvFixture,
+        NODE_ENV: 'production',
+        CORS_ORIGINS: 'https://knowhub.app,exp://192.168.1.23:8081',
+      }),
+    ).toThrow(/CORS_ORIGINS/);
+  });
+
   it('allows MOBILE_TRUSTED_ORIGINS with exp:// in development', () => {
     const env = parseEnv({ ...validEnvFixture, MOBILE_TRUSTED_ORIGINS: 'knowhub://,exp://' });
     expect(env.MOBILE_TRUSTED_ORIGINS).toEqual(['knowhub://', 'exp://']);
   });
 
-  it('allows MOBILE_TRUSTED_ORIGINS without exp:// in production', () => {
+  it('allows CORS_ORIGINS with an exp:// LAN address in development', () => {
+    const env = parseEnv({
+      ...validEnvFixture,
+      CORS_ORIGINS: 'http://localhost:4200,exp://192.168.1.23:8081',
+    });
+    expect(env.CORS_ORIGINS).toEqual(['http://localhost:4200', 'exp://192.168.1.23:8081']);
+  });
+
+  it('allows MOBILE_TRUSTED_ORIGINS and CORS_ORIGINS without exp:// in production', () => {
     const env = parseEnv({
       ...validEnvFixture,
       NODE_ENV: 'production',
+      CORS_ORIGINS: 'https://knowhub.app',
       MOBILE_TRUSTED_ORIGINS: 'knowhub://',
     });
     expect(env.MOBILE_TRUSTED_ORIGINS).toEqual(['knowhub://']);
+    expect(env.CORS_ORIGINS).toEqual(['https://knowhub.app']);
   });
 });
