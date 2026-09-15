@@ -184,6 +184,13 @@ describe('LibraryScreen', () => {
   });
 
   it('shows a retry control in the list footer (not a full-list error) when loading the next page fails (MINOR 11)', async () => {
+    // `@tanstack/query-core`'s `InfiniteQueryObserver` defines
+    // `isFetchNextPageError = isError && fetchDirection === 'forward'` — a next-page
+    // failure sets BOTH flags, never `isFetchNextPageError` alone (confirmed by reading
+    // `infiniteQueryObserver.ts`; phase-8/m7 review follow-up). The screen must keep
+    // rendering the already-loaded list in that combined state, not fall back to the
+    // full-list `ErrorState` that `query.isError` alone would otherwise trigger.
+    const { KnowHubApiError } = jest.requireActual('../api/public');
     const fetchNextPage = jest.fn();
     mockUseLibraryList.mockReturnValue(
       baseQueryResult({
@@ -192,7 +199,9 @@ describe('LibraryScreen', () => {
           pageParams: [undefined],
         },
         hasNextPage: true,
+        isError: true,
         isFetchNextPageError: true,
+        error: new KnowHubApiError('INTERNAL_ERROR'),
         fetchNextPage,
       }),
     );
@@ -204,6 +213,8 @@ describe('LibraryScreen', () => {
     );
 
     expect(screen.queryByTestId('library-list-error')).toBeNull();
+    expect(screen.getByTestId('library-list')).toBeTruthy();
+    expect(screen.getByText('Birinchi kitob')).toBeTruthy();
     const retry = screen.getByTestId('library-list-load-more-retry');
     fireEvent.press(retry);
     expect(fetchNextPage).toHaveBeenCalled();

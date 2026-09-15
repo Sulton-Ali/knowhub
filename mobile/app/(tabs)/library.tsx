@@ -51,11 +51,18 @@ export default function LibraryScreen() {
 
   const items = useMemo(() => query.data?.pages.flatMap((page) => page.data) ?? [], [query.data]);
 
-  const errorCode = query.isError
-    ? query.error instanceof KnowHubApiError
-      ? query.error.code
-      : 'INTERNAL_ERROR'
-    : null;
+  // `isFetchNextPageError` is defined as `isError && fetchDirection === 'forward'`
+  // (`@tanstack/query-core`'s `InfiniteQueryObserver`) — a next-page failure ALSO sets
+  // `isError`, so excluding it here is required, not cosmetic: without it, a failed
+  // `fetchNextPage()` would replace the whole (already-loaded) list with a full-page
+  // `ErrorState`, and the footer retry below could never render (phase-8/m7 review,
+  // follow-up on MINOR 11).
+  const errorCode =
+    query.isError && !query.isFetchNextPageError
+      ? query.error instanceof KnowHubApiError
+        ? query.error.code
+        : 'INTERNAL_ERROR'
+      : null;
 
   return (
     <SafeAreaView edges={['top']} className="bg-page flex-1">

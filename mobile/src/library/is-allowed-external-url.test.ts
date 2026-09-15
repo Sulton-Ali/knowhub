@@ -16,4 +16,10 @@ describe('isAllowedExternalUrl', () => {
   ])('blocks %s', (url) => {
     expect(isAllowedExternalUrl(url)).toBe(false);
   });
+
+  it('is case-insensitive on the scheme', () => {
+    expect(isAllowedExternalUrl('HTTPS://example.com/book')).toBe(true);
+    expect(isAllowedExternalUrl('MAILTO:teacher@example.com')).toBe(true);
+    expect(isAllowedExternalUrl('JavaScript:alert(1)')).toBe(false);
+  });
 });
