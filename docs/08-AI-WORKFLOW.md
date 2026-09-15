@@ -327,3 +327,18 @@ Written down because they _will_ happen, and recognising them fast is most of th
   evidence back to the reviewer that raised it and let it rule. A gate the orchestrator can
   wave through is not a gate. Note the corollary: a reviewer that declines to approve because
   it ran out of budget before proving anything is doing its job, not failing at it.
+- **Harness memory watchdog kills the gate.** Claude Code kills long backgrounded commands
+  for "low memory" when swap is high even with 8+ GB RAM free. Symptom: `pnpm verify` dies
+  with no exit line, even during `format:check`. → Stop idle dev servers and orphaned
+  worktree processes, run the gate detached (see § Merge session mechanics in 07-DEVOPS.md).
+- **Guarantee without a test.** A correctness rule stated in a code comment (client clock
+  never gates submit; flush before submit; client-side schema rejection) ships with zero
+  tests pinning it. Reviewers must mutate the guarantee and watch a test fail; implementers
+  must ship the pin. → Never accept "the rule is documented" as evidence. Break the
+  production line deliberately, on its own, and watch a NAMED assertion fail. If nothing
+  fails, the guarantee is decorative.
+- **Cache-cleared test passes vacuously.** A TanStack Query test asserting an entry was
+  removed must use `gcTime: Infinity` for that client; with `gcTime: 0` the library's own
+  GC deletes the entry and a no-op guard still passes. Likewise `isFetchNextPageError`
+  implies `isError` — a full-list error state must check `isError && !isFetchNextPageError`.
+  → Verify query-cache behaviour before trusting a "the state was cleared" assertion.

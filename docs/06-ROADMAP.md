@@ -299,6 +299,9 @@ the approved design canvas and accepts.
 - [ ] Security pass: CSP allowing only the embed origins, CORS allow-list, rate limits verified
 - [ ] SEO: sitemap per locale, robots.txt, structured data on content pages
 
+**Progress note (2026-09-16):**
+Merged account-free mobile tasks: M0 auth docs a40d42f, M1 scaffold 41e6b95, M1b i18n native entry 3598923, M1c prettier tsx 8027b9f, M4 browse/read 7952bbe, M2 email auth 8220b93, M7 library/search af57422, M6 profile d3522ac, M5 attempts 4b003c1. Blocked: OAuth (waiting on Google/Apple client secrets). Deferred: deep links + EAS (waiting on Expo/Apple/Google accounts); launch operations L1–L8 (owner ruling 2026-09-15); post bodies render in a WebView; bearer session tokens stored in `expo-secure-store` (no JWT). Open: expo server plugin removed until OAuth ships; open redirect noted.
+
 **Done when:** `01-OVERVIEW.md` § Definition of done holds in full, on the deployed
 environment. The restore drill counts only if a database was actually restored from a
 backup into a scratch container and the app booted against it.
@@ -334,6 +337,23 @@ Ordered by expected value, not by interest. Nothing here starts before Phase 8 i
 - [ ] Paid learning paths — Stripe or Payme/Click against the existing `entitlements` table
 - [ ] Cohorts with deadlines; assignments
 - [ ] Live sessions
+
+---
+
+## Backlog (found in review, unscheduled)
+
+- Backend sign-up does not validate `dateOfBirth` (review 2026-09-15): bad/future value → 500 + orphaned auth_user without profile; mobile omits the field entirely
+- No student `GET /tests/{id}` (review 2026-09-15): mobile intro screen cannot show title/time limit/pass mark; shows only `?title=` param
+- No `GET /certificates/{id}` (review 2026-09-15): mobile certificate detail reads `/me/certificates` pages; deep link to a certificate beyond page 1 shows NOT_FOUND (matters once M8 deep links exist)
+- `GET /teachers/{id}` has no cursor (review 2026-09-15): mobile lists via `/content?authorId=`; single-page response breaks pagination
+- `ACCESS_TOKEN_TTL` env is dead config (review 2026-09-15): defined but never used in session/auth flow
+- Roadmap Phase 1 box text claims "refresh rotation" but sessions are extended in place (review 2026-09-15): owner to rule on wording
+- Certificate-render integration fixtures can land in the Compose dev DB (review 2026-09-15): Testcontainers partial failure; `validEnvFixture` = localhost:5432, needs guard
+- Geist font not bundled on native (review 2026-09-16): mobile uses Expo font loading, may not resolve on all devices
+- Mobile: duplicated `useActiveLocale` in src/api/attempts.ts vs public.ts (review 2026-09-16): also two error classes to unify (`AttemptsApiError` vs `KnowHubApiError`)
+- Admin: report detail shows reporter UUID (review 2026-09-16): should be redacted or show user name
+- Admin: dashboard mono decimal (review 2026-09-16): pass-rate uses non-monospaced decimal spacing
+- Web: report button/sign-in raw slate classes (review 2026-09-16): still styled with raw `slate-*` Tailwind utilities instead of `kh-color-*` tokens
 
 ---
 

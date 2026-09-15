@@ -600,6 +600,15 @@ that it checked them:
   now, and becomes a literal PR template in Phase 8
 - No roadmap checkbox was ticked (only `/phase-done` ticks)
 
+### Merge session mechanics
+
+- **Lock file:** take `/tmp/claude-1000/<project-hash>/knowhub-merge.lock` before touching the primary checkout; release it on success or failure; never leave it orphaned.
+- **Wait for running gates:** poll with `ps -eo args= | grep -E '^node [^ ]*pnpm verify( |$)'` — never `pgrep -f "pnpm verify"` (matches itself → deadlock).
+- **Long-running verify:** `pnpm verify` takes 15–20 min, longer than the 10-min foreground cap — run detached: `nohup setsid bash -c 'pnpm verify; echo EXIT_CODE=$?' > <log> 2>&1 < /dev/null &` — and poll the log for `EXIT_CODE`; never pipe the command (a pipe fakes a green).
+- **OOM/harness kill:** wait 2 min, re-run once, then treat as red and reset main to the pre-merge commit.
+- **On success:** remove the worktree, delete the branch, check no dev server started from that worktree is still running.
+- **Hand-off:** rebase onto main before hand-off; the merge is `--no-ff`.
+
 ### Correctness-critical branches
 
 Anything touching `assessment`, `attempts`, `scoring` or `certificates`, **or** ADR-005

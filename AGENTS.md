@@ -214,7 +214,7 @@ and the prod database needs the `citext` extension before migration 0017.
 ## Commands
 
 Workspace packages on `main`: `backend/`, `web/`, `admin/`, `packages/contracts`,
-`packages/i18n` (plus `infra/` and `docs/`). `mobile/` is still a later-phase shell.
+`packages/i18n` (plus `infra/` and `docs/`). `mobile/` (Expo 57 student app) joined the workspace in Phase 8; its Jest suite runs in the gate.
 
 ```bash
 pnpm verify                          # THE GATE: format:check → lint → typecheck → test → guards
@@ -233,11 +233,7 @@ pnpm typecheck
 pnpm test
 ```
 
-Current roadmap phase: **Phase 8 — Mobile app & launch** as of 2026-09-15 (first
-unchecked box in `docs/06-ROADMAP.md`). Phase 7.5 (UI/UX redesign) closed 2026-09-15 —
-all 11 boxes ticked by `/phase-done` after its Done-when bar was exercised live and the
-owner accepted both running apps against the approved design canvas. `main` was pushed
-to origin on 2026-09-03 (first push since Phase 5) carrying all Phase 6, 7 and 7.5 work.
+Current roadmap phase: **Phase 8 — Mobile app & launch** is current as of 2026-09-16. Every account-free mobile task is merged and gated (main 4b003c1): email auth with bearer sessions, browse/read, library/search, profile/badges/certificates/leaderboard, take-a-test. Remaining: OAuth (blocked on Google/Apple secrets), deep links + EAS (blocked on Expo/Apple/Google accounts), launch operations L1–L8 (deferred by owner ruling 2026-09-15 — mobile first). `main` is ~46 commits ahead of origin, unpushed (push is owner-directed). Next: the owner's full manual test of admin, web and mobile.
 
 A phase's boxes stay unchecked until `/phase-done` runs, so mid-phase the roadmap
 understates how far the work has got. **`git log --oneline` is the truth about what has
