@@ -20,7 +20,9 @@
     "search": "Search",
     "library": "Library",
     "leaderboard": "Leaderboard",
-    "profile": "Profile"
+    "profile": "Profile",
+    "menuButton": "Open menu",
+    "closeMenu": "Close menu"
   },
   "home": {
     "heroBadge": "Free and open · uz / ru / en",
