@@ -73,16 +73,22 @@ comment at the top of `tailwind.config.js`). Font: `web/` bundles Geist via a we
 package with no native equivalent — `fontFamily` is left at Tailwind's default (the
 platform system font) until a later task adds the font files via `expo-font`.
 
-## Known Metro/pnpm quirks fixed in `metro.config.js`
+## Two dependency-graph issues fixed getting NativeWind + Expo Router to bundle
 
-Two issues surfaced getting NativeWind + Expo Router to bundle correctly in this pnpm
-monorepo — both documented inline in `metro.config.js` and `babel.config.js`:
+`metro.config.js` is stock Expo (`getDefaultConfig` + `withNativeWind`, nothing else) —
+it does not need to be anything more, once the actual causes below are fixed at the
+`package.json` level:
 
-- Metro's default resolver does not reliably follow a **second** symlink hop (NativeWind's
-  `jsx-runtime` re-exports `react-native-css-interop/jsx-runtime`, which is nested inside
-  NativeWind's own pnpm store entry). `metro.config.js` adds a narrow `resolveRequest`
-  fallback that retries only bare package sub-path specifiers Metro's own resolver
-  rejected, via Node's own (working) resolution algorithm.
+- `nativewind`'s `jsx-runtime` re-exports `react-native-css-interop/jsx-runtime`
+  (`babel-preset-expo`'s `jsxImportSource: 'nativewind'` option imports it), but
+  `react-native-css-interop` was only ever a **transitive** dependency (of `nativewind`),
+  not declared directly — so it wasn't guaranteed to land inside `mobile/node_modules`
+  where Metro's resolver looks first from `mobile/app/**` files. Declaring
+  `react-native-css-interop` 0.2.6 as a **direct** dependency of `mobile/` (exact,
+  matching `nativewind`'s own pinned version) fixes this outright; no custom Metro
+  resolver logic is needed. (An earlier version of this file worked around the symptom
+  with a `resolver.resolveRequest` fallback — the real fix is the missing direct
+  dependency, not a Metro limitation.)
 - A stray `@babel/generator@8.x` elsewhere in the monorepo's dependency graph was reachable
   by `react-native-worklets`' Babel plugin (an undeclared/phantom dependency of that
   package), crashing the worklet transform with a Babel-8-vs-7 API mismatch. Pinned

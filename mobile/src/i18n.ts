@@ -11,15 +11,21 @@ import en from '@knowhub/i18n/en.json';
 import ru from '@knowhub/i18n/ru.json';
 import uz from '@knowhub/i18n/uz.json';
 import type { I18nLocale } from '@knowhub/i18n';
-import { getLocales } from 'expo-localization';
+import { getLocales, type Locale } from 'expo-localization';
 import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
 
 const SUPPORTED_LOCALES = ['uz', 'ru', 'en'] as const satisfies readonly I18nLocale[];
 
-/** Device locale (uz/ru/en), falling back to uz — docs/02-TECH-STACK.md § Mobile. */
-export function resolveDeviceLocale(): I18nLocale {
-  for (const { languageCode } of getLocales()) {
+/**
+ * Device locale (uz/ru/en), falling back to uz — docs/02-TECH-STACK.md § Mobile.
+ * `locales` defaults to the real device list but is injectable so this stays pure and
+ * testable without mocking `expo-localization` (see `resolveDeviceLocale.test.ts`).
+ */
+export function resolveDeviceLocale(
+  locales: readonly Pick<Locale, 'languageCode'>[] = getLocales(),
+): I18nLocale {
+  for (const { languageCode } of locales) {
     const match = SUPPORTED_LOCALES.find((locale) => locale === languageCode);
     if (match) {
       return match;
