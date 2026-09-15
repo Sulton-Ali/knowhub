@@ -18,6 +18,19 @@
   --text-kh-2xl: var(--kh-text-2xl);
 }
 
+/* F10 fixed shell (`docs/06-ROADMAP.md` Phase 7.5): the shell root is `h-dvh
+ * overflow-hidden` so only its own content column scrolls, but that alone doesn't stop
+ * the DOCUMENT itself from being scrollable — `scrollHeight` reports an element's full
+ * content extent regardless of its own `overflow` value, and a descendant's
+ * `overflow: hidden` does not retroactively make `html`/`body` non-scrolling (confirmed
+ * live: forcing `overflow: hidden` on the inner shell div left `document.scrollingElement
+ * .scrollHeight` unchanged). `html`/`body` must say so themselves. */
+html,
+body {
+  height: 100%;
+  overflow: hidden;
+}
+
 body {
   margin: 0;
   background: var(--kh-color-page);

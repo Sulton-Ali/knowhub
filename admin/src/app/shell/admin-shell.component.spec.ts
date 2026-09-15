@@ -315,6 +315,22 @@ describe('AdminShellComponent', () => {
     expect(document.activeElement).toBe(menuButton);
   });
 
+  it('fixes the shell to the viewport and scopes scrolling to the outlet wrapper', async () => {
+    const { fixture } = await setup({ session: SESSION, isSuperAdmin: false });
+
+    const root = fixture.nativeElement as HTMLElement;
+    const shellRoot = root.querySelector<HTMLElement>(':scope > div');
+    const main = root.querySelector('main');
+    const outletWrapper = main?.querySelector<HTMLElement>(':scope > div');
+
+    expect(shellRoot?.className).toContain('h-dvh');
+    expect(shellRoot?.className).toContain('overflow-hidden');
+    expect(main?.className).toContain('min-h-0');
+    expect(main?.className).toContain('flex-1');
+    expect(outletWrapper?.className).toContain('overflow-y-auto');
+    expect(outletWrapper?.querySelector('router-outlet')).toBeTruthy();
+  });
+
   it('keeps the desktop sidebar/topbar classes that make lg+ identical to the pre-drawer shell', async () => {
     const { fixture } = await setup({ session: SESSION, isSuperAdmin: false });
 
