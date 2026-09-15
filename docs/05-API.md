@@ -16,13 +16,23 @@ better-auth issues the session. Two transports, one session model:
 | Client                     | Transport                                                                                                                                    |
 | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
 | `web/`, `admin/` (browser) | `HttpOnly; Secure; SameSite=None` session cookie. Cross-site because the SPA is on `knowhub.app` and the API on `api.knowhub.app` (ADR-008). |
-| `mobile/` (Expo)           | `Authorization: Bearer <access token>`, tokens in `expo-secure-store`.                                                                       |
+| `mobile/` (Expo)           | `Authorization: Bearer <session token>`, stored only in `expo-secure-store`.                                                                 |
 
 Local HTTP uses `SameSite=Lax` with the Angular dev proxy; see `07-DEVOPS.md` § Local development.
 
-Access tokens live 15 minutes; refresh tokens rotate on every use with reuse detection —
-a replayed refresh token revokes the whole family. All of this is better-auth's, not
+Mobile does not get a separate access/refresh token pair. better-auth's `bearer` plugin
+returns the session token itself in a `set-auth-token` response header on any call that
+sets a session cookie — first on `POST /auth/sign-in/email` (and social sign-in once
+wired). The Expo client stores that header value in `expo-secure-store` and sends it back
+as `Authorization: Bearer <session token>` on every request; the plugin converts it to the
+session cookie internally for the rest of the request pipeline. The session lives 30 days
+(`session.expiresIn`) and is extended in place — same token, new `expiresAt` — once it is
+used within 1 day (`updateAge`, better-auth's default) of needing renewal; there is no
+token rotation and no separate refresh call. Signing out revokes the session server-side,
+which invalidates the stored token immediately. All of this is better-auth's, not
 hand-rolled (ADR-003).
+
+Owner ruling 2026-09-15: session tokens, not JWT rotation.
 
 Endpoints under `/auth/*` are served by better-auth's own handler and are **not**
 redefined in NestJS controllers.
@@ -35,7 +45,6 @@ redefined in NestJS controllers.
 | `POST /auth/verify-email`                                  | Confirm the emailed token                                    |
 | `POST /auth/forget-password` / `POST /auth/reset-password` | Password reset                                               |
 | `GET /auth/sign-in/social/:provider`                       | Google, Apple                                                |
-| `POST /auth/refresh`                                       | Rotate the refresh token (mobile)                            |
 
 Registration returns `201` with an **unverified** account. Unverified users may read, but
 `POST /tests/{id}/attempts` returns `403 EMAIL_NOT_VERIFIED` — the gate sits exactly where

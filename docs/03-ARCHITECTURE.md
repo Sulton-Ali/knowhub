@@ -455,7 +455,8 @@ never restored.
 
 **Status:** accepted (2026-08-04)
 
-Email verification, password reset, refresh-token rotation with reuse detection, and
+Email verification, password reset, server-side session handling (bearer tokens for
+mobile, cookies for web, extended in place on use — no client-side refresh dance), and
 OAuth are security-critical and boring. Hand-rolling them is how portfolio projects get
 CVEs. Keycloak solves the same problem but costs ~700 MB of VPS RAM and is awkward from
 Expo.
