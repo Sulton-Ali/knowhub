@@ -2,9 +2,13 @@
 
 The KnowHub student mobile app — Expo 57 (managed workflow), Expo Router, NativeWind,
 TanStack Query, i18next. See `docs/02-TECH-STACK.md` § Mobile and
-`docs/06-ROADMAP.md` Phase 8 for the product scope. This is the **Phase 8 M1 scaffold**:
-routing, styling, i18n and app shell only — no auth client yet (Phase 8 M2), no real
-screens beyond placeholders.
+`docs/06-ROADMAP.md` Phase 8 for the product scope. Phase 8 M1 laid the scaffold
+(routing, styling, i18n, app shell). **Phase 8 M4** (this state) adds public browsing and
+reading — the Home tab (content feed), `app/content/[slug].tsx` (post/video/gallery
+detail) and `app/teachers/[id].tsx` (teacher profile) — all unauthenticated `GET`s, see
+§ Reading below. Library, Search and Profile tabs, and the auth client
+(`mobile/src/auth/**`, `mobile/src/api/http.ts`, `app/(auth)/**`), are separate Phase 8
+tasks (M2, and later M-numbers) not yet landed.
 
 Built for **Expo Go and local dev builds** — no EAS, Apple or Google developer accounts
 yet (owner ruling 2026-09-15). `docs/07-DEVOPS.md` § Mobile's EAS Build profiles are a
@@ -63,6 +67,61 @@ export directly (`@knowhub/i18n/uz.json`, not the package's main entry point —
 comment in `src/i18n.ts` for why: Metro/Hermes cannot parse the main entry's dynamic
 `import(..., { with: { type: 'json' } })`). There is no in-app language switcher yet
 (Phase 8 scope beyond M1); changing the OS language and relaunching the app changes it.
+
+## Reading
+
+Public content — `GET /content`, `GET /content/{slug}`, `GET /content/{id}/related`,
+`GET /teachers/{id}` (docs/05-API.md § Content — public reads) — is fetched and parsed
+with the `@knowhub/contracts` Zod schemas by `src/api/public.ts` (`fetchPublicJson` +
+`useContentList`/`useContent`/`useRelated`/`useTeacher`, all TanStack Query hooks). No
+auth: these routes are `@Public()` and send no `Authorization` header.
+
+**WebView rendering.** `ContentDetailResponse.bodyHtml` is server-rendered HTML from
+validated ProseMirror (ADR-005) — trusted, never sanitised again on the client.
+`src/components/PostBodyWebView.tsx` renders it inside `react-native-webview`, wrapped in
+a minimal standalone HTML document (`src/content/body-html-shell.ts`) that inlines the
+same colour/type tokens `web/`'s content reader uses. The WebView doesn't scroll on its
+own (`scrollEnabled={false}`) — an injected script posts `document.documentElement
+.scrollHeight` back via `postMessage`, and the component resizes the WebView to match, so
+the outer screen's `ScrollView` scrolls the whole page as one unit. Links inside the body
+open in the system browser (`Linking.openURL`), intercepted in
+`onShouldStartLoadWithRequest` by checking for an `http(s)` URL with `navigationType ===
+'click'` — a real tap on an `<a>`, not the initial `source={{ html }}` load itself
+(which reports `'other'`).
+
+**Embed origins.** Videos never embed `youtube.com` or `vimeo.com` directly.
+`src/content/video-embed-url.ts` (mirrors `web/src/app/features/content/video-embed-url.ts`)
+builds a `youtube-nocookie.com` or `player.vimeo.com` URL from the already-parsed
+`videoProvider`/`videoId` the API returns (never a raw client-supplied URL, ADR-004), and
+`src/components/VideoEmbedWebView.tsx` loads it in a 16:9 `react-native-webview`.
+
+**Image caching.** Covers and gallery images use `expo-image`, which does its own
+disk+memory caching (no extra config needed) and takes a `blurhash` placeholder directly
+via its `placeholder` prop — simpler than `web/`'s manual canvas-based blurhash paint.
+`src/content/pick-cover-image-url.ts` picks one variant URL (`expo-image` takes a single
+`source.uri`, not `web/`'s `<picture>` multi-source model): **md** label preferred, then
+lg → sm, `avif` → `webp` → `jpeg` within a label.
+
+**Live parse-check.** `scripts/live-parse-check.mjs` fetches the real backend and parses
+the response with the same contracts schemas — a plain Node script, not a Jest test,
+because `@react-native/jest-preset`'s test environment has no global `fetch` (confirmed
+empirically; `src/api/public.test.ts` mocks it for that reason). Run it against a local
+backend (`pnpm --filter backend dev`, see the repo root `docs/07-DEVOPS.md` § Local
+development):
+
+```bash
+pnpm --filter backend dev            # in one terminal
+node mobile/scripts/live-parse-check.mjs   # from the repo root, or `node scripts/live-parse-check.mjs` from mobile/
+```
+
+It prints what it fetched and parsed, or a "backend not reachable" line and exits `0` —
+it isn't part of `pnpm verify`.
+
+**Trying the screens in Expo Go** — same steps as § Run it above
+(`pnpm --filter mobile start`, scan the QR code): the Home tab is the content feed by
+default; tap a card for `app/content/[slug].tsx`, or "View teacher" on a post for
+`app/teachers/[id].tsx`. Needs the backend reachable from the device/emulator (§ API URL
+above) and demo content seeded (`pnpm --filter backend db:seed`) to see any cards.
 
 ## Design tokens
 

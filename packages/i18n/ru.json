@@ -127,7 +127,8 @@
     "authorLink": "Профиль преподавателя",
     "publishedOn": "Опубликовано",
     "galleryPlaceholderTitle": "В этой галерее пока нет фото",
-    "galleryPlaceholderBody": "Преподаватель ещё не добавил фотографии в эту галерею."
+    "galleryPlaceholderBody": "Преподаватель ещё не добавил фотографии в эту галерею.",
+    "relatedTitle": "Похожий контент"
   },
   "contentEditor": {
     "mineTitle": "Мой контент",

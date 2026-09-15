@@ -127,7 +127,8 @@
     "authorLink": "O‘qituvchini ko‘rish",
     "publishedOn": "Nashr etilgan",
     "galleryPlaceholderTitle": "Bu galereyada hali fotosurat yo‘q",
-    "galleryPlaceholderBody": "O‘qituvchi bu galereyaga hali fotosurat qo‘shmagan."
+    "galleryPlaceholderBody": "O‘qituvchi bu galereyaga hali fotosurat qo‘shmagan.",
+    "relatedTitle": "O‘xshash kontent"
   },
   "contentEditor": {
     "mineTitle": "Mening kontentim",
