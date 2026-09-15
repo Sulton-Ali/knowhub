@@ -65,7 +65,9 @@ describe('PostBodyWebView', () => {
     expect(screen.getByTestId('post-body-webview').props.style.height).toBe(450);
 
     await act(() => {
-      screen.getByTestId('post-body-webview').props.onMessage({ nativeEvent: { data: '999999999' } });
+      screen
+        .getByTestId('post-body-webview')
+        .props.onMessage({ nativeEvent: { data: '999999999' } });
     });
     expect(screen.getByTestId('post-body-webview').props.style.height).toBe(MAX_WEBVIEW_HEIGHT);
   });

@@ -2,7 +2,10 @@ import { render, screen } from '@testing-library/react-native';
 import { I18nextProvider } from 'react-i18next';
 
 // `src/config.ts` reads `Constants.expoConfig.extra`, unpopulated under `jest-expo`.
-jest.mock('../config', () => ({ API_URL: 'http://localhost:3000', WEB_URL: 'http://localhost:4200' }));
+jest.mock('../config', () => ({
+  API_URL: 'http://localhost:3000',
+  WEB_URL: 'http://localhost:4200',
+}));
 
 // `<Stack.Screen>` needs a real navigator ancestor to register options against — mocked
 // to a no-op so this screen can render standalone, the same way `expo-router` route
