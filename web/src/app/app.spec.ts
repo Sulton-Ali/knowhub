@@ -245,6 +245,12 @@ describe('App — mobile nav menu (F14)', () => {
     expect(panel.className).toContain('sm:hidden');
   });
 
+  it('labels the panel as a landmark distinct from the desktop nav', async () => {
+    const { panel } = await setupMobileMenu();
+
+    expect(panel.getAttribute('aria-label')).toBeTruthy();
+  });
+
   it('toggles aria-expanded and the panel inert/aria-hidden state on click', async () => {
     const { fixture, menuButton, panel } = await setupMobileMenu();
 
@@ -280,14 +286,63 @@ describe('App — mobile nav menu (F14)', () => {
     expect(document.activeElement).toBe(menuButton);
   });
 
-  it('closes on navigation', async () => {
+  it('does not call focus() on the first link until inert has actually been cleared from the DOM', async () => {
+    // jsdom does not implement `inert`'s focus-blocking behaviour, so asserting
+    // `document.activeElement === firstLink` alone would pass even if `.focus()` ran too
+    // early — the real bug the admin drawer's equivalent spec guards against (`effect()`
+    // can run before Angular finishes WRITING this tick's `[attr.inert]` removal to the
+    // DOM, making `.focus()` a silent no-op in a real browser). Assert the ordering
+    // directly: by the moment `.focus()` is actually called, `inert` must already be gone.
+    const { fixture, menuButton, panel } = await setupMobileMenu();
+    const firstLink = panel.querySelector<HTMLAnchorElement>('a')!;
+
+    let inertWhenFocused: boolean | null = null;
+    const focusSpy = vi.spyOn(firstLink, 'focus').mockImplementation(() => {
+      inertWhenFocused = panel.hasAttribute('inert');
+    });
+
+    menuButton.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(focusSpy).toHaveBeenCalled();
+    expect(inertWhenFocused).toBe(false);
+    focusSpy.mockRestore();
+  });
+
+  it('closes on navigation, without stealing focus back to the button (the new page owns it)', async () => {
     const { fixture, router, menuButton } = await setupMobileMenu();
+
+    menuButton.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(menuButton.getAttribute('aria-expanded')).toBe('true');
+
+    await router.navigateByUrl('/content');
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(menuButton.getAttribute('aria-expanded')).toBe('false');
+    // Dismiss-style closes (Escape, outside click, resize) return focus to the button —
+    // a navigation-triggered close deliberately does not (owner ruling, F14 follow-up).
+    expect(document.activeElement).not.toBe(menuButton);
+  });
+
+  it('closes on tapping the link for the already-active route (NavigationSkipped, not NavigationEnd)', async () => {
+    const { fixture, router, menuButton, panel } = await setupMobileMenu();
+
+    await router.navigateByUrl('/content');
+    fixture.detectChanges();
 
     menuButton.click();
     fixture.detectChanges();
     expect(menuButton.getAttribute('aria-expanded')).toBe('true');
 
-    await router.navigateByUrl('/content');
+    // Re-tapping the link for the route we're already on emits `NavigationSkipped`, not
+    // `NavigationEnd` — the panel's own `(click)` handler on each link is what actually
+    // closes it here, not the `Router.events` subscription.
+    const contentLink = panel.querySelector<HTMLAnchorElement>('a[href^="/content"]')!;
+    contentLink.click();
     fixture.detectChanges();
 
     expect(menuButton.getAttribute('aria-expanded')).toBe('false');

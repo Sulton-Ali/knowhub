@@ -22,7 +22,8 @@
     "leaderboard": "Рейтинг",
     "profile": "Профиль",
     "menuButton": "Открыть меню",
-    "closeMenu": "Закрыть меню"
+    "closeMenu": "Закрыть меню",
+    "mobileMenuLabel": "Меню сайта"
   },
   "home": {
     "heroBadge": "Бесплатно и открыто · uz / ru / en",

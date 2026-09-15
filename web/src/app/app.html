@@ -91,6 +91,7 @@
       [class]="menuPanelClass()"
       [attr.inert]="menuInert() ? '' : null"
       [attr.aria-hidden]="menuInert() ? 'true' : null"
+      [attr.aria-label]="'nav.mobileMenuLabel' | transloco"
     >
       @for (link of navLinks; track link.path) {
         <a
@@ -98,6 +99,7 @@
           [queryParams]="null | langQueryParams"
           routerLinkActive="text-ink font-medium"
           class="rounded-control px-2 py-2 text-muted hover:bg-page hover:text-ink"
+          (click)="closeMenu('navigate')"
         >
           {{ link.label | transloco }}
         </a>
@@ -106,6 +108,7 @@
         routerLink="/search"
         [queryParams]="null | langQueryParams"
         class="rounded-control px-2 py-2 text-muted hover:bg-page hover:text-ink"
+        (click)="closeMenu('navigate')"
       >
         {{ 'nav.search' | transloco }}
       </a>
@@ -114,6 +117,7 @@
           routerLink="/author/content"
           routerLinkActive="text-ink font-medium"
           class="rounded-control px-2 py-2 text-muted hover:bg-page hover:text-ink"
+          (click)="closeMenu('navigate')"
         >
           {{ 'auth.status.authorLink' | transloco }}
         </a>
@@ -121,6 +125,7 @@
           routerLink="/author/library"
           routerLinkActive="text-ink font-medium"
           class="rounded-control px-2 py-2 text-muted hover:bg-page hover:text-ink"
+          (click)="closeMenu('navigate')"
         >
           {{ 'auth.status.libraryLink' | transloco }}
         </a>
@@ -128,6 +133,7 @@
           routerLink="/author/paths"
           routerLinkActive="text-ink font-medium"
           class="rounded-control px-2 py-2 text-muted hover:bg-page hover:text-ink"
+          (click)="closeMenu('navigate')"
         >
           {{ 'auth.status.pathsLink' | transloco }}
         </a>
@@ -136,12 +142,14 @@
         <a
           routerLink="/auth/sign-in"
           class="rounded-control px-2 py-2 text-muted hover:bg-page hover:text-ink"
+          (click)="closeMenu('navigate')"
         >
           {{ 'auth.status.signIn' | transloco }}
         </a>
         <a
           routerLink="/auth/sign-up"
           class="rounded-control px-2 py-2 font-medium text-accent hover:text-accent-hover"
+          (click)="closeMenu('navigate')"
         >
           {{ 'auth.status.signUp' | transloco }}
         </a>

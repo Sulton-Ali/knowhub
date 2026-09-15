@@ -22,7 +22,8 @@
     "leaderboard": "Reyting",
     "profile": "Profil",
     "menuButton": "Menyuni ochish",
-    "closeMenu": "Menyuni yopish"
+    "closeMenu": "Menyuni yopish",
+    "mobileMenuLabel": "Sayt menyusi"
   },
   "home": {
     "heroBadge": "Bepul va ochiq · uz / ru / en",

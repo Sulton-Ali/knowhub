@@ -50,9 +50,12 @@ const PANEL_CLOSED = 'hidden';
  * re-derives "is this a verified teacher" on its own.
  *
  * Focus/inert handling mirrors `AdminShellComponent`'s off-canvas drawer: opening moves
- * focus to the panel's first link, closing returns it to the button, both deferred to
- * `afterNextRender` so the DOM has actually landed the `[attr.inert]` change before a
- * `.focus()` call can no-op against a still-inert target.
+ * focus to the panel's first link, deferred to `afterNextRender` so the DOM has actually
+ * landed the `[attr.inert]` change before a `.focus()` call can no-op against a
+ * still-inert target. Closing returns focus to the button only when the close was a
+ * dismissal (Escape, an outside click, a resize past `sm`) — a nav-link activation
+ * leaves focus alone, since the destination page should own it (owner ruling, F14
+ * follow-up). See `closeReason`.
  */
 @Component({
   selector: 'app-root',
@@ -106,13 +109,17 @@ export class App {
     ? window.matchMedia(SM_MEDIA_QUERY)
     : null;
 
-  /** `true` below the `sm` breakpoint — see `SM_MEDIA_QUERY`'s comment. */
-  private readonly isBelowSm = signal(this.smMediaQuery ? !this.smMediaQuery.matches : false);
-
   /** The panel is only ever reachable while both open AND below `sm` — at `sm`+ it is
-   * `sm:hidden` and `isBelowSm` forces it closed anyway (see the media-query listener
-   * below), so this stays a plain "closed" check. */
+   * `sm:hidden` on its own, and the media-query listener below calls `closeMenu()` the
+   * moment the viewport crosses back to `sm`+, so `menuOpen` is already forced `false`
+   * there. That listener is the actual guard; this stays a plain "closed" check. */
   protected readonly menuInert = () => !this.menuOpen();
+
+  /** Which kind of close last happened — read by the focus-management `effect()` below
+   * to decide whether to return focus to the button (`'dismiss'`: Escape, an outside
+   * click, or a resize past `sm`) or to leave focus alone (`'navigate'`: a nav link was
+   * activated — the destination page should own focus, not the now-gone button). */
+  private closeReason: 'dismiss' | 'navigate' = 'dismiss';
 
   constructor() {
     this.router.events
@@ -120,11 +127,10 @@ export class App {
         filter((event) => event instanceof NavigationEnd),
         takeUntilDestroyed(this.destroyRef),
       )
-      .subscribe(() => this.closeMenu());
+      .subscribe(() => this.closeMenu('navigate'));
 
     if (this.smMediaQuery) {
       const onSmChange = (event: MediaQueryListEvent): void => {
-        this.isBelowSm.set(!event.matches);
         if (event.matches) {
           this.closeMenu();
         }
@@ -145,7 +151,7 @@ export class App {
           },
           { injector: this.injector },
         );
-      } else if (!isOpen && wasOpen) {
+      } else if (!isOpen && wasOpen && this.closeReason === 'dismiss') {
         afterNextRender(() => this.menuButtonEl()?.nativeElement.focus(), {
           injector: this.injector,
         });
@@ -159,10 +165,18 @@ export class App {
   }
 
   protected toggleMenu(): void {
-    this.menuOpen.update((open) => !open);
+    if (this.menuOpen()) {
+      this.closeMenu('dismiss');
+      return;
+    }
+    this.menuOpen.set(true);
   }
 
-  protected closeMenu(): void {
+  /** `reason` drives the focus-management `effect()` above — `'navigate'` (a nav link
+   * was activated) leaves focus alone, everything else (`'dismiss'`, the default) returns
+   * it to the button. See `closeReason`'s own comment. */
+  protected closeMenu(reason: 'dismiss' | 'navigate' = 'dismiss'): void {
+    this.closeReason = reason;
     this.menuOpen.set(false);
   }
 

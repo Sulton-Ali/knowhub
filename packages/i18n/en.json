@@ -22,7 +22,8 @@
     "leaderboard": "Leaderboard",
     "profile": "Profile",
     "menuButton": "Open menu",
-    "closeMenu": "Close menu"
+    "closeMenu": "Close menu",
+    "mobileMenuLabel": "Site menu"
   },
   "home": {
     "heroBadge": "Free and open · uz / ru / en",
