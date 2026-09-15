@@ -456,20 +456,66 @@ describe('TakeAttemptScreen', () => {
     await renderScreen();
     const submitButton = screen.getByTestId('attempt-submit');
 
-    // Both fired inside one `act` scope, unawaited between them, to reproduce two rapid
-    // taps landing before either has resolved — `fireEvent.press` opens its own nested
-    // `act()` per call, so React logs a harmless "overlapping act()" warning here; the
-    // calls themselves still land synchronously, which is what this test needs.
-    // `doSubmit`'s re-entrancy guard is a plain ref set synchronously as its first
-    // statement (`submitMutation.isPending`, which only flips once the mutation's own
-    // fetch starts, would still read `false` for both at this point and let it through
-    // twice).
-    await act(async () => {
-      fireEvent.press(submitButton);
-      fireEvent.press(submitButton);
+    // Calling the raw handler directly (`submitButton.props.onPress()`) was tried and
+    // does not work with this `@testing-library/react-native` version: `getByTestId`
+    // resolves to the HOST node (a bare `View`), and `onPress` is never forwarded onto
+    // it as a prop — `Pressable` consumes it internally and exposes only low-level
+    // responder props (`onResponderGrant`/`onClick`/…) on the host, confirmed by
+    // logging `Object.keys(submitButton.props)`. `fireEvent.press` reaches the real
+    // handler by walking the FIBER tree internally (`findEventHandlerFromFiber` in this
+    // library's `fire-event.js`), which is not part of the public API. Awaiting each
+    // `fireEvent.press` in sequence doesn't reproduce the race either — it was tried
+    // too, and the second press legitimately re-submits, because the first press's
+    // `await` only returns once `doSubmit` has fully finished, ref reset included, so
+    // there is nothing left to guard against by then.
+    //
+    // So: both fired inside one `act` scope, unawaited between them, which is the one
+    // way that does reproduce two rapid taps landing before either has resolved.
+    // `fireEvent.press` opens its own nested `act()` per call, so React logs a harmless
+    // "overlapping act()" console.error here — suppressed for this test only, since it
+    // is a known limitation of dispatching two concurrent presses through this API, not
+    // a real problem; the calls themselves still land synchronously, which is what this
+    // test needs. `doSubmit`'s re-entrancy guard is a plain ref set synchronously as its
+    // first statement (`submitMutation.isPending`, which only flips once the mutation's
+    // own fetch starts, would still read `false` for both at this point and let it
+    // through twice).
+    const consoleError = jest.spyOn(console, 'error').mockImplementation((message, ...rest) => {
+      if (typeof message === 'string' && message.includes('overlapping act() calls')) {
+        return;
+      }
+      console.warn(message, ...rest);
     });
+    try {
+      await act(async () => {
+        fireEvent.press(submitButton);
+        fireEvent.press(submitButton);
+      });
+    } finally {
+      consoleError.mockRestore();
+    }
 
     await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(1));
+    expect(mockReplace).toHaveBeenCalledTimes(1);
+  });
+
+  it('releases the re-entrancy guard after a failed submit, so a retry actually submits again', async () => {
+    autoConfirmSubmitAlert();
+    const mutateAsync = jest
+      .fn()
+      .mockRejectedValueOnce(new AttemptsApiError('INTERNAL_ERROR', 0))
+      .mockResolvedValueOnce({ status: 'submitted' });
+    mockUseSubmitAttempt.mockReturnValue({ isPending: false, mutateAsync });
+    await renderScreen();
+
+    await fireEvent.press(screen.getByTestId('attempt-submit'));
+    await waitFor(() => expect(screen.getByTestId('submit-error')).toBeTruthy());
+    expect(mutateAsync).toHaveBeenCalledTimes(1);
+
+    // The FIRST submit failed and fully unwound (its `finally` ran) — this second,
+    // separate tap must reach the server again, not be silently swallowed by a guard
+    // that never released.
+    await fireEvent.press(screen.getByTestId('attempt-submit'));
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(2));
     expect(mockReplace).toHaveBeenCalledTimes(1);
   });
 

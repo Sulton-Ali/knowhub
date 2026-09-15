@@ -316,7 +316,8 @@ resume response is used to compute a one-time clock-skew offset; every later tic
 `deadlineAt - (deviceNow + offset)`. Nothing here ever blocks a write — the countdown
 reaching zero leaves the paper editable and submittable, and only the server's
 `410 ATTEMPT_DEADLINE_PASSED` (on an answer write or submit) closes the screen. Comment at
-the call site names AGENTS.md hard rule 4 explicitly.
+the call site names AGENTS.md hard rule 4 explicitly. At zero, a `time-up` banner
+(`attempt.timeUp`) tells the student time is up without disabling anything on the screen.
 
 **Autosave** (`src/attempts/answer-save-queue.ts`, ported from `web/`'s `AnswerSaveQueue`
 — same one-in-flight-per-question, revision-tracked, offline-tolerant retry with backoff,
@@ -325,7 +326,9 @@ reshaped from an Angular signal store into a plain subscribe/snapshot store cons
 debounce 800ms (`src/attempts/debounced-autosave.ts`, same port) before enqueueing. A
 terminal (non-retryable) failure code closes the paper on
 `ATTEMPT_DEADLINE_PASSED`/`ATTEMPT_NOT_IN_PROGRESS`, or redirects to sign-in on
-`UNAUTHENTICATED` — never a human sentence, always the machine-readable `code`.
+`UNAUTHENTICATED` — never a human sentence, always the machine-readable `code`. A
+`retry-save` button appears next to the save-state indicator whenever it reads
+`failed`/`retrying` and calls `saveQueue.retryNow()` on tap.
 
 **Idempotency.** `POST /attempts/{id}/submit` requires an `Idempotency-Key` header,
 validated as a `uuid`. `src/attempts/submit-idempotency-key.ts` mints one — via
