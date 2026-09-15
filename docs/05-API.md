@@ -21,18 +21,19 @@ better-auth issues the session. Two transports, one session model:
 Local HTTP uses `SameSite=Lax` with the Angular dev proxy; see `07-DEVOPS.md` § Local development.
 
 Mobile does not get a separate access/refresh token pair. better-auth's `bearer` plugin
-returns the session token itself in a `set-auth-token` response header on any call that
-sets a session cookie — first on `POST /auth/sign-in/email` (and social sign-in once
-wired). The Expo client stores that header value in `expo-secure-store` and sends it back
-as `Authorization: Bearer <session token>` on every request; the plugin converts it to the
-session cookie internally for the rest of the request pipeline. The session lives 30 days
-(`session.expiresIn`) and is extended in place — same token, new `expiresAt` — once it is
-used within 1 day (`updateAge`, better-auth's default) of needing renewal; there is no
-token rotation and no separate refresh call. Signing out revokes the session server-side,
-which invalidates the stored token immediately. All of this is better-auth's, not
-hand-rolled (ADR-003).
-
-Owner ruling 2026-09-15: session tokens, not JWT rotation.
+returns an opaque token — the signed session-cookie value, not the raw `auth_session.token`
+column — in a `set-auth-token` response header on every response that sets a session
+cookie: `POST /auth/sign-up/email` (sign-up auto-signs in, since `requireEmailVerification`
+is `false`), `POST /auth/sign-in/email`, social sign-in once wired, and again each time the
+session is extended. The Expo client must capture the header from all of those, store the
+value verbatim in `expo-secure-store`, and send it back as `Authorization: Bearer <token>`
+on every request; the plugin converts it to the session cookie internally for the rest of
+the request pipeline. The session lives 30 days (`session.expiresIn`). On the first use
+more than 1 day (`updateAge`, better-auth's default) after it was last issued or extended,
+better-auth extends it in place — same token value, `expiresAt` reset to a full 30 days
+out — and re-emits `set-auth-token` with that value; there is no token rotation and no
+separate refresh call. Signing out revokes the session server-side, which invalidates the
+stored token immediately. All of this is better-auth's, not hand-rolled (ADR-003).
 
 Endpoints under `/auth/*` are served by better-auth's own handler and are **not**
 redefined in NestJS controllers.
