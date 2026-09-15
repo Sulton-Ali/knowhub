@@ -105,7 +105,10 @@ const ERROR_BANNER_CLASS =
           </span>
         </div>
         <div class="flex flex-wrap items-center gap-4 text-[13px] text-[var(--kh-color-text-2)]">
-          <span>{{ 'teacherApplications.detail.applicant' | transloco }}: {{ row.userId }}</span>
+          <span [title]="row.userId">
+            {{ 'teacherApplications.detail.applicant' | transloco }}:
+            {{ row.applicant.displayName }}
+          </span>
           <span style="font-family: var(--kh-font-mono)">
             {{ 'teacherApplications.detail.submittedAt' | transloco }}:
             {{ row.createdAt | date: 'MMM d, HH:mm' }}

@@ -3,6 +3,10 @@ import { ChangeDetectionStrategy, Component, computed, input } from '@angular/co
 import { TranslocoPipe } from '@jsverse/transloco';
 import type { ModerationDetailItem } from '@knowhub/contracts';
 
+/** Definition-list rows as label/value pairs, one per grid row — `dt`/`dd` never
+ * misalign the way a fixed `grid-cols-2 sm:grid-cols-3` did for an odd pair count. */
+const DL_GRID_CLASS = 'grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-[13px]';
+
 /**
  * Renders `GET /moderation/{targetType}/{id}`'s full, type-appropriate detail (Phase 7
  * T4c) — the real content a moderator did not have before this task: `ModerationDetailComponent`
@@ -33,33 +37,31 @@ import type { ModerationDetailItem } from '@knowhub/contracts';
         <h2 class="mb-3 text-[16px] font-semibold">
           {{ 'moderation.detailView.content.heading' | transloco }}
         </h2>
-        <dl class="mb-4 grid grid-cols-2 gap-2 text-[13px] sm:grid-cols-3">
-          <dt class="text-[var(--kh-color-text-3)]">
-            {{ 'moderation.detailView.statusLabel' | transloco }}
-          </dt>
-          <dd>{{ 'moderation.detailView.status.' + c.status | transloco }}</dd>
+        <dl [class]="DL_GRID_CLASS">
           <dt class="text-[var(--kh-color-text-3)]">
             {{ 'moderation.detailView.content.type' | transloco }}
           </dt>
-          <dd>{{ c.type }}</dd>
+          <dd>{{ 'moderation.detailView.content.typeValue.' + c.type | transloco }}</dd>
           <dt class="text-[var(--kh-color-text-3)]">
             {{ 'moderation.detailView.content.accessLevel' | transloco }}
           </dt>
-          <dd>{{ c.accessLevel }}</dd>
+          <dd>
+            {{ 'moderation.detailView.content.accessLevelValue.' + c.accessLevel | transloco }}
+          </dd>
           <dt class="text-[var(--kh-color-text-3)]">
             {{ 'moderation.detailView.content.gallery' | transloco }}
           </dt>
           <dd>{{ c.gallery.length }}</dd>
         </dl>
-        <h3 class="mb-2 text-[13px] font-medium text-[var(--kh-color-text-2)]">
+        <h3 class="mt-4 mb-2 text-[13px] font-medium text-[var(--kh-color-text-2)]">
           {{ 'moderation.detailView.content.translations' | transloco }}
         </h3>
         @for (tr of c.translations; track tr.locale) {
           <div class="mb-3 border-l-2 border-[var(--kh-color-border)] pl-3 last:mb-0">
-            <p class="text-[12px] font-medium text-[var(--kh-color-text-3)] uppercase">
-              {{ tr.locale }}
+            <p class="text-[12px] font-medium text-[var(--kh-color-text-3)]">
+              {{ 'common.languageSwitcher.' + tr.locale | transloco }}
             </p>
-            <p class="text-[14px] font-medium">{{ tr.title }}</p>
+            <p class="text-[14px] font-medium break-words">{{ tr.title }}</p>
             <p class="text-[12px] text-[var(--kh-color-text-2)]">
               {{ tr.summary ?? ('moderation.detailView.content.noSummary' | transloco) }}
             </p>
@@ -80,11 +82,7 @@ import type { ModerationDetailItem } from '@knowhub/contracts';
         <h2 class="mb-3 text-[16px] font-semibold">
           {{ 'moderation.detailView.test.heading' | transloco }}
         </h2>
-        <dl class="mb-4 grid grid-cols-2 gap-2 text-[13px] sm:grid-cols-3">
-          <dt class="text-[var(--kh-color-text-3)]">
-            {{ 'moderation.detailView.statusLabel' | transloco }}
-          </dt>
-          <dd>{{ 'moderation.detailView.status.' + t.status | transloco }}</dd>
+        <dl [class]="DL_GRID_CLASS">
           <dt class="text-[var(--kh-color-text-3)]">
             {{ 'moderation.detailView.test.questionCount' | transloco }}
           </dt>
@@ -100,21 +98,23 @@ import type { ModerationDetailItem } from '@knowhub/contracts';
           <dt class="text-[var(--kh-color-text-3)]">
             {{ 'moderation.detailView.test.revealAnswers' | transloco }}
           </dt>
-          <dd>{{ t.revealAnswers }}</dd>
+          <dd>
+            {{ 'moderation.detailView.test.revealAnswersValue.' + t.revealAnswers | transloco }}
+          </dd>
           <dt class="text-[var(--kh-color-text-3)]">
             {{ 'moderation.detailView.test.poolCount' | transloco }}
           </dt>
           <dd>{{ t.pool.length }}</dd>
         </dl>
-        <h3 class="mb-2 text-[13px] font-medium text-[var(--kh-color-text-2)]">
+        <h3 class="mt-4 mb-2 text-[13px] font-medium text-[var(--kh-color-text-2)]">
           {{ 'moderation.detailView.test.translations' | transloco }}
         </h3>
         @for (tr of t.translations; track tr.locale) {
           <div class="mb-3 border-l-2 border-[var(--kh-color-border)] pl-3 last:mb-0">
-            <p class="text-[12px] font-medium text-[var(--kh-color-text-3)] uppercase">
-              {{ tr.locale }}
+            <p class="text-[12px] font-medium text-[var(--kh-color-text-3)]">
+              {{ 'common.languageSwitcher.' + tr.locale | transloco }}
             </p>
-            <p class="text-[14px] font-medium">{{ tr.title }}</p>
+            <p class="text-[14px] font-medium break-words">{{ tr.title }}</p>
             <p class="text-[12px] text-[var(--kh-color-text-2)]">{{ tr.description ?? '—' }}</p>
           </div>
         }
@@ -124,21 +124,17 @@ import type { ModerationDetailItem } from '@knowhub/contracts';
         <h2 class="mb-3 text-[16px] font-semibold">
           {{ 'moderation.detailView.libraryItem.heading' | transloco }}
         </h2>
-        <p class="mb-1 text-[14px] font-medium">{{ l.title }}</p>
-        <p class="mb-3 text-[13px] text-[var(--kh-color-text-2)]">{{ l.description }}</p>
-        <dl class="grid grid-cols-2 gap-2 text-[13px] sm:grid-cols-3">
-          <dt class="text-[var(--kh-color-text-3)]">
-            {{ 'moderation.detailView.statusLabel' | transloco }}
-          </dt>
-          <dd>{{ 'moderation.detailView.status.' + l.status | transloco }}</dd>
+        <p class="mb-1 text-[14px] font-medium break-words">{{ l.title }}</p>
+        <p class="mb-3 text-[13px] text-[var(--kh-color-text-2)]">{{ l.description || '—' }}</p>
+        <dl [class]="DL_GRID_CLASS">
           <dt class="text-[var(--kh-color-text-3)]">
             {{ 'moderation.detailView.libraryItem.itemType' | transloco }}
           </dt>
-          <dd>{{ l.itemType }}</dd>
+          <dd>{{ 'library.itemType.' + l.itemType | transloco }}</dd>
           <dt class="text-[var(--kh-color-text-3)]">
             {{ 'moderation.detailView.libraryItem.url' | transloco }}
           </dt>
-          <dd class="min-w-0 truncate">
+          <dd class="min-w-0 break-words">
             <a
               [href]="l.url"
               target="_blank"
@@ -162,7 +158,13 @@ import type { ModerationDetailItem } from '@knowhub/contracts';
           <dt class="text-[var(--kh-color-text-3)]">
             {{ 'moderation.detailView.libraryItem.isReachable' | transloco }}
           </dt>
-          <dd>{{ l.isReachable === null ? '—' : l.isReachable }}</dd>
+          <dd>
+            {{
+              l.isReachable === null
+                ? '—'
+                : ('common.' + (l.isReachable ? 'yes' : 'no') | transloco)
+            }}
+          </dd>
           <dt class="text-[var(--kh-color-text-3)]">
             {{ 'moderation.detailView.libraryItem.lastCheckedAt' | transloco }}
           </dt>
@@ -174,16 +176,8 @@ import type { ModerationDetailItem } from '@knowhub/contracts';
         <h2 class="mb-3 text-[16px] font-semibold">
           {{ 'moderation.detailView.path.heading' | transloco }}
         </h2>
-        <dl class="mb-3 grid grid-cols-2 gap-2 text-[13px] sm:grid-cols-3">
-          <dt class="text-[var(--kh-color-text-3)]">
-            {{ 'moderation.detailView.statusLabel' | transloco }}
-          </dt>
-          <dd>{{ 'moderation.detailView.status.' + p.status | transloco }}</dd>
-        </dl>
-        <p class="mb-1 text-[14px] font-medium">{{ p.title }}</p>
-        <p class="mb-3 text-[13px] text-[var(--kh-color-text-2)]">
-          {{ p.description ?? ('moderation.detailView.content.noSummary' | transloco) }}
-        </p>
+        <p class="mb-1 text-[14px] font-medium break-words">{{ p.title }}</p>
+        <p class="mb-3 text-[13px] text-[var(--kh-color-text-2)]">{{ p.description ?? '—' }}</p>
         <h3 class="mb-2 text-[13px] font-medium text-[var(--kh-color-text-2)]">
           {{ 'moderation.detailView.path.items' | transloco }}
         </h3>
@@ -194,7 +188,7 @@ import type { ModerationDetailItem } from '@knowhub/contracts';
         } @else {
           <ol class="list-decimal pl-5 text-[13px]">
             @for (item of p.items; track item.id) {
-              <li>
+              <li class="break-words">
                 {{ item.title }} ({{ 'moderation.targetType.' + item.itemType | transloco }}) —
                 {{
                   (item.isRequired
@@ -212,6 +206,8 @@ import type { ModerationDetailItem } from '@knowhub/contracts';
 })
 export class ModerationDetailViewComponent {
   readonly detail = input.required<ModerationDetailItem>();
+
+  protected readonly DL_GRID_CLASS = DL_GRID_CLASS;
 
   readonly contentItem = computed(() => {
     const value = this.detail();

@@ -3,6 +3,8 @@
     "appName": "KnowHub",
     "backHome": "Back to home",
     "close": "Close",
+    "yes": "Yes",
+    "no": "No",
     "languageSwitcher": {
       "label": "Language",
       "uz": "Oʻzbekcha",
@@ -645,7 +647,7 @@
     "backToQueue": "Moderation queue",
     "detail": {
       "targetType": "Type",
-      "authorId": "Author",
+      "author": "Author",
       "submittedAt": "Submitted",
       "revisionNo": "Revision",
       "revisionNoNone": "First submission",
@@ -668,7 +670,6 @@
       "sendDecision": "Send decision"
     },
     "detailView": {
-      "statusLabel": "Status",
       "status": {
         "draft": "Draft",
         "in_review": "In review",
@@ -679,7 +680,16 @@
       "content": {
         "heading": "Content detail",
         "type": "Type",
+        "typeValue": {
+          "post": "Post",
+          "video": "Video",
+          "photo_gallery": "Photo gallery"
+        },
         "accessLevel": "Access level",
+        "accessLevelValue": {
+          "public": "Public",
+          "registered": "Registered users"
+        },
         "gallery": "Gallery images",
         "translations": "Translations",
         "noSummary": "No summary",
@@ -691,6 +701,11 @@
         "passScorePercent": "Pass score (%)",
         "timeLimitSeconds": "Time limit (s)",
         "revealAnswers": "Reveal answers",
+        "revealAnswersValue": {
+          "never": "Never",
+          "after_submit": "After submit",
+          "after_test_closes": "After test closes"
+        },
         "poolCount": "Question pool size",
         "translations": "Translations"
       },

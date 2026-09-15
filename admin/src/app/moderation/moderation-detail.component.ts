@@ -119,7 +119,9 @@ const ERROR_BANNER_CLASS =
           <span [class]="typeChipClass(row.targetType)">
             {{ 'moderation.targetType.' + row.targetType | transloco }}
           </span>
-          <span>{{ 'moderation.detail.authorId' | transloco }}: {{ row.authorId }}</span>
+          <span [title]="row.authorId">
+            {{ 'moderation.detail.author' | transloco }}: {{ row.author.displayName }}
+          </span>
           <span style="font-family: var(--kh-font-mono)">
             {{ 'moderation.detail.submittedAt' | transloco }}:
             {{ row.submittedAt | date: 'MMM d, HH:mm' }}

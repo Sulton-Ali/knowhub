@@ -54,7 +54,9 @@ describe('TeacherApplicationsListComponent', () => {
     await vi.waitFor(() => expect(fixture.componentInstance.items().length).toBe(1));
     fixture.detectChanges();
 
-    expect(fixture.nativeElement.textContent as string).toContain('user-1');
+    const text = fixture.nativeElement.textContent as string;
+    expect(text).toContain('User One');
+    expect(text).not.toContain('user-1');
 
     const scroller = (fixture.nativeElement as HTMLElement).querySelector('[data-table-scroll]');
     expect(scroller?.className).toContain('overflow-x-auto');
