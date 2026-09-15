@@ -42,13 +42,11 @@ const LG_MEDIA_QUERY = '(min-width: 1024px)';
  * property (`translate-x-0` / `-translate-x-full`) would fight over cascade order instead
  * of being mutually exclusive.
  *
- * `overflow-hidden overscroll-none` (F10 follow-up, owner finding 2026-09-15): below `lg`
- * this element is `position: fixed`, and a wheel event over it does NOT respect
- * `overscroll-behavior: none` set on an ANCESTOR (confirmed live: the shell root already
- * carries it and desktop is fine, but with the drawer open a wheel over this fixed nav
- * still scrolled the document). A `fixed` box's scroll-chain apparently doesn't route
- * through its DOM ancestors the normal way — so the containment has to sit on the fixed
- * box itself. Kept `position: fixed` untouched rather than switching to `absolute`
+ * `overflow-hidden overscroll-none` (F10 follow-up, owner finding 2026-09-15): in the
+ * running app at 375×812 with the drawer open, wheel over the fixed sidebar/backdrop
+ * moved `document.scrollY` before this containment was added. Kept here as
+ * defence-in-depth — the shell root's own `overscroll-none` (see the root `<div>`) is the
+ * primary guard. Kept `position: fixed` untouched rather than switching to `absolute`
  * (equally effective here since the containing block never scrolls either way) to leave
  * the drawer's positioning exactly as it was. */
 const SIDEBAR_BASE =

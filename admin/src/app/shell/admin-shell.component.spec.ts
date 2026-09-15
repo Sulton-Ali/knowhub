@@ -150,7 +150,9 @@ describe('AdminShellComponent', () => {
     // The signed-out `@else` branch is a bare `<router-outlet>` — no shell root, and no
     // `overflow-hidden` ancestor clipping the auth pages (owner finding 2026-09-15: an
     // outlet clipped by the shell's own scroll containment left the sign-up submit button
-    // unreachable at short/zoomed viewports).
+    // unreachable at short/zoomed viewports). These two assertions check DOM shape only
+    // (no such element exists at all) — not computed style — so they hold regardless of
+    // what CSS ends up doing at the given class names.
     expect(root.querySelector('.kh-shell-viewport')).toBeNull();
     expect(root.querySelector('[class*="overflow-hidden"]')).toBeNull();
   });
