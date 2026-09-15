@@ -19,7 +19,7 @@ const commaSeparatedNonEmpty = (field: string) =>
 /**
  * Every key in `infra/.env.example` must appear here — `scripts/guards.sh` enforces that.
  */
-export const envSchema = z.object({
+const envObjectSchema = z.object({
   NODE_ENV: nodeEnv,
   API_PORT: positiveInt,
   API_BASE_URL: z.url(),
@@ -27,8 +27,9 @@ export const envSchema = z.object({
   ADMIN_BASE_URL: z.url(),
   CORS_ORIGINS: commaSeparatedNonEmpty('CORS_ORIGINS'),
   // Expo app-scheme origins trusted by better-auth's origin check (docs/05-API.md §
-  // Authentication), on top of CORS_ORIGINS. `exp://` is Expo Go's dev-only origin —
-  // never ship it in a production value.
+  // Authentication), on top of CORS_ORIGINS. Required — there is no built-in default,
+  // so the owner must add it to `infra/.env`. `exp://` is Expo Go's dev-only origin —
+  // the refinement below rejects it outright when NODE_ENV is production.
   MOBILE_TRUSTED_ORIGINS: commaSeparatedNonEmpty('MOBILE_TRUSTED_ORIGINS'),
 
   POSTGRES_USER: z.string().min(1),
@@ -91,6 +92,14 @@ export const envSchema = z.object({
   GRAFANA_PASSWORD: z.string().min(1),
 });
 
+export const envSchema = envObjectSchema.refine(
+  (data) => !(data.NODE_ENV === 'production' && data.MOBILE_TRUSTED_ORIGINS.includes('exp://')),
+  {
+    message: 'MOBILE_TRUSTED_ORIGINS must not include exp:// (Expo Go, dev-only) in production',
+    path: ['MOBILE_TRUSTED_ORIGINS'],
+  },
+);
+
 export type Env = z.infer<typeof envSchema>;
 
 export function formatEnvValidationError(error: z.ZodError): string {
@@ -117,7 +126,7 @@ export const validEnvFixture: Record<string, string> = {
   WEB_BASE_URL: 'http://localhost:4200',
   ADMIN_BASE_URL: 'http://localhost:4201',
   CORS_ORIGINS: 'http://localhost:4200,http://localhost:4201',
-  MOBILE_TRUSTED_ORIGINS: 'knowhub://,exp://',
+  MOBILE_TRUSTED_ORIGINS: 'knowhub://',
   POSTGRES_USER: 'knowhub',
   POSTGRES_PASSWORD: 'knowhub',
   POSTGRES_DB: 'knowhub',

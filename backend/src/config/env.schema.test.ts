@@ -27,4 +27,28 @@ describe('envSchema', () => {
       /MEILI_MASTER_KEY/,
     );
   });
+
+  it('rejects MOBILE_TRUSTED_ORIGINS containing exp:// when NODE_ENV is production', () => {
+    expect(() =>
+      parseEnv({
+        ...validEnvFixture,
+        NODE_ENV: 'production',
+        MOBILE_TRUSTED_ORIGINS: 'knowhub://,exp://',
+      }),
+    ).toThrow(/MOBILE_TRUSTED_ORIGINS/);
+  });
+
+  it('allows MOBILE_TRUSTED_ORIGINS with exp:// in development', () => {
+    const env = parseEnv({ ...validEnvFixture, MOBILE_TRUSTED_ORIGINS: 'knowhub://,exp://' });
+    expect(env.MOBILE_TRUSTED_ORIGINS).toEqual(['knowhub://', 'exp://']);
+  });
+
+  it('allows MOBILE_TRUSTED_ORIGINS without exp:// in production', () => {
+    const env = parseEnv({
+      ...validEnvFixture,
+      NODE_ENV: 'production',
+      MOBILE_TRUSTED_ORIGINS: 'knowhub://',
+    });
+    expect(env.MOBILE_TRUSTED_ORIGINS).toEqual(['knowhub://']);
+  });
 });

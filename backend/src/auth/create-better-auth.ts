@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 
-import { expo } from '@better-auth/expo';
 import { betterAuth } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { bearer } from 'better-auth/plugins/bearer';
@@ -41,9 +40,14 @@ export function createBetterAuthOptions(
     secret: env.betterAuthSecret,
     baseURL: env.betterAuthUrl,
     basePath: '/auth',
-    // Browser origins (cookie transport) plus Expo app-scheme origins (bearer transport,
-    // `expo-origin` rewritten to `origin` by the `expo()` plugin below) — docs/05-API.md
-    // § Authentication.
+    // Browser origins (cookie transport) plus the Expo app scheme (`knowhub://`).
+    // React Native's `fetch` sends no `Origin`/`Referer`/`Sec-Fetch-*` headers, so
+    // better-auth's own origin check (`validateFormCsrf` in
+    // `better-auth/dist/api/middlewares/origin-check.mjs`) never runs for a bearer
+    // sign-in from the app today — this list matters once OAuth needs the
+    // `@better-auth/expo` server plugin back (owner ruling 2026-09-15: dropped for now,
+    // see that plugin's `expo-authorization-proxy` open-redirect finding) —
+    // docs/05-API.md § Authentication.
     trustedOrigins: [...env.corsOrigins, ...env.mobileTrustedOrigins],
     database: drizzleAdapter(db, {
       provider: 'pg',
@@ -113,11 +117,9 @@ export function createBetterAuthOptions(
       },
     },
     // `bearer()` issues/consumes the mobile session token (`set-auth-token` /
-    // `Authorization: Bearer`). `expo()` rewrites the Expo client's `expo-origin` header
-    // into `origin` so the origin-check middleware sees `knowhub://…` instead of no
-    // origin at all, and auto-trusts `exp://` (Expo Go) in development — the app's own
-    // `knowhub://` scheme still has to come from `trustedOrigins` above.
-    plugins: [bearer(), expo()],
+    // `Authorization: Bearer`) — see `native-client-no-origin.test.ts` for why the
+    // server-side `@better-auth/expo` plugin isn't needed for email+password today.
+    plugins: [bearer()],
     ...authModelNames,
     session: {
       ...authModelNames.session,

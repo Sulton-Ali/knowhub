@@ -18,7 +18,6 @@
     "db:seed:demo": "nest build && node dist/db/seed-demo.js"
   },
   "dependencies": {
-    "@better-auth/expo": "1.6.25",
     "@knowhub/contracts": "workspace:*",
     "@nestjs/bullmq": "11.0.4",
     "@nestjs/common": "11.1.28",
