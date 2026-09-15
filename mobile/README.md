@@ -272,6 +272,90 @@ mounts a `MeQueryCacheGuard` that runs `useDropMeQueriesOnUserChange()`
 to a different id — it calls `queryClient.removeQueries({ queryKey: ['me'] })`, clearing
 every cached `['me', …]` entry outright rather than waiting on `gcTime`.
 
+## Taking a test
+
+Server-authoritative attempts, same rules as `web/`'s `features/attempts/*`
+(docs/05-API.md § Assessment — taking a test; ADR-007; correctness-critical, AGENTS.md).
+`src/api/attempts.ts` holds every authenticated call — `startAttempt`, `resumeAttempt`,
+`saveAnswer`, `submitAttempt`, `fetchAttemptReview` — plus the TanStack Query hooks
+screens use (`useStartAttempt`, `useAttempt`, `useSaveAnswer`, `useSubmitAttempt`,
+`useAttemptReview`). Every response is parsed through the `@knowhub/contracts` schemas;
+this module declares no shape of its own.
+
+**No public test-detail read exists.** `docs/05-API.md` states plainly there is no
+`GET /tests/{id}` — the only pool/translations read for a test
+(`testAuthoringDetailResponseSchema`, via `PUT /tests/{id}/questions`) and the list read
+(`GET /tests`) are both `teacher + owner`-only authoring routes, and no attempt endpoint
+returns a test's `title`/`description`/`timeLimitSeconds`/`passScorePercent` either — a
+student never learns the pass mark at all, only `passed: true/false` after grading.
+`web/`'s own `attempt-start.component.ts` confirms this isn't a mobile-only gap: it starts
+an attempt directly with no intro/detail screen of its own. `app/tests/[id].tsx` renders
+what its caller already knows — an optional `?title=` route param — plus the Start
+action; it does not invent question count, time limit or pass mark from nowhere. This is
+flagged back to the owner as a decomposition gap, not silently worked around.
+
+**Screens** (`app/tests/[id].tsx`, `app/attempts/[id].tsx`, `app/attempts/[id]/review.tsx`):
+
+- Test intro — title (from the route param, or a fallback) and a Start button.
+  Unauthenticated tap pushes `/sign-in` (checked via `useAuthSession()` before ever
+  calling the API) rather than round-tripping a guaranteed `401`; `router.replace`s to
+  the paper on success so the back stack can't re-trigger a second start.
+- The paper — top bar (question counter, countdown, save state), a horizontal
+  question-map rail (answered/unanswered/current), one `AnswerCard`
+  (`src/attempts/answer-card.tsx`) per question type (`single_choice`/`true_false`
+  render identically — a radio-style list of the server's already-localised option
+  text, no hardcoded "True"/"False" label), Previous/Next, and a confirm-then-submit
+  button (`Alert.alert`).
+- Review — the only screen that ever renders `correctAnswer`/`explanation`, both
+  optional per entry per the reveal gate, rendered as-is and never re-implemented
+  client-side.
+
+**The countdown is display only** (`src/attempts/attempt-clock.ts`, ported from `web/`'s
+identical module — pure functions, no framework dependency). `serverTime` from the start/
+resume response is used to compute a one-time clock-skew offset; every later tick renders
+`deadlineAt - (deviceNow + offset)`. Nothing here ever blocks a write — the countdown
+reaching zero leaves the paper editable and submittable, and only the server's
+`410 ATTEMPT_DEADLINE_PASSED` (on an answer write or submit) closes the screen. Comment at
+the call site names AGENTS.md hard rule 4 explicitly. At zero, a `time-up` banner
+(`attempt.timeUp`) tells the student time is up without disabling anything on the screen.
+
+**Autosave** (`src/attempts/answer-save-queue.ts`, ported from `web/`'s `AnswerSaveQueue`
+— same one-in-flight-per-question, revision-tracked, offline-tolerant retry with backoff,
+reshaped from an Angular signal store into a plain subscribe/snapshot store consumed via
+`useSyncExternalStore`). Choice answers enqueue immediately on tap; `short_answer` drafts
+debounce 800ms (`src/attempts/debounced-autosave.ts`, same port) before enqueueing. A
+terminal (non-retryable) failure code closes the paper on
+`ATTEMPT_DEADLINE_PASSED`/`ATTEMPT_NOT_IN_PROGRESS`, or redirects to sign-in on
+`UNAUTHENTICATED` — never a human sentence, always the machine-readable `code`. A
+`retry-save` button appears next to the save-state indicator whenever it reads
+`failed`/`retrying` and calls `saveQueue.retryNow()` on tap.
+
+**Idempotency.** `POST /attempts/{id}/submit` requires an `Idempotency-Key` header,
+validated as a `uuid`. `src/attempts/submit-idempotency-key.ts` mints one — via
+`src/attempts/random-uuid.ts`, a hand-rolled RFC 4122 v4 generator, since neither
+`crypto.randomUUID` nor `getRandomValues` is available in this app and adding
+`expo-crypto`/`react-native-get-random-values` would need owner approval first
+(AGENTS.md hard rule 9) — once per `attemptId`, and hands back the SAME key on every
+later call, so a retry after a network failure replays the original submit rather than
+presenting as a new one — matching `docs/05-API.md`'s own note that the endpoint stores
+no idempotency record at all and relies on this being structural.
+
+**Resume is the only load path**, including the first render right after start:
+`app/attempts/[id].tsx` never trusts anything the intro screen or the start response
+handed it — it navigates to `/attempts/{attemptId}` and `GET`s the identical frozen paper
+fresh, with recorded answers, the same way an app restart mid-attempt would.
+
+**Tests** — `src/attempts/*.test.ts(x)` and `src/api/attempts.test.tsx`:
+`paper-secrecy.test.ts` proves `attemptStartResponseSchema`/`attemptResumeResponseSchema`
+(`z.strictObject` throughout) reject a fixture with an injected `isCorrect`/
+`explanation`/`answerKey` rather than silently stripping it; `attempt-clock.test.ts` pins
+the skew/remaining/format math for a device clock ahead and behind the server;
+`submit-idempotency-key.test.ts` proves key reuse on retry; `answer-save-queue.test.ts`
+and `debounced-autosave.test.ts` cover the autosave machinery; `attempts.test.tsx` covers
+every API call's shape, error mapping and a hook-level idempotency-key-reuse check;
+screen-level tests render each question type, mark answered chips, exercise the 410 →
+closed-state path, and render review explanations/withheld-answers.
+
 ## Design tokens
 
 `tailwind.config.js` mirrors the colour, radius and font vocabulary in

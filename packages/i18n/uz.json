@@ -351,6 +351,11 @@
       "notFound": "Bu yo'l sizning yo'llaringiz orasida topilmadi."
     }
   },
+  "testIntro": {
+    "fallbackTitle": "Test",
+    "detailsNote": "Savollar soni, vaqt chegarasi va oʻtish balli test boshlangach koʻrinadi — boshlash urinishingizni boshlaydi.",
+    "startButton": "Testni boshlash"
+  },
   "attempt": {
     "starting": "Test boshlanmoqda…",
     "loading": "Testingiz yuklanmoqda…",
@@ -371,6 +376,8 @@
     "next": "Keyingi",
     "submit": "Testni yakunlash",
     "submitting": "Yuborilmoqda…",
+    "submitConfirmTitle": "Testni yakunlaysizmi?",
+    "submitConfirmMessage": "Bundan keyin javoblaringizni oʻzgartira olmaysiz. Tayyor ekaningizga ishonch hosil qiling.",
     "saveState": {
       "idle": "Hali javob yoʻq",
       "saving": "Saqlanmoqda…",
