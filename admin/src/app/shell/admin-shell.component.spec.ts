@@ -147,6 +147,14 @@ describe('AdminShellComponent', () => {
 
     const root = fixture.nativeElement as HTMLElement;
     expect(root.querySelector('nav')).toBeNull();
+    // The signed-out `@else` branch is a bare `<router-outlet>` — no shell root, and no
+    // `overflow-hidden` ancestor clipping the auth pages (owner finding 2026-09-15: an
+    // outlet clipped by the shell's own scroll containment left the sign-up submit button
+    // unreachable at short/zoomed viewports). These two assertions check DOM shape only
+    // (no such element exists at all) — not computed style — so they hold regardless of
+    // what CSS ends up doing at the given class names.
+    expect(root.querySelector('.kh-shell-viewport')).toBeNull();
+    expect(root.querySelector('[class*="overflow-hidden"]')).toBeNull();
   });
 
   it('marks the active route with the accent-tinted class and not the others', async () => {
@@ -313,6 +321,22 @@ describe('AdminShellComponent', () => {
     await fixture.whenStable();
 
     expect(document.activeElement).toBe(menuButton);
+  });
+
+  it('fixes the shell to the viewport and scopes scrolling to the outlet wrapper', async () => {
+    const { fixture } = await setup({ session: SESSION, isSuperAdmin: false });
+
+    const root = fixture.nativeElement as HTMLElement;
+    const shellRoot = root.querySelector<HTMLElement>(':scope > div');
+    const main = root.querySelector('main');
+    const outletWrapper = main?.querySelector<HTMLElement>(':scope > div');
+
+    expect(shellRoot?.className).toContain('kh-shell-viewport');
+    expect(shellRoot?.className).toContain('overflow-hidden');
+    expect(main?.className).toContain('min-h-0');
+    expect(main?.className).toContain('flex-1');
+    expect(outletWrapper?.className).toContain('overflow-y-auto');
+    expect(outletWrapper?.querySelector('router-outlet')).toBeTruthy();
   });
 
   it('keeps the desktop sidebar/topbar classes that make lg+ identical to the pre-drawer shell', async () => {

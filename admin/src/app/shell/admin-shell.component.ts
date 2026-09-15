@@ -40,11 +40,20 @@ const LG_MEDIA_QUERY = '(min-width: 1024px)';
  * string, not `[class.x]` bindings, for the same reason `navRowClass()` is (see the
  * `NAV_ROW_*` comment above): two `[class.x]` bindings toggling the same `transform`
  * property (`translate-x-0` / `-translate-x-full`) would fight over cascade order instead
- * of being mutually exclusive. */
+ * of being mutually exclusive.
+ *
+ * `overflow-hidden overscroll-none` (F10 follow-up, owner finding 2026-09-15): in the
+ * running app at 375×812 with the drawer open, wheel over the fixed sidebar/backdrop
+ * moved `document.scrollY` before this containment was added. Kept here as
+ * defence-in-depth — the shell root's own `overscroll-none` (see the root `<div>`) is the
+ * primary guard. Kept `position: fixed` untouched rather than switching to `absolute`
+ * (equally effective here since the containing block never scrolls either way) to leave
+ * the drawer's positioning exactly as it was. */
 const SIDEBAR_BASE =
-  'fixed inset-y-0 left-0 z-50 box-border flex w-[232px] shrink-0 flex-col border-r ' +
-  'border-[var(--kh-color-border)] bg-[var(--kh-color-sidebar)] p-3 shadow-xl ' +
-  'transition-transform duration-200 ease-in-out lg:static lg:z-auto lg:translate-x-0 lg:shadow-none';
+  'fixed inset-y-0 left-0 z-50 box-border flex h-full w-[232px] shrink-0 flex-col border-r ' +
+  'overflow-hidden overscroll-none border-[var(--kh-color-border)] bg-[var(--kh-color-sidebar)] ' +
+  'p-3 shadow-xl transition-transform duration-200 ease-in-out lg:static lg:z-auto ' +
+  'lg:translate-x-0 lg:shadow-none';
 const SIDEBAR_OPEN = 'translate-x-0';
 const SIDEBAR_CLOSED = '-translate-x-full';
 
@@ -86,10 +95,13 @@ const NAV_ROW_INACTIVE =
   imports: [RouterLink, RouterLinkActive, RouterOutlet, TranslocoPipe, LanguageSwitcherComponent],
   template: `
     @if (session(); as activeSession) {
-      <div class="flex min-h-screen" (document:keydown.escape)="closeDrawer()">
+      <div
+        class="kh-shell-viewport flex overflow-hidden overscroll-none"
+        (document:keydown.escape)="closeDrawer()"
+      >
         @if (drawerOpen()) {
           <div
-            class="fixed inset-0 z-40 bg-black/30 lg:hidden"
+            class="fixed inset-0 z-40 overflow-hidden overscroll-none bg-black/30 lg:hidden"
             data-drawer-backdrop
             aria-hidden="true"
             (click)="closeDrawer()"
@@ -101,7 +113,7 @@ const NAV_ROW_INACTIVE =
           [attr.inert]="sidebarInert() ? '' : null"
           [attr.aria-hidden]="sidebarInert() ? 'true' : null"
         >
-          <div class="flex items-center gap-[10px] px-[10px] pt-1 pb-5">
+          <div class="flex shrink-0 items-center gap-[10px] px-[10px] pt-1 pb-5">
             <div
               class="flex h-7 w-7 items-center justify-center rounded-[8px] bg-[var(--kh-color-accent)]"
             >
@@ -128,110 +140,15 @@ const NAV_ROW_INACTIVE =
             </div>
           </div>
 
-          <div class="flex flex-col gap-[2px]">
-            <a
-              #firstDrawerLink
-              routerLink="/"
-              routerLinkActive
-              [routerLinkActiveOptions]="{ exact: true }"
-              #dashboardActive="routerLinkActive"
-              [class]="dashboardActive.isActive ? navRowClass(true) : navRowClass(false)"
-            >
-              <svg
-                width="18"
-                height="18"
-                viewBox="0 0 18 18"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1.5"
-                aria-hidden="true"
-              >
-                <rect x="2.5" y="2.5" width="5.5" height="5.5" rx="1.5"></rect>
-                <rect x="10" y="2.5" width="5.5" height="5.5" rx="1.5"></rect>
-                <rect x="2.5" y="10" width="5.5" height="5.5" rx="1.5"></rect>
-                <rect x="10" y="10" width="5.5" height="5.5" rx="1.5"></rect>
-              </svg>
-              {{ 'dashboard.navLink' | transloco }}
-            </a>
-            <a
-              routerLink="/moderation"
-              routerLinkActive
-              #moderationActive="routerLinkActive"
-              [class]="navRowClass(moderationActive.isActive)"
-            >
-              <svg
-                width="18"
-                height="18"
-                viewBox="0 0 18 18"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1.5"
-                aria-hidden="true"
-              >
-                <path
-                  d="M9 2.5 L14.5 5 V9 C14.5 12 12.5 14.5 9 15.5 C5.5 14.5 3.5 12 3.5 9 V5 Z"
-                ></path>
-                <path d="M6.8 9 L8.3 10.5 L11.3 7.5"></path>
-              </svg>
-              {{ 'moderation.navLink' | transloco }}
-            </a>
-          </div>
-
-          <div
-            class="px-[10px] pt-[18px] pb-[6px] text-[11px] font-semibold tracking-[0.06em] text-[var(--kh-color-text-3)] uppercase"
-          >
-            {{ 'adminShell.sectionPeople' | transloco }}
-          </div>
-          <div class="flex flex-col gap-[2px]">
-            <a
-              routerLink="/people/applications"
-              routerLinkActive
-              #applicationsActive="routerLinkActive"
-              [class]="navRowClass(applicationsActive.isActive)"
-            >
-              <svg
-                width="18"
-                height="18"
-                viewBox="0 0 18 18"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1.5"
-                aria-hidden="true"
-              >
-                <path d="M3 14 C3 11.5 5 10.5 7 10.5 C9 10.5 11 11.5 11 14"></path>
-                <circle cx="7" cy="6" r="2.5"></circle>
-                <path d="M12 8.5 C13.5 8.8 15 9.8 15 12"></path>
-                <path d="M11 3.6 C12.2 3.9 13 4.9 13 6"></path>
-              </svg>
-              {{ 'teacherApplications.navLink' | transloco }}
-            </a>
-            <a
-              routerLink="/people/reports"
-              routerLinkActive
-              #reportsActive="routerLinkActive"
-              [class]="navRowClass(reportsActive.isActive)"
-            >
-              <svg
-                width="18"
-                height="18"
-                viewBox="0 0 18 18"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1.5"
-                aria-hidden="true"
-              >
-                <path d="M4 3 V15"></path>
-                <path d="M4 3.5 H13.5 L11.5 6.5 L13.5 9.5 H4"></path>
-              </svg>
-              {{ 'reports.navLink' | transloco }}
-            </a>
-            @if (roles.isSuperAdmin()) {
+          <div class="flex min-h-0 flex-1 flex-col overflow-y-auto">
+            <div class="flex flex-col gap-[2px]">
               <a
-                routerLink="/people/users"
+                #firstDrawerLink
+                routerLink="/"
                 routerLinkActive
-                #usersActive="routerLinkActive"
-                data-nav="users-roles"
-                [class]="navRowClass(usersActive.isActive)"
+                [routerLinkActiveOptions]="{ exact: true }"
+                #dashboardActive="routerLinkActive"
+                [class]="dashboardActive.isActive ? navRowClass(true) : navRowClass(false)"
               >
                 <svg
                   width="18"
@@ -242,85 +159,182 @@ const NAV_ROW_INACTIVE =
                   stroke-width="1.5"
                   aria-hidden="true"
                 >
-                  <circle cx="9" cy="6" r="2.5"></circle>
-                  <path d="M4.5 14.5 C4.5 12 6.5 10.8 9 10.8 C11.5 10.8 13.5 12 13.5 14.5"></path>
+                  <rect x="2.5" y="2.5" width="5.5" height="5.5" rx="1.5"></rect>
+                  <rect x="10" y="2.5" width="5.5" height="5.5" rx="1.5"></rect>
+                  <rect x="2.5" y="10" width="5.5" height="5.5" rx="1.5"></rect>
+                  <rect x="10" y="10" width="5.5" height="5.5" rx="1.5"></rect>
                 </svg>
-                {{ 'roles.navLink' | transloco }}
+                {{ 'dashboard.navLink' | transloco }}
               </a>
-            }
+              <a
+                routerLink="/moderation"
+                routerLinkActive
+                #moderationActive="routerLinkActive"
+                [class]="navRowClass(moderationActive.isActive)"
+              >
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 18 18"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.5"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M9 2.5 L14.5 5 V9 C14.5 12 12.5 14.5 9 15.5 C5.5 14.5 3.5 12 3.5 9 V5 Z"
+                  ></path>
+                  <path d="M6.8 9 L8.3 10.5 L11.3 7.5"></path>
+                </svg>
+                {{ 'moderation.navLink' | transloco }}
+              </a>
+            </div>
+
+            <div
+              class="px-[10px] pt-[18px] pb-[6px] text-[11px] font-semibold tracking-[0.06em] text-[var(--kh-color-text-3)] uppercase"
+            >
+              {{ 'adminShell.sectionPeople' | transloco }}
+            </div>
+            <div class="flex flex-col gap-[2px]">
+              <a
+                routerLink="/people/applications"
+                routerLinkActive
+                #applicationsActive="routerLinkActive"
+                [class]="navRowClass(applicationsActive.isActive)"
+              >
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 18 18"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.5"
+                  aria-hidden="true"
+                >
+                  <path d="M3 14 C3 11.5 5 10.5 7 10.5 C9 10.5 11 11.5 11 14"></path>
+                  <circle cx="7" cy="6" r="2.5"></circle>
+                  <path d="M12 8.5 C13.5 8.8 15 9.8 15 12"></path>
+                  <path d="M11 3.6 C12.2 3.9 13 4.9 13 6"></path>
+                </svg>
+                {{ 'teacherApplications.navLink' | transloco }}
+              </a>
+              <a
+                routerLink="/people/reports"
+                routerLinkActive
+                #reportsActive="routerLinkActive"
+                [class]="navRowClass(reportsActive.isActive)"
+              >
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 18 18"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.5"
+                  aria-hidden="true"
+                >
+                  <path d="M4 3 V15"></path>
+                  <path d="M4 3.5 H13.5 L11.5 6.5 L13.5 9.5 H4"></path>
+                </svg>
+                {{ 'reports.navLink' | transloco }}
+              </a>
+              @if (roles.isSuperAdmin()) {
+                <a
+                  routerLink="/people/users"
+                  routerLinkActive
+                  #usersActive="routerLinkActive"
+                  data-nav="users-roles"
+                  [class]="navRowClass(usersActive.isActive)"
+                >
+                  <svg
+                    width="18"
+                    height="18"
+                    viewBox="0 0 18 18"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.5"
+                    aria-hidden="true"
+                  >
+                    <circle cx="9" cy="6" r="2.5"></circle>
+                    <path d="M4.5 14.5 C4.5 12 6.5 10.8 9 10.8 C11.5 10.8 13.5 12 13.5 14.5"></path>
+                  </svg>
+                  {{ 'roles.navLink' | transloco }}
+                </a>
+              }
+            </div>
+
+            <div
+              class="px-[10px] pt-[18px] pb-[6px] text-[11px] font-semibold tracking-[0.06em] text-[var(--kh-color-text-3)] uppercase"
+            >
+              {{ 'adminShell.sectionCatalog' | transloco }}
+            </div>
+            <div class="flex flex-col gap-[2px]">
+              <a
+                routerLink="/taxonomy/categories"
+                routerLinkActive
+                #categoriesActive="routerLinkActive"
+                [class]="navRowClass(categoriesActive.isActive)"
+              >
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 18 18"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.5"
+                  aria-hidden="true"
+                >
+                  <rect x="3" y="3" width="12" height="12" rx="2"></rect>
+                  <path d="M3 7.5 H15"></path>
+                  <path d="M7.5 7.5 V15"></path>
+                </svg>
+                {{ 'taxonomyAdmin.categories.navLink' | transloco }}
+              </a>
+              <a
+                routerLink="/taxonomy/tags"
+                routerLinkActive
+                #tagsActive="routerLinkActive"
+                [class]="navRowClass(tagsActive.isActive)"
+              >
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 18 18"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.5"
+                  aria-hidden="true"
+                >
+                  <path d="M3 8 V4 C3 3.4 3.4 3 4 3 H8 L15 10 L10 15 Z"></path>
+                  <circle cx="6.2" cy="6.2" r="0.9"></circle>
+                </svg>
+                {{ 'taxonomyAdmin.tags.navLink' | transloco }}
+              </a>
+              <a
+                routerLink="/badges"
+                routerLinkActive
+                #badgesActive="routerLinkActive"
+                [class]="navRowClass(badgesActive.isActive)"
+              >
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 18 18"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.5"
+                  aria-hidden="true"
+                >
+                  <circle cx="9" cy="7" r="4"></circle>
+                  <path d="M6.5 10.5 L5.5 15.5 L9 13.5 L12.5 15.5 L11.5 10.5"></path>
+                </svg>
+                {{ 'badgesAdmin.navLink' | transloco }}
+              </a>
+            </div>
           </div>
 
           <div
-            class="px-[10px] pt-[18px] pb-[6px] text-[11px] font-semibold tracking-[0.06em] text-[var(--kh-color-text-3)] uppercase"
-          >
-            {{ 'adminShell.sectionCatalog' | transloco }}
-          </div>
-          <div class="flex flex-col gap-[2px]">
-            <a
-              routerLink="/taxonomy/categories"
-              routerLinkActive
-              #categoriesActive="routerLinkActive"
-              [class]="navRowClass(categoriesActive.isActive)"
-            >
-              <svg
-                width="18"
-                height="18"
-                viewBox="0 0 18 18"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1.5"
-                aria-hidden="true"
-              >
-                <rect x="3" y="3" width="12" height="12" rx="2"></rect>
-                <path d="M3 7.5 H15"></path>
-                <path d="M7.5 7.5 V15"></path>
-              </svg>
-              {{ 'taxonomyAdmin.categories.navLink' | transloco }}
-            </a>
-            <a
-              routerLink="/taxonomy/tags"
-              routerLinkActive
-              #tagsActive="routerLinkActive"
-              [class]="navRowClass(tagsActive.isActive)"
-            >
-              <svg
-                width="18"
-                height="18"
-                viewBox="0 0 18 18"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1.5"
-                aria-hidden="true"
-              >
-                <path d="M3 8 V4 C3 3.4 3.4 3 4 3 H8 L15 10 L10 15 Z"></path>
-                <circle cx="6.2" cy="6.2" r="0.9"></circle>
-              </svg>
-              {{ 'taxonomyAdmin.tags.navLink' | transloco }}
-            </a>
-            <a
-              routerLink="/badges"
-              routerLinkActive
-              #badgesActive="routerLinkActive"
-              [class]="navRowClass(badgesActive.isActive)"
-            >
-              <svg
-                width="18"
-                height="18"
-                viewBox="0 0 18 18"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1.5"
-                aria-hidden="true"
-              >
-                <circle cx="9" cy="7" r="4"></circle>
-                <path d="M6.5 10.5 L5.5 15.5 L9 13.5 L12.5 15.5 L11.5 10.5"></path>
-              </svg>
-              {{ 'badgesAdmin.navLink' | transloco }}
-            </a>
-          </div>
-
-          <div
-            class="mt-auto flex items-center gap-[10px] border-t border-[var(--kh-color-border)] px-[10px] pt-3"
+            class="mt-auto flex shrink-0 items-center gap-[10px] border-t border-[var(--kh-color-border)] px-[10px] pt-3"
           >
             <div
               class="flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-full bg-[var(--kh-color-accent-avatar-bg)] text-[12px] font-semibold text-[var(--kh-color-accent-hover)]"
@@ -344,9 +358,9 @@ const NAV_ROW_INACTIVE =
           </div>
         </nav>
 
-        <div class="flex min-w-0 flex-1 flex-col overflow-y-auto bg-[var(--kh-color-page)]">
+        <div class="flex min-h-0 min-w-0 flex-1 flex-col bg-[var(--kh-color-page)]">
           <div
-            class="flex items-center gap-3 border-b border-[var(--kh-color-border)] bg-[var(--kh-color-surface)] px-4 py-3 lg:hidden"
+            class="flex shrink-0 items-center gap-3 border-b border-[var(--kh-color-border)] bg-[var(--kh-color-surface)] px-4 py-3 lg:hidden"
           >
             <button
               #menuButtonEl
@@ -375,8 +389,10 @@ const NAV_ROW_INACTIVE =
             </span>
           </div>
 
-          <main class="flex flex-1 flex-col px-4 py-8 sm:px-6 lg:px-8">
-            <router-outlet />
+          <main class="flex min-h-0 flex-1 flex-col">
+            <div class="min-h-0 flex-1 overflow-y-auto px-4 py-8 sm:px-6 lg:px-8">
+              <router-outlet />
+            </div>
           </main>
         </div>
       </div>

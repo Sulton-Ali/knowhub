@@ -18,6 +18,21 @@
   --text-kh-2xl: var(--kh-text-2xl);
 }
 
+/* F10 fixed shell (`docs/06-ROADMAP.md` Phase 7.5) `vh`/`dvh` fallback for the shell
+ * root — same technique as `kh-dialog.css`'s `max-height: 88vh; max-height: 88dvh;`:
+ * one property declared twice, so the later declaration wins wherever the browser
+ * understands the `dvh` unit, and a browser that doesn't silently keeps the `vh` line
+ * (an unparseable value is a dropped declaration, not a dropped rule). This can't be two
+ * Tailwind utility classes (`h-screen h-dvh`) the way it looks like it should: Tailwind
+ * 4.3 sorts same-family utilities alphabetically in the compiled stylesheet regardless of
+ * class-attribute order (confirmed against the compiled output — `.h-dvh` lands before
+ * `.h-screen`), so `h-screen`'s `100vh` would always beat `h-dvh`'s `100dvh` in every
+ * browser, silently undoing the entire point of switching to `dvh`. */
+.kh-shell-viewport {
+  height: 100vh;
+  height: 100dvh;
+}
+
 body {
   margin: 0;
   background: var(--kh-color-page);
