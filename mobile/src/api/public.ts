@@ -1,11 +1,12 @@
 import {
   apiErrorEnvelopeSchema,
   contentDetailResponseSchema,
+  contentListQuerySchema,
   contentListResponseSchema,
   teacherPublicProfileSchema,
   type ContentDetailResponse,
+  type ContentListQuery,
   type ContentListResponse,
-  type ContentType,
   type TeacherPublicProfile,
 } from '@knowhub/contracts';
 import type { I18nLocale } from '@knowhub/i18n';
@@ -14,6 +15,7 @@ import { useTranslation } from 'react-i18next';
 import type { ZodType } from 'zod';
 
 import { API_URL } from '../config';
+import { SUPPORTED_LOCALES } from '../i18n-locales';
 
 /**
  * Public GET fetch helper for `mobile/` (docs/05-API.md § Content — public reads,
@@ -89,38 +91,53 @@ export async function fetchPublicJson<T>(
 
 const CONTENT_LIST_LIMIT = '20';
 
-export interface ContentListFilters {
-  type?: ContentType;
-  categoryId?: string;
-  tag?: string;
-  authorId?: string;
-  q?: string;
-}
+/** `GET /content` query filters — the contract type verbatim (docs/05-API.md § Content —
+ * public reads). `useContentList` adds `limit`/`cursor` on top for pagination; those two
+ * aren't part of `contentListQuerySchema` itself (the backend's own
+ * `contentPublicListQuerySchema` extends it the same way, but isn't exported from
+ * `@knowhub/contracts`). */
+export type ContentListFilters = ContentListQuery;
 
 /** Active i18n locale, read from `react-i18next` — the same locale the UI is rendered in
- * is what `Accept-Language` requests (docs/03-ARCHITECTURE.md § i18n). */
+ * is what `Accept-Language` requests (docs/03-ARCHITECTURE.md § i18n). Validated against
+ * `SUPPORTED_LOCALES`: `i18next.resolvedLanguage` can resolve to a regional variant (e.g.
+ * a device reporting `en-US`) that the backend's exact `uz | ru | en` enum wouldn't
+ * recognise — falls back to `uz` the same way an unset locale does. */
 function useActiveLocale(): I18nLocale {
   const { i18n } = useTranslation();
-  return (i18n.resolvedLanguage as I18nLocale | undefined) ?? 'uz';
+  const resolved = i18n.resolvedLanguage;
+  const match = SUPPORTED_LOCALES.find((locale) => locale === resolved);
+  return match ?? 'uz';
 }
 
 /** `GET /content` — infinite query over the opaque cursor (docs/05-API.md § Success —
- * collections). `filters` changing resets the query (it's part of the query key). */
-export function useContentList(filters: ContentListFilters = {}) {
+ * collections). `filters` changing resets the query (it's part of the query key). Parsed
+ * through `contentListQuerySchema` before being sent, same as `web/`'s
+ * `ContentApiService.list` — a defensive shape check on our own request, not a trust
+ * boundary the server doesn't already enforce itself. `enabled` lets a caller (e.g. the
+ * teacher profile screen, filtering by `authorId`) hold off fetching until it actually
+ * has a value to filter by, the same way `useContent`/`useRelated`/`useTeacher` already
+ * gate on their own id/slug param. */
+export function useContentList(
+  filters: ContentListFilters = {},
+  options: { enabled?: boolean } = {},
+) {
   const locale = useActiveLocale();
+  const parsedFilters = contentListQuerySchema.parse(filters);
   return useInfiniteQuery<ContentListResponse>({
-    queryKey: ['content', 'list', locale, filters],
+    queryKey: ['content', 'list', locale, parsedFilters],
     queryFn: ({ pageParam }) =>
       fetchPublicJson('/v1/content', contentListResponseSchema, {
         locale,
         searchParams: {
-          ...filters,
+          ...parsedFilters,
           limit: CONTENT_LIST_LIMIT,
           cursor: pageParam as string | undefined,
         },
       }),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (lastPage) => (lastPage.meta.hasMore ? lastPage.meta.nextCursor : undefined),
+    enabled: options.enabled ?? true,
   });
 }
 

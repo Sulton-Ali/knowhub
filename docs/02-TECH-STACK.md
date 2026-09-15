@@ -193,6 +193,11 @@ together with the Phase 8 M1 scaffold review:
   (`api.expo.dev/v2/sdks/57.0.0/native-modules`). `expo-image` ships a config plugin
   (`withExpoImage`), added to `app.config.ts`'s `plugins` array; `react-native-webview`
   needs none.
+- `zod` 4.4.3 (Phase 8 M4) — the exact pin every other consumer in the monorepo already
+  uses (`backend`, `web`, `admin`, `packages/contracts`). Declared directly because
+  `mobile/` imports `@knowhub/contracts`' Zod schemas straight into its own fetch helper
+  (`src/api/public.ts`) — pnpm's strict linking doesn't resolve `zod`'s own types
+  transitively through `@knowhub/contracts` for a sibling workspace package.
 
 ## Shared packages (`packages/`)
 

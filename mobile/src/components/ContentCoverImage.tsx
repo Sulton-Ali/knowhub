@@ -2,6 +2,7 @@ import type { ContentPublicCover, ContentType } from '@knowhub/contracts';
 import { Image } from 'expo-image';
 import { View } from 'react-native';
 
+import { blurhashPlaceholder } from '../content/blurhash-placeholder';
 import { pickCoverImageUrl } from '../content/pick-cover-image-url';
 
 /** Flat placeholder colours, one per content type — same vocabulary as
@@ -44,7 +45,7 @@ export function ContentCoverImage({
   return (
     <Image
       source={{ uri }}
-      placeholder={cover?.blurhash ?? undefined}
+      placeholder={blurhashPlaceholder(cover?.blurhash)}
       contentFit="cover"
       transition={200}
       style={{ width: '100%', aspectRatio }}

@@ -6,6 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { KnowHubApiError, useContentList } from '../../src/api/public';
 import { ContentCard } from '../../src/components/ContentCard';
+import { ErrorState } from '../../src/components/ErrorState';
 import { TypeFilterChips } from '../../src/components/TypeFilterChips';
 
 /** Home tab — the public content feed (docs/05-API.md § Content — public reads,
@@ -40,9 +41,11 @@ export default function HomeScreen() {
           <Text className="text-muted mt-2 text-sm">{t('content.loading')}</Text>
         </View>
       ) : errorCode ? (
-        <View className="flex-1 items-center justify-center px-6" testID="content-list-error">
-          <Text className="text-center text-sm text-red-900">{t(`errors.${errorCode}`)}</Text>
-        </View>
+        <ErrorState
+          errorCode={errorCode}
+          onRetry={() => void query.refetch()}
+          testID="content-list-error"
+        />
       ) : items.length === 0 ? (
         <View className="flex-1 items-center justify-center gap-2 px-6" testID="content-list-empty">
           <Text className="text-ink text-sm font-semibold">{t('content.feedEmpty')}</Text>
