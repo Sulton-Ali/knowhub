@@ -55,6 +55,23 @@ describe('App', () => {
     expect(host.querySelector('footer')?.textContent).toContain('KnowHub');
   });
 
+  it('keeps the header sticky above the CDK overlay layer (phase-7.5/F11)', () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const host = fixture.nativeElement as HTMLElement;
+    const header = host.querySelector('header');
+
+    // Sticky, not fixed: the header stays in normal flow so the document (not an inner
+    // box) scrolls beneath it — `top-0` pins it to the viewport once it would otherwise
+    // scroll past. `z-40` clears ordinary content but stays well under the CDK overlay
+    // container's z-index 1000, so menus like the language switcher still render above it
+    // without the header needing to know about them.
+    expect(header?.className).toContain('sticky');
+    expect(header?.className).toContain('top-0');
+    expect(header?.className).toContain('z-40');
+    expect(header?.className).toContain('bg-surface');
+  });
+
   it('marks the matching header nav link active and leaves siblings alone (phase-7.5/D1)', async () => {
     const router = TestBed.inject(Router);
     const fixture = TestBed.createComponent(App);
