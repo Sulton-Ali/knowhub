@@ -48,6 +48,16 @@ describe('LanguageSwitcher', () => {
     expect(fixture.componentInstance.activeLangCode()).toBe('EN');
   });
 
+  it('hides the active-lang text label below sm, keeping only the icon trigger (phase-7.5/F13)', () => {
+    const fixture = TestBed.createComponent(LanguageSwitcher);
+    fixture.detectChanges();
+    const host = fixture.nativeElement as HTMLElement;
+    const label = host.querySelector('button span');
+
+    expect(label?.className).toContain('hidden');
+    expect(label?.className).toContain('sm:inline');
+  });
+
   it('merges lang into the router query params on select', () => {
     const fixture = TestBed.createComponent(LanguageSwitcher);
     const router = TestBed.inject(Router);

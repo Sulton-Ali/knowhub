@@ -72,6 +72,26 @@ describe('App', () => {
     expect(header?.className).toContain('bg-surface');
   });
 
+  it('shrinks the header row and right-hand cluster spacing below sm, restoring it at sm+ (phase-7.5/F13)', () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const host = fixture.nativeElement as HTMLElement;
+    const header = host.querySelector('header');
+    const row = header?.querySelector(':scope > div');
+    const rightCluster = row?.lastElementChild;
+
+    // The overall header row: tighter gap/padding below `sm`, unchanged at `sm` and up —
+    // the F13 fix for the signed-out cluster overflowing at 375px/320px.
+    expect(row?.className).toContain('gap-2');
+    expect(row?.className).toContain('px-3');
+    expect(row?.className).toContain('sm:gap-6');
+    expect(row?.className).toContain('sm:px-6');
+
+    // The right-hand cluster (search / bell / switcher / auth-status) itself.
+    expect(rightCluster?.className).toContain('gap-1');
+    expect(rightCluster?.className).toContain('sm:gap-4');
+  });
+
   it('marks the matching header nav link active and leaves siblings alone (phase-7.5/D1)', async () => {
     const router = TestBed.inject(Router);
     const fixture = TestBed.createComponent(App);

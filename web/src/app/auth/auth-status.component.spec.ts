@@ -77,6 +77,38 @@ describe('AuthStatusComponent — Author nav gating (P7-T24)', () => {
   });
 });
 
+describe('AuthStatusComponent — phone-width overflow fix (phase-7.5/F13)', () => {
+  it('signed out: keeps both auth links and shrinks their spacing/padding below sm', async () => {
+    const { host } = await setup({ signedIn: false, verified: null });
+
+    const signIn = host.querySelector('a[href="/auth/sign-in"]');
+    const signUp = host.querySelector('a[href="/auth/sign-up"]');
+    expect(signIn).not.toBeNull();
+    expect(signUp).not.toBeNull();
+
+    // Never lets the sign-in path be hidden — it stays a plain visible text link.
+    expect(signIn?.className).toContain('whitespace-nowrap');
+
+    // The primary CTA never wraps onto a second line and shrinks under sm, restoring
+    // its original padding at sm+.
+    expect(signUp?.className).toContain('whitespace-nowrap');
+    expect(signUp?.className).toContain('px-1.5');
+    expect(signUp?.className).toContain('sm:px-3.5');
+
+    const wrap = signIn?.parentElement;
+    expect(wrap?.className).toContain('gap-1');
+    expect(wrap?.className).toContain('sm:gap-3');
+  });
+
+  it('signed in: shrinks the sign-out button padding below sm, restoring it at sm+', async () => {
+    const { host } = await setup({ signedIn: true, verified: false });
+
+    const signOut = host.querySelector('button');
+    expect(signOut?.className).toContain('px-2');
+    expect(signOut?.className).toContain('sm:px-3');
+  });
+});
+
 describe('AuthStatusComponent — avatar chip initials (phase-7.5/D1)', () => {
   it('takes the first letter of up to two name words', async () => {
     const { fixture } = await setup({ signedIn: true, verified: false });
