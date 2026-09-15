@@ -93,7 +93,7 @@ Versions verified 2026-08-04.
 | Email    | Resend 6.18.1 + React Email                                                                       |
 | Web      | Angular 22.1.0 — `web/` **SSR** (Tailwind 4.3 + CDK), `admin/` **SPA** (Angular Material 22)      |
 | i18n     | Transloco 8.4 (web) · i18next 26.3 (mobile) · shared JSON in `packages/i18n`                      |
-| Mobile   | Expo SDK 57.0.9 (RN 0.86.2), NativeWind 4.2 — **students only**                                   |
+| Mobile   | Expo SDK 57.0.9 (RN 0.86.3), NativeWind 4.2 — **students only**                                   |
 | Hosting  | Netlify (both Angular apps) · Docker Compose on an 8 GB VPS · Caddy 2.11                          |
 
 **TypeScript is 6.0.x, not 7.** `@angular/compiler-cli@22.1.0` requires
