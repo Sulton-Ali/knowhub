@@ -12,11 +12,10 @@ import { persistLocale } from '../i18n/locale-persistence';
     <select
       class="cursor-pointer rounded-[6px] border-none bg-transparent p-0 text-[11px] text-[var(--kh-color-text-3)] hover:text-[var(--kh-color-accent)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kh-color-accent)]"
       [attr.aria-label]="'common.languageSwitcher.label' | transloco"
-      [value]="transloco.getActiveLang()"
       (change)="onSelectChange($event)"
     >
       @for (locale of locales; track locale) {
-        <option [value]="locale">
+        <option [value]="locale" [selected]="locale === transloco.activeLang()">
           {{ localeLabelKey(locale) | transloco }}
         </option>
       }

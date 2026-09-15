@@ -53,4 +53,41 @@ describe('LanguageSwitcherComponent', () => {
 
     expect(transloco.getActiveLang()).toBe('en');
   });
+
+  it('reflects a non-default persisted locale as the selected option on first render', async () => {
+    // Same persistence mechanism `provideKnowhubI18n()`'s app initializer reads
+    // (`../i18n/locale-persistence.ts`'s `readStoredLocale`). The outer `beforeEach`'s
+    // app initializer already ran against the cleared key, so reconfigure a fresh
+    // TestBed here to pick up 'en' at initializer time.
+    localStorage.setItem('knowhub.admin.locale', 'en');
+    TestBed.resetTestingModule();
+    await TestBed.configureTestingModule({
+      imports: [LanguageSwitcherComponent],
+      providers: [
+        provideZonelessChangeDetection(),
+        provideNoopAnimations(),
+        ...provideKnowhubI18n(),
+      ],
+    }).compileComponents();
+    await TestBed.inject(ApplicationInitStatus).donePromise;
+
+    const fixture = TestBed.createComponent(LanguageSwitcherComponent);
+    const transloco = TestBed.inject(TranslocoService);
+    fixture.detectChanges();
+
+    expect(transloco.getActiveLang()).toBe('en');
+    const select: HTMLSelectElement = fixture.nativeElement.querySelector('select');
+    expect(select.value).toBe('en');
+  });
+
+  it('keeps the select in sync with the active language after it changes', () => {
+    const fixture = TestBed.createComponent(LanguageSwitcherComponent);
+    fixture.detectChanges();
+
+    fixture.componentInstance.onLocaleChange('en');
+    fixture.detectChanges();
+
+    const select: HTMLSelectElement = fixture.nativeElement.querySelector('select');
+    expect(select.value).toBe('en');
+  });
 });
