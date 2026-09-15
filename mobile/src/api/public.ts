@@ -111,30 +111,41 @@ function useActiveLocale(): I18nLocale {
 }
 
 /** `GET /content` — infinite query over the opaque cursor (docs/05-API.md § Success —
- * collections). `filters` changing resets the query (it's part of the query key). Parsed
- * through `contentListQuerySchema` before being sent, same as `web/`'s
- * `ContentApiService.list` — a defensive shape check on our own request, not a trust
- * boundary the server doesn't already enforce itself. `enabled` lets a caller (e.g. the
- * teacher profile screen, filtering by `authorId`) hold off fetching until it actually
- * has a value to filter by, the same way `useContent`/`useRelated`/`useTeacher` already
- * gate on their own id/slug param. */
+ * collections). `filters` changing resets the query (it's part of the query key).
+ * `enabled` lets a caller (e.g. the teacher profile screen, filtering by `authorId`) hold
+ * off fetching until it actually has a value to filter by, the same way
+ * `useContent`/`useRelated`/`useTeacher` already gate on their own id/slug param.
+ *
+ * `filters` is validated through `contentListQuerySchema` **inside `queryFn`**, not in
+ * the hook body — `filters` can carry a raw, unvalidated route param (`authorId` on the
+ * teacher screen is the route's `id` verbatim, not necessarily a UUID: a deep-link typo
+ * or a stale link reaches this hook with no client-side check first). `.parse()` in the
+ * hook body throws synchronously at RENDER time, crashing the whole screen; throwing
+ * inside `queryFn` instead becomes a normal query error (`isError`/`error`, the exact
+ * shape `ErrorState` already renders everywhere else) — same defensive shape check
+ * `web/`'s `ContentApiService.list` does, just moved to where a failure is recoverable
+ * (phase-8/m4 review round 3). */
 export function useContentList(
   filters: ContentListFilters = {},
   options: { enabled?: boolean } = {},
 ) {
   const locale = useActiveLocale();
-  const parsedFilters = contentListQuerySchema.parse(filters);
   return useInfiniteQuery<ContentListResponse>({
-    queryKey: ['content', 'list', locale, parsedFilters],
-    queryFn: ({ pageParam }) =>
-      fetchPublicJson('/v1/content', contentListResponseSchema, {
+    queryKey: ['content', 'list', locale, filters],
+    queryFn: ({ pageParam }) => {
+      const parsed = contentListQuerySchema.safeParse(filters);
+      if (!parsed.success) {
+        throw new KnowHubApiError('VALIDATION_FAILED');
+      }
+      return fetchPublicJson('/v1/content', contentListResponseSchema, {
         locale,
         searchParams: {
-          ...parsedFilters,
+          ...parsed.data,
           limit: CONTENT_LIST_LIMIT,
           cursor: pageParam as string | undefined,
         },
-      }),
+      });
+    },
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (lastPage) => (lastPage.meta.hasMore ? lastPage.meta.nextCursor : undefined),
     enabled: options.enabled ?? true,

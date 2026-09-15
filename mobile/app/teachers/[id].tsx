@@ -8,6 +8,10 @@ import { ContentCard } from '../../src/components/ContentCard';
 import { ErrorState } from '../../src/components/ErrorState';
 import { firstParam } from '../../src/content/route-params';
 
+function toErrorCode(error: unknown): string {
+  return error instanceof KnowHubApiError ? error.code : 'INTERNAL_ERROR';
+}
+
 /**
  * `GET /teachers/{id}` — verified teacher profile plus their published content
  * (docs/05-API.md § Content — public reads). The profile call's own embedded `content`
@@ -33,11 +37,15 @@ export default function TeacherProfileScreen() {
     [contentQuery.data],
   );
 
+  // The profile (`teacherQuery`) failing is the primary error; a healthy profile whose
+  // content list fails (e.g. an invalid `authorId` — `useContentList`'s own
+  // `contentListQuerySchema` check, phase-8/m4 review round 3) still needs a visible
+  // error rather than a silently-empty "no content" state.
   const errorCode = teacherQuery.isError
-    ? teacherQuery.error instanceof KnowHubApiError
-      ? teacherQuery.error.code
-      : 'INTERNAL_ERROR'
-    : null;
+    ? toErrorCode(teacherQuery.error)
+    : contentQuery.isError
+      ? toErrorCode(contentQuery.error)
+      : null;
 
   return (
     <>
@@ -49,7 +57,10 @@ export default function TeacherProfileScreen() {
       ) : errorCode !== null || !teacher ? (
         <ErrorState
           errorCode={errorCode ?? 'NOT_FOUND'}
-          onRetry={() => void teacherQuery.refetch()}
+          onRetry={() => {
+            void teacherQuery.refetch();
+            void contentQuery.refetch();
+          }}
           testID="teacher-profile-error"
         />
       ) : (
