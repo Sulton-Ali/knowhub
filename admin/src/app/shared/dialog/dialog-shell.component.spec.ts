@@ -128,6 +128,13 @@ describe('DialogShellComponent', () => {
     expect(closed).toBe(false);
   });
 
+  // F8 (2026-09-15): the height cap above is real in the real app, but jsdom applies no
+  // CSS cascade at all — it can't tell `.kh-dialog-panel { max-height: 88dvh }` apart from
+  // `.cdk-overlay-pane { max-height: 100% }`, so a class-presence assertion here would
+  // pass whether or not the specificity fix actually outranks CDK's runtime-injected
+  // overlay style. That fix (`.cdk-overlay-pane.kh-dialog-panel`, see `kh-dialog.css`'s
+  // class comment) can only be proven against a real browser cascade — it was verified
+  // live with Playwright against the running admin app, not here.
   it('caps the panel height and scrolls only the body when its content is taller than the panel (F5)', async () => {
     const service = await setup();
     service.open<TestHostTallBodyComponent>(TestHostTallBodyComponent);
