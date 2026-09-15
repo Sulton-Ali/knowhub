@@ -55,7 +55,7 @@
         <a
           routerLink="/search"
           [queryParams]="null | langQueryParams"
-          class="hidden h-9 w-60 items-center gap-2 rounded-control border border-border bg-page px-3 text-sm text-faint transition-colors hover:border-accent md:flex"
+          class="hidden h-9 w-60 items-center gap-2 rounded-control border border-border bg-page px-3 text-sm text-faint transition-colors hover:border-accent lg:flex"
         >
           <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
             <circle cx="7" cy="7" r="4.5" stroke="currentColor" stroke-width="1.5" />
@@ -63,6 +63,17 @@
           </svg>
           <span>{{ 'nav.search' | transloco }}…</span>
           <span class="ml-auto font-mono text-[11px] text-faint">/</span>
+        </a>
+        <a
+          routerLink="/search"
+          [queryParams]="null | langQueryParams"
+          class="hidden rounded-control p-1.5 text-muted hover:bg-page hover:text-ink md:flex lg:hidden"
+          [attr.aria-label]="'nav.search' | transloco"
+        >
+          <svg width="18" height="18" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <circle cx="7" cy="7" r="4.5" stroke="currentColor" stroke-width="1.5" />
+            <path d="M10.5 10.5 L14 14" stroke="currentColor" stroke-width="1.5" />
+          </svg>
         </a>
         <app-notification-bell />
         <app-language-switcher />
