@@ -233,12 +233,11 @@ pnpm typecheck
 pnpm test
 ```
 
-Current roadmap phase: **Phase 7.5 — UI/UX redesign** as of 2026-09-03 (first unchecked
-box in `docs/06-ROADMAP.md`). Phase 7 (moderation, roles, audit) closed 2026-08-31 —
-all 11 boxes ticked by `/phase-done` after its Done-when bar was exercised live.
-Phase 7.5's code is fully merged; its boxes stay unchecked pending the owner's full test
-and acceptance. `main` was pushed to origin on 2026-09-03 (first push since Phase 5)
-carrying all Phase 6, 7 and 7.5 work.
+Current roadmap phase: **Phase 8 — Mobile app & launch** as of 2026-09-15 (first
+unchecked box in `docs/06-ROADMAP.md`). Phase 7.5 (UI/UX redesign) closed 2026-09-15 —
+all 11 boxes ticked by `/phase-done` after its Done-when bar was exercised live and the
+owner accepted both running apps against the approved design canvas. `main` was pushed
+to origin on 2026-09-03 (first push since Phase 5) carrying all Phase 6, 7 and 7.5 work.
 
 A phase's boxes stay unchecked until `/phase-done` runs, so mid-phase the roadmap
 understates how far the work has got. **`git log --oneline` is the truth about what has

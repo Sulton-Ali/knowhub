@@ -251,6 +251,21 @@ mutation tests could not see. Correctness-critical defects reaching `main` = 0. 
 on different models were used for the moderation decide()/revision branches and the returnUrl
 validator, per the correctness-critical scope rule.
 
+**Phase 7.5 actuals (2026-09-15):** human-written production lines = 0 (AI-native;
+orchestrator on Fable 5.1 never executed; Claude-only fleet). Escalations non-zero (~10
+owner rulings, incl. admin-first-then-web sequencing, the approved design canvas as
+source of truth, and scoping owner findings F1–F13 after the C/D boxes landed). Review
+catch rate > 0 and found real defects on nearly every branch: illegal notification types
+left in the seed data, a drawer that blocked focus while marked inert, a dialog
+max-height rule that lost to Angular CDK's runtime-injected styles until specificity was
+fixed (F5/F8), and `body` overflow clipping the auth pages. Correctness-critical defects
+reaching `main` = 0 (this phase touched no `assessment`/`attempts`/`scoring`/
+`certificates`/ADR-005 code, so the two-reviewer gate did not apply). The live bar walk
+itself caught one residual: a shared report-button component on two web detail pages
+still styled with raw `slate-*` Tailwind utilities instead of `kh-color-*` tokens —
+logged as deferred rather than reworked, since it is cosmetically indistinguishable from
+the token palette and the owner had already accepted the running apps.
+
 ## Known failure modes
 
 Written down because they _will_ happen, and recognising them fast is most of the skill:
