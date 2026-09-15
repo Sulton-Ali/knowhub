@@ -544,6 +544,7 @@
     "INTERNAL_ERROR": "Something went wrong. Please try again."
   },
   "profile": {
+    "verifiedBadge": "Verified",
     "stats": {
       "pointsLabel": "Points",
       "rankLabel": "Rank",
@@ -574,7 +575,9 @@
       "issuedLabel": "Issued",
       "revokedBadge": "Revoked",
       "downloadButton": "Download",
-      "downloading": "Downloading…"
+      "downloading": "Downloading…",
+      "openPdf": "Open PDF",
+      "shareLink": "Share verification link"
     },
     "becomeTeacher": {
       "heading": "Become a teacher",
@@ -599,6 +602,7 @@
     "rankHeader": "Rank",
     "nameHeader": "Name",
     "pointsHeader": "Points",
+    "youBadge": "You",
     "empty": "No one has scored points yet.",
     "emptyHint": "Points and ranks appear here once someone starts earning them."
   },

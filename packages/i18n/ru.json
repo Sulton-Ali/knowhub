@@ -544,6 +544,7 @@
     "INTERNAL_ERROR": "Что-то пошло не так. Попробуйте снова."
   },
   "profile": {
+    "verifiedBadge": "Подтверждён",
     "stats": {
       "pointsLabel": "Баллы",
       "rankLabel": "Место",
@@ -574,7 +575,9 @@
       "issuedLabel": "Выдан",
       "revokedBadge": "Аннулирован",
       "downloadButton": "Скачать",
-      "downloading": "Скачивание…"
+      "downloading": "Скачивание…",
+      "openPdf": "Открыть PDF",
+      "shareLink": "Поделиться ссылкой для проверки"
     },
     "becomeTeacher": {
       "heading": "Стать преподавателем",
@@ -599,6 +602,7 @@
     "rankHeader": "Место",
     "nameHeader": "Имя",
     "pointsHeader": "Баллы",
+    "youBadge": "Вы",
     "empty": "Пока никто не набрал баллов.",
     "emptyHint": "Баллы и места появятся здесь, как только кто-то начнёт их зарабатывать."
   },

@@ -5,19 +5,72 @@ import { I18nextProvider } from 'react-i18next';
 import i18n from '../i18n';
 import ProfileScreen from '../../app/(tabs)/profile';
 import { signOut, useAuthSession } from '../auth/session';
+import { profileErrorCode, useMyBadges, useMyCertificates, useMyProfile } from '../api/profile';
 
 jest.mock('../auth/session', () => ({
   signOut: jest.fn(),
   useAuthSession: jest.fn(),
 }));
 
+// `../api/profile.ts` (real, via `jest.requireActual` below for `profileErrorCode`)
+// imports `../config`, which reads `Constants.expoConfig.extra` — unpopulated under
+// `jest-expo` (same `../api/public.test.ts`/`../api/http.test.ts` precedent).
+jest.mock('../config', () => ({
+  API_URL: 'http://localhost:3000',
+  WEB_URL: 'http://localhost:4200',
+}));
+
+// `app/(tabs)/profile.tsx` (Phase 8 M6) also reads `useMyProfile`/`useMyBadges`/
+// `useMyCertificates` from `../api/profile` — mocked wholesale here, the same way
+// `useAuthSession` already is, so this screen-level test never needs a real
+// `QueryClientProvider`/network mock (that belongs to `../api/profile.test.tsx`).
+jest.mock('../api/profile', () => ({
+  useMyProfile: jest.fn(),
+  useMyBadges: jest.fn(),
+  useMyCertificates: jest.fn(),
+  profileErrorCode: jest.requireActual('../api/profile').profileErrorCode,
+}));
+
 const mockedSignOut = signOut as jest.MockedFunction<typeof signOut>;
 const mockedUseAuthSession = useAuthSession as jest.MockedFunction<typeof useAuthSession>;
+const mockedUseMyProfile = useMyProfile as jest.MockedFunction<typeof useMyProfile>;
+const mockedUseMyBadges = useMyBadges as jest.MockedFunction<typeof useMyBadges>;
+const mockedUseMyCertificates = useMyCertificates as jest.MockedFunction<typeof useMyCertificates>;
+
+const IDLE_PROFILE: ReturnType<typeof useMyProfile> = {
+  roles: ['student'],
+  rolesLoading: false,
+  rolesErrorCode: null,
+  totalPoints: 0,
+  rank: null,
+  statsLoading: false,
+  statsErrorCode: null,
+  refetchStats: jest.fn(),
+};
+
+function idleInfiniteQuery(): Record<string, unknown> {
+  return {
+    data: { pages: [{ data: [], meta: { hasMore: false, nextCursor: undefined } }] },
+    isLoading: false,
+    isError: false,
+    error: null,
+    hasNextPage: false,
+    isFetchingNextPage: false,
+    fetchNextPage: jest.fn(),
+  };
+}
 
 describe('ProfileScreen', () => {
   beforeEach(async () => {
     jest.clearAllMocks();
     await i18n.changeLanguage('en');
+    mockedUseMyProfile.mockReturnValue(IDLE_PROFILE);
+    mockedUseMyBadges.mockReturnValue(
+      idleInfiniteQuery() as unknown as ReturnType<typeof useMyBadges>,
+    );
+    mockedUseMyCertificates.mockReturnValue(
+      idleInfiniteQuery() as unknown as ReturnType<typeof useMyCertificates>,
+    );
   });
 
   async function renderScreen() {
@@ -78,5 +131,77 @@ describe('ProfileScreen', () => {
     });
     expect(screen.getByText(en.authErrors.INTERNAL_ERROR)).toBeTruthy();
     expect(mockedSignOut).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders the points and rank stat cards from useMyProfile', async () => {
+    mockedUseAuthSession.mockReturnValue({
+      user: { id: '1', email: 'student@knowhub.local', name: 'Student One', emailVerified: true },
+      isPending: false,
+    });
+    mockedUseMyProfile.mockReturnValue({ ...IDLE_PROFILE, totalPoints: 240, rank: 7 });
+    await renderScreen();
+
+    expect(screen.getByTestId('profile-points-total')).toHaveTextContent('240', { exact: false });
+    expect(screen.getByTestId('profile-rank')).toHaveTextContent('7', { exact: false });
+  });
+
+  it('renders an earned badge in the badge grid', async () => {
+    mockedUseAuthSession.mockReturnValue({
+      user: { id: '1', email: 'student@knowhub.local', name: 'Student One', emailVerified: true },
+      isPending: false,
+    });
+    mockedUseMyBadges.mockReturnValue({
+      ...idleInfiniteQuery(),
+      data: {
+        pages: [
+          {
+            data: [
+              {
+                id: 'b1',
+                slug: 'first-pass',
+                kind: 'automatic',
+                iconMediaId: null,
+                pointsReward: 10,
+                locale: 'en',
+                translationFallback: false,
+                name: 'First pass',
+                description: 'Passed your first test.',
+                awardedAt: '2026-09-01T00:00:00.000Z',
+                reason: null,
+              },
+            ],
+            meta: { hasMore: false, nextCursor: undefined },
+          },
+        ],
+      },
+    } as unknown as ReturnType<typeof useMyBadges>);
+    await renderScreen();
+
+    expect(screen.getByText('First pass')).toBeTruthy();
+    expect(screen.queryByTestId('profile-badges-empty')).toBeNull();
+  });
+
+  it('shows the badges empty state when the caller has none', async () => {
+    mockedUseAuthSession.mockReturnValue({
+      user: { id: '1', email: 'student@knowhub.local', name: 'Student One', emailVerified: true },
+      isPending: false,
+    });
+    await renderScreen();
+
+    expect(screen.getByTestId('profile-badges-empty')).toBeTruthy();
+  });
+
+  it('shows the certificates empty state when the caller has none', async () => {
+    mockedUseAuthSession.mockReturnValue({
+      user: { id: '1', email: 'student@knowhub.local', name: 'Student One', emailVerified: true },
+      isPending: false,
+    });
+    await renderScreen();
+
+    expect(screen.getByTestId('profile-certificates-empty')).toBeTruthy();
+  });
+
+  it('profileErrorCode (re-exported) maps a non-KnowHubApiError to INTERNAL_ERROR', () => {
+    expect(profileErrorCode(new Error('boom'))).toBe('INTERNAL_ERROR');
   });
 });
