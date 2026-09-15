@@ -38,7 +38,7 @@
 
 const BASE =
   'flex h-[var(--kh-control-height)] items-center justify-center gap-2 ' +
-  'rounded-[var(--kh-radius-control)] px-4 text-[var(--kh-text-base)] font-medium ' +
+  'rounded-[var(--kh-radius-control)] px-4 text-kh-base font-medium ' +
   'whitespace-nowrap cursor-pointer transition-colors focus-visible:outline-2 ' +
   'focus-visible:outline-offset-2 focus-visible:outline-[var(--kh-color-accent)] ' +
   'disabled:cursor-not-allowed disabled:opacity-60';

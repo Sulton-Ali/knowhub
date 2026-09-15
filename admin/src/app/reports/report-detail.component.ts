@@ -28,7 +28,7 @@ const STATUS_DOT_TOKENS: Record<ReportStatus, string> = {
 };
 
 const ERROR_BANNER_CLASS =
-  'rounded-[var(--kh-radius-control)] border border-[var(--kh-status-rejected-border)] bg-[var(--kh-status-rejected-bg)] px-3 py-2 text-[var(--kh-text-sm)] text-[var(--kh-status-rejected-text)]';
+  'rounded-[var(--kh-radius-control)] border border-[var(--kh-status-rejected-border)] bg-[var(--kh-status-rejected-bg)] px-3 py-2 text-kh-sm text-[var(--kh-status-rejected-text)]';
 
 /**
  * Resolve view for one report: `POST /moderation/reports/{id}/resolve` with
@@ -85,7 +85,7 @@ const ERROR_BANNER_CLASS =
     } @else if (item(); as row) {
       <div class="mb-5 flex flex-col gap-2">
         <div class="flex flex-wrap items-center gap-3">
-          <h1 class="text-[var(--kh-text-xl)] font-semibold tracking-[-0.01em]">
+          <h1 class="text-kh-xl font-semibold tracking-[-0.01em]">
             {{ 'reports.detail.heading' | transloco }}
           </h1>
           <span [class]="statusChipClass(row.status)">

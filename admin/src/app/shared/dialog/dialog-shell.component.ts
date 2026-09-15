@@ -70,7 +70,7 @@ export class KhDialogFooterDirective {}
     >
       <h2
         [id]="dialogRef.config.ariaLabelledBy"
-        class="text-[var(--kh-text-md)] font-semibold text-[var(--kh-color-ink)]"
+        class="text-kh-md font-semibold text-[var(--kh-color-ink)]"
       >
         {{ heading() }}
       </h2>

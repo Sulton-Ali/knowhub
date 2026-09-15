@@ -21,7 +21,7 @@ type PendingAction = { type: 'grant' | 'revoke'; role: UserRole };
  * component rather than a shared file, since no shared chip util exists on this branch's
  * base yet (see that component's header comment). */
 const STATUS_CHIP_BASE =
-  'inline-flex items-center rounded-[var(--kh-radius-chip)] border px-2 py-[2px] text-[var(--kh-text-xs)] font-medium';
+  'inline-flex items-center rounded-[var(--kh-radius-chip)] border px-2 py-[2px] text-kh-xs font-medium';
 const STATUS_CHIP_TOKENS: Record<AccountStatus, string> = {
   active:
     'border-[var(--kh-status-published-border)] bg-[var(--kh-status-published-bg)] text-[var(--kh-status-published-text)]',
@@ -32,7 +32,7 @@ const STATUS_CHIP_TOKENS: Record<AccountStatus, string> = {
 };
 
 const ROLE_CHIP_BASE =
-  'inline-flex items-center rounded-[var(--kh-radius-chip)] px-2 py-[2px] text-[var(--kh-text-xs)] font-medium';
+  'inline-flex items-center rounded-[var(--kh-radius-chip)] px-2 py-[2px] text-kh-xs font-medium';
 const ROLE_CHIP_TOKENS: Record<UserRole, string> = {
   student: 'bg-[var(--kh-color-subtle)] text-[var(--kh-color-text-2)]',
   teacher: 'bg-[var(--kh-color-accent-subtle)] text-[var(--kh-color-accent-hover)]',
@@ -74,7 +74,7 @@ const ROLE_CHIP_TOKENS: Record<UserRole, string> = {
   template: `
     <a
       routerLink="/people/users"
-      class="mb-4 inline-flex items-center gap-1 text-[var(--kh-text-sm)] font-medium text-[var(--kh-color-text-2)] hover:text-[var(--kh-color-accent)]"
+      class="mb-4 inline-flex items-center gap-1 text-kh-sm font-medium text-[var(--kh-color-text-2)] hover:text-[var(--kh-color-accent)]"
     >
       <span aria-hidden="true">←</span> {{ 'roles.backToList' | transloco }}
     </a>
@@ -91,15 +91,13 @@ const ROLE_CHIP_TOKENS: Record<UserRole, string> = {
         class="mb-5 flex items-center gap-4 rounded-[var(--kh-radius-card)] border border-[var(--kh-color-border)] bg-[var(--kh-color-surface)] p-5 shadow-[var(--kh-shadow-sm)]"
       >
         <span
-          class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--kh-color-accent-avatar-bg)] text-[var(--kh-text-base)] font-semibold text-[var(--kh-color-accent-hover)]"
+          class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--kh-color-accent-avatar-bg)] text-kh-base font-semibold text-[var(--kh-color-accent-hover)]"
         >
           {{ userInitials(row.name) }}
         </span>
         <div class="flex min-w-0 flex-col gap-1">
-          <h1 class="text-[var(--kh-text-lg)] font-semibold break-words">{{ row.email }}</h1>
-          <div
-            class="flex flex-wrap items-center gap-3 text-[var(--kh-text-sm)] text-[var(--kh-color-text-2)]"
-          >
+          <h1 class="text-kh-lg font-semibold break-words">{{ row.email }}</h1>
+          <div class="flex flex-wrap items-center gap-3 text-kh-sm text-[var(--kh-color-text-2)]">
             <span>{{ row.name }}</span>
             <span [class]="statusChipClass(row.status)">
               {{ 'roles.accountStatus.' + row.status | transloco }}
@@ -110,7 +108,7 @@ const ROLE_CHIP_TOKENS: Record<UserRole, string> = {
 
       @if (actionErrorKey()) {
         <p
-          class="mb-5 rounded-[var(--kh-radius-control)] border border-[var(--kh-status-rejected-border)] bg-[var(--kh-status-rejected-bg)] px-3 py-2 text-[var(--kh-text-sm)] text-[var(--kh-status-rejected-text)]"
+          class="mb-5 rounded-[var(--kh-radius-control)] border border-[var(--kh-status-rejected-border)] bg-[var(--kh-status-rejected-bg)] px-3 py-2 text-kh-sm text-[var(--kh-status-rejected-text)]"
           role="alert"
         >
           {{ actionErrorKey()! | transloco }}
@@ -120,11 +118,11 @@ const ROLE_CHIP_TOKENS: Record<UserRole, string> = {
       <div
         class="mb-5 rounded-[var(--kh-radius-card)] border border-[var(--kh-color-border)] bg-[var(--kh-color-surface)] p-5 shadow-[var(--kh-shadow-sm)]"
       >
-        <h2 class="mb-4 text-[var(--kh-text-md)] font-semibold">
+        <h2 class="mb-4 text-kh-md font-semibold">
           {{ 'roles.detail.currentRolesHeading' | transloco }}
         </h2>
         @if (row.roles.length === 0) {
-          <p class="text-[var(--kh-text-sm)] text-[var(--kh-color-text-2)]">
+          <p class="text-kh-sm text-[var(--kh-color-text-2)]">
             {{ 'roles.detail.noRoles' | transloco }}
           </p>
         }
@@ -137,7 +135,7 @@ const ROLE_CHIP_TOKENS: Record<UserRole, string> = {
               <div class="flex flex-wrap items-center gap-3">
                 <span [class]="roleChipClass(role)">{{ 'roles.role.' + role | transloco }}</span>
                 @if (isPendingRevoke(role)) {
-                  <span class="text-[var(--kh-text-sm)] text-[var(--kh-status-rejected-text)]">
+                  <span class="text-kh-sm text-[var(--kh-status-rejected-text)]">
                     {{ 'roles.detail.confirmRevoke' | transloco }}
                   </span>
                   <button
@@ -167,7 +165,7 @@ const ROLE_CHIP_TOKENS: Record<UserRole, string> = {
                     {{ 'roles.detail.revoke' | transloco }}
                   </button>
                   @if (cannotSelfRevokeSuperAdmin(row, role)) {
-                    <span class="text-[var(--kh-text-sm)] text-[var(--kh-color-text-3)]">
+                    <span class="text-kh-sm text-[var(--kh-color-text-3)]">
                       {{ 'errors.CANNOT_REVOKE_OWN_SUPER_ADMIN' | transloco }}
                     </span>
                   }
@@ -175,7 +173,7 @@ const ROLE_CHIP_TOKENS: Record<UserRole, string> = {
               </div>
               @if (role === 'teacher') {
                 <p
-                  class="rounded-[var(--kh-radius-control)] border border-[var(--kh-status-in-review-border)] bg-[var(--kh-status-in-review-bg)] px-3 py-2 text-[var(--kh-text-xs)] text-[var(--kh-status-in-review-text)]"
+                  class="rounded-[var(--kh-radius-control)] border border-[var(--kh-status-in-review-border)] bg-[var(--kh-status-in-review-bg)] px-3 py-2 text-kh-xs text-[var(--kh-status-in-review-text)]"
                 >
                   {{ 'roles.detail.teacherRevokeWarning' | transloco }}
                 </p>
@@ -188,7 +186,7 @@ const ROLE_CHIP_TOKENS: Record<UserRole, string> = {
       <div
         class="max-w-md rounded-[var(--kh-radius-card)] border border-[var(--kh-color-border)] bg-[var(--kh-color-surface)] p-5 shadow-[var(--kh-shadow-sm)]"
       >
-        <h2 class="mb-4 text-[var(--kh-text-md)] font-semibold">
+        <h2 class="mb-4 text-kh-md font-semibold">
           {{ 'roles.detail.grantHeading' | transloco }}
         </h2>
         <form
@@ -197,16 +195,13 @@ const ROLE_CHIP_TOKENS: Record<UserRole, string> = {
           (ngSubmit)="armGrant(row)"
         >
           <div class="flex flex-col gap-1">
-            <label
-              for="grant-role"
-              class="text-[var(--kh-text-xs)] font-medium text-[var(--kh-color-text-2)]"
-            >
+            <label for="grant-role" class="text-kh-xs font-medium text-[var(--kh-color-text-2)]">
               {{ 'roles.detail.grantLabel' | transloco }}
             </label>
             <select
               id="grant-role"
               formControlName="role"
-              class="h-[var(--kh-control-height)] w-[150px] rounded-[var(--kh-radius-control)] border border-[var(--kh-color-border-strong)] bg-[var(--kh-color-surface)] px-3 text-[var(--kh-text-base)] text-[var(--kh-color-ink)]"
+              class="h-[var(--kh-control-height)] w-[150px] rounded-[var(--kh-radius-control)] border border-[var(--kh-color-border-strong)] bg-[var(--kh-color-surface)] px-3 text-kh-base text-[var(--kh-color-ink)]"
             >
               <option [ngValue]="null" disabled>
                 {{ 'roles.detail.grantPlaceholder' | transloco }}
@@ -227,7 +222,7 @@ const ROLE_CHIP_TOKENS: Record<UserRole, string> = {
 
         @if (isPendingGrant()) {
           <div class="mt-4 flex items-center gap-3">
-            <span class="text-[var(--kh-text-sm)] text-[var(--kh-status-rejected-text)]">
+            <span class="text-kh-sm text-[var(--kh-status-rejected-text)]">
               {{ 'roles.detail.confirmGrant' | transloco }}
             </span>
             <button

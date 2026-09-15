@@ -442,6 +442,28 @@ elif grep -RIn ':latest' infra/ >/dev/null 2>&1; then
   fail=1
 fi
 
+# --- no `text-[var(--kh-text-*)]` arbitrary values -----------------------------
+# Phase 7.5 F7 — Tailwind 4.3 resolves a `text-[...]` arbitrary value containing
+# `var(...)` as a *colour*, not a font-size (ambiguous utility, colour wins). Use the
+# `--text-*` entries of that app's Tailwind entry CSS instead (admin: `text-kh-*`), or a
+# `text-[length:var(--...)]` type hint if a new size is added before it has one.
+if command -v rg >/dev/null 2>&1; then
+  if rg -n 'text-\[var\(--kh-text-' admin/src web/src; then
+    echo "guards: found text-[var(--kh-text-*)] above — Tailwind resolves this as a" >&2
+    echo "guards: colour, not a font-size. Use the --text-* entries of that app's" >&2
+    echo "guards: Tailwind entry CSS (admin: text-kh-*), or text-[length:var(--...)]" >&2
+    echo "guards: if no theme utility exists yet." >&2
+    fail=1
+  fi
+elif grep -RIn 'text-\[var(--kh-text-' admin/src web/src >/dev/null 2>&1; then
+  grep -RIn 'text-\[var(--kh-text-' admin/src web/src >&2 || true
+  echo "guards: found text-[var(--kh-text-*)] above — Tailwind resolves this as a" >&2
+  echo "guards: colour, not a font-size. Use the --text-* entries of that app's" >&2
+  echo "guards: Tailwind entry CSS (admin: text-kh-*), or text-[length:var(--...)]" >&2
+  echo "guards: if no theme utility exists yet." >&2
+  fail=1
+fi
+
 if [ "$fail" -ne 0 ]; then
   echo "guards: FAILED" >&2
   exit 1

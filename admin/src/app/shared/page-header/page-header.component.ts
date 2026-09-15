@@ -31,11 +31,11 @@ import { ChangeDetectionStrategy, Component, input } from '@angular/core';
   template: `
     <header class="mb-5 flex flex-wrap items-center justify-between gap-4">
       <div class="flex flex-col gap-1">
-        <h1 class="text-[var(--kh-text-xl)] font-semibold tracking-[-0.01em]">
+        <h1 class="text-kh-xl font-semibold tracking-[-0.01em]">
           {{ heading() }}
         </h1>
         @if (subtitle()) {
-          <p class="text-[var(--kh-text-sm)] text-[var(--kh-color-text-2)]">{{ subtitle() }}</p>
+          <p class="text-kh-sm text-[var(--kh-color-text-2)]">{{ subtitle() }}</p>
         }
       </div>
       <div class="flex flex-wrap items-center gap-3">

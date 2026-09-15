@@ -79,7 +79,7 @@ import { DashboardApiService } from './dashboard-api.service';
       </div>
     } @else if (errorKey()) {
       <p
-        class="rounded-[var(--kh-radius-control)] border border-[var(--kh-status-rejected-border)] bg-[var(--kh-status-rejected-bg)] px-3 py-2 text-[var(--kh-text-sm)] text-[var(--kh-status-rejected-text)]"
+        class="rounded-[var(--kh-radius-control)] border border-[var(--kh-status-rejected-border)] bg-[var(--kh-status-rejected-bg)] px-3 py-2 text-kh-sm text-[var(--kh-status-rejected-text)]"
         role="alert"
       >
         {{ errorKey()! | transloco }}
@@ -90,7 +90,7 @@ import { DashboardApiService } from './dashboard-api.service';
           class="flex flex-col gap-3 rounded-[var(--kh-radius-card)] border border-[var(--kh-color-border)] bg-[var(--kh-color-surface)] p-5 shadow-[var(--kh-shadow-sm)]"
         >
           <div class="flex items-center justify-between">
-            <span class="text-[var(--kh-text-sm)] font-medium text-[var(--kh-color-text-2)]">
+            <span class="text-kh-sm font-medium text-[var(--kh-color-text-2)]">
               {{ 'dashboard.users.heading' | transloco }}
             </span>
             <span
@@ -110,13 +110,10 @@ import { DashboardApiService } from './dashboard-api.service';
               </svg>
             </span>
           </div>
-          <p
-            class="text-[var(--kh-text-2xl)] font-semibold tracking-[-0.02em]"
-            data-stat="users-total"
-          >
+          <p class="text-kh-2xl font-semibold tracking-[-0.02em]" data-stat="users-total">
             {{ row.users.total }}
           </p>
-          <p class="text-[var(--kh-text-sm)] text-[var(--kh-color-text-2)]">
+          <p class="text-kh-sm text-[var(--kh-color-text-2)]">
             {{ 'dashboard.users.students' | transloco: { count: row.users.students } }} ·
             {{ 'dashboard.users.teachers' | transloco: { count: row.users.teachers } }}
           </p>
@@ -126,7 +123,7 @@ import { DashboardApiService } from './dashboard-api.service';
           class="flex flex-col gap-3 rounded-[var(--kh-radius-card)] border border-[var(--kh-color-border)] bg-[var(--kh-color-surface)] p-5 shadow-[var(--kh-shadow-sm)]"
         >
           <div class="flex items-center justify-between">
-            <span class="text-[var(--kh-text-sm)] font-medium text-[var(--kh-color-text-2)]">
+            <span class="text-kh-sm font-medium text-[var(--kh-color-text-2)]">
               {{ 'dashboard.content.heading' | transloco }}
             </span>
             <span
@@ -148,13 +145,10 @@ import { DashboardApiService } from './dashboard-api.service';
               </svg>
             </span>
           </div>
-          <p
-            class="text-[var(--kh-text-2xl)] font-semibold tracking-[-0.02em]"
-            data-stat="content-published"
-          >
+          <p class="text-kh-2xl font-semibold tracking-[-0.02em]" data-stat="content-published">
             {{ row.content.published }}
           </p>
-          <p class="text-[var(--kh-text-sm)] text-[var(--kh-color-text-2)]">
+          <p class="text-kh-sm text-[var(--kh-color-text-2)]">
             {{ 'dashboard.content.published' | transloco }} ·
             <span class="font-medium text-[var(--kh-status-in-review-text)]">
               {{ 'dashboard.content.inReview' | transloco: { count: row.content.inReview } }}
@@ -166,7 +160,7 @@ import { DashboardApiService } from './dashboard-api.service';
           class="flex flex-col gap-3 rounded-[var(--kh-radius-card)] border border-[var(--kh-color-border)] bg-[var(--kh-color-surface)] p-5 shadow-[var(--kh-shadow-sm)]"
         >
           <div class="flex items-center justify-between">
-            <span class="text-[var(--kh-text-sm)] font-medium text-[var(--kh-color-text-2)]">
+            <span class="text-kh-sm font-medium text-[var(--kh-color-text-2)]">
               {{ 'dashboard.attempts.heading' | transloco }}
             </span>
             <span
@@ -185,16 +179,10 @@ import { DashboardApiService } from './dashboard-api.service';
               </svg>
             </span>
           </div>
-          <p
-            class="text-[var(--kh-text-2xl)] font-semibold tracking-[-0.02em]"
-            data-stat="attempts-graded"
-          >
+          <p class="text-kh-2xl font-semibold tracking-[-0.02em]" data-stat="attempts-graded">
             {{ row.attempts.graded }}
           </p>
-          <p
-            class="text-[var(--kh-text-sm)] text-[var(--kh-color-text-2)]"
-            data-stat="attempts-pass-rate"
-          >
+          <p class="text-kh-sm text-[var(--kh-color-text-2)]" data-stat="attempts-pass-rate">
             {{ 'dashboard.attempts.graded' | transloco }} ·
             {{ 'dashboard.attempts.passed' | transloco: { count: row.attempts.passed } }} ·
             <span class="sr-only">{{ 'dashboard.attempts.passRate' | transloco }}:</span>
@@ -208,7 +196,7 @@ import { DashboardApiService } from './dashboard-api.service';
           class="flex flex-col gap-3 rounded-[var(--kh-radius-card)] border border-[var(--kh-color-border)] bg-[var(--kh-color-surface)] p-5 shadow-[var(--kh-shadow-sm)]"
         >
           <div class="flex items-center justify-between">
-            <span class="text-[var(--kh-text-sm)] font-medium text-[var(--kh-color-text-2)]">
+            <span class="text-kh-sm font-medium text-[var(--kh-color-text-2)]">
               {{ 'dashboard.queueDepth.heading' | transloco }}
             </span>
             <span
@@ -228,13 +216,10 @@ import { DashboardApiService } from './dashboard-api.service';
               </svg>
             </span>
           </div>
-          <p
-            class="text-[var(--kh-text-2xl)] font-semibold tracking-[-0.02em]"
-            data-stat="queue-depth"
-          >
+          <p class="text-kh-2xl font-semibold tracking-[-0.02em]" data-stat="queue-depth">
             {{ row.moderationQueueDepth }}
           </p>
-          <p class="text-[var(--kh-text-sm)]">
+          <p class="text-kh-sm">
             <a routerLink="/moderation" [class]="BTN_GHOST + ' w-fit -ml-4'">
               {{ 'dashboard.queueDepth.openQueue' | transloco }}
               <span aria-hidden="true">→</span>
@@ -246,7 +231,7 @@ import { DashboardApiService } from './dashboard-api.service';
       <div
         class="flex flex-wrap items-center justify-between gap-3 rounded-[var(--kh-radius-card)] border border-[var(--kh-color-border)] bg-[var(--kh-color-surface)] p-5 px-6 shadow-[var(--kh-shadow-sm)]"
       >
-        <p class="text-[var(--kh-text-base)] font-semibold" data-stat="review-prompt-body">
+        <p class="text-kh-base font-semibold" data-stat="review-prompt-body">
           {{ 'dashboard.reviewPrompt.body' | transloco: { count: row.moderationQueueDepth } }}
         </p>
         <a routerLink="/moderation" [class]="BTN_PRIMARY + ' shrink-0'">

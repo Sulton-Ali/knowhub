@@ -89,15 +89,15 @@ export type BadgeFormDialogResult = true | undefined;
  * duplicate at its own file (this component replaces it), matching
  * `CategoryFormDialogComponent`'s/`TagFormDialogComponent`'s own per-file duplication of
  * the same set. */
-const LABEL_CLASS = 'text-[var(--kh-text-xs)] font-medium text-[var(--kh-color-text-2)]';
+const LABEL_CLASS = 'text-kh-xs font-medium text-[var(--kh-color-text-2)]';
 const INPUT_CLASS =
-  'h-[var(--kh-control-height)] w-full rounded-[var(--kh-radius-control)] border border-[var(--kh-color-border-strong)] bg-[var(--kh-color-surface)] px-3 text-[var(--kh-text-base)] text-[var(--kh-color-ink)] placeholder:text-[var(--kh-color-text-3)]';
+  'h-[var(--kh-control-height)] w-full rounded-[var(--kh-radius-control)] border border-[var(--kh-color-border-strong)] bg-[var(--kh-color-surface)] px-3 text-kh-base text-[var(--kh-color-ink)] placeholder:text-[var(--kh-color-text-3)]';
 const TEXTAREA_CLASS =
-  'min-h-[72px] w-full resize-y rounded-[var(--kh-radius-control)] border border-[var(--kh-color-border-strong)] bg-[var(--kh-color-surface)] px-3 py-[10px] text-[var(--kh-text-base)] text-[var(--kh-color-ink)]';
+  'min-h-[72px] w-full resize-y rounded-[var(--kh-radius-control)] border border-[var(--kh-color-border-strong)] bg-[var(--kh-color-surface)] px-3 py-[10px] text-kh-base text-[var(--kh-color-ink)]';
 const SELECT_CLASS = INPUT_CLASS;
-const FIELD_ERROR_CLASS = 'text-[var(--kh-text-xs)] text-[var(--kh-status-rejected-text)]';
+const FIELD_ERROR_CLASS = 'text-kh-xs text-[var(--kh-status-rejected-text)]';
 const ERROR_BANNER_CLASS =
-  'rounded-[var(--kh-radius-control)] border border-[var(--kh-status-rejected-border)] bg-[var(--kh-status-rejected-bg)] px-3 py-2 text-[var(--kh-text-sm)] text-[var(--kh-status-rejected-text)]';
+  'rounded-[var(--kh-radius-control)] border border-[var(--kh-status-rejected-border)] bg-[var(--kh-status-rejected-bg)] px-3 py-2 text-kh-sm text-[var(--kh-status-rejected-text)]';
 
 /**
  * Create/edit form for a single badge, opened via `KhDialogService.open` from
@@ -161,7 +161,7 @@ const ERROR_BANNER_CLASS =
       } @else if (data.mode === 'edit' && loadErrorKey()) {
         <p [class]="ERROR_BANNER_CLASS" role="alert">{{ loadErrorKey()! | transloco }}</p>
       } @else if (data.mode === 'edit' && notFound()) {
-        <p class="text-[var(--kh-text-sm)] text-[var(--kh-color-text-2)]">
+        <p class="text-kh-sm text-[var(--kh-color-text-2)]">
           {{ 'badgesAdmin.form.notFound' | transloco }}
         </p>
       } @else {
@@ -215,7 +215,7 @@ const ERROR_BANNER_CLASS =
             />
           </div>
 
-          <label class="flex items-center gap-2 text-[var(--kh-text-base)]">
+          <label class="flex items-center gap-2 text-kh-base">
             <input type="checkbox" formControlName="isActive" class="h-4 w-4" />
             {{ 'badgesAdmin.form.isActive' | transloco }}
           </label>
@@ -224,7 +224,7 @@ const ERROR_BANNER_CLASS =
             <fieldset
               class="rounded-[var(--kh-radius-control)] border border-[var(--kh-color-border)] p-3"
             >
-              <legend class="px-1 text-[var(--kh-text-sm)] font-medium">
+              <legend class="px-1 text-kh-sm font-medium">
                 {{ 'badgesAdmin.form.ruleHeading' | transloco }}
               </legend>
               <div class="flex flex-col gap-3">
@@ -306,7 +306,7 @@ const ERROR_BANNER_CLASS =
             <fieldset
               class="rounded-[var(--kh-radius-control)] border border-[var(--kh-color-border)] p-3"
             >
-              <legend class="px-1 text-[var(--kh-text-sm)] font-medium">
+              <legend class="px-1 text-kh-sm font-medium">
                 {{ 'common.languageSwitcher.' + locale | transloco }}
               </legend>
               <div class="flex flex-col gap-3" [formGroup]="translationGroup(locale)">

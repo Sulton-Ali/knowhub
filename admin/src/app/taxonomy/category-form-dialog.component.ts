@@ -56,16 +56,16 @@ export type CategoryFormDialogResult = boolean;
 /** Shared form-field control classes — same as `BadgeFormComponent`'s (`../badges`),
  * moved here from `CategoriesAdminComponent` now that the form itself lives in this
  * dialog. */
-const LABEL_CLASS = 'text-[var(--kh-text-xs)] font-medium text-[var(--kh-color-text-2)]';
+const LABEL_CLASS = 'text-kh-xs font-medium text-[var(--kh-color-text-2)]';
 const INPUT_CLASS =
-  'h-[var(--kh-control-height)] w-full rounded-[var(--kh-radius-control)] border border-[var(--kh-color-border-strong)] bg-[var(--kh-color-surface)] px-3 text-[var(--kh-text-base)] text-[var(--kh-color-ink)] placeholder:text-[var(--kh-color-text-3)]';
+  'h-[var(--kh-control-height)] w-full rounded-[var(--kh-radius-control)] border border-[var(--kh-color-border-strong)] bg-[var(--kh-color-surface)] px-3 text-kh-base text-[var(--kh-color-ink)] placeholder:text-[var(--kh-color-text-3)]';
 const TEXTAREA_CLASS =
-  'min-h-[72px] w-full resize-y rounded-[var(--kh-radius-control)] border border-[var(--kh-color-border-strong)] bg-[var(--kh-color-surface)] px-3 py-[10px] text-[var(--kh-text-base)] text-[var(--kh-color-ink)]';
+  'min-h-[72px] w-full resize-y rounded-[var(--kh-radius-control)] border border-[var(--kh-color-border-strong)] bg-[var(--kh-color-surface)] px-3 py-[10px] text-kh-base text-[var(--kh-color-ink)]';
 const SELECT_CLASS = INPUT_CLASS;
 const ERROR_BANNER_CLASS =
-  'rounded-[var(--kh-radius-control)] border border-[var(--kh-status-rejected-border)] bg-[var(--kh-status-rejected-bg)] px-3 py-2 text-[var(--kh-text-sm)] text-[var(--kh-status-rejected-text)]';
-const WARNING_TEXT_CLASS = 'mt-1 text-[var(--kh-text-xs)] text-[var(--kh-status-in-review-text)]';
-const HINT_TEXT_CLASS = 'text-[var(--kh-text-xs)] text-[var(--kh-color-text-3)]';
+  'rounded-[var(--kh-radius-control)] border border-[var(--kh-status-rejected-border)] bg-[var(--kh-status-rejected-bg)] px-3 py-2 text-kh-sm text-[var(--kh-status-rejected-text)]';
+const WARNING_TEXT_CLASS = 'mt-1 text-kh-xs text-[var(--kh-status-in-review-text)]';
+const HINT_TEXT_CLASS = 'text-kh-xs text-[var(--kh-color-text-3)]';
 /**
  * Create/edit category form, opened via `KhDialogService.open` (Phase 7.5 E3, owner
  * feedback 2026-09-13 — "create/edit forms should open in a dialog/modal, not under the
@@ -134,7 +134,7 @@ const HINT_TEXT_CLASS = 'text-[var(--kh-text-xs)] text-[var(--kh-color-text-3)]'
         </div>
 
         <div>
-          <label class="flex items-center gap-2 text-[var(--kh-text-base)]">
+          <label class="flex items-center gap-2 text-kh-base">
             <input type="checkbox" formControlName="isActive" class="h-4 w-4" />
             {{ 'taxonomyAdmin.categories.isActive' | transloco }}
           </label>
@@ -153,7 +153,7 @@ const HINT_TEXT_CLASS = 'text-[var(--kh-text-xs)] text-[var(--kh-color-text-3)]'
           <fieldset
             class="rounded-[var(--kh-radius-control)] border border-[var(--kh-color-border)] p-3"
           >
-            <legend class="px-1 text-[var(--kh-text-sm)] font-medium">
+            <legend class="px-1 text-kh-sm font-medium">
               {{ 'common.languageSwitcher.' + locale | transloco }}
             </legend>
             <div class="flex flex-col gap-3" [formGroup]="translationGroup(locale)">
@@ -189,7 +189,7 @@ const HINT_TEXT_CLASS = 'text-[var(--kh-text-xs)] text-[var(--kh-color-text-3)]'
           @if (data.mode === 'edit') {
             @if (deleteArmed()) {
               <div class="flex items-center gap-3">
-                <span class="text-[var(--kh-text-sm)] text-[var(--kh-status-rejected-text)]">{{
+                <span class="text-kh-sm text-[var(--kh-status-rejected-text)]">{{
                   'taxonomyAdmin.categories.confirmDelete' | transloco
                 }}</span>
                 <button
