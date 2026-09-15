@@ -466,4 +466,63 @@ describe('BadgeFormDialogComponent', () => {
     expect(deleteArm?.className).toContain('border-[var(--kh-status-rejected-border)]');
     expect(deleteArm?.className).not.toContain('bg-[var(--kh-status-rejected-text)]');
   });
+
+  it('create mode shows no Delete button (there is no row to delete yet)', async () => {
+    const { fixture } = await setup({ mode: 'create' });
+
+    expect(query(fixture, '[data-kh-badge-delete-arm]')).toBeNull();
+    expect(query(fixture, '[data-kh-badge-delete-confirm]')).toBeNull();
+  });
+
+  it('edit mode: a failed locale walk shows the load error banner, hides the footer, and leaves the shell close (X) button enabled', async () => {
+    const getBadges = vi.fn(() =>
+      throwError(
+        () => new HttpErrorResponse({ status: 500, error: { error: { code: 'INTERNAL' } } }),
+      ),
+    ) as unknown as BadgesApiService['getBadges'];
+    const { fixture } = await setup({ mode: 'edit', badge: BADGE }, { getBadges });
+
+    await vi.waitFor(() => expect(fixture.componentInstance.loading()).toBe(false));
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.loadErrorKey()).toBe('errors.INTERNAL');
+    const alert = query(fixture, '[role="alert"]');
+    expect(alert?.textContent?.trim().length).toBeGreaterThan(0);
+    // The form/footer never render — nothing to save, nothing to delete, while the load
+    // itself is broken.
+    expect(query(fixture, '#badge-form')).toBeNull();
+    expect(query(fixture, '[data-kh-badge-save]')).toBeNull();
+    expect(query(fixture, '[data-kh-badge-cancel]')).toBeNull();
+    // The shell's own close (X) is never gated on `loadErrorKey()` — only `submitting()`,
+    // which is `false` here — so there is still a way out of the dialog.
+    const closeButton = query<HTMLButtonElement>(fixture, '[data-kh-dialog-close]');
+    expect(closeButton?.disabled).toBe(false);
+  });
+
+  it('scrolls the error banner into view after a failing save, so a 409 near the bottom of the long form is not missed', async () => {
+    const scrollIntoView = vi.fn();
+    // jsdom does not implement `scrollIntoView` at all — assigning it doubles as the
+    // polyfill and the spy.
+    Element.prototype.scrollIntoView = scrollIntoView;
+    const createBadge = vi.fn(() =>
+      throwError(
+        () => new HttpErrorResponse({ status: 409, error: { error: { code: 'BADGE_IN_USE' } } }),
+      ),
+    );
+    const { fixture } = await setup({ mode: 'create' }, { createBadge });
+
+    fixture.componentInstance.form.controls.slug.setValue('chemistry');
+    fixture.componentInstance.translationGroup('uz').controls.name.setValue('Kimyo');
+    fixture.componentInstance.translationGroup('uz').controls.description.setValue('Fan');
+    fixture.componentInstance.submit();
+
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(fixture.componentInstance.formErrorKey()).toBe('errors.BADGE_IN_USE');
+    });
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' });
+    });
+  });
 });

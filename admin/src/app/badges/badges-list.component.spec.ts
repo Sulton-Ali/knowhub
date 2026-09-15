@@ -113,15 +113,22 @@ describe('BadgesListComponent', () => {
     );
   });
 
-  it('"Add badge" opens BadgeFormDialogComponent in create mode with disableClose', async () => {
+  it('clicking the header "Add badge" button opens BadgeFormDialogComponent in create mode with disableClose', async () => {
     const getBadges = vi.fn((): ReturnType<BadgesApiService['getBadges']> =>
       of({ data: [BADGE], meta: { hasMore: false } } satisfies AdminBadgesResponse),
     ) as unknown as BadgesApiService['getBadges'];
     const open = vi.fn(() => fakeDialogRef(undefined));
     const fixture = await setup(getBadges, { open });
     await vi.waitFor(() => expect(fixture.componentInstance.loading()).toBe(false));
+    fixture.detectChanges();
 
-    fixture.componentInstance.openCreate();
+    // `[khActions]` is `kh-page-header`'s projection slot (`page-header.component.ts`) —
+    // the attribute survives content projection onto the real DOM node, so it is a stable
+    // way to find the header's own action button regardless of its label text.
+    const addButton = (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>(
+      '[khActions]',
+    );
+    addButton?.click();
 
     expect(open).toHaveBeenCalledTimes(1);
     expect(open).toHaveBeenCalledWith(BadgeFormDialogComponent, {
@@ -130,15 +137,19 @@ describe('BadgesListComponent', () => {
     });
   });
 
-  it('the row action opens BadgeFormDialogComponent in edit mode with the row as data', async () => {
+  it("clicking a row's Edit button opens BadgeFormDialogComponent in edit mode with that row as data", async () => {
     const getBadges = vi.fn((): ReturnType<BadgesApiService['getBadges']> =>
       of({ data: [BADGE], meta: { hasMore: false } } satisfies AdminBadgesResponse),
     ) as unknown as BadgesApiService['getBadges'];
     const open = vi.fn(() => fakeDialogRef(undefined));
     const fixture = await setup(getBadges, { open });
     await vi.waitFor(() => expect(fixture.componentInstance.loading()).toBe(false));
+    fixture.detectChanges();
 
-    fixture.componentInstance.openEdit(BADGE);
+    const row = (fixture.nativeElement as HTMLElement).querySelector(
+      `[data-badge-id="${BADGE.id}"]`,
+    );
+    row?.querySelector<HTMLButtonElement>('button')?.click();
 
     expect(open).toHaveBeenCalledTimes(1);
     expect(open).toHaveBeenCalledWith(BadgeFormDialogComponent, {

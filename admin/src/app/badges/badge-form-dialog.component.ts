@@ -4,6 +4,8 @@ import {
   Component,
   DestroyRef,
   ElementRef,
+  Injector,
+  afterNextRender,
   effect,
   inject,
   signal,
@@ -164,7 +166,7 @@ const ERROR_BANNER_CLASS =
         </p>
       } @else {
         @if (formErrorKey()) {
-          <p [class]="ERROR_BANNER_CLASS + ' mb-4'" role="alert">
+          <p #errorBanner [class]="ERROR_BANNER_CLASS + ' mb-4'" role="alert">
             {{ formErrorKey()! | transloco }}
           </p>
         }
@@ -408,9 +410,11 @@ export class BadgeFormDialogComponent {
   private readonly taxonomy = inject(TaxonomyApiService);
   private readonly transloco = inject(TranslocoService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly injector = inject(Injector);
 
   private readonly confirmDeleteButton =
     viewChild<ElementRef<HTMLButtonElement>>('confirmDeleteButton');
+  private readonly errorBanner = viewChild<ElementRef<HTMLElement>>('errorBanner');
 
   protected readonly LABEL_CLASS = LABEL_CLASS;
   protected readonly INPUT_CLASS = INPUT_CLASS;
@@ -492,6 +496,21 @@ export class BadgeFormDialogComponent {
     effect(() => {
       if (this.deleteArmed()) {
         this.confirmDeleteButton()?.nativeElement.focus();
+      }
+    });
+
+    // Scroll a save/delete error banner into view — this form is long enough that a 409
+    // (e.g. `BADGE_IN_USE`) surfaced after clicking Save/Confirm near the bottom can land
+    // below the fold, with nothing visible telling the admin the click did anything.
+    // `afterNextRender` defers past the render that actually paints the banner (the effect
+    // itself only proves `formErrorKey()` flipped, not that `errorBanner()`'s element
+    // exists yet in this same tick).
+    effect(() => {
+      if (this.formErrorKey()) {
+        afterNextRender(
+          () => this.errorBanner()?.nativeElement.scrollIntoView({ block: 'nearest' }),
+          { injector: this.injector },
+        );
       }
     });
   }
