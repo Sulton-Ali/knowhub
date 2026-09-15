@@ -39,7 +39,7 @@ const config: ExpoConfig = {
   version: '0.0.0',
   orientation: 'portrait',
   userInterfaceStyle: 'automatic',
-  plugins: ['expo-router', 'expo-localization', 'expo-image'],
+  plugins: ['expo-router', 'expo-localization', 'expo-image', 'expo-secure-store', 'expo-web-browser'],
   extra: {
     apiUrl,
     webUrl,
