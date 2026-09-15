@@ -1,29 +1,11 @@
 import { DatePipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
 import { TranslocoPipe } from '@jsverse/transloco';
-import type { ContentStatus, ModerationDetailItem } from '@knowhub/contracts';
+import type { ModerationDetailItem } from '@knowhub/contracts';
 
 /** Definition-list rows as label/value pairs, one per grid row — `dt`/`dd` never
  * misalign the way a fixed `grid-cols-2 sm:grid-cols-3` did for an odd pair count. */
 const DL_GRID_CLASS = 'grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-[13px]';
-
-/** Same small tinted-pill status chip `ModerationQueueComponent`'s type chips and
- * `TeacherApplicationsListComponent`'s status chip use — no dot (reserved for the bigger
- * chip on the detail page's own meta row, `ModerationDetailComponent`). */
-const STATUS_CHIP_BASE =
-  'inline-flex w-fit items-center rounded-[var(--kh-radius-chip)] border px-2 py-[2px] text-[12px] font-medium';
-const STATUS_CHIP_TOKENS: Record<ContentStatus, string> = {
-  draft:
-    'border-[var(--kh-status-draft-border)] bg-[var(--kh-status-draft-bg)] text-[var(--kh-status-draft-text)]',
-  in_review:
-    'border-[var(--kh-status-in-review-border)] bg-[var(--kh-status-in-review-bg)] text-[var(--kh-status-in-review-text)]',
-  published:
-    'border-[var(--kh-status-published-border)] bg-[var(--kh-status-published-bg)] text-[var(--kh-status-published-text)]',
-  rejected:
-    'border-[var(--kh-status-rejected-border)] bg-[var(--kh-status-rejected-bg)] text-[var(--kh-status-rejected-text)]',
-  archived:
-    'border-[var(--kh-status-archived-border)] bg-[var(--kh-status-archived-bg)] text-[var(--kh-status-archived-text)]',
-};
 
 /**
  * Renders `GET /moderation/{targetType}/{id}`'s full, type-appropriate detail (Phase 7
@@ -56,14 +38,6 @@ const STATUS_CHIP_TOKENS: Record<ContentStatus, string> = {
           {{ 'moderation.detailView.content.heading' | transloco }}
         </h2>
         <dl [class]="DL_GRID_CLASS">
-          <dt class="text-[var(--kh-color-text-3)]">
-            {{ 'moderation.detailView.statusLabel' | transloco }}
-          </dt>
-          <dd>
-            <span [class]="statusChipClass(c.status)">
-              {{ 'moderation.detailView.status.' + c.status | transloco }}
-            </span>
-          </dd>
           <dt class="text-[var(--kh-color-text-3)]">
             {{ 'moderation.detailView.content.type' | transloco }}
           </dt>
@@ -110,14 +84,6 @@ const STATUS_CHIP_TOKENS: Record<ContentStatus, string> = {
         </h2>
         <dl [class]="DL_GRID_CLASS">
           <dt class="text-[var(--kh-color-text-3)]">
-            {{ 'moderation.detailView.statusLabel' | transloco }}
-          </dt>
-          <dd>
-            <span [class]="statusChipClass(t.status)">
-              {{ 'moderation.detailView.status.' + t.status | transloco }}
-            </span>
-          </dd>
-          <dt class="text-[var(--kh-color-text-3)]">
             {{ 'moderation.detailView.test.questionCount' | transloco }}
           </dt>
           <dd>{{ t.questionCount }}</dd>
@@ -162,14 +128,6 @@ const STATUS_CHIP_TOKENS: Record<ContentStatus, string> = {
         <p class="mb-3 text-[13px] text-[var(--kh-color-text-2)]">{{ l.description || '—' }}</p>
         <dl [class]="DL_GRID_CLASS">
           <dt class="text-[var(--kh-color-text-3)]">
-            {{ 'moderation.detailView.statusLabel' | transloco }}
-          </dt>
-          <dd>
-            <span [class]="statusChipClass(l.status)">
-              {{ 'moderation.detailView.status.' + l.status | transloco }}
-            </span>
-          </dd>
-          <dt class="text-[var(--kh-color-text-3)]">
             {{ 'moderation.detailView.libraryItem.itemType' | transloco }}
           </dt>
           <dd>{{ 'library.itemType.' + l.itemType | transloco }}</dd>
@@ -204,7 +162,7 @@ const STATUS_CHIP_TOKENS: Record<ContentStatus, string> = {
             {{
               l.isReachable === null
                 ? '—'
-                : ('moderation.detailView.' + (l.isReachable ? 'yes' : 'no') | transloco)
+                : ('common.' + (l.isReachable ? 'yes' : 'no') | transloco)
             }}
           </dd>
           <dt class="text-[var(--kh-color-text-3)]">
@@ -218,20 +176,8 @@ const STATUS_CHIP_TOKENS: Record<ContentStatus, string> = {
         <h2 class="mb-3 text-[16px] font-semibold">
           {{ 'moderation.detailView.path.heading' | transloco }}
         </h2>
-        <dl [class]="DL_GRID_CLASS + ' mb-3'">
-          <dt class="text-[var(--kh-color-text-3)]">
-            {{ 'moderation.detailView.statusLabel' | transloco }}
-          </dt>
-          <dd>
-            <span [class]="statusChipClass(p.status)">
-              {{ 'moderation.detailView.status.' + p.status | transloco }}
-            </span>
-          </dd>
-        </dl>
         <p class="mb-1 text-[14px] font-medium break-words">{{ p.title }}</p>
-        <p class="mb-3 text-[13px] text-[var(--kh-color-text-2)]">
-          {{ p.description ?? ('moderation.detailView.content.noSummary' | transloco) }}
-        </p>
+        <p class="mb-3 text-[13px] text-[var(--kh-color-text-2)]">{{ p.description ?? '—' }}</p>
         <h3 class="mb-2 text-[13px] font-medium text-[var(--kh-color-text-2)]">
           {{ 'moderation.detailView.path.items' | transloco }}
         </h3>
@@ -262,10 +208,6 @@ export class ModerationDetailViewComponent {
   readonly detail = input.required<ModerationDetailItem>();
 
   protected readonly DL_GRID_CLASS = DL_GRID_CLASS;
-
-  protected statusChipClass(status: ContentStatus): string {
-    return `${STATUS_CHIP_BASE} ${STATUS_CHIP_TOKENS[status]}`;
-  }
 
   readonly contentItem = computed(() => {
     const value = this.detail();

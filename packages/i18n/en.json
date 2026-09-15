@@ -3,6 +3,8 @@
     "appName": "KnowHub",
     "backHome": "Back to home",
     "close": "Close",
+    "yes": "Yes",
+    "no": "No",
     "languageSwitcher": {
       "label": "Language",
       "uz": "Oʻzbekcha",
@@ -668,9 +670,6 @@
       "sendDecision": "Send decision"
     },
     "detailView": {
-      "statusLabel": "Status",
-      "yes": "Yes",
-      "no": "No",
       "status": {
         "draft": "Draft",
         "in_review": "In review",

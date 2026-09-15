@@ -3,6 +3,8 @@
     "appName": "KnowHub",
     "backHome": "Bosh sahifaga",
     "close": "Yopish",
+    "yes": "Ha",
+    "no": "Yoʻq",
     "languageSwitcher": {
       "label": "Til",
       "uz": "Oʻzbekcha",
@@ -668,9 +670,6 @@
       "sendDecision": "Qarorni yuborish"
     },
     "detailView": {
-      "statusLabel": "Holati",
-      "yes": "Ha",
-      "no": "Yoʻq",
       "status": {
         "draft": "Qoralama",
         "in_review": "Tekshiruvda",

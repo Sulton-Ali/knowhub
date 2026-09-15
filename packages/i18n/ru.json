@@ -3,6 +3,8 @@
     "appName": "KnowHub",
     "backHome": "На главную",
     "close": "Закрыть",
+    "yes": "Да",
+    "no": "Нет",
     "languageSwitcher": {
       "label": "Язык",
       "uz": "Oʻzbekcha",
@@ -668,9 +670,6 @@
       "sendDecision": "Отправить решение"
     },
     "detailView": {
-      "statusLabel": "Статус",
-      "yes": "Да",
-      "no": "Нет",
       "status": {
         "draft": "Черновик",
         "in_review": "На проверке",

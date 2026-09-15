@@ -132,6 +132,24 @@ const PATH_DETAIL: ModerationDetailItem = {
   author: { id: 'author-1', displayName: 'Author One' },
 };
 
+/** Every `dt` in a rendered `dl` must be immediately followed by its own `dd` — the
+ * regression `DL_GRID_CLASS` (`grid-cols-[max-content_1fr]`) fixes: the previous
+ * `grid-cols-2 sm:grid-cols-3` could split an odd pair count across rows and shift every
+ * label/value pairing after it. */
+function assertDlPairsBalanced(fixture: { nativeElement: HTMLElement }): void {
+  const dls = fixture.nativeElement.querySelectorAll('dl');
+  expect(dls.length).toBeGreaterThan(0);
+  for (const dl of Array.from(dls)) {
+    const children = Array.from(dl.children);
+    expect(children.length).toBeGreaterThan(0);
+    expect(children.length % 2).toBe(0);
+    for (let i = 0; i < children.length; i += 2) {
+      expect(children[i]?.tagName).toBe('DT');
+      expect(children[i + 1]?.tagName).toBe('DD');
+    }
+  }
+}
+
 async function setup(detail: ModerationDetailItem) {
   await TestBed.configureTestingModule({
     imports: [ModerationDetailViewComponent],
@@ -154,18 +172,26 @@ async function setup(detail: ModerationDetailItem) {
 }
 
 describe('ModerationDetailViewComponent', () => {
-  it('renders a content detail — translations, gallery count, type and status', async () => {
+  it('renders a content detail — translations, gallery count, type and access level, no duplicate status', async () => {
     const fixture = await setup(CONTENT_DETAIL);
     const text = fixture.nativeElement.textContent as string;
 
     expect(text).toContain('A draft post');
     expect(text).toContain('A short summary');
-    // `provideKnowhubI18n()` defaults to `uz` — CONTENT_DETAIL.item.status is 'draft'.
-    expect(text).toContain('Qoralama');
+    // `provideKnowhubI18n()` defaults to `uz`. CONTENT_DETAIL.item is `type: 'post'`,
+    // `accessLevel: 'public'`, `translations: [{ locale: 'uz', ... }]`.
+    expect(text).toContain('Post');
+    expect(text).toContain('Ochiq');
+    expect(text).toContain('Oʻzbekcha');
+    // NOTE 6 (review, phase-7.5/f23): the header chip (`ModerationDetailComponent`) is the
+    // canonical status display — this card no longer duplicates it.
+    // CONTENT_DETAIL.item.status is 'draft' ("Qoralama" in uz).
+    expect(text).not.toContain('Qoralama');
     expect(fixture.componentInstance.testItem()).toBeNull();
+    assertDlPairsBalanced(fixture);
   });
 
-  it('renders a test detail — pool size, status, not expanded question content', async () => {
+  it('renders a test detail — pool size, reveal-answers value, not expanded question content, no duplicate status', async () => {
     const fixture = await setup(TEST_DETAIL);
     const text = fixture.nativeElement.textContent as string;
 
@@ -173,12 +199,16 @@ describe('ModerationDetailViewComponent', () => {
     expect(fixture.componentInstance.testItem()?.pool).toHaveLength(1);
     // The pool entry itself carries no options/keys — nothing to accidentally render.
     expect(text).not.toContain('isCorrect');
-    // TEST_DETAIL.item.status is 'in_review'.
-    expect(text).toContain('Tekshiruvda');
+    // TEST_DETAIL.item.revealAnswers is 'after_submit'.
+    expect(text).toContain('Yuborilgandan keyin');
+    // TEST_DETAIL.item.status is 'in_review' ("Tekshiruvda" in uz) — no longer duplicated
+    // here (NOTE 6): the header chip is canonical.
+    expect(text).not.toContain('Tekshiruvda');
     expect(fixture.componentInstance.contentItem()).toBeNull();
+    assertDlPairsBalanced(fixture);
   });
 
-  it('renders a library_item detail — title, description, url and status (moderation-only field)', async () => {
+  it('renders a library_item detail — title, description, item type, reachable=yes, url, no duplicate status', async () => {
     const fixture = await setup(LIBRARY_DETAIL);
     const text = fixture.nativeElement.textContent as string;
 
@@ -186,19 +216,42 @@ describe('ModerationDetailViewComponent', () => {
     expect(text).toContain('A description');
     const link = fixture.nativeElement.querySelector('a') as HTMLAnchorElement;
     expect(link.href).toBe('https://example.com/a');
-    // LIBRARY_DETAIL.item.status is 'published' — not on the public libraryDetailResponseSchema.
-    expect(text).toContain('Nashr etilgan');
+    // LIBRARY_DETAIL.item.itemType is 'article'.
+    expect(text).toContain('Maqola');
+    // LIBRARY_DETAIL.item.isReachable is `true` → `common.yes` ("Ha" in uz). Queried via
+    // its own `dt`/`dd` pair, not `text` — "Ha" is also a substring of "Havola" (this
+    // card's own URL label), which would make a plain `text.toContain('Ha')` pass
+    // regardless of what isReachable actually renders.
+    const dts = Array.from(
+      (fixture.nativeElement as HTMLElement).querySelectorAll('dt'),
+    ) as HTMLElement[];
+    const isReachableDt = dts.find((dt) => dt.textContent?.includes('Ishlaydimi'));
+    expect(isReachableDt?.nextElementSibling?.textContent?.trim()).toBe('Ha');
+    // LIBRARY_DETAIL.item.status is 'published' ("Nashr etilgan" in uz) — no longer
+    // duplicated here (NOTE 6): the header chip is canonical.
+    expect(text).not.toContain('Nashr etilgan');
     expect(fixture.componentInstance.pathItem()).toBeNull();
+    assertDlPairsBalanced(fixture);
   });
 
-  it('renders a path detail — title, its ordered items and status (moderation-only field)', async () => {
+  it('renders a path detail — title, its ordered items, no status row and no dl at all', async () => {
     const fixture = await setup(PATH_DETAIL);
     const text = fixture.nativeElement.textContent as string;
 
     expect(text).toContain('A learning path');
     expect(text).toContain('First item');
-    // PATH_DETAIL.item.status is 'draft' — not on the public pathDetailResponseSchema.
-    expect(text).toContain('Qoralama');
+    // PATH_DETAIL.item.description is `null` — same "—" placeholder every other empty
+    // optional field on this card uses (MINOR, review, phase-7.5/f23): no longer borrows
+    // `content.noSummary`, a string written for the content card's per-locale summary.
+    // Queried directly (not via `text`) because this path card's own `<li>` template
+    // already contains a literal "—" between the item type and required/optional label.
+    const descriptionEl = fixture.nativeElement.querySelector('p.mb-3');
+    expect(descriptionEl?.textContent?.trim()).toBe('—');
+    // PATH_DETAIL.item.status is 'draft' ("Qoralama" in uz) — no longer duplicated here
+    // (NOTE 6): the header chip is canonical. The path card's own `dl` (which only ever
+    // held the status row) is gone entirely, so there is nothing left to assert balanced.
+    expect(text).not.toContain('Qoralama');
+    expect(fixture.nativeElement.querySelectorAll('dl')).toHaveLength(0);
     expect(fixture.componentInstance.libraryItem()).toBeNull();
   });
 });
