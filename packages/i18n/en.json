@@ -18,7 +18,6 @@
   "nav": {
     "content": "Content",
     "search": "Search",
-    "categories": "Categories",
     "library": "Library",
     "leaderboard": "Leaderboard",
     "profile": "Profile"
@@ -60,14 +59,6 @@
     "kindContent": "Content only",
     "kindLibrary": "Library only",
     "libraryResult": "Library link"
-  },
-  "categories": {
-    "title": "Categories",
-    "subtitle": "Browse topics and jump to library or search filters.",
-    "empty": "No categories are available yet.",
-    "emptyHint": "Categories will appear here soon.",
-    "browseLibrary": "Library in this category",
-    "searchInCategory": "Search in this category"
   },
   "library": {
     "listTitle": "Library",

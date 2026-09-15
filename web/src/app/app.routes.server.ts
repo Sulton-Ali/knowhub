@@ -24,10 +24,6 @@ export const serverRoutes: ServerRoute[] = [
     path: 'search',
     renderMode: RenderMode.Server,
   },
-  {
-    path: 'categories/**',
-    renderMode: RenderMode.Server,
-  },
   // Public, session-free certificate verification (docs/03-ARCHITECTURE.md § 5). Server
   // rendered like content/library/teachers, not prerendered — the code segment is
   // unbounded and not known at build time.

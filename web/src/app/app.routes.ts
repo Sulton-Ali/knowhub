@@ -26,13 +26,6 @@ export const routes: Routes = [
       import('./features/search/search.component').then((m) => m.SearchComponent),
   },
   {
-    path: 'categories',
-    loadComponent: () =>
-      import('./features/categories/categories-browser.component').then(
-        (m) => m.CategoriesBrowserComponent,
-      ),
-  },
-  {
     path: 'library',
     loadComponent: () =>
       import('./features/library/library-list.component').then((m) => m.LibraryListComponent),
