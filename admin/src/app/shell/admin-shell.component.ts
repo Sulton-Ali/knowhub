@@ -40,11 +40,22 @@ const LG_MEDIA_QUERY = '(min-width: 1024px)';
  * string, not `[class.x]` bindings, for the same reason `navRowClass()` is (see the
  * `NAV_ROW_*` comment above): two `[class.x]` bindings toggling the same `transform`
  * property (`translate-x-0` / `-translate-x-full`) would fight over cascade order instead
- * of being mutually exclusive. */
+ * of being mutually exclusive.
+ *
+ * `overflow-hidden overscroll-none` (F10 follow-up, owner finding 2026-09-15): below `lg`
+ * this element is `position: fixed`, and a wheel event over it does NOT respect
+ * `overscroll-behavior: none` set on an ANCESTOR (confirmed live: the shell root already
+ * carries it and desktop is fine, but with the drawer open a wheel over this fixed nav
+ * still scrolled the document). A `fixed` box's scroll-chain apparently doesn't route
+ * through its DOM ancestors the normal way — so the containment has to sit on the fixed
+ * box itself. Kept `position: fixed` untouched rather than switching to `absolute`
+ * (equally effective here since the containing block never scrolls either way) to leave
+ * the drawer's positioning exactly as it was. */
 const SIDEBAR_BASE =
   'fixed inset-y-0 left-0 z-50 box-border flex h-full w-[232px] shrink-0 flex-col border-r ' +
-  'border-[var(--kh-color-border)] bg-[var(--kh-color-sidebar)] p-3 shadow-xl ' +
-  'transition-transform duration-200 ease-in-out lg:static lg:z-auto lg:translate-x-0 lg:shadow-none';
+  'overflow-hidden overscroll-none border-[var(--kh-color-border)] bg-[var(--kh-color-sidebar)] ' +
+  'p-3 shadow-xl transition-transform duration-200 ease-in-out lg:static lg:z-auto ' +
+  'lg:translate-x-0 lg:shadow-none';
 const SIDEBAR_OPEN = 'translate-x-0';
 const SIDEBAR_CLOSED = '-translate-x-full';
 
@@ -86,10 +97,13 @@ const NAV_ROW_INACTIVE =
   imports: [RouterLink, RouterLinkActive, RouterOutlet, TranslocoPipe, LanguageSwitcherComponent],
   template: `
     @if (session(); as activeSession) {
-      <div class="flex h-dvh overflow-hidden" (document:keydown.escape)="closeDrawer()">
+      <div
+        class="kh-shell-viewport flex overflow-hidden overscroll-none"
+        (document:keydown.escape)="closeDrawer()"
+      >
         @if (drawerOpen()) {
           <div
-            class="fixed inset-0 z-40 bg-black/30 lg:hidden"
+            class="fixed inset-0 z-40 overflow-hidden overscroll-none bg-black/30 lg:hidden"
             data-drawer-backdrop
             aria-hidden="true"
             (click)="closeDrawer()"
@@ -101,7 +115,7 @@ const NAV_ROW_INACTIVE =
           [attr.inert]="sidebarInert() ? '' : null"
           [attr.aria-hidden]="sidebarInert() ? 'true' : null"
         >
-          <div class="flex items-center gap-[10px] px-[10px] pt-1 pb-5">
+          <div class="flex shrink-0 items-center gap-[10px] px-[10px] pt-1 pb-5">
             <div
               class="flex h-7 w-7 items-center justify-center rounded-[8px] bg-[var(--kh-color-accent)]"
             >
