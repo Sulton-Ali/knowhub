@@ -20,7 +20,7 @@ const SUPPORTED_LOCALES = ['uz', 'ru', 'en'] as const satisfies readonly I18nLoc
 /**
  * Device locale (uz/ru/en), falling back to uz — docs/02-TECH-STACK.md § Mobile.
  * `locales` defaults to the real device list but is injectable so this stays pure and
- * testable without mocking `expo-localization` (see `resolveDeviceLocale.test.ts`).
+ * testable without mocking `expo-localization` (see `i18n.test.ts`).
  */
 export function resolveDeviceLocale(
   locales: readonly Pick<Locale, 'languageCode'>[] = getLocales(),

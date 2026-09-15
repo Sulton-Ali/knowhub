@@ -152,10 +152,18 @@ Native-module and build-toolchain companions the table above doesn't itemise —
 installed via `expo install` (SDK-managed) or pinned exact where noted, all approved
 together with the Phase 8 M1 scaffold review:
 
-- `expo-constants` 57.0.18, `expo-linking` 57.0.10 — Expo Router peers.
+- `expo-constants` 57.0.18, `expo-linking` 57.0.10, `expo-localization` 57.0.2 — Expo
+  Router peers.
 - `react-native-gesture-handler` 2.32.0, `react-native-reanimated` 4.5.1,
   `react-native-safe-area-context` 5.7.0, `react-native-screens` 4.26.2 — Expo Router
   peers; root-level `GestureHandlerRootView`/`SafeAreaProvider` wrap the app.
+- `@react-native/metro-config` 0.86.3 (devDependency) — tracks the `react-native` patch
+  exactly. Pinned explicitly because `react-native-worklets` declares an exact
+  `@react-native/metro-config: 0.86.3` peer that pnpm's auto-peer-install otherwise
+  resolved to a stray `0.87.1` elsewhere in the graph — a root `pnpm.overrides` entry
+  does **not** fix this (confirmed empirically: overrides rewrite `dependencies`/
+  `devDependencies` resolution, not auto-installed peer resolution), the explicit pin
+  does.
 - `react-native-css-interop` 0.2.6 — NativeWind's own style-interop runtime; declared as
   a **direct** dependency (not just transitive through `nativewind`) because it is what
   actually resolves `className` props on RN components, and its own `jsx-runtime` entry
