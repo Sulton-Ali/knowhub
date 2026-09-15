@@ -3,6 +3,7 @@
     "appName": "KnowHub",
     "backHome": "Back to home",
     "close": "Close",
+    "retry": "Retry",
     "yes": "Yes",
     "no": "No",
     "languageSwitcher": {
@@ -127,7 +128,8 @@
     "authorLink": "View teacher",
     "publishedOn": "Published",
     "galleryPlaceholderTitle": "No photos in this gallery yet",
-    "galleryPlaceholderBody": "The teacher hasn't added any photos to this gallery."
+    "galleryPlaceholderBody": "The teacher hasn't added any photos to this gallery.",
+    "relatedTitle": "Related content"
   },
   "contentEditor": {
     "mineTitle": "My content",

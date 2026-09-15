@@ -145,6 +145,8 @@ project where agents rely on training-data density to write correct code).
 | i18n         | i18next + react-i18next | 26.3.6 / 17.0.11               | With `expo-localization` for device-locale detection. Same JSON translation files as Transloco consumes — one source of truth in `packages/i18n`.                                                                                                                                                                           |
 | Auth         | better-auth Expo client | matches server                 | Tokens in `expo-secure-store`, never `AsyncStorage`.                                                                                                                                                                                                                                                                        |
 | Push         | `expo-notifications`    | matches SDK                    | Phase 8.                                                                                                                                                                                                                                                                                                                    |
+| Reading      | `react-native-webview`  | 13.16.1                        | Owner-approved 2026-09-15 (Phase 8 M4). Renders server-produced `bodyHtml` (ADR-005) and privacy-mode video embeds (`youtube-nocookie.com`/`player.vimeo.com`, same origins as `web/`) — no in-app HTML parser of its own.                                                                                                  |
+| Reading      | `expo-image`            | 57.0.5                         | Owner-approved 2026-09-15 (Phase 8 M4). Cover/gallery images with blurhash placeholders and disk caching — the RN equivalent of `web/`'s `<picture>` + blurhash cover component.                                                                                                                                            |
 
 ### Mobile toolchain (owner-approved 2026-09-15)
 
@@ -186,6 +188,16 @@ together with the Phase 8 M1 scaffold review:
   resolution. Without this, a Babel 8 package elsewhere in the monorepo's dependency
   graph was reachable by `react-native-worklets`' Babel plugin (an undeclared dependency
   of that package) and crashed `expo export` with a Babel-7-vs-8 API mismatch.
+- `react-native-webview` 13.16.1 and `expo-image` 57.0.5 (Phase 8 M4, owner-approved
+  2026-09-15) — both `npx expo install`-resolved exact matches for SDK 57
+  (`api.expo.dev/v2/sdks/57.0.0/native-modules`). `expo-image` ships a config plugin
+  (`withExpoImage`), added to `app.config.ts`'s `plugins` array; `react-native-webview`
+  needs none.
+- `zod` 4.4.3 (Phase 8 M4) — the exact pin every other consumer in the monorepo already
+  uses (`backend`, `web`, `admin`, `packages/contracts`). Declared directly because
+  `mobile/` imports `@knowhub/contracts`' Zod schemas straight into its own fetch helper
+  (`src/api/public.ts`) — pnpm's strict linking doesn't resolve `zod`'s own types
+  transitively through `@knowhub/contracts` for a sibling workspace package.
 
 ## Shared packages (`packages/`)
 

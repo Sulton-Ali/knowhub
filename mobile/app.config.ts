@@ -18,8 +18,18 @@ import type { ExpoConfig } from 'expo/config';
 const DEFAULT_API_URL = 'http://localhost:3000';
 const apiUrl = process.env.EXPO_PUBLIC_API_URL ?? DEFAULT_API_URL;
 
+/**
+ * `web/`'s public SSR app base URL — the `baseUrl` the reading WebView resolves
+ * relative links (`href="/foo"`) in `bodyHtml` against (ADR-005 rich text allows
+ * site-relative paths). Same simulator/emulator-vs-physical-device caveat as
+ * `apiUrl` above: default `http://localhost:4200` is `web/`'s default dev port.
+ */
+const DEFAULT_WEB_URL = 'http://localhost:4200';
+const webUrl = process.env.EXPO_PUBLIC_WEB_URL ?? DEFAULT_WEB_URL;
+
 export interface KnowHubAppConfigExtra {
   apiUrl: string;
+  webUrl: string;
 }
 
 const config: ExpoConfig = {
@@ -29,9 +39,10 @@ const config: ExpoConfig = {
   version: '0.0.0',
   orientation: 'portrait',
   userInterfaceStyle: 'automatic',
-  plugins: ['expo-router', 'expo-localization'],
+  plugins: ['expo-router', 'expo-localization', 'expo-image'],
   extra: {
     apiUrl,
+    webUrl,
   } satisfies KnowHubAppConfigExtra,
 };
 

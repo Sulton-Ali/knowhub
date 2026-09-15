@@ -15,7 +15,9 @@ import { getLocales, type Locale } from 'expo-localization';
 import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
 
-const SUPPORTED_LOCALES = ['uz', 'ru', 'en'] as const satisfies readonly I18nLocale[];
+import { SUPPORTED_LOCALES } from './i18n-locales';
+
+export { SUPPORTED_LOCALES };
 
 /**
  * Device locale (uz/ru/en), falling back to uz — docs/02-TECH-STACK.md § Mobile.

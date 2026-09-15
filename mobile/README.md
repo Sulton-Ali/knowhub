@@ -2,9 +2,13 @@
 
 The KnowHub student mobile app — Expo 57 (managed workflow), Expo Router, NativeWind,
 TanStack Query, i18next. See `docs/02-TECH-STACK.md` § Mobile and
-`docs/06-ROADMAP.md` Phase 8 for the product scope. This is the **Phase 8 M1 scaffold**:
-routing, styling, i18n and app shell only — no auth client yet (Phase 8 M2), no real
-screens beyond placeholders.
+`docs/06-ROADMAP.md` Phase 8 for the product scope. Phase 8 M1 laid the scaffold
+(routing, styling, i18n, app shell). **Phase 8 M4** (this state) adds public browsing and
+reading — the Home tab (content feed), `app/content/[slug].tsx` (post/video/gallery
+detail) and `app/teachers/[id].tsx` (teacher profile) — all unauthenticated `GET`s, see
+§ Reading below. Library, Search and Profile tabs, and the auth client
+(`mobile/src/auth/**`, `mobile/src/api/http.ts`, `app/(auth)/**`), are separate Phase 8
+tasks (M2, and later M-numbers) not yet landed.
 
 Built for **Expo Go and local dev builds** — no EAS, Apple or Google developer accounts
 yet (owner ruling 2026-09-15). `docs/07-DEVOPS.md` § Mobile's EAS Build profiles are a
@@ -53,6 +57,12 @@ EXPO_PUBLIC_API_URL=http://192.168.1.23:3000 pnpm --filter mobile start
 The backend must also be listening on that interface, not just `localhost` — see
 `docs/07-DEVOPS.md` § Local development for `pnpm --filter backend dev`.
 
+Same pattern, `extra.webUrl` / `EXPO_PUBLIC_WEB_URL` (default `http://localhost:4200`,
+`web/`'s own default dev port) — used only as the reading WebView's `baseUrl`, see
+§ Reading below. Physical devices need it overridden the same way as `EXPO_PUBLIC_API_URL`
+above, though a wrong `webUrl` only affects relative-link resolution inside post bodies,
+not the app's own data fetching.
+
 ## Locale behaviour
 
 `src/i18n.ts` reads the device's locale list (`expo-localization`) at startup and picks
@@ -63,6 +73,86 @@ export directly (`@knowhub/i18n/uz.json`, not the package's main entry point —
 comment in `src/i18n.ts` for why: Metro/Hermes cannot parse the main entry's dynamic
 `import(..., { with: { type: 'json' } })`). There is no in-app language switcher yet
 (Phase 8 scope beyond M1); changing the OS language and relaunching the app changes it.
+
+## Reading
+
+Public content — `GET /content`, `GET /content/{slug}`, `GET /content/{id}/related`,
+`GET /teachers/{id}` (docs/05-API.md § Content — public reads) — is fetched and parsed
+with the `@knowhub/contracts` Zod schemas by `src/api/public.ts` (`fetchPublicJson` +
+`useContentList`/`useContent`/`useRelated`/`useTeacher`, all TanStack Query hooks). No
+auth: these routes are `@Public()` and send no `Authorization` header.
+
+**WebView rendering.** `ContentDetailResponse.bodyHtml` is server-rendered HTML from
+validated ProseMirror (ADR-005) — trusted, never sanitised again on the client.
+`src/components/PostBodyWebView.tsx` renders it inside `react-native-webview`, wrapped in
+a minimal standalone HTML document (`src/content/body-html-shell.ts`) that inlines the
+same colour/type tokens `web/`'s content reader uses, loaded with `source.baseUrl` set to
+`WEB_URL` (`web/`'s public base URL, `EXPO_PUBLIC_WEB_URL` / default
+`http://localhost:4200`, § API URL's pattern) so a site-relative `href="/foo"` — ADR-005
+allows one — resolves the same way it would on `web/`. The WebView doesn't scroll on its
+own (`scrollEnabled={false}`) — an injected script posts `document.documentElement
+.scrollHeight` back via `postMessage`, clamped to a sane range
+(`src/content/clamp-webview-height.ts`) and the component resizes the WebView to match, so
+the outer screen's `ScrollView` scrolls the whole page as one unit.
+
+Links open in the system browser, not inside the WebView. The gate is on the **URL**, not
+`navigationType`: Android's native `RNCWebViewClient` never sets `navigationType` on its
+event at all (confirmed by reading the library's Java source), so a
+`navigationType === 'click'` check silently never fires there. Instead,
+`originWhitelist={['http://*', 'https://*']}` (the library's own default, explicit here)
+means anything outside `http(s)`/`about:blank` — a stray `tel:`/`intent:` link — is handed
+to `Linking` by the library itself before our code ever runs (`WebViewShared.tsx`'s
+`createOnShouldStartLoadWithRequest`); for what remains, `src/content
+/post-body-navigation-policy.ts` (pure, unit-tested) allows only the initial
+`baseUrl`/`about:blank` load through and hands every other `http(s)`/`mailto:` request to
+`Linking.openURL`, blocking the WebView's own navigation. `setSupportMultipleWindows
+={false}` matters here too: the backend's HTML renderer puts `target="_blank"` on every
+link, and Android's default window-open handling for that is a silent no-op with no
+listener wired up (confirmed by reading `RNCWebChromeClient.java`) — every link tap would
+do nothing at all without this prop.
+
+**Embed origins.** Videos never embed `youtube.com` or `vimeo.com` directly.
+`src/content/video-embed-url.ts` (mirrors `web/src/app/features/content/video-embed-url.ts`)
+builds a `youtube-nocookie.com` or `player.vimeo.com` URL from the already-parsed
+`videoProvider`/`videoId` the API returns (never a raw client-supplied URL, ADR-004), and
+`src/components/VideoEmbedWebView.tsx` loads it in a 16:9 `react-native-webview`, with
+`originWhitelist` locked to exactly those two origins (bare domain strings — a `/*`-suffixed
+entry never matches this library's path-less extracted origin, confirmed empirically
+against `WebViewShared.tsx`) and `setSupportMultipleWindows={false}` for the same
+`target="_blank"` reason as the post body.
+
+**Image caching.** Covers and gallery images use `expo-image`, which does its own
+disk+memory caching (no extra config needed) and shows a blurhash placeholder while
+loading — simpler than `web/`'s manual canvas-based blurhash paint, but with one gotcha:
+`expo-image`'s `placeholder` prop only recognises a blurhash given as the **object** form
+`{ blurhash, width, height }`; a bare hash string is sniffed as a plain URI instead (its
+`isBlurhashString` check requires an already-prefixed `blurhash:/...` string). `src/content
+/blurhash-placeholder.ts` wraps `cover.blurhash`/`image.blurhash` into that object form for
+both `ContentCoverImage` and `GalleryPager`. `src/content/pick-cover-image-url.ts` picks
+one variant URL (`expo-image` takes a single `source.uri`, not `web/`'s `<picture>`
+multi-source model): **md** label preferred, then lg → sm, `avif` → `webp` → `jpeg` within
+a label.
+
+**Live parse-check.** `scripts/live-parse-check.mjs` fetches the real backend and parses
+the response with the same contracts schemas — a plain Node script, not a Jest test,
+because `@react-native/jest-preset`'s test environment has no global `fetch` (confirmed
+empirically; `src/api/public.test.ts` mocks it for that reason). Run it against a local
+backend (`pnpm --filter backend dev`, see the repo root `docs/07-DEVOPS.md` § Local
+development):
+
+```bash
+pnpm --filter backend dev            # in one terminal
+node mobile/scripts/live-parse-check.mjs   # from the repo root, or `node scripts/live-parse-check.mjs` from mobile/
+```
+
+It prints what it fetched and parsed, or a "backend not reachable" line and exits `0` —
+it isn't part of `pnpm verify`.
+
+**Trying the screens in Expo Go** — same steps as § Run it above
+(`pnpm --filter mobile start`, scan the QR code): the Home tab is the content feed by
+default; tap a card for `app/content/[slug].tsx`, or "View teacher" on a post for
+`app/teachers/[id].tsx`. Needs the backend reachable from the device/emulator (§ API URL
+above) and demo content seeded (`pnpm --filter backend db:seed`) to see any cards.
 
 ## Design tokens
 
