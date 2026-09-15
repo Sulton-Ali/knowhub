@@ -12,7 +12,6 @@ export default function SignUpScreen() {
 
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
-  const [dateOfBirth, setDateOfBirth] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -37,7 +36,6 @@ export default function SignUpScreen() {
         password,
         firstName: firstName.trim(),
         lastName: lastName.trim(),
-        ...(dateOfBirth.trim() ? { dateOfBirth: dateOfBirth.trim() } : {}),
         // Mobile has no verify-email screen of its own — sign-up auto-signs-in
         // (`requireEmailVerification: false`, backend/src/auth/create-better-auth.ts),
         // so this link only matters if the user later taps it from their inbox; it
@@ -76,16 +74,6 @@ export default function SignUpScreen() {
         value={lastName}
         onChangeText={setLastName}
         testID="sign-up-last-name"
-      />
-
-      <Text className="text-muted mb-1 text-sm font-medium">{t('auth.signUp.dateOfBirth')}</Text>
-      <TextInput
-        className="border-border bg-surface text-ink mb-4 rounded-control border px-3 py-2"
-        placeholder="YYYY-MM-DD"
-        keyboardType="numbers-and-punctuation"
-        value={dateOfBirth}
-        onChangeText={setDateOfBirth}
-        testID="sign-up-date-of-birth"
       />
 
       <Text className="text-muted mb-1 text-sm font-medium">{t('auth.signUp.email')}</Text>

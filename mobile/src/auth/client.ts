@@ -24,22 +24,29 @@ import { readAuthToken, writeAuthToken } from './token-storage';
  * `credentials: 'omit'`: the app never relies on a cookie jar, so there is nothing to
  * send or accept as a cookie.
  */
-export const authClient = createAuthClient({
+/**
+ * Exported separately from the built client so `client.test.ts` can build its OWN
+ * instance with a mocked `fetchOptions.customFetchImpl` — the real config, not a
+ * hand-copied stand-in that could drift from it.
+ */
+export const authClientOptions = {
   baseURL: API_URL,
   basePath: '/auth',
   fetchOptions: {
-    credentials: 'omit',
+    credentials: 'omit' as const,
     auth: {
-      type: 'Bearer',
+      type: 'Bearer' as const,
       token: async () => (await readAuthToken()) ?? undefined,
     },
-    onSuccess: async (context) => {
+    onSuccess: async (context: { response: Response }) => {
       const token = context.response.headers.get('set-auth-token');
       if (token) {
         await writeAuthToken(token);
       }
     },
   },
-});
+};
+
+export const authClient = createAuthClient(authClientOptions);
 
 export type AuthClient = typeof authClient;

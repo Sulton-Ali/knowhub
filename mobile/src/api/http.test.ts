@@ -51,6 +51,15 @@ describe('apiFetch', () => {
     expect(headers.has('Authorization')).toBe(false);
   });
 
+  it('sends credentials: omit — never rides along a stray cookie', async () => {
+    mockedReadAuthToken.mockResolvedValue(null);
+
+    await apiFetch('/v1/users/me');
+
+    const [, init] = (globalThis.fetch as jest.Mock).mock.calls[0] as [string, RequestInit];
+    expect(init.credentials).toBe('omit');
+  });
+
   it('requests the API_URL-prefixed path', async () => {
     mockedReadAuthToken.mockResolvedValue(null);
 

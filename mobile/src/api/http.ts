@@ -9,6 +9,13 @@ import { readAuthToken } from '../auth/token-storage';
  * (`../auth/session.ts`) — one code path for "forget this session", not a second
  * copy of the clearing logic here. Never logs the token itself (AGENTS.md hard rule
  * #10).
+ *
+ * `credentials: 'omit'` — same reasoning as `../auth/client.ts`: RN's fetch/XHR
+ * defaults `withCredentials` to true, so without this a stray `better-auth.session_*`
+ * cookie left over from a prior request would ride along on a Bearer-only call. A
+ * request that carries BOTH a cookie and no `Origin` header trips better-auth's own
+ * origin check (`MISSING_OR_NULL_ORIGIN`, 403) — this app never relies on a cookie
+ * jar, so there is nothing to send.
  */
 export async function apiFetch(path: string, init: RequestInit = {}): Promise<Response> {
   const token = await readAuthToken();
@@ -17,7 +24,7 @@ export async function apiFetch(path: string, init: RequestInit = {}): Promise<Re
     headers.set('Authorization', `Bearer ${token}`);
   }
 
-  const response = await fetch(`${API_URL}${path}`, { ...init, headers });
+  const response = await fetch(`${API_URL}${path}`, { ...init, headers, credentials: 'omit' });
 
   if (response.status === 401) {
     await dropSession();

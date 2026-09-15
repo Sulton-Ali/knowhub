@@ -46,7 +46,6 @@ export async function signUpEmail(input: {
   password: string;
   firstName: string;
   lastName: string;
-  dateOfBirth?: string;
   callbackURL: string;
 }): Promise<void> {
   const name = `${input.firstName} ${input.lastName}`.trim();
@@ -56,7 +55,6 @@ export async function signUpEmail(input: {
     name,
     firstName: input.firstName,
     lastName: input.lastName,
-    ...(input.dateOfBirth ? { dateOfBirth: input.dateOfBirth } : {}),
     callbackURL: input.callbackURL,
   } as never);
   throwIfAuthClientError(result);
