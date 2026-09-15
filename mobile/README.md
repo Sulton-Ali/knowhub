@@ -187,6 +187,7 @@ grouped into "Content"/"Library" sections: a content hit is adapted into a
 fields a search hit carries and which are harmless unused placeholders — and a library
 hit reuses the same compact `LibraryCard` § Library tab uses, minus the fields a search
 hit doesn't carry (source/author/category).
+
 ## Profile, badges, certificates
 
 `src/api/profile.ts` is the bearer-attaching counterpart to `src/api/public.ts`
