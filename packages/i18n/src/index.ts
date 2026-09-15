@@ -1,8 +1,8 @@
 import type { LocaleCode } from '@knowhub/contracts';
 
-import en from '../en.json';
-import ru from '../ru.json';
-import uz from '../uz.json';
+import en from '../en.json' with { type: 'json' };
+import ru from '../ru.json' with { type: 'json' };
+import uz from '../uz.json' with { type: 'json' };
 
 export const I18N_LOCALES = ['uz', 'ru', 'en'] as const satisfies readonly LocaleCode[];
 
