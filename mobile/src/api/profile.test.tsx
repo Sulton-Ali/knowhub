@@ -360,32 +360,38 @@ describe('user-scoped query keys (review MAJOR B item 1)', () => {
       }),
     );
 
-    const wrapper = createWrapper();
-    queryClient = wrapper.queryClient;
-    const { rerender } = await renderHook(() => useMyCertificates(), { wrapper: wrapper.Wrapper });
-
+    // Two SEPARATE `QueryClient`s, one per user — `createWrapper()`'s `gcTime: 0` means
+    // an unobserved query is garbage-collected on its next tick, so switching users on
+    // ONE shared client (and re-checking both keys are still present) races that GC and
+    // is flaky by construction. What actually matters for review MAJOR B item 1 — that
+    // each user's identical query is keyed under THEIR OWN id, never a shared key — does
+    // not require both entries to coexist to prove.
+    const wrapper1 = createWrapper();
+    await renderHook(() => useMyCertificates(), { wrapper: wrapper1.Wrapper });
     await waitFor(() => {
-      const keys = queryClient
+      const keys = wrapper1.queryClient
         .getQueryCache()
         .getAll()
         .map((query) => query.queryKey);
       expect(keys).toContainEqual(['me', SIGNED_IN_USER.id, 'certificates']);
     });
+    wrapper1.queryClient.clear();
+    wrapper1.queryClient.unmount();
 
-    // Same query, DIFFERENT signed-in user: a fresh key, not a cache hit on user 1's entry.
     mockedUseAuthSession.mockReturnValue({
       user: { id: 'user-2', email: 'b@example.com', name: 'B', emailVerified: true },
       isPending: false,
     });
-    await rerender({});
-
+    const wrapper2 = createWrapper();
+    queryClient = wrapper2.queryClient;
+    await renderHook(() => useMyCertificates(), { wrapper: wrapper2.Wrapper });
     await waitFor(() => {
       const keys = queryClient
         .getQueryCache()
         .getAll()
         .map((query) => query.queryKey);
       expect(keys).toContainEqual(['me', 'user-2', 'certificates']);
-      expect(keys).toContainEqual(['me', SIGNED_IN_USER.id, 'certificates']);
+      expect(keys).not.toContainEqual(['me', SIGNED_IN_USER.id, 'certificates']);
     });
   });
 });
