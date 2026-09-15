@@ -63,7 +63,8 @@
     "degradedBanner": "Поиск работает в ограниченном режиме. Результаты могут быть неполными, а релевантность ниже.",
     "kindContent": "Только контент",
     "kindLibrary": "Только библиотека",
-    "libraryResult": "Ссылка из библиотеки"
+    "libraryResult": "Ссылка из библиотеки",
+    "clearQuery": "Очистить"
   },
   "library": {
     "listTitle": "Библиотека",
@@ -81,6 +82,9 @@
     "sourceName": "Источник",
     "authorName": "Автор",
     "publishedYear": "Год",
+    "contentLocale": "Язык",
+    "isReachable": "Доступна",
+    "notChecked": "Ещё не проверено",
     "itemType": {
       "book": "Книга",
       "article": "Статья",

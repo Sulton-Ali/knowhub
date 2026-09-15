@@ -3,12 +3,13 @@
 The KnowHub student mobile app — Expo 57 (managed workflow), Expo Router, NativeWind,
 TanStack Query, i18next. See `docs/02-TECH-STACK.md` § Mobile and
 `docs/06-ROADMAP.md` Phase 8 for the product scope. Phase 8 M1 laid the scaffold
-(routing, styling, i18n, app shell). **Phase 8 M4** (this state) adds public browsing and
-reading — the Home tab (content feed), `app/content/[slug].tsx` (post/video/gallery
-detail) and `app/teachers/[id].tsx` (teacher profile) — all unauthenticated `GET`s, see
-§ Reading below. Library, Search and Profile tabs, and the auth client
-(`mobile/src/auth/**`, `mobile/src/api/http.ts`, `app/(auth)/**`), are separate Phase 8
-tasks (M2, and later M-numbers) not yet landed.
+(routing, styling, i18n, app shell). **Phase 8 M4** added public browsing and reading —
+the Home tab (content feed), `app/content/[slug].tsx` (post/video/gallery detail) and
+`app/teachers/[id].tsx` (teacher profile) — all unauthenticated `GET`s, see § Reading
+below. **Phase 8 M7** (this state) adds the Library tab, `app/library/[id].tsx` (library
+link detail) and the Search tab — see § Library & search below. The Profile tab and the
+auth client (`mobile/src/auth/**`, `mobile/src/api/http.ts`, `app/(auth)/**`) are a
+separate Phase 8 task (M2) not yet landed.
 
 Built for **Expo Go and local dev builds** — no EAS, Apple or Google developer accounts
 yet (owner ruling 2026-09-15). `docs/07-DEVOPS.md` § Mobile's EAS Build profiles are a
@@ -154,6 +155,38 @@ it isn't part of `pnpm verify`.
 default; tap a card for `app/content/[slug].tsx`, or "View teacher" on a post for
 `app/teachers/[id].tsx`. Needs the backend reachable from the device/emulator (§ API URL
 above) and demo content seeded (`pnpm --filter backend db:seed`) to see any cards.
+
+## Library & search
+
+Both public, no auth — same `fetchPublicJson` pattern as § Reading above, added in
+`src/api/public.ts` by `useLibraryList`/`useLibraryItem`/`useCategories`/`useSearch`
+(docs/05-API.md § Library, § Search, ADR-002).
+
+**Library tab** (`app/(tabs)/library.tsx`) — `GET /library`, filtered by item type
+(`LibraryTypeFilterChips`) and category (`CategoryFilterChips`, fed by `useCategories()`
+and `src/taxonomy/flatten-categories.ts` — the tree flattened client-side, the same way
+`web/`'s search page does it, since `mobile/` cannot import `web/`'s copy). Infinite
+scroll and pull-to-refresh, same pattern as the Home tab. Cards (`LibraryCard`) omit
+source/author/category whenever the row has none, rather than showing empty rows.
+`app/library/[id].tsx` — `GET /library/{id}`: title, description, an external
+"Open link" button (`Linking.openURL`, never opens inside a WebView), and metadata
+(source, author, published year, the linked resource's language, and reachability —
+`isReachable`/`lastCheckedAt`, `null` until the periodic link-checker runs once). The
+category row links back to the Library tab pre-filtered to that category.
+
+**Search tab** (`app/(tabs)/search.tsx`) — `GET /search` only, never Meilisearch directly
+(ADR-002: the API hydrates hits from Postgres and re-checks visibility before
+responding). The text input is debounced 300ms (`src/search/use-debounced-value.ts`)
+before it reaches `useSearch`, which itself only fires once the debounced text is 2+
+characters (`search.prompt` is shown below that, an "idle" state distinct from
+`search.empty`'s "ran and found nothing"). Below the debounce, category chips
+(`CategoryFilterChips`, shared with the Library tab) narrow the same request. Results are
+grouped into "Content"/"Library" sections: a content hit is adapted into a
+`ContentListItem` by `src/search/to-content-list-item.ts` so the section can reuse
+`ContentCard` rather than a near-duplicate — see that file's comment for exactly which
+fields a search hit carries and which are harmless unused placeholders — and a library
+hit reuses the same compact `LibraryCard` § Library tab uses, minus the fields a search
+hit doesn't carry (source/author/category).
 
 ## Design tokens
 

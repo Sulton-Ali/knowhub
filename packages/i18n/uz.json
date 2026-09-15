@@ -63,7 +63,8 @@
     "degradedBanner": "Qidiruv cheklangan rejimda ishlayapti. Natijalar to‘liq bo‘lmasligi va tartiblash aniq emas bo‘lishi mumkin.",
     "kindContent": "Faqat kontent",
     "kindLibrary": "Faqat kutubxona",
-    "libraryResult": "Kutubxona havolasi"
+    "libraryResult": "Kutubxona havolasi",
+    "clearQuery": "Tozalash"
   },
   "library": {
     "listTitle": "Kutubxona",
@@ -81,6 +82,9 @@
     "sourceName": "Manba",
     "authorName": "Muallif",
     "publishedYear": "Yil",
+    "contentLocale": "Til",
+    "isReachable": "Ishlaydimi",
+    "notChecked": "Hali tekshirilmagan",
     "itemType": {
       "book": "Kitob",
       "article": "Maqola",

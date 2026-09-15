@@ -1,12 +1,24 @@
 import {
   apiErrorEnvelopeSchema,
+  categoriesResponseSchema,
   contentDetailResponseSchema,
   contentListQuerySchema,
   contentListResponseSchema,
+  libraryDetailResponseSchema,
+  libraryListQuerySchema,
+  libraryListResponseSchema,
+  searchQuerySchema,
+  searchResponseSchema,
   teacherPublicProfileSchema,
+  type CategoriesResponse,
   type ContentDetailResponse,
   type ContentListQuery,
   type ContentListResponse,
+  type LibraryDetailResponse,
+  type LibraryListQuery,
+  type LibraryListResponse,
+  type SearchQuery,
+  type SearchResponse,
   type TeacherPublicProfile,
 } from '@knowhub/contracts';
 import type { I18nLocale } from '@knowhub/i18n';
@@ -194,5 +206,111 @@ export function useTeacher(id: string | undefined) {
         locale,
       }),
     enabled: id !== undefined && id.length > 0,
+  });
+}
+
+const LIBRARY_LIST_LIMIT = '20';
+
+/** `GET /library` query filters — `cursor`/`limit` are hook-managed, same split
+ * `useContentList`/`ContentListFilters` uses (docs/05-API.md § Library). */
+export type LibraryListFilters = Omit<LibraryListQuery, 'cursor' | 'limit'>;
+
+/** `GET /library` — infinite query over the opaque cursor, same shape as
+ * `useContentList` (docs/05-API.md § Library, § Success — collections). `filters` is
+ * validated through `libraryListQuerySchema` inside `queryFn`, not the hook body, for
+ * the same reason `useContentList` does it there — a bad `categoryId` must become a
+ * recoverable query error, not a render-time throw. */
+export function useLibraryList(
+  filters: LibraryListFilters = {},
+  options: { enabled?: boolean } = {},
+) {
+  const locale = useActiveLocale();
+  return useInfiniteQuery<LibraryListResponse>({
+    queryKey: ['library', 'list', locale, filters],
+    queryFn: ({ pageParam }) => {
+      const parsed = libraryListQuerySchema.safeParse(filters);
+      if (!parsed.success) {
+        throw new KnowHubApiError('VALIDATION_FAILED');
+      }
+      return fetchPublicJson('/v1/library', libraryListResponseSchema, {
+        locale,
+        searchParams: {
+          ...parsed.data,
+          limit: LIBRARY_LIST_LIMIT,
+          cursor: pageParam as string | undefined,
+        },
+      });
+    },
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (lastPage) => (lastPage.meta.hasMore ? lastPage.meta.nextCursor : undefined),
+    enabled: options.enabled ?? true,
+  });
+}
+
+/** `GET /library/{id}` — same shape as `useContent`. */
+export function useLibraryItem(id: string | undefined) {
+  const locale = useActiveLocale();
+  return useQuery<LibraryDetailResponse>({
+    queryKey: ['library', 'detail', locale, id],
+    queryFn: () =>
+      fetchPublicJson(`/v1/library/${encodeURIComponent(id ?? '')}`, libraryDetailResponseSchema, {
+        locale,
+      }),
+    enabled: id !== undefined && id.length > 0,
+  });
+}
+
+/** Categories change rarely and both the Library and Search tabs' filter/facet chips
+ * read this — cached for an hour rather than TanStack's default 0 `staleTime`. */
+const CATEGORIES_STALE_TIME_MS = 60 * 60 * 1000;
+
+/** `GET /categories` — full translated tree, for the Library filter and Search facet
+ * chips. */
+export function useCategories() {
+  const locale = useActiveLocale();
+  return useQuery<CategoriesResponse>({
+    queryKey: ['categories', locale],
+    queryFn: () => fetchPublicJson('/v1/categories', categoriesResponseSchema, { locale }),
+    staleTime: CATEGORIES_STALE_TIME_MS,
+  });
+}
+
+const SEARCH_MIN_QUERY_LENGTH = 2;
+
+/** Facets `useSearch` accepts on top of `q` — only `categoryId`, the one facet the
+ * Search tab's UI exposes (docs/05-API.md § Search also documents `type`/`tag`, not
+ * wired up here since no caller needs them yet). */
+export type SearchFacets = Pick<SearchQuery, 'categoryId'>;
+
+/** `GET /search` (docs/05-API.md § Search, ADR-002) — hydrated from Postgres server-side,
+ * never called against Meilisearch directly from the client. `query` is expected to
+ * already be debounced by the caller (the Search screen owns that timing, see
+ * `useDebouncedValue`); this hook only gates on length — `enabled` is `false` below
+ * `SEARCH_MIN_QUERY_LENGTH`, the same `isSearchQueryReady` idea `web/`'s search page uses
+ * (`search-query.ts`), at 2 characters instead of 1 (mobile UX call: fewer noisy
+ * single-letter requests off a soft keyboard). Not paginated like `useLibraryList` —
+ * the Search tab shows one page of grouped results, no "load more". */
+export function useSearch(
+  query: string,
+  facets: SearchFacets = {},
+  options: { enabled?: boolean } = {},
+) {
+  const locale = useActiveLocale();
+  const trimmed = query.trim();
+  const ready = trimmed.length >= SEARCH_MIN_QUERY_LENGTH;
+
+  return useQuery<SearchResponse>({
+    queryKey: ['search', locale, trimmed, facets],
+    queryFn: () => {
+      const parsed = searchQuerySchema.safeParse({ q: trimmed, ...facets });
+      if (!parsed.success) {
+        throw new KnowHubApiError('VALIDATION_FAILED');
+      }
+      return fetchPublicJson('/v1/search', searchResponseSchema, {
+        locale,
+        searchParams: { ...parsed.data, limit: undefined },
+      });
+    },
+    enabled: ready && (options.enabled ?? true),
   });
 }

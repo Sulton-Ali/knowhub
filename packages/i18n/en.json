@@ -63,7 +63,8 @@
     "degradedBanner": "Search is running in a limited mode. Results may be incomplete and ranking is less accurate.",
     "kindContent": "Content only",
     "kindLibrary": "Library only",
-    "libraryResult": "Library link"
+    "libraryResult": "Library link",
+    "clearQuery": "Clear"
   },
   "library": {
     "listTitle": "Library",
@@ -81,6 +82,9 @@
     "sourceName": "Source",
     "authorName": "Author",
     "publishedYear": "Year",
+    "contentLocale": "Language",
+    "isReachable": "Reachable",
+    "notChecked": "Not checked yet",
     "itemType": {
       "book": "Book",
       "article": "Article",
