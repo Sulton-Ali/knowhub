@@ -7,6 +7,7 @@
     ".": {
       "types": "./src/index.ts",
       "development": "./src/index.ts",
+      "react-native": "./dist/src/native.js",
       "import": "./dist/src/index.js",
       "default": "./dist/src/index.js"
     },
@@ -22,9 +23,9 @@
   ],
   "scripts": {
     "prepare": "pnpm run build",
-    "build": "tsc -p tsconfig.build.json",
+    "build": "tsc -p tsconfig.build.json && cp src/native.js dist/src/native.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "vitest run"
+    "test": "pnpm run build && vitest run"
   },
   "dependencies": {
     "@knowhub/contracts": "workspace:*"

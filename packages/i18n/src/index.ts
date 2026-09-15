@@ -17,18 +17,6 @@ export const translations: Record<I18nLocale, TranslationTree> = {
   en,
 };
 
-/** Resolve a locale file for lazy loading in app bootstrap. */
-export async function loadTranslations(locale: I18nLocale): Promise<TranslationTree> {
-  switch (locale) {
-    case 'uz':
-      return (await import('../uz.json', { with: { type: 'json' } })).default as TranslationTree;
-    case 'ru':
-      return (await import('../ru.json', { with: { type: 'json' } })).default as TranslationTree;
-    case 'en':
-      return (await import('../en.json', { with: { type: 'json' } })).default as TranslationTree;
-  }
-}
-
 /** i18n key for a machine-readable API error code (`errors.<code>`). */
 export function errorMessageKey(code: string): `errors.${string}` {
   return `errors.${code}`;

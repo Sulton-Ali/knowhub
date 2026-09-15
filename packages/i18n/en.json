@@ -17,6 +17,7 @@
     }
   },
   "nav": {
+    "home": "Home",
     "content": "Content",
     "search": "Search",
     "library": "Library",
