@@ -21,6 +21,7 @@ describe('createBetterAuthOptions', () => {
     accessTokenTtl: '15m',
     refreshTokenTtl: '30d',
     corsOrigins: ['http://localhost:4200'],
+    mobileTrustedOrigins: ['knowhub://', 'exp://'],
   };
 
   it('configures uuid database id generation', () => {
@@ -38,7 +39,7 @@ describe('createBetterAuthOptions', () => {
     expect(options.emailAndPassword?.sendResetPassword).toBeTypeOf('function');
   });
 
-  it('sets lax local session cookies in non-production and bearer plugin only', () => {
+  it('sets lax local session cookies in non-production and the bearer + expo plugins only', () => {
     const options = createBetterAuthOptions({} as Db, env, integrations);
 
     expect(options.advanced?.useSecureCookies).toBe(false);
@@ -48,8 +49,14 @@ describe('createBetterAuthOptions', () => {
       sameSite: 'lax',
     });
     expect(options.advanced?.crossSubDomainCookies).toBeUndefined();
-    expect(options.plugins?.map((plugin) => plugin.id)).toEqual(['bearer']);
+    expect(options.plugins?.map((plugin) => plugin.id)).toEqual(['bearer', 'expo']);
     expect(options.session?.expiresIn).toBe(2_592_000);
+  });
+
+  it('trusts both browser CORS origins and mobile app-scheme origins', () => {
+    const options = createBetterAuthOptions({} as Db, env, integrations);
+
+    expect(options.trustedOrigins).toEqual(['http://localhost:4200', 'knowhub://', 'exp://']);
   });
 
   it('sets cross-site session cookies in production', () => {

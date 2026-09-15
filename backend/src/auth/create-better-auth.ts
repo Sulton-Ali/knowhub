@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
+import { expo } from '@better-auth/expo';
 import { betterAuth } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { bearer } from 'better-auth/plugins/bearer';
@@ -20,6 +21,7 @@ export type BetterAuthEnv = {
   accessTokenTtl: string;
   refreshTokenTtl: string;
   corsOrigins: string[];
+  mobileTrustedOrigins: string[];
 };
 
 export type BetterAuthIntegrations = {
@@ -39,7 +41,10 @@ export function createBetterAuthOptions(
     secret: env.betterAuthSecret,
     baseURL: env.betterAuthUrl,
     basePath: '/auth',
-    trustedOrigins: env.corsOrigins,
+    // Browser origins (cookie transport) plus Expo app-scheme origins (bearer transport,
+    // `expo-origin` rewritten to `origin` by the `expo()` plugin below) — docs/05-API.md
+    // § Authentication.
+    trustedOrigins: [...env.corsOrigins, ...env.mobileTrustedOrigins],
     database: drizzleAdapter(db, {
       provider: 'pg',
       schema: authDrizzleSchema,
@@ -107,7 +112,12 @@ export function createBetterAuthOptions(
         },
       },
     },
-    plugins: [bearer()],
+    // `bearer()` issues/consumes the mobile session token (`set-auth-token` /
+    // `Authorization: Bearer`). `expo()` rewrites the Expo client's `expo-origin` header
+    // into `origin` so the origin-check middleware sees `knowhub://…` instead of no
+    // origin at all, and auto-trusts `exp://` (Expo Go) in development — the app's own
+    // `knowhub://` scheme still has to come from `trustedOrigins` above.
+    plugins: [bearer(), expo()],
     ...authModelNames,
     session: {
       ...authModelNames.session,

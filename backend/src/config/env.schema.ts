@@ -26,6 +26,10 @@ export const envSchema = z.object({
   WEB_BASE_URL: z.url(),
   ADMIN_BASE_URL: z.url(),
   CORS_ORIGINS: commaSeparatedNonEmpty('CORS_ORIGINS'),
+  // Expo app-scheme origins trusted by better-auth's origin check (docs/05-API.md §
+  // Authentication), on top of CORS_ORIGINS. `exp://` is Expo Go's dev-only origin —
+  // never ship it in a production value.
+  MOBILE_TRUSTED_ORIGINS: commaSeparatedNonEmpty('MOBILE_TRUSTED_ORIGINS'),
 
   POSTGRES_USER: z.string().min(1),
   POSTGRES_PASSWORD: z.string().min(1),
@@ -113,6 +117,7 @@ export const validEnvFixture: Record<string, string> = {
   WEB_BASE_URL: 'http://localhost:4200',
   ADMIN_BASE_URL: 'http://localhost:4201',
   CORS_ORIGINS: 'http://localhost:4200,http://localhost:4201',
+  MOBILE_TRUSTED_ORIGINS: 'knowhub://,exp://',
   POSTGRES_USER: 'knowhub',
   POSTGRES_PASSWORD: 'knowhub',
   POSTGRES_DB: 'knowhub',

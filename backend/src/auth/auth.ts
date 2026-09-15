@@ -31,6 +31,7 @@ export const auth = createBetterAuth(
     accessTokenTtl: process.env['ACCESS_TOKEN_TTL'] ?? '15m',
     refreshTokenTtl: process.env['REFRESH_TOKEN_TTL'] ?? '30d',
     corsOrigins: (process.env['CORS_ORIGINS'] ?? 'http://localhost:4200').split(','),
+    mobileTrustedOrigins: (process.env['MOBILE_TRUSTED_ORIGINS'] ?? 'knowhub://,exp://').split(','),
   },
   cliIntegrations,
 );
