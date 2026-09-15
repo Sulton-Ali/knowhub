@@ -410,7 +410,9 @@ describe('TakeAttemptScreen', () => {
     mockUseAttempt.mockReturnValue({
       data: {
         ...baseData(),
-        answers: [{ attemptQuestionId: 'question-single', selectedOptionIds: [OPT_B], textAnswer: null }],
+        answers: [
+          { attemptQuestionId: 'question-single', selectedOptionIds: [OPT_B], textAnswer: null },
+        ],
       },
       isLoading: false,
       isError: false,
@@ -431,7 +433,9 @@ describe('TakeAttemptScreen', () => {
     mockUseAttempt.mockReturnValue({
       data: {
         ...baseData(),
-        answers: [{ attemptQuestionId: 'question-short', selectedOptionIds: [], textAnswer: 'Zarafshon' }],
+        answers: [
+          { attemptQuestionId: 'question-short', selectedOptionIds: [], textAnswer: 'Zarafshon' },
+        ],
       },
       isLoading: false,
       isError: false,

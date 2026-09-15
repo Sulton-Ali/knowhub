@@ -198,7 +198,7 @@ describe('AnswerSaveQueue', () => {
     );
 
     it.each([400, 401, 403, 404, 409, 410, 422])(
-      'does not retry a %i response — it is the server\'s considered verdict',
+      "does not retry a %i response — it is the server's considered verdict",
       async (status) => {
         const save = jest
           .fn<Promise<void>, [string, AnswerDraft]>()
