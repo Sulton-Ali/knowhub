@@ -3,20 +3,13 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
-const indexSourcePath = fileURLToPath(new URL('../src/index.ts', import.meta.url));
 const nativeSourcePath = fileURLToPath(new URL('../src/native.js', import.meta.url));
-const builtEntryPath = fileURLToPath(new URL('../dist/src/index.js', import.meta.url));
-
-/** Names of top-level `export const` / `export function` value bindings. */
-function valueExportNames(source: string): string[] {
-  return [...source.matchAll(/^export (?:const|function) (\w+)/gm)]
-    .map((match) => match[1]!)
-    .sort();
-}
+const builtMainEntryPath = fileURLToPath(new URL('../dist/src/index.js', import.meta.url));
+const builtNativeEntryPath = fileURLToPath(new URL('../dist/src/native.js', import.meta.url));
 
 describe('Node-safe main entry (`.`)', () => {
   it('the built entry is loadable via a plain Node `import()` and exposes the full public surface', async () => {
-    const built = (await import(builtEntryPath)) as Record<string, unknown>;
+    const built = (await import(builtMainEntryPath)) as Record<string, unknown>;
 
     expect(Object.keys(built).sort()).toEqual(['I18N_LOCALES', 'errorMessageKey', 'translations']);
     expect(built.I18N_LOCALES).toEqual(['uz', 'ru', 'en']);
@@ -33,10 +26,14 @@ describe('Metro-safe `react-native` condition entry (`src/native.js`)', () => {
     expect(native).not.toContain('assert {');
   });
 
-  it('exports the same value bindings as src/index.ts', () => {
-    const indexSource = readFileSync(indexSourcePath, 'utf8');
-    const nativeSource = readFileSync(nativeSourcePath, 'utf8');
+  it('exposes the same public surface, with matching values, as the main entry', async () => {
+    const mainEntry = (await import(builtMainEntryPath)) as Record<string, unknown>;
+    const nativeEntry = (await import(builtNativeEntryPath)) as Record<string, unknown>;
 
-    expect(valueExportNames(nativeSource)).toEqual(valueExportNames(indexSource));
+    expect(nativeEntry.I18N_LOCALES).toEqual(mainEntry.I18N_LOCALES);
+    expect(nativeEntry.translations).toEqual(mainEntry.translations);
+    const mainErrorMessageKey = mainEntry.errorMessageKey as (code: string) => string;
+    const nativeErrorMessageKey = nativeEntry.errorMessageKey as (code: string) => string;
+    expect(nativeErrorMessageKey('x')).toBe(mainErrorMessageKey('x'));
   });
 });
