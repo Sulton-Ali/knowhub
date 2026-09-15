@@ -351,6 +351,11 @@
       "notFound": "This path could not be found among your own paths."
     }
   },
+  "testIntro": {
+    "fallbackTitle": "Test",
+    "detailsNote": "Question count, time limit and pass mark appear once you start — starting begins your attempt.",
+    "startButton": "Start test"
+  },
   "attempt": {
     "starting": "Starting the test…",
     "loading": "Loading your test…",
@@ -371,6 +376,8 @@
     "next": "Next",
     "submit": "Submit test",
     "submitting": "Submitting…",
+    "submitConfirmTitle": "Submit this test?",
+    "submitConfirmMessage": "You cannot change your answers after this. Make sure you are ready.",
     "saveState": {
       "idle": "No answer yet",
       "saving": "Saving…",
