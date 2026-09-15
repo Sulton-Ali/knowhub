@@ -19,13 +19,18 @@ const commaSeparatedNonEmpty = (field: string) =>
 /**
  * Every key in `infra/.env.example` must appear here — `scripts/guards.sh` enforces that.
  */
-export const envSchema = z.object({
+const envObjectSchema = z.object({
   NODE_ENV: nodeEnv,
   API_PORT: positiveInt,
   API_BASE_URL: z.url(),
   WEB_BASE_URL: z.url(),
   ADMIN_BASE_URL: z.url(),
   CORS_ORIGINS: commaSeparatedNonEmpty('CORS_ORIGINS'),
+  // Expo app-scheme origins trusted by better-auth's origin check (docs/05-API.md §
+  // Authentication), on top of CORS_ORIGINS. Required — there is no built-in default,
+  // so the owner must add it to `infra/.env`. `exp://` is Expo Go's dev-only origin —
+  // the refinement below rejects it outright when NODE_ENV is production.
+  MOBILE_TRUSTED_ORIGINS: commaSeparatedNonEmpty('MOBILE_TRUSTED_ORIGINS'),
 
   POSTGRES_USER: z.string().min(1),
   POSTGRES_PASSWORD: z.string().min(1),
@@ -87,6 +92,29 @@ export const envSchema = z.object({
   GRAFANA_PASSWORD: z.string().min(1),
 });
 
+/**
+ * `exp://` is Expo Go's own dev-only origin scheme — not just the literal `exp://`
+ * value, but any `exp://<host>:<port>` (e.g. `exp://192.168.1.23:8081`, the LAN address
+ * Expo Go actually sends when a physical device is on the dev machine's network), so
+ * this checks the prefix, not equality.
+ */
+const isExpoGoOrigin = (entry: string): boolean => entry.startsWith('exp://');
+
+export const envSchema = envObjectSchema.superRefine((data, ctx) => {
+  if (data.NODE_ENV !== 'production') {
+    return;
+  }
+  for (const field of ['CORS_ORIGINS', 'MOBILE_TRUSTED_ORIGINS'] as const) {
+    if (data[field].some(isExpoGoOrigin)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: [field],
+        message: `${field} must not include an exp:// origin (Expo Go, dev-only) in production`,
+      });
+    }
+  }
+});
+
 export type Env = z.infer<typeof envSchema>;
 
 export function formatEnvValidationError(error: z.ZodError): string {
@@ -113,6 +141,7 @@ export const validEnvFixture: Record<string, string> = {
   WEB_BASE_URL: 'http://localhost:4200',
   ADMIN_BASE_URL: 'http://localhost:4201',
   CORS_ORIGINS: 'http://localhost:4200,http://localhost:4201',
+  MOBILE_TRUSTED_ORIGINS: 'knowhub://',
   POSTGRES_USER: 'knowhub',
   POSTGRES_PASSWORD: 'knowhub',
   POSTGRES_DB: 'knowhub',

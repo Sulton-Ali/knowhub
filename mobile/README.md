@@ -58,10 +58,11 @@ The backend must also be listening on that interface, not just `localhost` — s
 `docs/07-DEVOPS.md` § Local development for `pnpm --filter backend dev`.
 
 Same pattern, `extra.webUrl` / `EXPO_PUBLIC_WEB_URL` (default `http://localhost:4200`,
-`web/`'s own default dev port) — used only as the reading WebView's `baseUrl`, see
-§ Reading below. Physical devices need it overridden the same way as `EXPO_PUBLIC_API_URL`
-above, though a wrong `webUrl` only affects relative-link resolution inside post bodies,
-not the app's own data fetching.
+`web/`'s own default dev port) — used as the reading WebView's `baseUrl` (see § Reading
+below) and to build the sign-up `callbackURL` (there is no mobile-hosted verify-email
+page, so that link opens `web/`'s). Physical devices need it overridden the same way as
+`EXPO_PUBLIC_API_URL` above, though a wrong `webUrl` only affects relative-link
+resolution inside post bodies and that one email link, not the app's own data fetching.
 
 ## Locale behaviour
 
@@ -203,6 +204,11 @@ for this. Route files under `app/` are Expo Router routes — test files live in
 (`src/screens/HomeScreen.test.tsx`), not colocated in `app/`, because Expo Router's file
 scanner picks up every file under `app/` as a potential route/bundle input, which pulled a
 Node-only test dependency into the app bundle when a test briefly lived there.
+
+`@testing-library/react-native` 14.0.1's `fireEvent.*` helpers (`fireEvent.press`,
+`fireEvent.changeText`, ...) are `async` and must be `await`ed — an unawaited call fires
+the underlying handler outside the test's `act()` scope, so a following state read (or
+assertion) sees stale values instead of the update.
 
 ## Verify Metro resolves the monorepo
 

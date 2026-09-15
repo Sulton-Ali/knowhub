@@ -120,6 +120,7 @@ describe('UsersRolesService (Testcontainers)', () => {
         accessTokenTtl: config.get('ACCESS_TOKEN_TTL', { infer: true }),
         refreshTokenTtl: config.get('REFRESH_TOKEN_TTL', { infer: true }),
         corsOrigins: config.get('CORS_ORIGINS', { infer: true }),
+        mobileTrustedOrigins: config.get('MOBILE_TRUSTED_ORIGINS', { infer: true }),
       },
       {
         emailQueue: {
