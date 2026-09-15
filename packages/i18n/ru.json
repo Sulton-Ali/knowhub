@@ -645,7 +645,7 @@
     "backToQueue": "Очередь модерации",
     "detail": {
       "targetType": "Тип",
-      "authorId": "Автор",
+      "author": "Автор",
       "submittedAt": "Отправлено",
       "revisionNo": "Ревизия",
       "revisionNoNone": "Первая подача",
@@ -669,6 +669,8 @@
     },
     "detailView": {
       "statusLabel": "Статус",
+      "yes": "Да",
+      "no": "Нет",
       "status": {
         "draft": "Черновик",
         "in_review": "На проверке",
@@ -679,7 +681,16 @@
       "content": {
         "heading": "Детали контента",
         "type": "Тип",
+        "typeValue": {
+          "post": "Пост",
+          "video": "Видео",
+          "photo_gallery": "Фотогалерея"
+        },
         "accessLevel": "Уровень доступа",
+        "accessLevelValue": {
+          "public": "Публичный",
+          "registered": "Для зарегистрированных"
+        },
         "gallery": "Изображения галереи",
         "translations": "Переводы",
         "noSummary": "Нет краткого описания",
@@ -691,6 +702,11 @@
         "passScorePercent": "Проходной балл (%)",
         "timeLimitSeconds": "Ограничение по времени (с)",
         "revealAnswers": "Показ ответов",
+        "revealAnswersValue": {
+          "never": "Никогда",
+          "after_submit": "После отправки",
+          "after_test_closes": "После закрытия теста"
+        },
         "poolCount": "Размер пула вопросов",
         "translations": "Переводы"
       },

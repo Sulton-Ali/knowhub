@@ -83,6 +83,14 @@ describe('TeacherApplicationDetailComponent', () => {
     expect(fixture.componentInstance.item()).toMatchObject({ id: 'app-1' });
   });
 
+  it("renders the applicant's displayName, not the raw userId, as visible text", async () => {
+    const { fixture } = await setup({});
+
+    const text = fixture.nativeElement.textContent as string;
+    expect(text).toContain('User One');
+    expect(text).not.toContain('user-1');
+  });
+
   it("approve() calls decide() with the application's id and 'approved'", async () => {
     const decide = vi.fn(() =>
       of({ ...ROW, status: 'verified' } satisfies TeacherApplication),

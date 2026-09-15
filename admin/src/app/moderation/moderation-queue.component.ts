@@ -119,7 +119,9 @@ const TAB_INACTIVE = 'text-[var(--kh-color-text-2)] hover:text-[var(--kh-color-i
                     {{ 'moderation.targetType.' + row.targetType | transloco }}
                   </span>
                 </div>
-                <div class="text-[var(--kh-color-text-2)]">{{ row.authorId }}</div>
+                <div class="truncate text-[var(--kh-color-text-2)]" [title]="row.authorId">
+                  {{ row.author.displayName }}
+                </div>
                 <div
                   class="text-[13px] text-[var(--kh-color-text-2)]"
                   style="font-family: var(--kh-font-mono)"

@@ -148,7 +148,9 @@ const STATUS_CHIP_TOKENS: Record<TeacherApplicationStatus, string> = {
                 class="grid grid-cols-[2fr_1fr_1fr_1.2fr_0.8fr] items-center gap-2 border-b border-[var(--kh-color-subtle)] px-5 py-[13px] text-[14px] last:border-b-0"
                 [attr.data-application-id]="row.id"
               >
-                <div class="truncate font-medium">{{ row.userId }}</div>
+                <div class="truncate font-medium" [title]="row.userId">
+                  {{ row.applicant.displayName }}
+                </div>
                 <div>
                   <span [class]="statusChipClass(row.status)">
                     {{ 'teacherApplications.status.' + row.status | transloco }}

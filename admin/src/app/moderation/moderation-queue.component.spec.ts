@@ -67,6 +67,10 @@ describe('ModerationQueueComponent', () => {
     const text = fixture.nativeElement.textContent as string;
     expect(text).toContain('A content submission');
     expect(text).toContain('A test submission');
+    expect(text).toContain('Author One');
+    expect(text).toContain('Author Two');
+    expect(text).not.toContain('author-1');
+    expect(text).not.toContain('author-2');
 
     const scroller = (fixture.nativeElement as HTMLElement).querySelector('[data-table-scroll]');
     expect(scroller?.className).toContain('overflow-x-auto');

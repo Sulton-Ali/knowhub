@@ -645,7 +645,7 @@
     "backToQueue": "Moderatsiya navbati",
     "detail": {
       "targetType": "Turi",
-      "authorId": "Muallif",
+      "author": "Muallif",
       "submittedAt": "Yuborilgan",
       "revisionNo": "Tahrir",
       "revisionNoNone": "Birinchi yuborish",
@@ -669,6 +669,8 @@
     },
     "detailView": {
       "statusLabel": "Holati",
+      "yes": "Ha",
+      "no": "Yoʻq",
       "status": {
         "draft": "Qoralama",
         "in_review": "Tekshiruvda",
@@ -679,7 +681,16 @@
       "content": {
         "heading": "Kontent tafsilotlari",
         "type": "Turi",
+        "typeValue": {
+          "post": "Post",
+          "video": "Video",
+          "photo_gallery": "Foto galereya"
+        },
         "accessLevel": "Kirish darajasi",
+        "accessLevelValue": {
+          "public": "Ochiq",
+          "registered": "Roʻyxatdan oʻtganlar uchun"
+        },
         "gallery": "Galereya rasmlari",
         "translations": "Tarjimalar",
         "noSummary": "Qisqacha mazmun yoʻq",
@@ -691,6 +702,11 @@
         "passScorePercent": "Oʻtish balli (%)",
         "timeLimitSeconds": "Vaqt chegarasi (soniya)",
         "revealAnswers": "Javoblarni koʻrsatish",
+        "revealAnswersValue": {
+          "never": "Hech qachon",
+          "after_submit": "Yuborilgandan keyin",
+          "after_test_closes": "Test yopilgandan keyin"
+        },
         "poolCount": "Savollar toʻplami hajmi",
         "translations": "Tarjimalar"
       },

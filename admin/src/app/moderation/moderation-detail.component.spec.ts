@@ -123,6 +123,14 @@ describe('ModerationDetailComponent', () => {
     expect(fixture.componentInstance.item()).toMatchObject({ targetId: 'lib-1', title: ROW.title });
   });
 
+  it("renders the author's displayName, not the raw authorId, as visible text", async () => {
+    const { fixture } = await setup({});
+
+    const text = fixture.nativeElement.textContent as string;
+    expect(text).toContain('Author One');
+    expect(text).not.toContain('author-1');
+  });
+
   it('Approve is BTN_PRIMARY and "Send decision" is BTN_DANGER (a one-step destructive submit, not the arming click of a two-step flow)', async () => {
     const { fixture } = await setup({});
     const root = fixture.nativeElement as HTMLElement;
