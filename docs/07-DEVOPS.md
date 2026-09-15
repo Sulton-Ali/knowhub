@@ -405,14 +405,16 @@ set, `pnpm verify` on a Docker-down machine fails outright rather than reporting
 for a suite that never ran.
 
 **The skip count is a number, and it is worth reading.** A green backend run reports a fixed
-count of skipped tests — 25 on `main` as of 2026-08-24. Those are the deliberately and
+count of skipped tests — 26 on `main` as of 2026-09-15. Those are the deliberately and
 permanently skipped cases, not integration suites that gave up. A run whose skip count is
 HIGHER than that baseline means a suite skipped itself even though the guard found a
 container runtime: the totals still read green, and the run is exactly the false pass this
 section exists to prevent. Treat any rise as a failure and find the file that skipped before
 trusting the run. The baseline moves only when a test is deliberately added to or removed
 from the skip list, and the change to this number belongs in the same commit as the reason
-for it.
+for it. The +1 (from 25 to 26) reflects a live-DB test added to `content.tables.live.test.ts`
+proving the `content_revisions_one_pending_idx` unique index rejects duplicate in_review rows
+(commit bb46e7a, 2026-08-30).
 
 **A failed step means the steps after it never ran.** `pnpm verify` is a plain `&&` chain,
 so `guards.sh` — which runs last — is skipped entirely whenever an earlier step fails. That
