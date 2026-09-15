@@ -72,7 +72,7 @@ describe('App', () => {
     expect(header?.className).toContain('bg-surface');
   });
 
-  it('shrinks the header row and right-hand cluster spacing below sm, restoring it at sm+ (phase-7.5/F13)', () => {
+  it('shrinks the header row and right-hand cluster spacing below md, restoring it at md+ (phase-7.5/F13)', () => {
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
     const host = fixture.nativeElement as HTMLElement;
@@ -80,16 +80,19 @@ describe('App', () => {
     const row = header?.querySelector(':scope > div');
     const rightCluster = row?.lastElementChild;
 
-    // The overall header row: tighter gap/padding below `sm`, unchanged at `sm` and up —
-    // the F13 fix for the signed-out cluster overflowing at 375px/320px.
+    // The overall header row: tighter gap/padding below `md`, unchanged at `md` and up —
+    // the F13 fix for the signed-out cluster overflowing at 375px/320px, and its
+    // follow-up widening the compact range through the 640px boundary (the nav
+    // reappears at `sm` per its own unrelated `sm:flex`, so the cluster itself must
+    // stay compact until `md` to leave it room).
     expect(row?.className).toContain('gap-2');
     expect(row?.className).toContain('px-3');
-    expect(row?.className).toContain('sm:gap-6');
-    expect(row?.className).toContain('sm:px-6');
+    expect(row?.className).toContain('md:gap-6');
+    expect(row?.className).toContain('md:px-6');
 
     // The right-hand cluster (search / bell / switcher / auth-status) itself.
     expect(rightCluster?.className).toContain('gap-1');
-    expect(rightCluster?.className).toContain('sm:gap-4');
+    expect(rightCluster?.className).toContain('md:gap-4');
   });
 
   it('marks the matching header nav link active and leaves siblings alone (phase-7.5/D1)', async () => {

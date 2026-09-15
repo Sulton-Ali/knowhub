@@ -78,7 +78,7 @@ describe('AuthStatusComponent — Author nav gating (P7-T24)', () => {
 });
 
 describe('AuthStatusComponent — phone-width overflow fix (phase-7.5/F13)', () => {
-  it('signed out: keeps both auth links and shrinks their spacing/padding below sm', async () => {
+  it('signed out: keeps both auth links and shrinks their spacing/padding below md', async () => {
     const { host } = await setup({ signedIn: false, verified: null });
 
     const signIn = host.querySelector('a[href="/auth/sign-in"]');
@@ -86,26 +86,33 @@ describe('AuthStatusComponent — phone-width overflow fix (phase-7.5/F13)', () 
     expect(signIn).not.toBeNull();
     expect(signUp).not.toBeNull();
 
-    // Never lets the sign-in path be hidden — it stays a plain visible text link.
+    // Never lets the sign-in path be hidden — it stays a plain visible text link, never
+    // a `hidden` mutation, at any width.
     expect(signIn?.className).toContain('whitespace-nowrap');
+    expect(signIn?.className).not.toContain('hidden');
 
-    // The primary CTA never wraps onto a second line and shrinks under sm, restoring
-    // its original padding at sm+.
+    // A ~28px tap target below md (text-xs line-height ~16px + py-1.5 ~12px), collapsing
+    // back to no vertical padding at md+ where the surrounding text is already text-sm.
+    expect(signIn?.className).toContain('py-1.5');
+    expect(signIn?.className).toContain('md:py-0');
+
+    // The primary CTA never wraps onto a second line and shrinks under md, restoring
+    // its original padding at md+.
     expect(signUp?.className).toContain('whitespace-nowrap');
     expect(signUp?.className).toContain('px-1.5');
-    expect(signUp?.className).toContain('sm:px-3.5');
+    expect(signUp?.className).toContain('md:px-3.5');
 
     const wrap = signIn?.parentElement;
     expect(wrap?.className).toContain('gap-1');
-    expect(wrap?.className).toContain('sm:gap-3');
+    expect(wrap?.className).toContain('md:gap-3');
   });
 
-  it('signed in: shrinks the sign-out button padding below sm, restoring it at sm+', async () => {
+  it('signed in: shrinks the sign-out button padding below md, restoring it at md+', async () => {
     const { host } = await setup({ signedIn: true, verified: false });
 
     const signOut = host.querySelector('button');
     expect(signOut?.className).toContain('px-2');
-    expect(signOut?.className).toContain('sm:px-3');
+    expect(signOut?.className).toContain('md:px-3');
   });
 });
 
