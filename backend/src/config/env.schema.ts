@@ -146,11 +146,23 @@ export const validEnvFixture: Record<string, string> = {
   POSTGRES_PASSWORD: 'knowhub',
   POSTGRES_DB: 'knowhub',
   POSTGRES_PORT: '5432',
-  DATABASE_URL: 'postgresql://knowhub:knowhub@localhost:5432/knowhub',
+  // Deliberately NOT `infra/.env.example`'s real service URLs (`DATABASE_URL`,
+  // `REDIS_URL`, `MEILI_URL`, `S3_ENDPOINT` below) — a Testcontainers suite that forgets
+  // to layer its container's own env on top of this fixture (or whose container start
+  // fails before doing so) must hit a fast, loud connection failure here, never the
+  // developer's real `pnpm dev:infra` services. See `testing/infra-containers.ts`'s
+  // `assertNotDevComposeUrl`/`assertNoDevComposeServiceUrls`, which reject these same
+  // dev Compose host:port pairs on the *resolved* config. For anything going through
+  // NestJS's `ConfigService`, merging this fixture into `process.env` is not enough by
+  // itself — `testing/integration-config.module.ts`'s doc explains why
+  // `.overrideModule(AppConfigModule).useModule(IntegrationConfigModule.register())` (not
+  // a plain `IntegrationConfigModule.register()` in `imports`) is the one pattern that
+  // actually makes the merge below reach `ConfigService`.
+  DATABASE_URL: 'postgresql://knowhub:knowhub@127.0.0.1:1/knowhub',
   REDIS_PORT: '6379',
-  REDIS_URL: 'redis://localhost:6379',
+  REDIS_URL: 'redis://127.0.0.1:1',
   MEILI_PORT: '7700',
-  MEILI_URL: 'http://localhost:7700',
+  MEILI_URL: 'http://127.0.0.1:1',
   MEILI_MASTER_KEY: 'knowhub-dev-master-key-min-16-bytes',
   MEILI_ENV: 'development',
   MEILI_INDEX_PREFIX: 'knowhub',
@@ -169,7 +181,7 @@ export const validEnvFixture: Record<string, string> = {
   MINIO_CONSOLE_PORT: '9001',
   MINIO_ROOT_USER: 'knowhub',
   MINIO_ROOT_PASSWORD: 'knowhub-dev-secret',
-  S3_ENDPOINT: 'http://localhost:9000',
+  S3_ENDPOINT: 'http://127.0.0.1:1',
   S3_REGION: 'us-east-1',
   S3_ACCESS_KEY: 'knowhub',
   S3_SECRET_KEY: 'knowhub-dev-secret',

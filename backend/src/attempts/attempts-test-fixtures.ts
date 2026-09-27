@@ -61,6 +61,30 @@ export type AttemptsFixture = {
   shortAnswerAttemptQuestionId: string;
 };
 
+/**
+ * Returns any existing `categories` row, or inserts one if the table is empty — these
+ * fixtures don't care which category they get, only that one exists to satisfy
+ * `tests.category_id`. Kept self-contained rather than relying on ambient seed data: a
+ * fresh Testcontainers Postgres has no `categories` rows at all until something inserts
+ * one, and a `describe` block earlier in the same file (or a `db:seed` run against a
+ * shared dev database) is not something a suite should have to depend on running first.
+ * `slug` is unique, so the fallback insert uses a random one.
+ */
+async function ensureAnyCategory(client: DbClient): Promise<{ id: string }> {
+  const [existing] = await client.db.select({ id: categories.id }).from(categories).limit(1);
+  if (existing) {
+    return existing;
+  }
+  const [inserted] = await client.db
+    .insert(categories)
+    .values({ slug: `attempts-fixture-${randomUUID()}`, depth: 0 })
+    .returning({ id: categories.id });
+  if (!inserted) {
+    throw new Error('ensureAnyCategory: insert returned no row');
+  }
+  return inserted;
+}
+
 export async function insertUser(client: DbClient, id: string, email: string): Promise<string> {
   const [user] = await client.db
     .insert(auth_user)
@@ -73,10 +97,7 @@ export async function insertUser(client: DbClient, id: string, email: string): P
 }
 
 export async function seedAttemptsFixture(client: DbClient): Promise<AttemptsFixture> {
-  const [category] = await client.db.select({ id: categories.id }).from(categories).limit(1);
-  if (!category) {
-    throw new Error('seed category missing');
-  }
+  const category = await ensureAnyCategory(client);
 
   const teacherId = await insertUser(
     client,
@@ -395,10 +416,7 @@ export async function seedAttemptStartTest(
   client: DbClient,
   params: SeedAttemptStartTestParams,
 ): Promise<AttemptStartFixture> {
-  const [category] = await client.db.select({ id: categories.id }).from(categories).limit(1);
-  if (!category) {
-    throw new Error('seed category missing');
-  }
+  const category = await ensureAnyCategory(client);
 
   const teacherId = await insertUser(
     client,
@@ -681,10 +699,7 @@ export async function seedGradingFixture(
     }
   }
 
-  const [category] = await client.db.select({ id: categories.id }).from(categories).limit(1);
-  if (!category) {
-    throw new Error('seed category missing');
-  }
+  const category = await ensureAnyCategory(client);
 
   const teacherId = await insertUser(
     client,
