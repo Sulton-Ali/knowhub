@@ -357,6 +357,13 @@ Ordered by expected value, not by interest. Nothing here starts before Phase 8 i
 - Admin: report detail shows reporter UUID (review 2026-09-16): should be redacted or show user name
 - Admin: dashboard mono decimal (review 2026-09-16): pass-rate uses non-monospaced decimal spacing
 - Web: report button/sign-in raw slate classes (review 2026-09-16): still styled with raw `slate-*` Tailwind utilities instead of `kh-color-*` tokens
+- Clients misread better-auth error bodies (review 2026-09-27): better-fetch puts the JSON body at `error.error.code`; `web/src/app/auth/auth-error-code.ts` reads `error.code` / `error.body.error.code`, so a sign-up `VALIDATION_FAILED` (e.g. future dateOfBirth) shows the generic INTERNAL_ERROR message; check `mobile/src/auth/auth-error-code.ts` too (unverified)
+- Postgres timezone must be UTC in production (review 2026-09-27): sign-up dateOfBirth check uses UTC "today"; DB CHECK uses `CURRENT_DATE` in the session TimeZone — a server behind UTC reopens the 500 + orphaned auth_user for part of each day; pin TZ=UTC / document in 07-DEVOPS
+- Sign-up returns 200, docs say 201 (review 2026-09-27): `docs/05-API.md` § Auth says registration returns `201`; better-auth returns 200 — fix the doc
+- Sign-up provisioning not transactional (review 2026-09-27): `user_profiles` provisioning runs in `databaseHooks.user.create.after`, outside the auth_user insert; any failure there (not just dateOfBirth) can still orphan an account
+- CI integration job runs a missing script (review 2026-09-27): `.github/workflows/ci.yml` calls `pnpm --filter backend test:integration` but `backend/package.json` has no such script — fix before CI is made binding
+- commit-msg hook misses Claude trailers (2026-09-27): `.husky/commit-msg` rejects only Cursor trailers; `Co-Authored-By: Claude …` / `Claude-Session:` pass through despite the AGENTS.md rule
+- Cloud sessions cannot run integration tests (2026-09-27): environment network policy blocks the `minio/minio` image (Docker Hub) and quay.io, so Testcontainers suites and the full `pnpm verify` fail there until the owner allows them
 
 ---
 
