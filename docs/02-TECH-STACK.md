@@ -227,7 +227,7 @@ _enforced by the compiler_ in all four apps, not maintained by hand in four plac
 | ------------------- | -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Reverse proxy / TLS | Caddy                                        | 2.11.4-alpine — automatic Let's Encrypt, no certbot cron                                                                                                        |
 | Container base      | `node:24.19.0-alpine`                        | multi-stage builds                                                                                                                                              |
-| Object storage      | MinIO                                        | `minio/minio:RELEASE.2025-09-07T16-13-09Z` (S3 API); `minio/mc:RELEASE.2025-08-13T08-35-41Z` for bucket init                                                    |
+| Object storage      | MinIO (pgsty fork)                           | `pgsty/minio:RELEASE.2026-08-04T00-00-00Z` (S3 API); `pgsty/mc:RELEASE.2026-09-16T00-00-00Z` for bucket init                                                    |
 | Local mail catcher  | Mailpit                                      | `axllent/mailpit:v1.30.6`                                                                                                                                       |
 | Web hosting         | Netlify                                      | both Angular apps; `@netlify/angular-runtime` 4.0.0 for client SSR                                                                                              |
 | Backend hosting     | Your VPS (8 GB)                              | Docker Compose                                                                                                                                                  |
@@ -242,6 +242,13 @@ web console. Manage buckets and policies with the `mc` CLI (scripted in
 `infra/minio/init.sh`), and do not build any operational procedure that assumes a
 browser UI is present. Verify against current MinIO docs before relying on console
 behaviour.
+
+**MinIO image source (owner-approved 2026-09-27):** MinIO Inc. stopped publishing CE
+images in 2025-10 — `minio/minio` on Docker Hub is 404 and `quay.io/minio/minio` returns
+401, so those refs no longer pull. We use `pgsty/minio` and `pgsty/mc`, a
+community-maintained drop-in fork; its CLI, env vars and S3 API are compatible for what
+KnowHub uses (verified 2026-09-27: compose, `init.sh`, Testcontainers), under AGPLv3.
+Always pin an exact `RELEASE.*` tag, never `:latest`.
 
 ## Why this stack holds together
 
