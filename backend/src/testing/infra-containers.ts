@@ -7,6 +7,88 @@ import {
   getContainerRuntimeClient,
 } from 'testcontainers';
 
+/** The dev Compose Postgres URL (`infra/.env.example` defaults) — kept for reference/tests. */
+export const devComposeDatabaseUrl = 'postgresql://knowhub:knowhub@localhost:5432/knowhub';
+
+/** Loopback hostnames a test's resolved config might carry — `URL#hostname` renders an
+ * IPv6 literal with its brackets (`[::1]`), so both forms are listed. `host.docker.internal`
+ * is how a container reaches the Docker host's own loopback interface (e.g. a Testcontainer
+ * talking to a service published on the host), and `0.0.0.0` is Postgres's own default
+ * `listen_addresses` — both resolve to the same machine as `localhost` for this purpose. */
+const loopbackHostnames = new Set(['localhost', '0.0.0.0', '::1', '[::1]', 'host.docker.internal']);
+
+/** Any `127.x.x.x` address is loopback (the whole `127.0.0.0/8` block, not just `127.0.0.1`). */
+const loopback127Pattern = /^127(?:\.\d{1,3}){3}$/;
+
+function isLoopbackHostname(hostname: string): boolean {
+  return loopbackHostnames.has(hostname) || loopback127Pattern.test(hostname);
+}
+
+/**
+ * Compose dev-stack fixed ports (`infra/.env.example`) keyed by the env var that carries
+ * them. A Testcontainers service always publishes on a loopback host too — Docker maps
+ * container ports back to `localhost`/`127.0.0.1` — but on a container-assigned port, never
+ * one of these fixed ones. So "loopback host + this exact port" is what actually
+ * distinguishes a real dev Compose connection from a Testcontainers one; the credentials,
+ * database name, query string or scheme (`postgres://` vs `postgresql://`) can all vary
+ * without changing which real service the URL points at.
+ */
+const devComposeServicePorts: Record<string, number> = {
+  DATABASE_URL: 5432,
+  REDIS_URL: 6379,
+  MEILI_URL: 7700,
+  S3_ENDPOINT: 9000,
+};
+
+function isDevComposeUrl(url: string, port: number): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return false;
+  }
+  return isLoopbackHostname(parsed.hostname) && Number(parsed.port) === port;
+}
+
+/**
+ * Throws if `key`'s resolved value (`DATABASE_URL`, `REDIS_URL`, `MEILI_URL` or
+ * `S3_ENDPOINT`) is a loopback URL on the matching dev Compose port — i.e. the developer's
+ * real `pnpm dev:infra` service, not one Testcontainers started for this test run. Parses
+ * the URL rather than comparing strings, so it still catches the dev service regardless of
+ * credentials, database name, a trailing slash, a query string, or `postgres://` vs
+ * `postgresql://`.
+ */
+export function assertNotDevComposeUrl(key: string, url: string | undefined): void {
+  const port = devComposeServicePorts[key];
+  if (port === undefined || url === undefined) {
+    return;
+  }
+  if (isDevComposeUrl(url, port)) {
+    throw new Error(
+      `Refusing to use ${key}=${url} in a test: it targets the dev Compose stack's fixed ` +
+        `port ${port} on a loopback host, not a Testcontainers-assigned one. Check that ` +
+        "startInfraTestContainers()'s env reached the code that actually opens the " +
+        'connection (e.g. NestJS ConfigService — merging into `process.env` is not enough, ' +
+        'see IntegrationConfigModule) after validEnvFixture, not skipped.',
+    );
+  }
+}
+
+/** Runs {@link assertNotDevComposeUrl} for every known service URL key present in `env`. */
+export function assertNoDevComposeServiceUrls(env: Record<string, unknown>): void {
+  for (const key of Object.keys(devComposeServicePorts)) {
+    const value = env[key];
+    if (typeof value === 'string') {
+      assertNotDevComposeUrl(key, value);
+    }
+  }
+}
+
+/** Throws if `url` is the dev Compose Postgres service (loopback host, port 5432). */
+export function assertNotDevDatabaseUrl(url: string | undefined): void {
+  assertNotDevComposeUrl('DATABASE_URL', url);
+}
+
 /** Docker images aligned with `infra/docker-compose.yml` service pins. */
 export const infraContainerImages = {
   postgres: 'postgres:18.4-alpine',
@@ -58,12 +140,47 @@ export type StartedInfraTestContainers = {
 /**
  * Boots ephemeral Postgres, Redis, Meilisearch and MinIO for integration tests.
  *
+ * Merging `infra.env` into `process.env` is NOT enough on its own: `AppConfigModule`'s
+ * `ConfigModule.forRoot({ envFilePath: ... })` reads `infra/.env`/`infra/.env.example` and
+ * validates it the moment that module is instantiated, and `ConfigService#get` prefers
+ * that validated snapshot over `process.env` from then on — so a suite that builds its
+ * testing module with the plain `AppConfigModule` still resolves the dev Compose service
+ * URLs no matter what `process.env` says.
+ *
+ * Any suite whose testing module goes through NestJS DI (i.e. calls `ConfigService#get`,
+ * directly or through a service that injects it) MUST use
+ * `.overrideModule(AppConfigModule).useModule(IntegrationConfigModule.register())`
+ * (`../testing/integration-config.module`) — the ONE required pattern, not
+ * `IntegrationConfigModule.register()` placed directly in `imports`. `overrideModule`
+ * replaces every occurrence of `AppConfigModule` across the WHOLE compiled graph, including
+ * ones pulled in transitively by another module the suite imports (e.g.
+ * `CertificatesModule`/`RateLimitModule` both import `AppConfigModule` themselves); a plain
+ * `imports: [IntegrationConfigModule.register(), ...]` only adds a second, separate
+ * `ConfigModule` registration that a transitively-imported `AppConfigModule` can still win
+ * over in the shared global-provider registration — which is exactly how
+ * `certificate-render.integration.test.ts` kept resolving the dev Compose URLs even after
+ * adding `IntegrationConfigModule.register()` to its `imports`. `IntegrationConfigModule`
+ * itself also runs {@link assertNoDevComposeServiceUrls} against the actually-injected
+ * `ConfigService` (see its own doc) as a second check that survives even if the override is
+ * missing or a future NestJS version changes this resolution behaviour.
+ *
+ * A suite that never goes through Nest DI (plain `createDbClient(process
+ * .env['DATABASE_URL'])`) only needs the `Object.assign` below.
+ *
  * ```ts
  * import { validEnvFixture } from '../config/env.schema';
+ * import { AppConfigModule } from '../config/app-config.module';
  * import { startInfraTestContainers } from '../testing/infra-containers';
+ * import { IntegrationConfigModule } from '../testing/integration-config.module';
  *
  * const infra = await startInfraTestContainers();
  * Object.assign(process.env, validEnvFixture, infra.env);
+ * const moduleRef = await Test.createTestingModule({
+ *   imports: [AppConfigModule, YourModule],
+ * })
+ *   .overrideModule(AppConfigModule)
+ *   .useModule(IntegrationConfigModule.register())
+ *   .compile();
  * try {
  *   // … exercise code against real services …
  * } finally {
@@ -132,6 +249,10 @@ export async function startInfraTestContainers(): Promise<StartedInfraTestContai
     MINIO_ROOT_USER: minioCredentials.user,
     MINIO_ROOT_PASSWORD: minioCredentials.password,
   };
+  // Belt-and-suspenders: Testcontainers always assigns a dynamic port, so this should
+  // never fire, but a Docker networking oddity that put a container on a fixed Compose
+  // port must not go unnoticed.
+  assertNoDevComposeServiceUrls(env);
 
   return {
     env,

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { assertNoDevComposeServiceUrls } from '../testing/infra-containers';
 import { parseEnv, validEnvFixture } from './env.schema';
 
 describe('envSchema', () => {
@@ -7,6 +8,16 @@ describe('envSchema', () => {
     const env = parseEnv(validEnvFixture);
     expect(env.API_PORT).toBe(3000);
     expect(env.CORS_ORIGINS).toEqual(['http://localhost:4200', 'http://localhost:4201']);
+  });
+
+  it('does not default any service URL to the real dev Compose stack', () => {
+    // A Testcontainers integration suite that forgets to layer its container's own env on
+    // top of this fixture (or whose container start fails before doing so, or whose
+    // testing module resolves config through NestJS's ConfigService without overriding
+    // AppConfigModule — the actual bug, see `.claude/memory/knowhub-tests-pollute-dev-db.md`)
+    // must fail loudly, not silently talk to the developer's real dev Postgres/Redis
+    // /Meilisearch/MinIO.
+    expect(() => assertNoDevComposeServiceUrls(validEnvFixture)).not.toThrow();
   });
 
   it('rejects missing required variables with a clear message', () => {

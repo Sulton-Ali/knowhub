@@ -75,6 +75,64 @@ if [ -d backend ]; then
   fi
 fi
 
+# --- Integration testing modules must override AppConfigModule, not just import ---
+# --- IntegrationConfigModule alongside it ------------------------------------------
+# `.claude/memory/knowhub-tests-pollute-dev-db.md`: `AppConfigModule`'s
+# `ConfigModule.forRoot({ envFilePath: ... })` reads and validates `infra/.env` /
+# `infra/.env.example` (the real dev Compose defaults) the moment it is instantiated, and
+# `@nestjs/config`'s `ConfigService#get` prefers that validated snapshot over `process.env`
+# from then on. A `*.integration.test.ts` suite that calls `Test.createTestingModule` and
+# lets `AppConfigModule` resolve — directly, transitively through `AppModule`, or
+# transitively through ANY OTHER module it imports (e.g. `CertificatesModule` and
+# `RateLimitModule` both import `AppConfigModule` themselves) — instead of overriding it
+# with `testing/integration-config.module.ts`'s `IntegrationConfigModule` will silently
+# read/write the developer's real Postgres/Redis/Meilisearch/MinIO no matter how correctly
+# it merges `startInfraTestContainers()`'s env into `process.env`.
+#
+# The ONE required pattern is `.overrideModule(AppConfigModule)` chained with
+# `.useModule(IntegrationConfigModule.register(` — `overrideModule` replaces every
+# occurrence of `AppConfigModule` across the WHOLE compiled graph, so it wins even when a
+# transitively-imported module brings its own. Putting `IntegrationConfigModule.register()`
+# directly in `imports` alongside other modules is NOT enough: it only adds a second,
+# separate `ConfigModule` registration that a transitively-imported `AppConfigModule` can
+# still win over in the shared global-provider slot — exactly how
+# `certificate-render.integration.test.ts` kept resolving the dev Compose URLs even after
+# gaining that import (`CertificatesModule`/`RateLimitModule`, already in its own `imports`,
+# each import `AppConfigModule` on their own).
+#
+# Matched with a small Node script rather than pure grep: the override and useModule calls
+# are two separate lines in every current suite (`.overrideModule(AppConfigModule)` then
+# `.useModule(IntegrationConfigModule.register())` on the next line), so this needs a
+# multi-line-aware check. Comment-only lines are stripped first so a commented-out override
+# doesn't count.
+if [ -d backend/src ]; then
+  while IFS= read -r suite; do
+    [ -n "$suite" ] || continue
+    if grep -q 'Test\.createTestingModule' "$suite"; then
+      if ! node -e "
+        const fs = require('fs');
+        const src = fs.readFileSync(process.argv[1], 'utf8');
+        const stripped = src
+          .split('\n')
+          .map((line) => (line.trim().startsWith('//') ? '' : line))
+          .join('\n');
+        const pattern = /overrideModule\s*\(\s*AppConfigModule\s*\)\s*\.\s*useModule\s*\(\s*IntegrationConfigModule\.register\s*\(/;
+        process.exit(pattern.test(stripped) ? 0 : 1);
+      " "$suite"; then
+        echo "guards: ${suite} calls Test.createTestingModule but never chains" >&2
+        echo "guards: .overrideModule(AppConfigModule).useModule(IntegrationConfigModule" >&2
+        echo "guards: .register()) — that is the ONE required pattern (see" >&2
+        echo "guards: testing/integration-config.module.ts's own doc)." >&2
+        echo "guards: IntegrationConfigModule.register() placed directly in imports is NOT" >&2
+        echo "guards: enough whenever any other imported module also imports AppConfigModule" >&2
+        echo "guards: (directly or transitively) — see" >&2
+        echo "guards: .claude/memory/knowhub-tests-pollute-dev-db.md." >&2
+        fail=1
+      fi
+    fi
+  done < <(find backend/src -name '*.integration.test.ts' 2>/dev/null)
+fi
+
 # --- Answer-secrecy allow-list --------------------------------------------------
 # ADR-007 (docs/03-ARCHITECTURE.md) and AGENTS.md hard rule 3: `is_correct` /
 # `answer_norm` (and their frozen `attempt_question_*` copies) must never be read by

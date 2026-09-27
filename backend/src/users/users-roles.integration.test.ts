@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { AuditRepository } from '../audit/audit.repository';
 import { createBetterAuth } from '../auth/create-better-auth';
+import { AppConfigModule } from '../config/app-config.module';
 import { validEnvFixture } from '../config/env.schema';
 import type { Env } from '../config/env.schema';
 import { closeDbClient, createDbClient } from '../db/client';
@@ -49,8 +50,16 @@ describe('UsersRolesService (Testcontainers)', () => {
     await closeDbClient(client);
 
     moduleRef = await Test.createTestingModule({
-      imports: [IntegrationConfigModule.register(), UsersModule],
-    }).compile();
+      imports: [AppConfigModule, UsersModule],
+    })
+      // `.overrideModule` — the one required pattern for every integration suite, not
+      // `IntegrationConfigModule.register()` in `imports` (see its own doc). `UsersModule`
+      // doesn't currently import `AppConfigModule` transitively, but the guard in
+      // `scripts/guards.sh` enforces this same pattern everywhere so there is one rule to
+      // remember, not a per-suite judgement call about what a module happens to import today.
+      .overrideModule(AppConfigModule)
+      .useModule(IntegrationConfigModule.register())
+      .compile();
     service = moduleRef.get(UsersRolesService);
 
     const dbClient = moduleRef.get(DRIZZLE);

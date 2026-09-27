@@ -27,6 +27,7 @@ import {
   startInfraTestContainers,
   type StartedInfraTestContainers,
 } from '../../testing/infra-containers';
+import { IntegrationConfigModule } from '../../testing/integration-config.module';
 import { CertificateStorageService } from '../certificate-storage.service';
 import { generateCertificateCode } from '../certificate-code';
 import { CertificatesModule } from '../certificates.module';
@@ -93,7 +94,17 @@ describe('CertificateRenderService (Testcontainers)', () => {
         CertificateRenderService,
         CertificateRenderSweepService,
       ],
-    }).compile();
+    })
+      // `.overrideModule` (not `IntegrationConfigModule.register()` in `imports`) — required
+      // because `CertificatesModule` and `RateLimitModule` above both import `AppConfigModule`
+      // themselves, so a plain second import here would still lose to theirs. See
+      // `IntegrationConfigModule`'s own doc for the full story and
+      // `.claude/memory/knowhub-tests-pollute-dev-db.md`. `IntegrationConfigModule` itself
+      // re-checks the actually-resolved `ConfigService` (its `INTEGRATION_CONFIG_GUARD`
+      // provider), so this file no longer needs its own hand-written assertion.
+      .overrideModule(AppConfigModule)
+      .useModule(IntegrationConfigModule.register())
+      .compile();
 
     dbClient = moduleRef.get(DRIZZLE);
     renderService = moduleRef.get(CertificateRenderService);
