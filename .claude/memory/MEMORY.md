@@ -1,0 +1,26 @@
+- [Phase 6 CLOSED / Phase 7 current](phase-6-start.md) — closed 2026-08-29, bar exercised live; main ~110 commits UNPUSHED, push = prod deploy + DDL 0017–0021 + two unresolved pre-push checks
+- [Phase 7 rulings + CHECKPOINT](phase-7-decisions.md) — BUILD COMPLETE at 48a30e3 (2026-08-30), 24 branches merged; next: stack up → owner bar run per untracked TESTING-PHASE7.md → /phase-done; ~20 owner rulings inside
+- [Phase 7.5 close + push](phase-7-5-resume.md) — 7.5 closed 50c178d; mobile menu ab9b916; pushed 2026-09-15; web/admin backlog inside
+- [Phase 7 UI audit initiative](phase-7-ui-audit.md) — 2026-08-31: role/auth UI bugs BLOCK /phase-done; visual polish after phase close, ADMIN app first; two audit agents dispatched
+- [Phase 6 owner rulings](phase-6-decisions.md) — badges delegated (POST /badges/{id}/award + 4 rule types), deps approved w/ pinned versions, minimal cert template, streaks dropped, deletion is soft, leaderboard unique-not-distinct
+- [Phase 6 review carry-forwards](phase-6-review-carryforwards.md) — traps for T4–T8 briefs; docker-compose.prod.yml MISSING from repo yet deploy-api.yml uses it; citext extension pre-check before pushing 0017
+- [Phase 5 state](phase-5-state.md) — closed 2026-08-28, all 19 boxes ticked, bar exercised live; history only
+- [Worktree drift](knowhub-worktree-drift.md) — implementers edit the primary checkout despite having a worktree (twice); add a tree-check line to every worktree brief
+- [KnowHub review loop](knowhub-review-loop.md) — two reviewers on different models, prove tests by mutation, fence implementer scope tightly
+- [KnowHub harness gaps](knowhub-harness-gaps.md) — five gates that miss what they exist to catch; the secret-column guard is the live one; gate-wait loops must not use `pgrep -f "pnpm verify"` (self-matching deadlock)
+- [Harness memory watchdog](knowhub-harness-memory-watchdog.md) — backgrounded `pnpm verify` gets killed for "low memory" when swap is high despite free RAM; run the gate detached with nohup setsid, stop idle dev servers first
+- [Push ruling: no prod env yet](knowhub-push-deploys-to-prod.md) — owner ruling 2026-09-03: no production exists, push = sync (owner-directed only); deploy trigger goes live again once owner creates prod after Phase 7.5
+- [Search drain double-claim](knowhub-search-drain-double-claim.md) — root cause is substring's overload picked by parameter binding; the 2026-08-11 "fix" was wrong
+- [KnowHub spec defects](knowhub-spec-defects.md) — pin worked values, not prose formulas; name adversarial test values yourself, then watch them actually fail
+- [Guard sibling hole](knowhub-guard-sibling-hole.md) — open: a projection-less sibling read evades the answer-secrecy guard; widening the allow-list is the wrong fix
+- [Drizzle raw execute timestamps](knowhub-drizzle-raw-execute-timestamps.md) — raw `.execute()` returns Postgres TEXT for timestamps; a `Date`-typed raw field is a lie that fails silently as `NaN`
+- [Flaky pin mutations](knowhub-flaky-pin-mutations.md) — a mutation killed once is not killed; make the mutated state match exactly one row
+- [Idempotency-Key convention](knowhub-idempotency-key-convention.md) — media persists a key store, attempts-submit deliberately does not; validation precedent already exists
+- [Two-reviewer scope](knowhub-two-reviewer-scope.md) — two reviewers only for correctness-critical; judge by what the code does, not its folder
+- [False gate results](knowhub-false-gate-results.md) — stale contracts/dist fakes a red; piping pnpm verify fakes a green
+- [Mutation hygiene](knowhub-mutation-hygiene.md) — commit before mutating, revert immediately, and mutate every failure mode of a line
+- [No type-aware lint](knowhub-no-type-aware-lint.md) — the promise rules cost 0 findings to enable; the full typed preset costs 674
+- [Tag count rebuild unreachable](knowhub-tag-count-rebuild-unreachable.md) — open: processor exists, nothing can ever enqueue it; GET /tags ordering depends on it
+- [Admin button rule](knowhub-admin-button-rule.md) — one style per ACTION type (all Create alike, all Edit alike), mapping lives in admin/src/app/shared/buttons.ts
+- [Tests pollute dev DB](knowhub-tests-pollute-dev-db.md) — OPEN: certificate-render integration fixtures land in the Compose dev DB; validEnvFixture = localhost:5432; guard the shared helper
+- [**RESUME HERE — Phase 8 mobile**](phase-8-start.md) — 2026-09-16: main 4b003c1 = ALL account-free mobile screens merged (auth, browse/read, library/search, profile, attempts); next: owner manual test; M3/M8/M9 blocked on secrets/accounts; launch ops deferred

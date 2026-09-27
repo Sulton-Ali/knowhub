@@ -28,3 +28,7 @@ Claude Code–specific notes:
 - Use plan mode for architecture-level discussion. Implementation tasks do not need it.
 - The orchestrator's context is the scarce resource — protect it. Anything token-heavy
   goes down to Haiku; anything that writes goes to Sonnet.
+- **Orchestrator memory** lives in `.claude/memory/` (index: `.claude/memory/MEMORY.md`), copied
+  from the local session memory on 2026-09-27 so cloud sessions have it. Read the index at
+  session start; the RESUME HERE entry is the current state. Notes are background from when
+  they were written — verify names/flags against the code before relying on them.
