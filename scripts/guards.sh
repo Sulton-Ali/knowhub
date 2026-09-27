@@ -103,8 +103,11 @@ fi
 # Matched with a small Node script rather than pure grep: the override and useModule calls
 # are two separate lines in every current suite (`.overrideModule(AppConfigModule)` then
 # `.useModule(IntegrationConfigModule.register())` on the next line), so this needs a
-# multi-line-aware check. Comment-only lines are stripped first so a commented-out override
-# doesn't count.
+# multi-line-aware check. Both `/* ... */` block comments and `//` line comments (full-line
+# or trailing) are stripped before matching, so a commented-out override doesn't count —
+# this is a plain text strip, not a tokenizer, so it doesn't understand a `//` or `/*`
+# sitting inside a string literal, but none of `overrideModule(AppConfigModule)` or
+# `.useModule(IntegrationConfigModule.register(` is ever written that way.
 if [ -d backend/src ]; then
   while IFS= read -r suite; do
     [ -n "$suite" ] || continue
@@ -113,8 +116,9 @@ if [ -d backend/src ]; then
         const fs = require('fs');
         const src = fs.readFileSync(process.argv[1], 'utf8');
         const stripped = src
+          .replace(/\/\*[\s\S]*?\*\//g, '')
           .split('\n')
-          .map((line) => (line.trim().startsWith('//') ? '' : line))
+          .map((line) => line.replace(/\/\/.*\$/, ''))
           .join('\n');
         const pattern = /overrideModule\s*\(\s*AppConfigModule\s*\)\s*\.\s*useModule\s*\(\s*IntegrationConfigModule\.register\s*\(/;
         process.exit(pattern.test(stripped) ? 0 : 1);

@@ -40,6 +40,16 @@ const devComposeServicePorts: Record<string, number> = {
   S3_ENDPOINT: 9000,
 };
 
+/** `URL#port` is `''` when the URL omits it, meaning "the scheme's default port" — a
+ * client (`pg`, `ioredis`, `fetch`) resolves that to one of these, not to nothing. */
+const defaultPortsByProtocol: Record<string, number> = {
+  'postgres:': 5432,
+  'postgresql:': 5432,
+  'redis:': 6379,
+  'http:': 80,
+  'https:': 443,
+};
+
 function isDevComposeUrl(url: string, port: number): boolean {
   let parsed: URL;
   try {
@@ -47,7 +57,9 @@ function isDevComposeUrl(url: string, port: number): boolean {
   } catch {
     return false;
   }
-  return isLoopbackHostname(parsed.hostname) && Number(parsed.port) === port;
+  const urlPort =
+    parsed.port === '' ? defaultPortsByProtocol[parsed.protocol] : Number(parsed.port);
+  return isLoopbackHostname(parsed.hostname) && urlPort === port;
 }
 
 /**

@@ -69,6 +69,10 @@ describe('assertNotDevDatabaseUrl', () => {
     ).toThrow();
   });
 
+  it('throws for a port-less Postgres URL — the client defaults to 5432, same as an explicit one', () => {
+    expect(() => assertNotDevDatabaseUrl('postgres://knowhub@localhost/knowhub')).toThrow();
+  });
+
   it("throws for 0.0.0.0 on the dev port (Postgres's own default listen_addresses)", () => {
     expect(() =>
       assertNotDevDatabaseUrl('postgresql://knowhub:knowhub@0.0.0.0:5432/knowhub'),
@@ -119,6 +123,10 @@ describe('assertNotDevComposeUrl (generalised — Redis/Meilisearch/MinIO ports)
     expect(() => assertNotDevComposeUrl('REDIS_URL', 'redis://localhost:6379')).toThrow();
   });
 
+  it('throws for a port-less Redis URL — ioredis defaults to 6379, same as an explicit one', () => {
+    expect(() => assertNotDevComposeUrl('REDIS_URL', 'redis://localhost')).toThrow();
+  });
+
   it('throws for the dev Meilisearch URL', () => {
     expect(() => assertNotDevComposeUrl('MEILI_URL', 'http://localhost:7700')).toThrow();
   });
@@ -129,6 +137,10 @@ describe('assertNotDevComposeUrl (generalised — Redis/Meilisearch/MinIO ports)
 
   it('passes for an unrecognised env key', () => {
     expect(() => assertNotDevComposeUrl('SOME_OTHER_URL', 'http://localhost:9000')).not.toThrow();
+  });
+
+  it('passes for a port-less http URL against MEILI_URL — default port 80 is not 7700', () => {
+    expect(() => assertNotDevComposeUrl('MEILI_URL', 'http://localhost')).not.toThrow();
   });
 });
 
