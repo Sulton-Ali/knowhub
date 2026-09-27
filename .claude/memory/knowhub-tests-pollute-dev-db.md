@@ -1,6 +1,6 @@
 ---
 name: knowhub-tests-pollute-dev-db
-description: Root cause found, fix reviewed (not merged) — ConfigModule.forRoot() snapshot ignored; need override in all 32 integration suites + INTEGRATION_CONFIG_GUARD checks + guards.sh gate
+description: RESOLVED (2026-09-27) — merge 9dc7a42 (B2) — ConfigModule.forRoot() snapshot ignored; override in all 32 integration suites + INTEGRATION_CONFIG_GUARD checks + guards.sh gate
 metadata:
   type: project
 ---

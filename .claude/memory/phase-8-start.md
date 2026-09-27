@@ -134,4 +134,10 @@ Q1, M2 on Q2. Every mobile version from 02-TECH-STACK, registry-checked, never b
   ops (deferred by owner). Owner's next step: manual test of admin/web/mobile.
 - 2026-09-27: main a4b97b5 PUSHED to origin (owner-directed, 47 commits); owner moving development to Claude Code cloud sessions.
 - 2026-09-27 OWNER RULING: Manual test of admin/web/mobile and all Phase 8 deploy/launch-operations tasks (CI/CD binding, production deploy, backups + restore, observability, k6) are deferred to the end of the MVP. Phase 8 remains current. Next work: account-free backlog fixes (backend sign-up dateOfBirth validation with 400 response, certificate-render test-fixture dev-DB pollution guard), then SEO (sitemap per locale, robots.txt, structured data), missing endpoints (GET /tests/{id}, GET /certificates/{id}), and in-app knowhub:// deep links.
+- 2026-09-27 MERGED:
+  - B0 (11b50fe): MinIO images switched to community fork (upstream CE stopped publishing Docker Hub 2025-10)
+  - B1 (04d1204): sign-up rejects malformed/future/non-string dateOfBirth with 400 VALIDATION_FAILED (better-auth databaseHooks.user.create.before)
+  - B2 (9dc7a42): all 32 integration suites override AppConfigModule + INTEGRATION_CONFIG_GUARD checks in IntegrationConfigModule + guards.sh enforcement
+  - Gate: backend 1508 ✓/26 skipped, mobile 257 ✓, admin 316 ✓, web 471 ✓, contracts 340 ✓, i18n 5 ✓; guards OK
+  - Gate preconditions: Node 24.19.0 (cloud container has 22.22.2), `pnpm dev:infra` must be up before test run
 - 2026-09-27 work: B1 sign-up dateOfBirth 400 (branch `phase-8/b1-signup-dob` @ 2e8997d, Opus MERGEABLE) and B2 test dev-DB guard (branch `phase-8/b2-test-dev-db-guard` @ ffd59c8, Opus MERGEABLE) are LOCAL branches in worktrees `../kh-signup-dob` and `../kh-test-db-guard`, NOT merged: cloud env blocks `minio/minio` + `quay.io` pulls so Testcontainers suites and `pnpm verify` can't run. Lesson: the commit-msg hook doesn't block Claude trailers — check every agent commit for `Co-Authored-By`/`Claude-Session`. Backlog items from reviews added to 06-ROADMAP.

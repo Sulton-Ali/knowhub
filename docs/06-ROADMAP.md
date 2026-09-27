@@ -345,13 +345,11 @@ Ordered by expected value, not by interest. Nothing here starts before Phase 8 i
 
 ## Backlog (found in review, unscheduled)
 
-- Backend sign-up does not validate `dateOfBirth` (review 2026-09-15): bad/future value → 500 + orphaned auth_user without profile; mobile omits the field entirely
 - No student `GET /tests/{id}` (review 2026-09-15): mobile intro screen cannot show title/time limit/pass mark; shows only `?title=` param
 - No `GET /certificates/{id}` (review 2026-09-15): mobile certificate detail reads `/me/certificates` pages; deep link to a certificate beyond page 1 shows NOT_FOUND (matters once M8 deep links exist)
 - `GET /teachers/{id}` has no cursor (review 2026-09-15): mobile lists via `/content?authorId=`; single-page response breaks pagination
 - `ACCESS_TOKEN_TTL` env is dead config (review 2026-09-15): defined but never used in session/auth flow
 - Roadmap Phase 1 box text claims "refresh rotation" but sessions are extended in place (review 2026-09-15): owner to rule on wording
-- Certificate-render integration fixtures can land in the Compose dev DB (review 2026-09-15): Testcontainers partial failure; `validEnvFixture` = localhost:5432, needs guard
 - Geist font not bundled on native (review 2026-09-16): mobile uses Expo font loading, may not resolve on all devices
 - Mobile: duplicated `useActiveLocale` in src/api/attempts.ts vs public.ts (review 2026-09-16): also two error classes to unify (`AttemptsApiError` vs `KnowHubApiError`)
 - Admin: report detail shows reporter UUID (review 2026-09-16): should be redacted or show user name
@@ -363,7 +361,8 @@ Ordered by expected value, not by interest. Nothing here starts before Phase 8 i
 - Sign-up provisioning not transactional (review 2026-09-27): `user_profiles` provisioning runs in `databaseHooks.user.create.after`, outside the auth_user insert; any failure there (not just dateOfBirth) can still orphan an account
 - CI integration job runs a missing script (review 2026-09-27): `.github/workflows/ci.yml` calls `pnpm --filter backend test:integration` but `backend/package.json` has no such script — fix before CI is made binding
 - commit-msg hook misses Claude trailers (2026-09-27): `.husky/commit-msg` rejects only Cursor trailers; `Co-Authored-By: Claude …` / `Claude-Session:` pass through despite the AGENTS.md rule
-- Cloud sessions cannot run integration tests (2026-09-27): environment network policy blocks the `minio/minio` image (Docker Hub) and quay.io, so Testcontainers suites and the full `pnpm verify` fail there until the owner allows them
+- Cloud environment needs Node 24.19 (2026-09-27): container ships Node 22.22.2, below the Angular CLI floor; add Node 24.19.0 to the environment setup script so `pnpm verify` runs without a manual nvm install
+- Grading fixture falls back to creating a category (review 2026-09-27): `ensureAnyCategory` in attempts-test-fixtures.ts hides a seedDatabase() that stops producing categories; optional: make certificate-render seed its own category and keep the shared fixture strict
 
 ---
 
