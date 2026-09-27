@@ -1,6 +1,6 @@
 ---
 name: knowhub-tests-pollute-dev-db
-description: OPEN harness gap — backend integration fixtures (t8-poison-attempt-* categories, grading-fixture-teacher-* users) have ended up in the local Compose dev DB; validEnvFixture points at localhost:5432
+description: Root cause found, fix reviewed (not merged) — ConfigModule.forRoot() snapshot ignored; need override in all 32 integration suites + INTEGRATION_CONFIG_GUARD checks + guards.sh gate
 metadata:
   type: project
 ---
@@ -26,3 +26,9 @@ Addendum 2026-09-15: backend has six `*.live.test.ts` suites gated by
 `describe.skipIf(!runLiveDb)` (env `KNOWHUB_LIVE_DB`) that DELIBERATELY hit the Compose
 DB. Check whether any agent/session ever exported that var (or whether the certificate
 fixtures come from elsewhere) before blaming the Testcontainers helper.
+
+## 2026-09-27 — root cause found, fix reviewed (not merged)
+
+**Root cause:** `ConfigModule.forRoot()` in `backend/src/config/app-config.module.ts` validates env at import time from `infra/.env(.example)`, and `ConfigService.get()` prefers that snapshot over `process.env`, so `Object.assign(process.env, validEnvFixture, infra.env)` is ignored. `certificate-render.integration.test.ts` used `AppConfigModule` without `.overrideModule(AppConfigModule).useModule(IntegrationConfigModule.register())` → its seeding hit the dev DB/Redis/MinIO on every run with `dev:infra` up. `register()` in `imports` is NOT enough when any imported module (CertificatesModule, RateLimitModule) pulls `AppConfigModule`.
+
+**Fix (local branch `phase-8/b2-test-dev-db-guard` @ ffd59c8, worktree `/home/user/kh-test-db-guard`):** override in all 32 Nest integration suites. `INTEGRATION_CONFIG_GUARD` in `IntegrationConfigModule` checks resolved `ConfigService` URLs (loopback + Compose ports, port-less defaults). `validEnvFixture` service URLs → `127.0.0.1:1` sentinels. `guards.sh` requires the override chain. **Opus review:** MERGEABLE. Waiting on a full `pnpm verify` where `minio/minio` can be pulled. Keep status OPEN until merged.
