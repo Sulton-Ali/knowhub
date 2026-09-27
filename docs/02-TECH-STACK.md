@@ -244,10 +244,11 @@ browser UI is present. Verify against current MinIO docs before relying on conso
 behaviour.
 
 **MinIO image source (owner-approved 2026-09-27):** MinIO Inc. stopped publishing CE
-images in 2025-10 and archived the upstream repo — `minio/minio` on Docker Hub is 404
-and `quay.io/minio/minio` returns 401, so the images pinned above no longer pull. We use
-`pgsty/minio` and `pgsty/mc`, a community fork that ships the same binary, CLI, env vars
-and S3 API under AGPLv3. Always pin an exact `RELEASE.*` tag, never `:latest`.
+images in 2025-10 — `minio/minio` on Docker Hub is 404 and `quay.io/minio/minio` returns
+401, so those refs no longer pull. We use `pgsty/minio` and `pgsty/mc`, a
+community-maintained drop-in fork; its CLI, env vars and S3 API are compatible for what
+KnowHub uses (verified 2026-09-27: compose, `init.sh`, Testcontainers), under AGPLv3.
+Always pin an exact `RELEASE.*` tag, never `:latest`.
 
 ## Why this stack holds together
 
