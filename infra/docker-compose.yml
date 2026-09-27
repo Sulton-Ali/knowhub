@@ -80,7 +80,7 @@ services:
     mem_limit: 1g
 
   minio:
-    image: minio/minio:RELEASE.2025-09-07T16-13-09Z
+    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z
     restart: unless-stopped
     command: server /data --console-address ":9001"
     environment:
@@ -101,7 +101,7 @@ services:
   # Creates the buckets and policies, then exits. See docs/02-TECH-STACK.md —
   # do not depend on the MinIO web console existing.
   minio-init:
-    image: minio/mc:RELEASE.2025-08-13T08-35-41Z
+    image: pgsty/mc:RELEASE.2026-09-16T00-00-00Z
     depends_on:
       minio:
         condition: service_healthy

@@ -12,7 +12,7 @@ export const infraContainerImages = {
   postgres: 'postgres:18.4-alpine',
   redis: 'redis:8.10-alpine',
   meilisearch: 'getmeili/meilisearch:v1.52.0',
-  minio: 'minio/minio:RELEASE.2025-09-07T16-13-09Z',
+  minio: 'pgsty/minio:RELEASE.2026-08-04T00-00-00Z',
 } as const;
 
 /**
