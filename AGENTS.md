@@ -233,7 +233,7 @@ pnpm typecheck
 pnpm test
 ```
 
-Current roadmap phase: **Phase 8 — Mobile app & launch** is current as of 2026-09-16. Every account-free mobile task is merged and gated (main 4b003c1): email auth with bearer sessions, browse/read, library/search, profile/badges/certificates/leaderboard, take-a-test. Remaining: OAuth (blocked on Google/Apple secrets), deep links + EAS (blocked on Expo/Apple/Google accounts), launch operations L1–L8 (deferred by owner ruling 2026-09-27 to end of MVP). `main` was pushed to origin on 2026-09-27 (a4b97b5); pushes stay owner-directed. Next: account-free backlog fixes (backend sign-up dateOfBirth validation, test-fixture dev-DB guard) and SEO prep.
+Current roadmap phase: **Phase 8 — Mobile app & launch** is current as of 2026-09-16. Every account-free mobile task is merged and gated (main 4b003c1): email auth with bearer sessions, browse/read, library/search, profile/badges/certificates/leaderboard, take-a-test. Remaining: OAuth (blocked on Google/Apple secrets), deep links + EAS (blocked on Expo/Apple/Google accounts), launch operations L1–L8 (deferred 2026-09-15; owner ruling 2026-09-27: deploy tasks wait for end of MVP). `main` was pushed to origin on 2026-09-27 (a4b97b5); pushes stay owner-directed. Next: account-free backlog fixes (backend sign-up dateOfBirth validation, test-fixture dev-DB guard) and then SEO.
 
 A phase's boxes stay unchecked until `/phase-done` runs, so mid-phase the roadmap
 understates how far the work has got. **`git log --oneline` is the truth about what has
