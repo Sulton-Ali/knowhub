@@ -160,6 +160,13 @@ describe('auth email verification flow (Testcontainers)', () => {
     expect(roleAudit[0]?.after).toMatchObject({ role: 'student', grantedBy: signUp.user.id });
   });
 
+  // The next three tests go through real HTTP (`request(app.getHttpServer())`), unlike
+  // the direct `auth.api.signUpEmail` calls above — each one counts against
+  // `POST /auth/sign-up/email`'s rate limit (`RATE_LIMIT_AUTH.signUpPerIp` = 3/hour per
+  // IP, `auth-rate-limit.middleware.ts`), including the two that get rejected with 400:
+  // the limiter runs ahead of better-auth's handler and counts every POST regardless of
+  // outcome. That's exactly 3 — do not add a 4th HTTP sign-up test to this suite, it
+  // will hit `429 RATE_LIMITED` instead of the assertion under test.
   it('rejects a malformed dateOfBirth with 400 and creates no auth_user row', async (context) => {
     if (!dockerAvailable) {
       context.skip();
@@ -195,14 +202,16 @@ describe('auth email verification flow (Testcontainers)', () => {
 
     const email = 'future-dob@example.com';
     const nextYear = new Date().getUTCFullYear() + 1;
-    const response = await request(app.getHttpServer()).post('/auth/sign-up/email').send({
-      name: 'Future Dob',
-      email,
-      password: 'ValidPass123!',
-      firstName: 'Future',
-      lastName: 'Dob',
-      dateOfBirth: `${nextYear}-01-01`,
-    });
+    const response = await request(app.getHttpServer())
+      .post('/auth/sign-up/email')
+      .send({
+        name: 'Future Dob',
+        email,
+        password: 'ValidPass123!',
+        firstName: 'Future',
+        lastName: 'Dob',
+        dateOfBirth: `${nextYear}-01-01`,
+      });
 
     expect(response.status).toBe(400);
     const parsed = apiErrorEnvelopeSchema.parse(response.body);

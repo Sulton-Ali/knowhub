@@ -90,8 +90,21 @@ export function validateDateOfBirth(value: string): 'INVALID_FORMAT' | 'MUST_BE_
  */
 export function assertValidSignupDateOfBirth(context: unknown): void {
   const record = context as { body?: Record<string, unknown> } | null | undefined;
-  const dateOfBirth = readStringField(record?.body ?? {}, 'dateOfBirth');
-  if (dateOfBirth === undefined) {
+  const body = record?.body ?? {};
+  const raw = body['dateOfBirth'];
+
+  // `undefined`, `null`, `""` and whitespace-only mean "not provided" — the field is
+  // optional. A PRESENT value of any other type (number, boolean, object, array) is
+  // malformed input, not an absent field (orchestrator ruling, 2026-09-27).
+  if (raw === undefined || raw === null) {
+    return;
+  }
+  if (typeof raw !== 'string') {
+    throwInvalidDateOfBirth('INVALID_FORMAT');
+  }
+
+  const dateOfBirth = raw.trim();
+  if (dateOfBirth.length === 0) {
     return;
   }
 
@@ -100,11 +113,15 @@ export function assertValidSignupDateOfBirth(context: unknown): void {
     return;
   }
 
+  throwInvalidDateOfBirth(fieldCode);
+}
+
+function throwInvalidDateOfBirth(code: 'INVALID_FORMAT' | 'MUST_BE_PAST_DATE'): never {
   throw new APIError(400, {
     error: {
       code: 'VALIDATION_FAILED',
       message: 'Request body failed validation.',
-      details: { fields: [{ path: 'dateOfBirth', code: fieldCode }] },
+      details: { fields: [{ path: 'dateOfBirth', code }] },
     },
   });
 }

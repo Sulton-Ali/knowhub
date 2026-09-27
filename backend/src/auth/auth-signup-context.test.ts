@@ -68,9 +68,42 @@ describe('validateDateOfBirth', () => {
   });
 });
 
+function expectValidationFailed(
+  dateOfBirth: unknown,
+  code: 'INVALID_FORMAT' | 'MUST_BE_PAST_DATE',
+): void {
+  try {
+    assertValidSignupDateOfBirth({ body: { dateOfBirth } });
+    throw new Error('expected assertValidSignupDateOfBirth to throw');
+  } catch (error) {
+    expect(error).toBeInstanceOf(APIError);
+    const apiError = error as APIError;
+    expect(apiError.statusCode).toBe(400);
+    expect(apiError.body).toEqual({
+      error: {
+        code: 'VALIDATION_FAILED',
+        message: 'Request body failed validation.',
+        details: { fields: [{ path: 'dateOfBirth', code }] },
+      },
+    });
+  }
+}
+
 describe('assertValidSignupDateOfBirth', () => {
   it('does nothing when dateOfBirth is absent', () => {
     expect(() => assertValidSignupDateOfBirth({ body: {} })).not.toThrow();
+  });
+
+  it('does nothing when dateOfBirth is null', () => {
+    expect(() => assertValidSignupDateOfBirth({ body: { dateOfBirth: null } })).not.toThrow();
+  });
+
+  it('does nothing when dateOfBirth is an empty string', () => {
+    expect(() => assertValidSignupDateOfBirth({ body: { dateOfBirth: '' } })).not.toThrow();
+  });
+
+  it('does nothing when dateOfBirth is whitespace-only', () => {
+    expect(() => assertValidSignupDateOfBirth({ body: { dateOfBirth: '   ' } })).not.toThrow();
   });
 
   it('does nothing for a valid dateOfBirth', () => {
@@ -80,39 +113,27 @@ describe('assertValidSignupDateOfBirth', () => {
   });
 
   it('throws a 400 APIError with a VALIDATION_FAILED envelope for a malformed date', () => {
-    try {
-      assertValidSignupDateOfBirth({ body: { dateOfBirth: 'not-a-date' } });
-      throw new Error('expected assertValidSignupDateOfBirth to throw');
-    } catch (error) {
-      expect(error).toBeInstanceOf(APIError);
-      const apiError = error as APIError;
-      expect(apiError.statusCode).toBe(400);
-      expect(apiError.body).toEqual({
-        error: {
-          code: 'VALIDATION_FAILED',
-          message: 'Request body failed validation.',
-          details: { fields: [{ path: 'dateOfBirth', code: 'INVALID_FORMAT' }] },
-        },
-      });
-    }
+    expectValidationFailed('not-a-date', 'INVALID_FORMAT');
   });
 
   it('throws a 400 APIError with a VALIDATION_FAILED envelope for a future date', () => {
     const nextYear = new Date().getUTCFullYear() + 1;
-    try {
-      assertValidSignupDateOfBirth({ body: { dateOfBirth: `${nextYear}-01-01` } });
-      throw new Error('expected assertValidSignupDateOfBirth to throw');
-    } catch (error) {
-      expect(error).toBeInstanceOf(APIError);
-      const apiError = error as APIError;
-      expect(apiError.statusCode).toBe(400);
-      expect(apiError.body).toEqual({
-        error: {
-          code: 'VALIDATION_FAILED',
-          message: 'Request body failed validation.',
-          details: { fields: [{ path: 'dateOfBirth', code: 'MUST_BE_PAST_DATE' }] },
-        },
-      });
-    }
+    expectValidationFailed(`${nextYear}-01-01`, 'MUST_BE_PAST_DATE');
+  });
+
+  it('treats a present number as malformed input, not an absent field', () => {
+    expectValidationFailed(20000115, 'INVALID_FORMAT');
+  });
+
+  it('treats a present object as malformed input, not an absent field', () => {
+    expectValidationFailed({ year: 2000, month: 1, day: 15 }, 'INVALID_FORMAT');
+  });
+
+  it('treats a present boolean as malformed input, not an absent field', () => {
+    expectValidationFailed(false, 'INVALID_FORMAT');
+  });
+
+  it('treats a present array as malformed input, not an absent field', () => {
+    expectValidationFailed(['2000-01-15'], 'INVALID_FORMAT');
   });
 });
