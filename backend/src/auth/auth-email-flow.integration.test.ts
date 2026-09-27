@@ -17,6 +17,7 @@ import { AppConfigModule } from '../config/app-config.module';
 import { validEnvFixture } from '../config/env.schema';
 import { closeDbClient, createDbClient } from '../db/client';
 import { IntegrationConfigModule } from '../testing/integration-config.module';
+import { auth_user } from '../db/schema/auth.schema';
 import { audit_log, user_profiles, user_roles } from '../db/schema/identity.schema';
 import { routesOutsideV1Prefix } from '../http-routes-outside-v1';
 import { ApiExceptionFilter } from '../http/api-exception.filter';
@@ -157,6 +158,100 @@ describe('auth email verification flow (Testcontainers)', () => {
     expect(roles.some((row) => row.role === 'student')).toBe(true);
     expect(roleAudit).toHaveLength(1);
     expect(roleAudit[0]?.after).toMatchObject({ role: 'student', grantedBy: signUp.user.id });
+  });
+
+  // The next three tests go through real HTTP (`request(app.getHttpServer())`), unlike
+  // the direct `auth.api.signUpEmail` calls above — each one counts against
+  // `POST /auth/sign-up/email`'s rate limit (`RATE_LIMIT_AUTH.signUpPerIp` = 3/hour per
+  // IP, `auth-rate-limit.middleware.ts`), including the two that get rejected with 400:
+  // the limiter runs ahead of better-auth's handler and counts every POST regardless of
+  // outcome. That's exactly 3 — do not add a 4th HTTP sign-up test to this suite, it
+  // will hit `429 RATE_LIMITED` instead of the assertion under test.
+  it('rejects a malformed dateOfBirth with 400 and creates no auth_user row', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+    }
+
+    const email = 'bad-dob-format@example.com';
+    const response = await request(app.getHttpServer()).post('/auth/sign-up/email').send({
+      name: 'Bad Dob',
+      email,
+      password: 'ValidPass123!',
+      firstName: 'Bad',
+      lastName: 'Dob',
+      dateOfBirth: 'not-a-date',
+    });
+
+    expect(response.status).toBe(400);
+    const parsed = apiErrorEnvelopeSchema.parse(response.body);
+    expect(parsed.error.code).toBe(ErrorCode.VALIDATION_FAILED);
+    expect(parsed.error.details).toEqual({
+      fields: [{ path: 'dateOfBirth', code: 'INVALID_FORMAT' }],
+    });
+
+    const client = createDbClient(process.env['DATABASE_URL']!);
+    const rows = await client.db.select().from(auth_user).where(eq(auth_user.email, email));
+    await closeDbClient(client);
+    expect(rows).toHaveLength(0);
+  });
+
+  it('rejects a future dateOfBirth with 400 and creates no auth_user row', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+    }
+
+    const email = 'future-dob@example.com';
+    const nextYear = new Date().getUTCFullYear() + 1;
+    const response = await request(app.getHttpServer())
+      .post('/auth/sign-up/email')
+      .send({
+        name: 'Future Dob',
+        email,
+        password: 'ValidPass123!',
+        firstName: 'Future',
+        lastName: 'Dob',
+        dateOfBirth: `${nextYear}-01-01`,
+      });
+
+    expect(response.status).toBe(400);
+    const parsed = apiErrorEnvelopeSchema.parse(response.body);
+    expect(parsed.error.code).toBe(ErrorCode.VALIDATION_FAILED);
+    expect(parsed.error.details).toEqual({
+      fields: [{ path: 'dateOfBirth', code: 'MUST_BE_PAST_DATE' }],
+    });
+
+    const client = createDbClient(process.env['DATABASE_URL']!);
+    const rows = await client.db.select().from(auth_user).where(eq(auth_user.email, email));
+    await closeDbClient(client);
+    expect(rows).toHaveLength(0);
+  });
+
+  it('accepts a valid past dateOfBirth and stores it on the profile', async (context) => {
+    if (!dockerAvailable) {
+      context.skip();
+    }
+
+    const email = 'valid-dob@example.com';
+    const response = await request(app.getHttpServer()).post('/auth/sign-up/email').send({
+      name: 'Valid Dob',
+      email,
+      password: 'ValidPass123!',
+      firstName: 'Valid',
+      lastName: 'Dob',
+      dateOfBirth: '2000-01-15',
+    });
+
+    expect(response.status).toBe(200);
+
+    const client = createDbClient(process.env['DATABASE_URL']!);
+    const users = await client.db.select().from(auth_user).where(eq(auth_user.email, email));
+    expect(users).toHaveLength(1);
+    const profiles = await client.db
+      .select()
+      .from(user_profiles)
+      .where(eq(user_profiles.userId, users[0]!.id));
+    await closeDbClient(client);
+    expect(profiles[0]?.dateOfBirth).toBe('2000-01-15');
   });
 
   it('request-password-reset enqueues password-reset template', async (context) => {

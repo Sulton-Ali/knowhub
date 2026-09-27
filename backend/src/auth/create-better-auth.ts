@@ -9,7 +9,10 @@ import { authDrizzleSchema } from './auth-drizzle-schema';
 import type { Db } from '../db/client';
 import { authModelNames } from './auth-model-names';
 import { parseDurationToSeconds } from './auth-duration';
-import { parseSignupProfileFromAuthContext } from './auth-signup-context';
+import {
+  assertValidSignupDateOfBirth,
+  parseSignupProfileFromAuthContext,
+} from './auth-signup-context';
 import type { AuthEmailQueueBridge } from './auth-email-queue.bridge';
 import type { UsersSignupProvisioningService } from '../users/users-signup-provisioning.service';
 
@@ -103,6 +106,9 @@ export function createBetterAuthOptions(
     databaseHooks: {
       user: {
         create: {
+          before: async (_user, context) => {
+            assertValidSignupDateOfBirth(context);
+          },
           after: async (user, context) => {
             if (!user?.id || typeof user.name !== 'string') {
               return;

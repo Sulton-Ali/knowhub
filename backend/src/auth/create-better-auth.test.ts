@@ -57,6 +57,26 @@ describe('createBetterAuthOptions', () => {
     expect(options.session?.expiresIn).toBe(2_592_000);
   });
 
+  it('wires the dateOfBirth guard into databaseHooks.user.create.before', async () => {
+    const options = createBetterAuthOptions({} as Db, env, integrations);
+    const before = options.databaseHooks?.user?.create?.before;
+    expect(before).toBeTypeOf('function');
+
+    await expect(
+      before?.(
+        {
+          id: 'user-id',
+          createdAt: new Date(),
+          updatedAt: new Date(),
+          name: 'Bad Dob',
+          email: 'bad@example.com',
+          emailVerified: false,
+        },
+        { body: { dateOfBirth: 'not-a-date' } } as never,
+      ),
+    ).rejects.toMatchObject({ statusCode: 400 });
+  });
+
   it('trusts both browser CORS origins and mobile app-scheme origins', () => {
     const options = createBetterAuthOptions({} as Db, env, integrations);
 
