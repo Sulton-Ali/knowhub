@@ -7,7 +7,7 @@ metadata:
 
 Phase 8 became current 2026-09-15 (7.5 closed at 50c178d; main == origin at ab9b916).
 Facts report: scratchpad/phase8-facts.md (session-local; key facts: mobile/ absent but
-in pnpm-workspace; better-auth `bearer` plugin present, no JWT plugin; GOOGLE_/APPLE_
+in pnpm-workspace; better-auth `bearer` plugin present, no JWT plugin; GOOGLE*/APPLE*
 env keys exist but empty; docker-compose.prod.yml MISSING; citext before 0017; no
 netlify.toml, no backup scripts, no k6, no sitemap/robots).
 Decomposition sent to owner: M1 scaffold (Expo 57.0.9/Router/NativeWind 4.2.6/TanStack
@@ -50,7 +50,7 @@ Q1, M2 on Q2. Every mobile version from 02-TECH-STACK, registry-checked, never b
   uses `import(..., { with: { type: 'json' } })` → unparsable by Metro/Hermes; mobile uses
   the JSON subpath exports; fix packages/i18n before M2 needs more than raw JSON. No
   `nav.home` i18n key. No Geist on native (expo-font later). Tests live in mobile/src, never
-  in app/ (Expo Router bundles app/**).
+  in app/ (Expo Router bundles app/\*\*).
 - OWNER 2026-09-15: ALL mobile deps APPROVED (runtime peers + react-native-css-interop
   direct + jest/jest-expo/RNTL/test-renderer/tailwind 3.4.19/babel 7.29.7 pins);
   expo-router → 57.0.21, RN → 0.86.3 (Expo's remote SDK-57 native-modules list is the
@@ -116,7 +116,7 @@ Q1, M2 on Q2. Every mobile version from 02-TECH-STACK, registry-checked, never b
   full-list error state must check `isError && !isFetchNextPageError`. M5 @ 48fcba2:
   Sonnet second review = MERGEABLE (1 MINOR: no resume-prefill test); Opus primary still
   running. M6 fixes @ 1a535f8 (user-scoped `['me', userId]` keys + MeQueryCacheGuard in
-  app/_layout.tsx; cert detail from live list by id; deep link past page 1 404s — no
+  app/\_layout.tsx; cert detail from live list by id; deep link past page 1 404s — no
   `GET /certificates/{id}`) in two re-checks. Both must `git rebase main` (now af57422)
   before merge. Order: M5 → M6.
 - M6 MERGED 2026-09-15 @ d3522ac (gate green: mobile 165, backend 1460, admin 316, web
@@ -133,3 +133,4 @@ Q1, M2 on Q2. Every mobile version from 02-TECH-STACK, registry-checked, never b
   Remaining Phase 8: M3 OAuth (secrets), M8 deep links + M9 EAS (accounts), L1–L8 launch
   ops (deferred by owner). Owner's next step: manual test of admin/web/mobile.
 - 2026-09-27: main a4b97b5 PUSHED to origin (owner-directed, 47 commits); owner moving development to Claude Code cloud sessions.
+- 2026-09-27 OWNER RULING: Manual test of admin/web/mobile and all Phase 8 deploy/launch-operations tasks (CI/CD binding, production deploy, backups + restore, observability, k6) are deferred to the end of the MVP. Phase 8 remains current. Next work: account-free backlog fixes (backend sign-up dateOfBirth validation with 400 response, certificate-render test-fixture dev-DB pollution guard), then SEO (sitemap per locale, robots.txt, structured data), missing endpoints (GET /tests/{id}, GET /certificates/{id}), and in-app knowhub:// deep links.

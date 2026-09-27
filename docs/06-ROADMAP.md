@@ -302,6 +302,9 @@ the approved design canvas and accepts.
 **Progress note (2026-09-16):**
 Merged account-free mobile tasks: M0 auth docs a40d42f, M1 scaffold 41e6b95, M1b i18n native entry 3598923, M1c prettier tsx 8027b9f, M4 browse/read 7952bbe, M2 email auth 8220b93, M7 library/search af57422, M6 profile d3522ac, M5 attempts 4b003c1. Blocked: OAuth (waiting on Google/Apple client secrets). Deferred: deep links + EAS (waiting on Expo/Apple/Google accounts); launch operations L1–L8 (owner ruling 2026-09-15); post bodies render in a WebView; bearer session tokens stored in `expo-secure-store` (no JWT). Open: expo server plugin removed until OAuth ships; open redirect noted.
 
+**Owner ruling (2026-09-27):**
+Manual test of admin/web/mobile and all Phase 8 deploy/launch-operations tasks (CI/CD binding, production deploy, backups + restore, observability, k6, SEO, and missing endpoints) are deferred to the end of the MVP. Phase 8 remains current; next work is account-free backlog fixes (backend sign-up `dateOfBirth` validation, certificate-render test-fixture guard) and SEO prep.
+
 **Done when:** `01-OVERVIEW.md` § Definition of done holds in full, on the deployed
 environment. The restore drill counts only if a database was actually restored from a
 backup into a scratch container and the app booted against it.

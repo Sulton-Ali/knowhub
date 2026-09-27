@@ -17,4 +17,4 @@
 - [Tag count rebuild unreachable](knowhub-tag-count-rebuild-unreachable.md) — open: processor exists, nothing can ever enqueue it; GET /tags ordering depends on it
 - [Admin button rule](knowhub-admin-button-rule.md) — one style per ACTION type (all Create alike, all Edit alike), mapping lives in admin/src/app/shared/buttons.ts
 - [Tests pollute dev DB](knowhub-tests-pollute-dev-db.md) — OPEN: certificate-render integration fixtures land in the Compose dev DB; validEnvFixture = localhost:5432; guard the shared helper
-- [**RESUME HERE — Phase 8 mobile**](phase-8-start.md) — 2026-09-16: main 4b003c1 = ALL account-free mobile screens merged (auth, browse/read, library/search, profile, attempts); next: owner manual test; M3/M8/M9 blocked on secrets/accounts; launch ops deferred
+- [**RESUME HERE — Phase 8 mobile**](phase-8-start.md) — 2026-09-27: main a4b97b5 = ALL account-free mobile screens merged (auth, browse/read, library/search, profile, attempts); manual test + deploy/launch-ops deferred to end of MVP; next: dateOfBirth validation, dev-DB test guard, then SEO/endpoints/deep links
